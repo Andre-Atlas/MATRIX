@@ -129,3 +129,143 @@ def test_fragment_over_head_0009_matches_models_and_round_trips(engine):
     _apply(eng, fragment.upgrade)  # re-applicable after a downgrade
     assert _l7_diffs(eng, fragment.TABLES) == []
     _apply(eng, fragment.downgrade)
+
+
+# --- more checks on the fragment (C2): exact downgrade, populated downgrade, real alembic chain ------
+
+
+def _snapshot(eng: sa.Engine) -> dict:
+    """Tables with columns, primary keys, uniques, foreign keys and indexes, comparable across states."""
+    insp = sa.inspect(eng)
+    out = {}
+    for table in sorted(insp.get_table_names()):
+        out[table] = {
+            "columns": [(c["name"], str(c["type"]), c["nullable"]) for c in insp.get_columns(table)],
+            "pk": insp.get_pk_constraint(table)["constrained_columns"],
+            "unique": sorted((u["name"], tuple(u["column_names"])) for u in insp.get_unique_constraints(table)),
+            "fks": sorted(
+                (tuple(f["constrained_columns"]), f["referred_table"], f.get("options", {}).get("ondelete"))
+                for f in insp.get_foreign_keys(table)
+            ),
+            "indexes": sorted((i["name"], tuple(i["column_names"]), bool(i["unique"])) for i in insp.get_indexes(table)),
+        }
+    return out
+
+
+def test_downgrade_restores_the_schema_exactly_and_upgrade_adds_only_its_tables(engine):
+    eng, url = engine
+    fragment = _fragment()
+    _current_schema(eng, url, fragment)
+    before = _snapshot(eng)
+    _apply(eng, fragment.upgrade)
+    during = _snapshot(eng)
+    assert set(during) - set(before) == set(fragment.TABLES)
+    assert {t: during[t] for t in before} == before  # nothing else was touched (no column or index added elsewhere)
+    _apply(eng, fragment.downgrade)
+    assert _snapshot(eng) == before
+
+
+def test_foreign_keys_cascade_and_every_table_is_reachable_by_project(engine):
+    eng, url = engine
+    fragment = _fragment()
+    _current_schema(eng, url, fragment)
+    _apply(eng, fragment.upgrade)
+    snap = _snapshot(eng)
+    assert snap["data_set_versions"]["fks"] == [(("data_set_id",), "data_sets", "CASCADE")]
+    assert snap["data_set_files"]["fks"] == [(("version_id",), "data_set_versions", "CASCADE")]
+    assert snap["data_set_tags"]["fks"] == [(("data_set_id",), "data_sets", "CASCADE")]
+    for table in fragment.TABLES:  # `projects.delete_project` sweeps by `project_id`
+        assert "project_id" in [c[0] for c in snap[table]["columns"]], table
+        assert any("project_id" in cols for _n, cols, _u in snap[table]["indexes"]), table
+    _apply(eng, fragment.downgrade)
+
+
+def test_downgrade_with_data_drops_the_four_tables_and_keeps_everything_else(engine):
+    eng, url = engine
+    fragment = _fragment()
+    _current_schema(eng, url, fragment)
+    _apply(eng, fragment.upgrade)
+    with eng.begin() as conn:
+        conn.execute(sa.text(
+            "INSERT INTO data_sets (id, project_id, name, kind, created_at) VALUES ('d1', 'p1', 'c', 'files', CURRENT_TIMESTAMP)"))
+        conn.execute(sa.text(
+            "INSERT INTO data_set_versions (id, project_id, data_set_id, version, manifest_sha256, file_count, total_bytes, "
+            "source_type, created_at) VALUES ('v1', 'p1', 'd1', 1, :h, 1, 3, 'upload', CURRENT_TIMESTAMP)"), {"h": "0" * 64})
+        conn.execute(sa.text(
+            "INSERT INTO data_set_files (version_id, path, project_id, sha256, size) VALUES ('v1', 'a', 'p1', :h, 3)"),
+            {"h": "1" * 64})
+        conn.execute(sa.text(
+            "INSERT INTO data_set_tags (data_set_id, tag, project_id, version, updated_at) VALUES ('d1', 't', 'p1', 1, CURRENT_TIMESTAMP)"))
+    other = sorted(set(sa.inspect(eng).get_table_names()) - set(fragment.TABLES))
+    _apply(eng, fragment.downgrade)  # rows and all: children are dropped before parents
+    assert sorted(sa.inspect(eng).get_table_names()) == other
+
+
+@pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
+def test_fragment_runs_inside_a_real_alembic_revision_chain(tmp_path):
+    """A throw-away revision (not in the repository) that loads the fragment the way `0009` loads its
+    own, chained after the real `0009`: `alembic upgrade head`, `downgrade -1` and `upgrade head`
+    again on PostgreSQL, with the version table following. This is what the coordinator's `0010`
+    will do, without assembling it."""
+    import re
+    import shutil
+
+    versions = SERVER_DIR / "migrations" / "versions"
+    script = tmp_path / "migrations"
+    shutil.copytree(SERVER_DIR / "migrations", script, ignore=shutil.ignore_patterns("__pycache__", "versions"))
+    (script / "versions").mkdir()
+    for f in versions.glob("*.py"):
+        shutil.copy(f, script / "versions" / f.name)
+    head = max(f.name for f in versions.glob("*.py"))
+    assert re.search(r"_0009_", head), f"head moved to {head}: re-check the fragment's `Requires revision` note"
+    (script / "versions" / "20261201_0010_tmp_l7.py").write_text(
+        "import importlib.util\n"
+        "revision = '0010tmp'\n"
+        "down_revision = '0009'\n"
+        "branch_labels = None\n"
+        "depends_on = None\n"
+        f"_path = {str(FRAGMENT)!r}\n"
+        "def _fragment():\n"
+        "    spec = importlib.util.spec_from_file_location('tmp_l7', _path)\n"
+        "    module = importlib.util.module_from_spec(spec)\n"
+        "    spec.loader.exec_module(module)\n"
+        "    return module\n"
+        "def upgrade():\n"
+        "    _fragment().upgrade()\n"
+        "def downgrade():\n"
+        "    _fragment().downgrade()\n"
+    )
+    schema = f"l7a_{uuid.uuid4().hex[:10]}"
+    admin = sa.create_engine(PG_URL)
+    with admin.begin() as conn:
+        conn.execute(sa.text(f"CREATE SCHEMA {schema}"))
+    sep = "&" if "?" in PG_URL else "?"
+    url = f"{PG_URL}{sep}options=-csearch_path%3D{schema}"
+    cfg = Config(str(SERVER_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(script))
+    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    eng = make_engine(url)
+    try:
+        def state():
+            tables = set(sa.inspect(eng).get_table_names())
+            with eng.connect() as conn:
+                version = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
+            return tables, version
+
+        command.upgrade(cfg, "head")
+        tables, version = state()
+        assert version == "0010tmp" and set(_fragment().TABLES) <= tables
+        command.downgrade(cfg, "-1")
+        tables, version = state()
+        assert version == "0009" and not tables & set(_fragment().TABLES) and "runs" in tables
+        command.upgrade(cfg, "head")
+        tables, version = state()
+        assert version == "0010tmp" and set(_fragment().TABLES) <= tables
+        assert _l7_diffs(eng, _fragment().TABLES) == []
+        command.downgrade(cfg, "0009")
+        assert not set(sa.inspect(eng).get_table_names()) & set(_fragment().TABLES)
+    finally:
+        eng.dispose()
+        with admin.begin() as conn:
+            conn.execute(sa.text(f"DROP SCHEMA {schema} CASCADE"))
+        admin.dispose()
