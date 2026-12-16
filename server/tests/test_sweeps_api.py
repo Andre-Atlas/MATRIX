@@ -667,3 +667,49 @@ def test_sweep_detail_paginates_and_importance_is_off_the_get_path(env: dict[str
         pass
     assert client.get(f"/api/v1/sweeps/{sid}", headers=viewer).json()["importance_stale"] is False
     run_handlers.set_metric_store(None)
+
+
+def test_stopping_a_sweep_queues_one_importance_job_and_handler_ignores_bad_payloads(env: dict[str, Any]) -> None:
+    from matrix_server.storage import jobs
+    from matrix_server.storage.models import Job
+    from matrix_server.sweeps import service as sweep_service
+    from matrix_server.workers import run_handlers
+    from matrix_server.workers import runner as worker_runner
+
+    client: TestClient = env["client"]
+    member = env["member_a"]
+    factory = env["app"].state.session_factory
+    run_handlers.set_metric_store(env["app"].state.metric_store)
+    worker_runner.load_handler_modules()
+    try:
+        sid = client.post(
+            "/api/v1/sweeps",
+            headers=member,
+            json={
+                "name": "stop-me",
+                "config": {
+                    "method": "random",
+                    "metric": {"key": "val/loss", "goal": "minimize"},
+                    "parameters": {"lr": {"type": "float", "min": 1e-4, "max": 1e-2}},
+                },
+            },
+        ).json()["id"]
+        assert client.patch(f"/api/v1/sweeps/{sid}", headers=member, json={"status": "stopped"}).status_code == 200
+        assert client.patch(f"/api/v1/sweeps/{sid}", headers=member, json={"status": "stopped"}).status_code == 200
+        with factory() as db:
+            queued = list(
+                db.scalars(select(Job).where(Job.kind == sweep_service.IMPORTANCE_JOB_KIND, Job.status == "queued"))
+            )
+            assert [(j.payload or {}).get("sweep_id") for j in queued] == [sid]  # deduped across both PATCHes
+
+        # Malformed payload and an unknown sweep id are no-ops, not crashes.
+        with factory() as db, db.begin():
+            jobs.enqueue(db, env["project_a"], sweep_service.IMPORTANCE_JOB_KIND, {})
+            jobs.enqueue(db, env["project_a"], sweep_service.IMPORTANCE_JOB_KIND, {"sweep_id": "does-not-exist"})
+        while worker_runner.run_once(factory, "imp-worker"):
+            pass
+        with factory() as db:
+            statuses = {j.status for j in db.scalars(select(Job).where(Job.kind == sweep_service.IMPORTANCE_JOB_KIND))}
+        assert statuses == {"done"}
+    finally:
+        run_handlers.set_metric_store(None)
