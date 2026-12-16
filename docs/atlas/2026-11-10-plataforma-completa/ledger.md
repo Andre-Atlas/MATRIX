@@ -108,3 +108,9 @@ Formato: `T<n> · [tag] · C<n> → modelo/esforço (papel)`.
 - **L3 iniciada** (`wip`): só o extra `engines` (lm-eval 0.4.13) no `pyproject`/`uv.lock`; motor por fazer.
 - Não iniciadas: L4, L5, L6, L9, L10, L11, L12.
 - Retomada: religar Postgres/ClickHouse/Docker (HANDOFF §5; `rm -f /var/run/docker.pid` se o PID estiver reaproveitado), Ollama de dev `matrix-ollama-dev` com os 3 modelos no volume `matrix-ollama` (neste ambiente com a CA do proxy montada); um banco por agente (`matrix_test_a..d`) — compartilhar `matrix_test` corrompe as suítes paralelas. `test_anthropic_provider_complete_translation_and_errors` falha neste container por `ANTHROPIC_BASE_URL` exportado (corrigir na L2).
+
+## Ciclo 3 — divisão Claude × Antigravity e limpeza do Linear (2026-12-16)
+
+- Ruling: usuário aprovou limpar o Linear do PANDORA (27 issues e 3 projetos cancelados; a exclusão definitiva na lixeira é passo manual na interface, o conector não exclui) e dividir o restante "por risco e máquina".
+- Projeto "MATRIX · Ciclo 3 — tudo local" criado com 13 issues: C1–C9 (Claude) = AND-43, 44, 45, 48, 49, 50, 51, 52, 55; A1–A4 (Antigravity) = AND-46, 47, 53, 54.
+- Documentos: `docs/atlas/2026-11-27-ciclo-local/divisao.md` e `tasks/A1…A4`. Branch do Antigravity: `feat/ciclo3-antigravity`.
