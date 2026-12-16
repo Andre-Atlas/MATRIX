@@ -11,12 +11,13 @@ for the safe image types).
 from __future__ import annotations
 
 import base64
+import unicodedata
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import func, select
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -30,6 +31,7 @@ from matrix_server.data_sets import service
 from matrix_server.data_sets.models import DataSet, DataSetFile, DataSetTag, DataSetVersion
 from matrix_server.data_sets.service import DataSetError
 from matrix_server.storage.db import get_db, utcnow
+from matrix_server.storage.models import ArtifactLineage
 
 DbSession = Annotated[Session, Depends(get_db)]
 Viewer = Annotated[Principal, Depends(require(Role.VIEWER, scope="read"))]
@@ -40,6 +42,8 @@ router = APIRouter(prefix="/api/v1", tags=["data-sets"])
 
 MAX_PAGE = 1000
 MAX_MISSING_CHECK = 10_000
+MAX_INT32 = 2**31 - 1  # version numbers are INTEGER columns; PostgreSQL rejects anything larger
+MAX_INT63 = 2**63 - 1  # sizes are BIGINT
 
 
 def _http(exc: DataSetError) -> HTTPException:
@@ -82,9 +86,22 @@ def _encode(value: str) -> str:
 
 def _decode(cursor: str) -> str:
     try:
-        return base64.b64decode(cursor.encode(), altchars=b"-_", validate=True).decode()
+        value = base64.b64decode(cursor.encode(), altchars=b"-_", validate=True).decode()
     except (ValueError, UnicodeError):  # binascii.Error is a ValueError
         raise HTTPException(status_code=400, detail="invalid cursor") from None
+    if "\x00" in value:  # never a path or a name, and PostgreSQL text cannot hold it
+        raise HTTPException(status_code=400, detail="invalid cursor")
+    return value
+
+
+def _no_nul(value: str | None) -> str | None:
+    if value is not None and "\x00" in value:
+        raise ValueError("must not contain NUL characters")
+    return value
+
+
+Text = Annotated[str, AfterValidator(_no_nul)]
+Sha256Hex = Annotated[str, StringConstraints(pattern=r"^[0-9a-fA-F]{64}$")]
 
 
 def _version_out(v: DataSetVersion, ds: DataSet, tags: list[str], is_latest: bool) -> dict[str, Any]:
@@ -116,7 +133,14 @@ def _file_out(f: DataSetFile) -> dict[str, Any]:
     }
 
 
-def _data_set_out(db: Session, ds: DataSet, stats: tuple[int, int] | None = None) -> dict[str, Any]:
+def _data_set_out(
+    db: Session,
+    ds: DataSet,
+    stats: tuple[int, int] | None = None,
+    latest: DataSetVersion | None = None,
+) -> dict[str, Any]:
+    """`stats` is `(version_count, highest version)`; `latest` the highest version's row, both
+    fetched once for a whole page by `list_data_sets` (else looked up here)."""
     if stats is None:
         row = db.execute(
             select(func.count(), func.coalesce(func.max(DataSetVersion.version), 0)).where(
@@ -124,22 +148,20 @@ def _data_set_out(db: Session, ds: DataSet, stats: tuple[int, int] | None = None
             )
         ).one()
         stats = (int(row[0]), int(row[1]))
-    latest = None
-    if stats[0]:
-        v = service.latest_version(db, ds.id)
-        latest = None if v is None else {
-            "version": v.version,
-            "file_count": v.file_count,
-            "total_bytes": v.total_bytes,
-            "created_at": service.iso(v.created_at),
-        }
+    if latest is None and stats[0]:
+        latest = service.latest_version(db, ds.id)
     return {
         "id": ds.id,
         "name": ds.name,
         "kind": ds.kind,
         "description": ds.description,
         "version_count": stats[0],
-        "latest_version": latest,
+        "latest_version": None if latest is None else {
+            "version": latest.version,
+            "file_count": latest.file_count,
+            "total_bytes": latest.total_bytes,
+            "created_at": service.iso(latest.created_at),
+        },
         "created_at": service.iso(ds.created_at),
         "created_by": ds.created_by,
     }
@@ -151,11 +173,11 @@ def _data_set_out(db: Session, ds: DataSet, stats: tuple[int, int] | None = None
 class DataSetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     kind: Literal["files"] = "files"
-    description: str | None = Field(default=None, max_length=4000)
+    description: Annotated[str | None, AfterValidator(_no_nul)] = Field(default=None, max_length=4000)
 
 
 class FilesCheck(BaseModel):
-    sha256: list[str] = Field(min_length=1, max_length=MAX_MISSING_CHECK)
+    sha256: list[Sha256Hex] = Field(min_length=1, max_length=MAX_MISSING_CHECK)
 
 
 @router.post("/data-sets/_files/missing")
@@ -226,8 +248,18 @@ def list_data_sets(
             .group_by(DataSetVersion.data_set_id)
         )
     }
+    latest = {
+        v.data_set_id: v
+        for v in db.scalars(
+            select(DataSetVersion).where(
+                tuple_(DataSetVersion.data_set_id, DataSetVersion.version).in_(
+                    [(ds_id, top) for ds_id, (_n, top) in stats.items()]
+                )
+            )
+        )
+    } if stats else {}
     return {
-        "items": [_data_set_out(db, ds, stats.get(ds.id, (0, 0))) for ds in rows],
+        "items": [_data_set_out(db, ds, stats.get(ds.id, (0, 0)), latest.get(ds.id)) for ds in rows],
         "next_cursor": next_cursor,
     }
 
@@ -254,6 +286,15 @@ def delete_data_set(
     _audit(db, principal, "data_set.delete", ds.id, {"name": ds.name, "versions": versions, "runs": runs})
     # Children first: the in-session cascade would otherwise load every file row.
     ids = select(DataSetVersion.id).where(DataSetVersion.data_set_id == ds.id)
+    # Lineage edges out of these versions (materialized when a run named one) go with them; the
+    # runs keep their `dataset_version_id` as an opaque reference.
+    db.execute(
+        ArtifactLineage.__table__.delete().where(
+            ArtifactLineage.project_id == principal.project_id,
+            ArtifactLineage.source_type == "data_set_version",
+            ArtifactLineage.source_id.in_(ids),
+        )
+    )
     db.execute(DataSetFile.__table__.delete().where(DataSetFile.version_id.in_(ids)))
     db.execute(DataSetTag.__table__.delete().where(DataSetTag.data_set_id == ds.id))
     db.execute(DataSetVersion.__table__.delete().where(DataSetVersion.data_set_id == ds.id))
@@ -266,9 +307,9 @@ def delete_data_set(
 
 class ManifestEntryIn(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
-    artifact_id: str | None = Field(default=None, max_length=64)
+    artifact_id: Annotated[str | None, AfterValidator(_no_nul)] = Field(default=None, max_length=64)
     sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
-    size: int | None = Field(default=None, ge=0)
+    size: int | None = Field(default=None, ge=0, le=MAX_INT63)
     media_type: str | None = Field(default=None, max_length=255)
 
     @model_validator(mode="after")
@@ -279,8 +320,8 @@ class ManifestEntryIn(BaseModel):
 
 
 class VersionCreate(BaseModel):
-    message: str | None = Field(default=None, max_length=4000)
-    parent_version: int | None = Field(default=None, ge=1)
+    message: Annotated[str | None, AfterValidator(_no_nul)] = Field(default=None, max_length=4000)
+    parent_version: int | None = Field(default=None, ge=1, le=MAX_INT32)
     files: list[ManifestEntryIn]
 
 
@@ -325,7 +366,7 @@ def list_versions(
     principal: Viewer,
     db: DbSession,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    cursor: int | None = Query(default=None, ge=1),
+    cursor: int | None = Query(default=None, ge=1, le=MAX_INT32),
 ) -> dict[str, Any]:
     """Newest first; `cursor` is the last version number of the previous page."""
     ds = _load(db, principal, name)
@@ -362,6 +403,8 @@ def get_version(
     v = _resolve(db, ds, version)
     stmt = select(DataSetFile).where(DataSetFile.version_id == v.id)
     if prefix:
+        if "\x00" in prefix:
+            raise HTTPException(status_code=422, detail="invalid prefix")
         stmt = stmt.where(DataSetFile.path.startswith(prefix, autoescape=True))
     if cursor:
         stmt = stmt.where(DataSetFile.path > _decode(cursor))
@@ -445,7 +488,8 @@ def download_file(
     redirect to a presigned URL on object storage."""
     ds = _load(db, principal, name)
     v = _resolve(db, ds, version)
-    f = db.get(DataSetFile, (v.id, file_path))
+    # Stored paths are NFC (`service.normalize_path`); a client may send the decomposed form.
+    f = None if "\x00" in file_path else db.get(DataSetFile, (v.id, unicodedata.normalize("NFC", file_path)))
     if f is None:
         raise HTTPException(status_code=404, detail="file not found in this version")
     filename = f.path.rsplit("/", 1)[-1]
@@ -481,7 +525,7 @@ def download_file(
 
 
 class TagSet(BaseModel):
-    version: int = Field(ge=1)
+    version: int = Field(ge=1, le=MAX_INT32)
 
 
 @router.get("/data-sets/{name}/tags")
@@ -518,6 +562,11 @@ def set_tag(name: str, tag: str, body: TagSet, principal: Member, db: DbSession)
         row.version = body.version
     row.updated_by = _created_by(principal)
     row.updated_at = utcnow()
+    try:
+        db.flush()  # PostgreSQL serializes writers on the data-set row; elsewhere a lost race lands here
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="concurrent tag update; retry") from None
     _audit(db, principal, "data_set.tag.set", ds.id, {"data_set": ds.name, "tag": tag, "version": body.version, "previous": previous})
     return JSONResponse({"tag": tag, "version": body.version, "previous_version": previous})
 
@@ -525,7 +574,7 @@ def set_tag(name: str, tag: str, body: TagSet, principal: Member, db: DbSession)
 @router.delete("/data-sets/{name}/tags/{tag}", status_code=204)
 def delete_tag(name: str, tag: str, principal: Member, db: DbSession) -> Response:
     ds = _load(db, principal, name, lock=True)
-    row = db.get(DataSetTag, (ds.id, tag))
+    row = None if "\x00" in tag else db.get(DataSetTag, (ds.id, tag))
     if row is None:
         raise HTTPException(status_code=404, detail="tag not found")
     db.delete(row)
