@@ -150,7 +150,7 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
 | 1ª chamada UMAP/numba (compilação JIT inicial) | ~15–20 s (depois < 0,1 s) | ~8–15 s (depois < 0,1 s) |
 | Smoke test Ollama (`chat` + `embedding` em CPU) | ~0,5–6 s | ~0,5–4 s |
 | `docker compose --profile llm up -d --build` (build API + Web + saúde) | ~3–4 min (1ª vez) | ~1–3 min (1ª vez) |
-| `make verify-local` (suíte completa vs PG + CH + RustFS + Docker + Ollama) | ~15–25 min (~1–7 min por módulo via `PYTEST_ARGS`) | ~8–15 min (~1–4 min via `PYTEST_ARGS`) |
+| `make verify-local` (suíte completa vs PG + CH + RustFS + Docker + Ollama) | ~15–25 min (~1–7 min por módulo via `PYTEST_ARGS`) | ~4–6 min (~1–2 min via `PYTEST_ARGS`) |
 
 ---
 
@@ -164,6 +164,9 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
 
 - **macOS (OrbStack / Docker Desktop) e sandboxes com `--network none`**
   Em kernels LinuxKit / OrbStack, interfaces virtuais inativas podem aparecer em `/sys/class/net` além de `lo` mesmo com `--network none`. Os testes de isolamento (`server/tests/test_sandboxes_api.py`) filtram interfaces por `operstate != 'down'` para verificar que nenhuma interface de rede ativa existe além de `lo`. Se o daemon Docker não responder no Mac, confirme que o OrbStack ou Docker Desktop está aberto e com pelo menos 6 GB de RAM alocados.
+
+- **Porta `11434` já ocupada por um Ollama nativo rodando no host**
+  O `make verify-local` detecta e reaproveita o Ollama nativo em `http://127.0.0.1:11434` automaticamente após baixar os 3 modelos (`ollama pull qwen2.5:0.5b && ollama pull all-minilm && ollama pull moondream`). Se quiser testar especificamente o container do compose (`make llm-up` ou `--profile llm`), feche o app nativo antes (`osascript -e 'quit app "Ollama"'`).
 
 - **Porta `5432` já ocupada no host (Postgres local instalado)**
   Defina `POSTGRES_PORT=5433` em `deploy/.env` (ou no ambiente antes de `make verify-local`).
