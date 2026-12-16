@@ -114,3 +114,17 @@ Formato: `T<n> · [tag] · C<n> → modelo/esforço (papel)`.
 - Ruling: usuário aprovou limpar o Linear do PANDORA (27 issues e 3 projetos cancelados; a exclusão definitiva na lixeira é passo manual na interface, o conector não exclui) e dividir o restante "por risco e máquina".
 - Projeto "MATRIX · Ciclo 3 — tudo local" criado com 13 issues: C1–C9 (Claude) = AND-43, 44, 45, 48, 49, 50, 51, 52, 55; A1–A4 (Antigravity) = AND-46, 47, 53, 54.
 - Documentos: `docs/atlas/2026-11-27-ciclo-local/divisao.md` e `tasks/A1…A4`. Branch do Antigravity: `feat/ciclo3-antigravity`.
+
+## Ciclo 3 — A1 (`AND-46`) e A2 (`AND-47`) no Antigravity (2026-12-16)
+
+- **Dispatch (`atlas-dispatch` no Antigravity; esforço ignorado):**
+  - `A1` (`AND-46`, `[core]/[arch] · C3`): modelo `pro`.
+  - `A2` (`AND-47`, `[arch] · C2`): modelo `pro`.
+  - Fase 5 (revisões paralelas): `code-reviewer`, `python-reviewer`, `security-reviewer` e `architect`, todos em `pro` (`inherit` workspace).
+- **A1 entregue (`Done`):** extra `vectors-engines` (`umap-learn>=0.5.7`, `scikit-learn>=1.5`), `vectors/embeddings.py` via `local_model_client` (sem `httpx`, validando índices `0..N-1`), `UMAPProjectionEngine` e `HDBSCANClusterEngine` em `vectors/projection.py`, `simulated=false` estrito para dados reais + Ollama + UMAP + HDBSCAN, correção de `summary.scores` (`float`, não `.value`) + limite `max_items=400` + `get_traces_batch` + embeddings `O(Q+D)` em `api/vectors.py`. Offline: `88 passed, 1 skipped` (`Ollama not available`); com Ollama real via `make verify-local`: `89 passed, 0 skipped` (`check_skips --strict-local`: `0/0`).
+- **Ruling (`test_artifacts.py` × RustFS S10):** `rustfs/rustfs:latest` valida `x-amz-checksum-sha256` assinado por `artifacts/s3.py` já no `PUT` pré-assinado e responde `400 BadDigest`/`InvalidDigest` antes do `/complete`. `test_artifacts.py::test_presigned_mismatch_removes_object` passa a aceitar `400` (`BadDigest`/`InvalidDigest` + `/complete` → `409`) além de `200` (`422` + `404`), preservando `artifacts/s3.py` intacto. Toda a suíte `tests/test_artifacts.py` passou contra Postgres + RustFS reais (`176 passed, 0 skipped`).
+- **Ruling (`A2` / `AND-47` → `In Review`):** infra local verificada em Linux (`make verify-local` nos passes A `108 passed`, B `176 passed`, C `91 passed, 2 skipped` perf estrutural; revalidação pós-revisão `89 passed, 0 skipped`; `docker compose --profile llm up -d --build --wait` subindo os 6 serviços em `200s` com `/health` `200` e web `:3000`; `check_skips.py` endurecido contra ANSI e `-rN`). Permanece em `In Review` aguardando execução nativa no macOS (OrbStack + `libomp`).
+- **Observações fora do escopo A1/A2 (deixadas intactas pela `divisao.md`):**
+  - `tests/test_0009_migration.py::test_0009_alembic_roundtrip_postgres` falha quando `MATRIX_TEST_DATABASE_URL` está ativo porque o commit base `93ef3ce` já adicionou as tabelas `data_sets*` ao `Base.metadata` aguardando a migração `0010` (`C8` / `AND-52`).
+  - `egress/local_models.py:local_llm_available()` concatena `/api/tags` e `/v1/models` sem normalizar `/v1` final na URL (pertence a `L1`/`C3`).
+

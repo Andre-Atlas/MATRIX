@@ -420,10 +420,15 @@ def test_presigned_mismatch_removes_object(env):
     if upload["url"].startswith("http://testserver"):
         assert put.status_code == 422  # local: checked while streaming, nothing kept
     else:
-        assert put.status_code == 200
-        done = env.client.post(f"/api/v1/artifacts/{art['id']}/complete", headers=env.h1)
-        assert done.status_code == 422
-        assert env.client.get(f"/api/v1/artifacts/{art['id']}", headers=env.h1).status_code == 404
+        if put.status_code == 400:
+            # S3 server (RustFS / AWS S3) verified x-amz-checksum-sha256 on PUT (audit S10).
+            assert "BadDigest" in put.text or "InvalidDigest" in put.text
+            assert env.client.post(f"/api/v1/artifacts/{art['id']}/complete", headers=env.h1).status_code == 409
+        else:
+            assert put.status_code == 200
+            done = env.client.post(f"/api/v1/artifacts/{art['id']}/complete", headers=env.h1)
+            assert done.status_code == 422
+            assert env.client.get(f"/api/v1/artifacts/{art['id']}", headers=env.h1).status_code == 404
     assert env.blobs(env.p1.id) == [] and env.leftovers(env.p1.id) == []
 
 
