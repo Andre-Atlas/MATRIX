@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Valida deploy/compose.yaml sem Docker: depends_on e volumes consistentes, portas só em 127.0.0.1,
-web sem MATRIX_API_KEY e com MATRIX_WEB_ORIGIN obrigatória, ollama só no perfil llm com tag fixa. Requer PyYAML. Saída 1 se algo falhar."""
+web sem MATRIX_API_KEY e com MATRIX_WEB_ORIGIN obrigatória, nenhum network_mode host, ollama só no
+perfil llm com tag fixa e sem OLLAMA_ORIGINS/OLLAMA_HOST. Requer PyYAML. Saída 1 se algo falhar."""
 
 from __future__ import annotations
 
@@ -45,6 +46,8 @@ def check(doc: dict) -> list[str]:
         for port in svc.get("ports") or []:
             if not str(port).startswith("127.0.0.1:"):
                 errors.append(f"{name}: porta publicada fora de 127.0.0.1: {port}")
+        if str(svc.get("network_mode", "")).strip() == "host":
+            errors.append(f"{name}: network_mode host publica todas as portas fora de 127.0.0.1")
     for v in volumes - used:
         errors.append(f"volume '{v}' declarado mas não usado")
     web = _env_map((services.get("web") or {}).get("environment"))
@@ -112,6 +115,9 @@ def check(doc: dict) -> list[str]:
         if "healthcheck" not in ollama:
             errors.append("ollama: falta healthcheck")
         for k, v in _env_map(ollama.get("environment")).items():
+            if k in ("OLLAMA_ORIGINS", "OLLAMA_HOST"):
+                # ORIGINS abre CORS a sites arbitrários; HOST muda o bind (a API não tem autenticação).
+                errors.append(f"ollama: {k} não deve ser definida no compose (API sem autenticação)")
             if not re.fullmatch(r"\$\{[A-Z0-9_]+(?::-[^}]*|:\?[^}]+)?\}", v):
                 errors.append(f"ollama: variável {k} deve vir do ambiente")
         for svc_name, svc in services.items():
