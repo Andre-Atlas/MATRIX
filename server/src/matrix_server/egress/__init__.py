@@ -12,6 +12,8 @@ from matrix_server.egress.client import (
     set_dialer_for_tests,
 )
 from matrix_server.egress.local_models import (
+    LOCAL_MODEL_METHODS,
+    LOCAL_MODEL_PATHS,
     LOCAL_MODEL_PURPOSES,
     LocalEndpoint,
     LocalModelClient,
@@ -36,6 +38,8 @@ from matrix_server.egress.policy import (
 )
 
 __all__ = [
+    "LOCAL_MODEL_METHODS",
+    "LOCAL_MODEL_PATHS",
     "LOCAL_MODEL_PURPOSES",
     "EgressClient",
     "EgressError",

@@ -6,11 +6,13 @@ endpoints is simulated with `set_resolver_for_tests`.
 
 from __future__ import annotations
 
+import importlib.util
 import inspect
 import json
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -21,6 +23,7 @@ from matrix_server.egress import (
     EgressError,
     LocalModelSettings,
     check_local_url,
+    classify_ip,
     egress_client,
     local_llm_available,
     local_model_client,
@@ -48,12 +51,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
-        if url.path == "/api/tags":
+        if "to" in q:  # any path: redirect to ?to= (the client only reaches inference paths)
+            self._send(302, b"", {"Location": q["to"]})
+        elif url.path == "/api/tags":
             self._send(200, json.dumps({"models": [{"name": "qwen2.5:0.5b"}]}).encode(),
                        {"Content-Type": "application/json"})
-        elif url.path == "/redirect":
-            self._send(302, b"", {"Location": q["to"]})
-        elif url.path == "/via-proxy":
+        elif url.path == "/api/version":
             self._send(200, b"direct")
         else:
             self._send(404, b"nope")
@@ -132,7 +135,7 @@ def test_does_not_inherit_proxy_from_environment(port, monkeypatch):
     monkeypatch.setenv("http_proxy", "http://203.0.113.1:9")
     monkeypatch.setenv("ALL_PROXY", "http://203.0.113.1:9")
     client = local_model_client(purpose="model", timeout=5, settings=_settings(f"http://127.0.0.1:{port}"))
-    assert client.get(f"http://127.0.0.1:{port}/via-proxy").text == "direct"
+    assert client.get(f"http://127.0.0.1:{port}/api/version").text == "direct"
 
 
 # --- refused -------------------------------------------------------------------------------------
@@ -203,13 +206,13 @@ def test_redirect_off_the_list_refused(port, to):
     client = local_model_client(purpose="model", settings=_settings(f"http://127.0.0.1:{port}"))
     target = to.format(p=port, q=port + 1)
     with pytest.raises(EgressError) as exc:
-        client.get(f"http://127.0.0.1:{port}/redirect?to={target}")
+        client.get(f"http://127.0.0.1:{port}/api/tags?to={target}")
     assert exc.value.reason == "local_endpoint_not_allowed"
 
 
 def test_redirect_within_the_list_followed(port):
     client = local_model_client(purpose="model", settings=_settings(f"http://127.0.0.1:{port}"))
-    resp = client.get(f"http://127.0.0.1:{port}/redirect?to=/api/tags")
+    resp = client.get(f"http://127.0.0.1:{port}/api/version?to=/api/tags")
     assert resp.status_code == 200
 
 
@@ -302,3 +305,148 @@ def test_local_llm_available(port):
     assert local_llm_available(2.0, _settings(url)) is False  # LLM URL (default :11434) not listed
     dead = "http://127.0.0.1:9"  # discard port: nothing listens
     assert local_llm_available(0.5, _settings(dead, local_llm_url=dead)) is False
+
+
+# --- C3 adversarial review (AND-45) --------------------------------------------------------------
+
+
+def test_listed_hostname_resolving_to_public_ip_refused():
+    # NXDOMAIN hijacking or a search domain can make "ollama" resolve to a public host when the llm
+    # profile is down: prompts and datasets must never leave through the local exception.
+    eps = parse_local_endpoints("http://ollama:11434,http://93.184.216.34:11434")
+    for answer in (["93.184.216.34"], ["172.18.0.2", "93.184.216.34"]):
+        egress.set_resolver_for_tests(lambda h, p, a=answer: a)
+        with pytest.raises(EgressError) as exc:
+            check_local_url("http://ollama:11434/api/tags", endpoints=eps, purpose="model")
+        assert exc.value.reason == "public_address"
+    with pytest.raises(EgressError) as exc:
+        check_local_url("http://93.184.216.34:11434/api/tags", endpoints=eps, purpose="model")
+    assert exc.value.reason == "public_address"
+
+
+def test_azure_wireserver_is_always_forbidden():
+    assert classify_ip("168.63.129.16") == "forbidden_address"
+    egress.set_resolver_for_tests(lambda h, p: ["168.63.129.16"])
+    with pytest.raises(EgressError) as exc:
+        check_local_url("http://ollama:11434/api/tags", endpoints=parse_local_endpoints("http://ollama:11434"),
+                        purpose="model")
+    assert exc.value.reason == "forbidden_address"
+
+
+_ADMIN_PATHS = [
+    "/api/pull", "/api/push", "/api/create", "/api/delete", "/api/copy", "/api/blobs/sha256:00",
+    "/v1/../api/pull", "/api/tags/../pull", "/api/%70ull", "//api/pull", "/api/pull/", "/API/PULL",
+    "/api;x/pull", "/v1/models/a/../../../api/pull", "/v1/models/x%2f..%2fapi", "/slots", "/props",
+]
+
+
+@pytest.mark.parametrize("path", _ADMIN_PATHS)
+def test_model_server_admin_api_refused(path):
+    # The exception covers inference only: Ollama's pull (second-order SSRF from the ollama container,
+    # arbitrary registries), push, create (model poisoning), delete and copy stay out of reach.
+    eps = parse_local_endpoints("http://127.0.0.1:11434")
+    with pytest.raises(EgressError) as exc:
+        check_local_url(f"http://127.0.0.1:11434{path}", endpoints=eps, purpose="model")
+    assert exc.value.reason == "local_path_not_allowed"
+    assert "pull" not in str(exc.value) and "%" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["", "/", "/api/tags", "/api/version", "/api/ps", "/api/show", "/api/chat", "/api/generate", "/api/embed",
+     "/api/embeddings", "/v1/models", "/v1/models/qwen2.5:0.5b", "/v1/chat/completions", "/v1/completions",
+     "/v1/embeddings", "/health", "/completion", "/embedding", "/tokenize", "/detokenize",
+     "/api/chat?stream=false"],
+)
+def test_inference_paths_allowed(path):
+    eps = parse_local_endpoints("http://127.0.0.1:11434")
+    assert check_local_url(f"http://127.0.0.1:11434{path}", endpoints=eps, purpose="embedding").ip == "127.0.0.1"
+
+
+def test_redirect_to_admin_path_refused(port):
+    client = local_model_client(purpose="model", settings=_settings(f"http://127.0.0.1:{port}"))
+    with pytest.raises(EgressError) as exc:
+        client.get(f"http://127.0.0.1:{port}/api/tags?to=/api/pull")
+    assert exc.value.reason == "local_path_not_allowed"
+
+
+@pytest.mark.parametrize("method", ["DELETE", "PUT", "PATCH"])
+def test_only_get_head_post(port, factory, method):
+    client = local_model_client(purpose="model", project_id="p1", session_factory=factory,
+                                settings=_settings(f"http://127.0.0.1:{port}"))
+    with pytest.raises(EgressError) as exc:
+        client.request(method, f"http://127.0.0.1:{port}/api/tags")
+    assert exc.value.reason == "method_not_allowed"
+    with factory() as s:
+        details = [r.detail for r in s.scalars(select(AuditLog).where(AuditLog.action == "egress.request"))]
+    assert {"purpose": "model", "local": True, "reason": "method_not_allowed"} in details
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://2130706433:{p}/api/tags", "http://0x7f.0.0.1:{p}/api/tags", "http://0177.0.0.1:{p}/api/tags",
+     "http://127.1:{p}/api/tags", "http://0.0.0.0:{p}/api/tags", "http://[::]:{p}/api/tags",
+     "http://[::ffff:127.0.0.1]:{p}/api/tags", "http://[::ffff:169.254.169.254]/latest/",
+     "http://[64:ff9b::a9fe:a9fe]/latest/", "http://127.0.0.1:{p}.evil.example/api/tags",
+     "http://127.0.0.1:{p}@169.254.169.254/latest/", "http://127.0.0.1:{p}%2f@evil/api/tags",
+     "http://127.0.0.1:{p}\\@evil/api/tags", "file:///etc/passwd", "gopher://127.0.0.1:{p}/_x",
+     "//127.0.0.1:{p}/api/tags", "http://[fe80::1%25eth0]:{p}/api/tags", "http://evil.localhost:{p}/api/tags"],
+)
+def test_ip_and_url_variants_refused(port, url):
+    eps = parse_local_endpoints(f"http://127.0.0.1:{port}")
+    with pytest.raises(EgressError):
+        check_local_url(url.format(p=port), endpoints=eps, purpose="model")
+
+
+def test_no_secret_headers_added_and_redirect_across_endpoints_drops_them(port):
+    seen = {}
+
+    class _Echo(_Handler):
+        def do_GET(self):
+            seen[self.path] = {k.lower(): v for k, v in self.headers.items()}
+            super().do_GET()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Echo)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        other = srv.server_address[1]
+        egress.set_resolver_for_tests(lambda h, p: ["127.0.0.1"])
+        client = local_model_client(purpose="model",
+                                    settings=_settings(f"http://127.0.0.1:{other},http://ollama:{other}"))
+        resp = client.get(f"http://127.0.0.1:{other}/api/version?to=http://ollama:{other}/api/tags",
+                          headers={"Authorization": "Bearer s3cr3t", "X-Api-Key": "k"})
+        assert resp.status_code == 200
+        first, second = seen[f"/api/version?to=http://ollama:{other}/api/tags"], seen["/api/tags"]
+        assert first["authorization"] == "Bearer s3cr3t"
+        assert "authorization" not in second and "x-api-key" not in second
+        assert not {"cookie", "proxy-authorization"} & set(first)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _check_compose():
+    spec = importlib.util.spec_from_file_location("check_compose_c3", _ROOT / "scripts" / "check_compose.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize(
+    "mutate, needle",
+    [
+        (lambda o: o.update(network_mode="host"), "network_mode"),
+        (lambda o: o.setdefault("environment", {}).update(OLLAMA_ORIGINS="${OLLAMA_ORIGINS:-*}"), "OLLAMA_ORIGINS"),
+        (lambda o: o.setdefault("environment", {}).update(OLLAMA_HOST="${OLLAMA_HOST:-0.0.0.0}"), "OLLAMA_HOST"),
+    ],
+)
+def test_compose_guard_keeps_ollama_on_loopback(mutate, needle):
+    yaml = pytest.importorskip("yaml")
+    mod = _check_compose()
+    doc = yaml.safe_load((_ROOT / "deploy" / "compose.yaml").read_text())
+    assert mod.check(doc) == []
+    mutate(doc["services"]["ollama"])
+    assert any(needle in e for e in mod.check(doc))
