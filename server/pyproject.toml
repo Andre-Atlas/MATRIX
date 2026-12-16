@@ -25,6 +25,8 @@ dependencies = [
 [project.optional-dependencies]
 # Real benchmark engines (ADR-016, L3). Heavy; the engines answer EngineUnavailable without them.
 engines = ["lm-eval[api,ifeval]==0.4.13"]
+# Real vector projection/clustering engines (ADR-016, L5/A1; on macOS requires `brew install libomp`).
+vectors-engines = ["umap-learn>=0.5.7", "scikit-learn>=1.5"]
 
 [project.scripts]
 matrix-api = "matrix_server.cli:run_api"
@@ -46,4 +48,7 @@ line-length = 110
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["docker: tests requiring a live Docker daemon"]
+markers = [
+  "docker: tests requiring a live Docker daemon",
+  "engines: tests requiring real local model engines (Ollama)",
+]
