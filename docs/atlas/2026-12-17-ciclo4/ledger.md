@@ -31,3 +31,8 @@
 - Não coberto: S-3 (não existe cota de manifesto para testar; entra na R3) e a avaliação dentro de `inspect_entry.py` (`inspect_ai` não instalado).
 - Variantes `[postgres]` dos testes novos não rodaram localmente (sem PostgreSQL); o CI as cobre.
 - R1, R2 e R3 precisam remover o xfail e a entrada de `KNOWN_XFAILS` ao corrigir cada bug.
+
+## Juiz com `qwen2.5:1.5b` (baixado com o OK do usuário)
+- `test_evals_ollama_judge_live.py`: 2 passed.
+- Sonda com um caso certo e um inventado: faithfulness 1.0 / 0.25, answer_relevancy 0.971 / 0.696, context_precision 1.0 / 1.0, g_eval 1.0 / 0.0; 1 a 2 s por caso, nenhum `not_evaluated`. É um exemplo, não uma avaliação de qualidade do juiz.
+- Achado (LOW, para a R3): endpoint local escrito como `localhost` é sempre recusado quando o nome resolve para `::1` (macOS). `classify_ip("::1")` cai em `is_reserved` antes de `is_loopback` e devolve `forbidden_address`. Falha fechada; a documentação usa `127.0.0.1`.
