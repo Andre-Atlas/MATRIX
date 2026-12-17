@@ -232,7 +232,12 @@ def test_regex_compile_bomb_is_refused_without_compiling(pattern):
 
     code = (
         "import resource, sys, time\n"
-        "resource.setrlimit(resource.RLIMIT_AS, (2 * 1024**3, 2 * 1024**3))\n"
+        # macOS refuses to lower RLIMIT_AS; there the time bound and the child timeout are the guard.
+        "try:\n"
+        "    resource.setrlimit(resource.RLIMIT_AS, (2 * 1024**3, 2 * 1024**3))\n"
+        "except (ValueError, OSError):\n"
+        "    if sys.platform != 'darwin':\n"
+        "        raise\n"
         "from matrix_server.sandboxes.runner import SandboxPolicyError, validate_regex_pattern\n"
         "t = time.monotonic()\n"
         "try:\n"
