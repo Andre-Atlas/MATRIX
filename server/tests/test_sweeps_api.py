@@ -713,3 +713,72 @@ def test_stopping_a_sweep_queues_one_importance_job_and_handler_ignores_bad_payl
         assert statuses == {"done"}
     finally:
         run_handlers.set_metric_store(None)
+
+
+def test_next_trial_refuses_a_dataset_version_of_another_project(env: dict[str, Any]) -> None:
+    """C2 finding: `next_trial(dataset_version_id=...)` created the run without checking that the
+    version is the project's. It now runs the same check as `POST /runs`, before allocating a trial."""
+    from matrix_server.data_sets.models import DataSet, DataSetVersion
+    from matrix_server.runs import service as runs_service
+    from matrix_server.storage.models import Dataset, DatasetCommit
+    from matrix_server.sweeps import service as sweep_service
+
+    app, client = env["app"], env["client"]
+    pid_a, pid_b = env["project_a"], env["project_b"]
+    sid = client.post(
+        "/api/v1/sweeps",
+        headers=env["member_a"],
+        json={
+            "name": "ds-owned",
+            "config": {
+                "method": "random",
+                "metric": {"key": "loss", "goal": "minimize"},
+                "parameters": {"lr": {"type": "float", "min": 0.001, "max": 0.1}},
+                "max_runs": 10,
+            },
+        },
+    ).json()["id"]
+    with app.state.session_factory() as db:
+        own_ds, other_ds = DataSet(project_id=pid_a, name="a"), DataSet(project_id=pid_b, name="b")
+        db.add_all([own_ds, other_ds])
+        db.flush()
+        own_ver, other_ver = (
+            DataSetVersion(project_id=p, data_set_id=ds.id, version=1, manifest_sha256="0" * 64, file_count=0,
+                           total_bytes=0, source_type="upload")
+            for p, ds in ((pid_a, own_ds), (pid_b, other_ds))
+        )
+        other_dataset = Dataset(project_id=pid_b, name="legacy")
+        db.add_all([own_ver, other_ver, other_dataset])
+        db.flush()
+        other_commit = DatasetCommit(project_id=pid_b, dataset_id=other_dataset.id, tree_hash="0" * 64, message="c")
+        db.add(other_commit)
+        db.commit()
+        ids = {"own": own_ver.id, "other_ver": other_ver.id, "other_ds": other_dataset.id,
+               "other_commit": other_commit.id}
+
+    def next_with(ref: str):
+        with app.state.session_factory() as db:
+            result = sweep_service.next_trial(db, app.state.metric_store, app.state.settings, pid_a, sid,
+                                              dataset_version_id=ref)
+            db.commit()
+            return result
+
+    for ref, detail in (
+        (ids["other_ver"], "data-set version not found"),
+        (ids["other_ds"], "dataset not found"),
+        (ids["other_commit"], "dataset commit not found"),
+        ("f" * 32, "dataset commit not found"),  # unknown MATRIX id
+    ):
+        with pytest.raises(runs_service.DatasetRefError, match=detail):
+            next_with(ref)
+    with app.state.session_factory() as db:  # nothing was allocated by the refused calls
+        assert db.scalar(select(Sweep.next_index).where(Sweep.id == sid)) == 0
+        assert db.scalars(select(Run.id).where(Run.sweep_id == sid)).all() == []
+
+    ok = next_with(ids["own"])
+    assert ok is not None and ok.outcome == "ok" and ok.run is not None
+    with app.state.session_factory() as db:
+        assert db.scalar(select(Run.dataset_version_id).where(Run.id == ok.run.id)) == ids["own"]
+        assert db.scalar(select(Sweep.next_index).where(Sweep.id == sid)) == 1
+    legacy = next_with("hf://org/corpus@main")  # opaque external ref of a project without commits: allowed
+    assert legacy is not None and legacy.outcome == "ok"

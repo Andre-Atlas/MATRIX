@@ -199,6 +199,46 @@ def ingest_points(
 # --------------------------------------------------------------------------- run creation
 
 
+_HEX_32 = re.compile(r"^[0-9a-f]{32}$")
+
+
+class DatasetRefError(ValueError):
+    """`dataset_version_id` names a data-set version, dataset commit or dataset of another project, or an
+    unknown MATRIX id; the message is safe to show (422)."""
+
+
+def dataset_ref_kind(db: Session, project_id: str, ref: str) -> str | None:
+    """Validate a run's `dataset_version_id` against the project (every path that creates a run).
+
+    Returns the lineage node kind (`data_set_version`, `dataset_commit` or `dataset`) when the reference
+    is an entity of the project, or None for legacy opaque external refs (e.g. G1 runs without datasets).
+    Raises `DatasetRefError` for a reference to another project's entity, and for an unknown 32-hex id
+    or any unknown ref once the project has dataset commits.
+    """
+    from matrix_server.data_sets.service import classify_version_ref
+    from matrix_server.storage.models import Dataset, DatasetCommit
+
+    data_set_ref = classify_version_ref(db, project_id, ref)  # file data-set versions (G3 section 2)
+    if data_set_ref == "own":
+        return "data_set_version"
+    if data_set_ref == "foreign":
+        raise DatasetRefError("data-set version not found")
+    if db.scalar(select(DatasetCommit.id).where(DatasetCommit.id == ref, DatasetCommit.project_id == project_id)):
+        return "dataset_commit"
+    if db.scalar(select(Dataset.id).where(Dataset.id == ref, Dataset.project_id == project_id)):
+        return "dataset"
+    # Always block cross-project references.
+    if db.scalar(select(DatasetCommit.id).where(DatasetCommit.id == ref)) is not None:
+        raise DatasetRefError("dataset commit not found")
+    if db.scalar(select(Dataset.id).where(Dataset.id == ref)) is not None:
+        raise DatasetRefError("dataset not found")
+    # If the ID looks like a MATRIX UUID or the project already uses dataset commits, require it to exist.
+    has_commits = db.scalar(select(DatasetCommit.id).where(DatasetCommit.project_id == project_id).limit(1))
+    if _HEX_32.match(ref) or has_commits is not None:
+        raise DatasetRefError("dataset commit not found")
+    return None
+
+
 class CapacityError(Exception):
     def __init__(self, status_code: int, detail: str, retry_after: int | None = None) -> None:
         super().__init__(detail)

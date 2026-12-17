@@ -218,9 +218,13 @@ def next_trial(
 ) -> NextTrialResult | None:
     """Atomically allocate the next configuration and create a canonical `Run` linked to the sweep.
 
-    Returns None if the sweep does not exist in `project_id`.
+    Returns None if the sweep does not exist in `project_id`. Raises `runs_service.DatasetRefError` when
+    `dataset_version_id` is not the project's (the same check as `POST /runs`), before anything is
+    allocated.
     """
     is_pg = db.get_bind().dialect.name == "postgresql"
+    if dataset_version_id is not None:
+        runs_service.dataset_ref_kind(db, project_id, dataset_version_id)
 
     for attempt in range(MAX_NEXT_RETRIES):
         # Unlocked read + history fetch + hyperparameter suggestion + capacity check before any FOR UPDATE lock.

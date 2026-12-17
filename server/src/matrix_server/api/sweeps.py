@@ -148,6 +148,8 @@ def next_trial(
         raise capacity_http(exc) from None
     except sweep_service.SweepConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
+    except runs_service.DatasetRefError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
     if result is None:
         raise HTTPException(status_code=404, detail="sweep not found")

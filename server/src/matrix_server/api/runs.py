@@ -356,41 +356,12 @@ StepBound = Annotated[int | None, Query(ge=0, le=service.MAX_STEP)]
 # --------------------------------------------------------------------------- runs
 
 
-_HEX_32 = re.compile(r"^[0-9a-f]{32}$")
-
-
 def _validate_dataset_version_ref(db: Session, project_id: str, ref: str) -> str | None:
-    """Validate `runs.dataset_version_id` when it references a data-set version, dataset commit or dataset.
-
-    Returns the lineage node kind (`dataset_commit` or `dataset`) if the reference resolves to a
-    project entity, or `None` for legacy opaque external refs (e.g. G1 tests without datasets).
-    Blocks cross-project references and unknown 32-hex IDs or unknown refs when the project has
-    datasets/commits (422).
-    """
-    from matrix_server.data_sets.service import classify_version_ref
-    from matrix_server.storage.models import Dataset, DatasetCommit
-
-    data_set_ref = classify_version_ref(db, project_id, ref)  # file data-set versions (G3 section 2)
-    if data_set_ref == "own":
-        return "data_set_version"
-    if data_set_ref == "foreign":
-        raise HTTPException(status_code=422, detail="data-set version not found")
-    if db.scalar(select(DatasetCommit.id).where(DatasetCommit.id == ref, DatasetCommit.project_id == project_id)):
-        return "dataset_commit"
-    if db.scalar(select(Dataset.id).where(Dataset.id == ref, Dataset.project_id == project_id)):
-        return "dataset"
-    # Always block cross-project references.
-    if db.scalar(select(DatasetCommit.id).where(DatasetCommit.id == ref)) is not None:
-        raise HTTPException(status_code=422, detail="dataset commit not found")
-    if db.scalar(select(Dataset.id).where(Dataset.id == ref)) is not None:
-        raise HTTPException(status_code=422, detail="dataset not found")
-    # If the ID looks like a MATRIX UUID or the project already uses dataset commits, require it to exist.
-    has_commits = db.scalar(
-        select(DatasetCommit.id).where(DatasetCommit.project_id == project_id).limit(1)
-    )
-    if _HEX_32.match(ref) or has_commits is not None:
-        raise HTTPException(status_code=422, detail="dataset commit not found")
-    return None
+    """`service.dataset_ref_kind` with its refusal as a 422."""
+    try:
+        return service.dataset_ref_kind(db, project_id, ref)
+    except service.DatasetRefError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
 @router.post("/runs", response_model=RunOut, status_code=201)
