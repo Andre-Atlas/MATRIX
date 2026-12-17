@@ -84,6 +84,15 @@ MAX_RELAY_BODY_BYTES = 1024 * 1024
 MAX_MODEL_RESPONSE_BYTES = 5_000_000
 MAX_GENERATE_TOKENS = 2048
 CANCEL_POLL_SECONDS = 1.0
+MAX_SPEC_BYTES = 3 * 1024 * 1024  # the container reads at most 4 MiB of spec (inspect_entry.MAX_SPEC_BYTES)
+MAX_PENDING_FRAMES = 32  # frames buffered between the stdout reader and the main loop (backpressure)
+MAX_INFLIGHT_RELAY = 8  # model calls waiting for the relay thread; more are refused with 429
+MAX_METRICS = 64
+CONTAINER_GRACE_SECONDS = 30.0  # the in-container watchdog fires this long after the server deadline
+RELAY_PAYLOAD_KEYS = frozenset({
+    "model", "messages", "max_tokens", "max_completion_tokens", "temperature", "top_p", "seed", "stop",
+    "n", "stream", "presence_penalty", "frequency_penalty", "response_format",
+})
 RELAY_ROUTES = frozenset({("POST", "/v1/chat/completions"), ("GET", "/v1/models")})
 ENTRY_SOURCE_PATH = Path(__file__).with_name("inspect_entry.py")
 
@@ -305,15 +314,19 @@ class ModelRelay:
         if method == "POST":
             try:
                 payload = json.loads(body)
-            except ValueError:
+            except (ValueError, RecursionError):
                 return self._refuse(400, "request body must be JSON")
             if not isinstance(payload, dict):
                 return self._refuse(400, "request body must be a JSON object")
+            extra = sorted(str(k) for k in payload if k not in RELAY_PAYLOAD_KEYS)
+            if extra:
+                return self._refuse(400, f"field not allowed by the sandbox model relay: {extra[0][:40]}")
             if payload.get("model") != self.model:
                 return self._refuse(403, "only the operator's local chat model may be used")
             if payload.get("stream"):
                 return self._refuse(400, "streaming is not supported by the sandbox relay")
-            if payload.get("n") not in (None, 1):
+            n = payload.get("n")
+            if n is not None and (isinstance(n, bool) or n != 1 or not isinstance(n, int)):
                 return self._refuse(400, "n must be 1")
             for key in ("max_tokens", "max_completion_tokens"):
                 value = payload.get(key)
@@ -321,6 +334,8 @@ class ModelRelay:
                     isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_GENERATE_TOKENS
                 ):
                     return self._refuse(400, f"{key} must be between 1 and {MAX_GENERATE_TOKENS}")
+            if payload.get("max_tokens") is None and payload.get("max_completion_tokens") is None:
+                payload["max_tokens"] = MAX_GENERATE_TOKENS  # never an open-ended generation
             content = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         self.calls += 1
         try:
@@ -352,9 +367,22 @@ class InspectOutcome:
     started: bool = False
 
 
-def _read_frames(stream: IO[bytes], out: queue.Queue, limit: int) -> None:
+def _put(out: queue.Queue, item: Any, stop: threading.Event) -> bool:
+    """Blocking put that gives up once the run is over (the reader must never leak a stuck thread)."""
+    while not stop.is_set():
+        try:
+            out.put(item, timeout=0.25)
+            return True
+        except queue.Full:
+            continue
+    return False
+
+
+def _read_frames(stream: IO[bytes], out: queue.Queue, limit: int, stop: threading.Event) -> None:
+    """Split stdout into lines of at most `limit` bytes. The queue is bounded: a container that
+    writes faster than the server consumes is slowed by the pipe instead of growing our memory."""
     try:
-        while True:
+        while not stop.is_set():
             line = stream.readline(limit + 1)
             if not line:
                 break
@@ -363,13 +391,15 @@ def _read_frames(stream: IO[bytes], out: queue.Queue, limit: int) -> None:
                     rest = stream.readline(limit)
                     if not rest or rest.endswith(b"\n"):
                         break
-                out.put(("oversized", None))
+                if not _put(out, ("oversized", None), stop):
+                    return
                 continue
-            out.put(("line", line))
+            if not _put(out, ("line", line), stop):
+                return
     except (OSError, ValueError):
         pass
     finally:
-        out.put(("eof", None))
+        _put(out, ("eof", None), stop)
 
 
 class _TailBuffer:
@@ -393,7 +423,31 @@ class _TailBuffer:
 
     def text(self) -> str:
         with self.lock:
-            return self.data.decode("utf-8", "replace")
+            return clean_text(self.data.decode("utf-8", "replace"))
+
+
+def clean_text(value: str) -> str:
+    """Text safe to store: no NUL (Postgres `text`/`jsonb` refuse it) and no lone surrogates (they
+    cannot be encoded as UTF-8). Container and model output are untrusted bytes."""
+    return value.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+
+
+def _write_frames(stream: IO[bytes], out: queue.Queue) -> None:
+    """Single writer to the container's stdin, so the main loop never blocks on a full pipe (a
+    container that stopped reading would otherwise freeze the timeout, cancel and lease checks)."""
+    try:
+        while True:
+            data = out.get()
+            if data is None:
+                return
+            stream.write(data)
+            stream.flush()
+    except (OSError, ValueError):
+        return  # the container is gone; the exit code and stderr tell why
+
+
+def _frame_bytes(frame: dict[str, Any]) -> bytes:
+    return json.dumps(frame, separators=(",", ":")).encode("utf-8") + b"\n"
 
 
 def run_inspect_container(
@@ -408,36 +462,68 @@ def run_inspect_container(
     clock: Callable[[], float] = time.monotonic,
     expected_ids: set[str] | None = None,
 ) -> InspectOutcome:
-    """Run one Inspect container to completion, timeout or cancellation; always remove it."""
+    """Run one Inspect container to completion, timeout or cancellation; always remove it.
+
+    The main loop only reads frames and watches the deadline, the cancel flag and the worker lease:
+    model calls run on one relay thread and answers are written by one writer thread, so neither a
+    slow model nor a container that stopped reading can postpone a timeout or a cancellation.
+    """
     outcome = InspectOutcome()
-    frames: queue.Queue = queue.Queue()
+    frames: queue.Queue = queue.Queue(maxsize=MAX_PENDING_FRAMES)
+    stop = threading.Event()
     stderr_buf = _TailBuffer(MAX_STDERR_BYTES)
     threads: list[threading.Thread] = []
+    out_q: queue.Queue = queue.Queue()
+    relay_q: queue.Queue = queue.Queue()
+    relay_error: list[BaseException] = []
+    inflight = [0]
+    inflight_lock = threading.Lock()
     proc: DockerProcess | None = None
+    writer: threading.Thread | None = None
+    relay_thread: threading.Thread | None = None
     deadline = clock() + timeout_seconds
     transcript_bytes = 0
     seen: set[str] = set()
+
+    def relay_worker() -> None:
+        while not stop.is_set():
+            try:
+                job = relay_q.get(timeout=0.25)
+            except queue.Empty:
+                continue
+            try:
+                status, body = relay(job["method"], job["path"], job["body"])
+            except BaseException as exc:  # noqa: BLE001 - re-raised by the main loop after cleanup
+                relay_error.append(exc)
+                return
+            finally:
+                with inflight_lock:
+                    inflight[0] -= 1
+            out_q.put(_frame_bytes({"t": "res", "id": job["id"], "status": status, "body": body}))
+
     try:
         proc = docker.start(argv)
         outcome.started = True
         assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+        writer = threading.Thread(target=_write_frames, args=(proc.stdin, out_q), daemon=True)
+        relay_thread = threading.Thread(target=relay_worker, daemon=True)
         threads = [
-            threading.Thread(target=_read_frames, args=(proc.stdout, frames, MAX_FRAME_BYTES), daemon=True),
+            threading.Thread(target=_read_frames, args=(proc.stdout, frames, MAX_FRAME_BYTES, stop), daemon=True),
             threading.Thread(target=stderr_buf.drain, args=(proc.stderr,), daemon=True),
+            relay_thread,
+            writer,
         ]
         for t in threads:
             t.start()
-        try:
-            proc.stdin.write(json.dumps(spec, separators=(",", ":")).encode("utf-8") + b"\n")
-            proc.stdin.flush()
-        except (BrokenPipeError, OSError, ValueError):
-            pass  # the container died on start; the exit code and stderr tell why
+        out_q.put(_frame_bytes(spec))
 
         next_cancel_check = clock()
         while True:
             now = clock()
             if now >= deadline:
                 outcome.timed_out = True
+                break
+            if relay_error:
                 break
             if now >= next_cancel_check:
                 next_cancel_check = now + CANCEL_POLL_SECONDS
@@ -459,7 +545,7 @@ def run_inspect_container(
                 continue
             try:
                 frame = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 outcome.protocol_errors += 1
                 continue
             if not isinstance(frame, dict):
@@ -467,13 +553,18 @@ def run_inspect_container(
                 continue
             ftype = frame.get("t")
             if ftype == "req":
-                status, body = relay(frame.get("method"), frame.get("path"), frame.get("body"))
-                answer = {"t": "res", "id": frame.get("id"), "status": status, "body": body}
-                try:
-                    proc.stdin.write(json.dumps(answer, separators=(",", ":")).encode("utf-8") + b"\n")
-                    proc.stdin.flush()
-                except (BrokenPipeError, OSError, ValueError):
-                    pass
+                with inflight_lock:
+                    busy = inflight[0] >= MAX_INFLIGHT_RELAY
+                    if not busy:
+                        inflight[0] += 1
+                if busy:
+                    body = json.dumps({"error": {"message": "too many pending model calls", "type": "matrix_relay"}})
+                    out_q.put(_frame_bytes({"t": "res", "id": frame.get("id"), "status": 429, "body": body}))
+                else:
+                    relay_q.put({
+                        "id": frame.get("id"), "method": frame.get("method"),
+                        "path": frame.get("path"), "body": frame.get("body"),
+                    })
             elif ftype == "sample":
                 sid = frame.get("id")
                 sid = str(sid) if isinstance(sid, (str, int)) else None
@@ -493,23 +584,29 @@ def run_inspect_container(
             else:
                 outcome.protocol_errors += 1
 
-        if not (outcome.timed_out or outcome.cancelled or outcome.lost):
+        if not (outcome.timed_out or outcome.cancelled or outcome.lost or relay_error):
             try:
                 outcome.exit_code = proc.wait(timeout=max(1.0, min(10.0, deadline - clock())))
             except subprocess.TimeoutExpired:
                 outcome.timed_out = True
     finally:
+        stop.set()
         if proc is not None:
-            try:
-                if proc.stdin is not None:
-                    proc.stdin.close()
-            except (OSError, ValueError):
-                pass
+            # Kill first: it closes the pipes, which wakes a writer blocked on a container that stopped
+            # reading. Closing stdin before that could deadlock on the buffered writer's lock.
             if proc.poll() is None:
                 try:
                     proc.kill()
                 except OSError:
                     pass
+            out_q.put(None)
+            if writer is not None:
+                writer.join(timeout=2.0)
+            try:
+                if proc.stdin is not None and (writer is None or not writer.is_alive()):
+                    proc.stdin.close()
+            except (OSError, ValueError):
+                pass
         # Always: the CLI client dying does not stop the container, so remove it by name.
         docker.remove(container_name)
         if proc is not None and outcome.exit_code is None:
@@ -518,8 +615,11 @@ def run_inspect_container(
             except (subprocess.TimeoutExpired, OSError):
                 pass
         for t in threads:
-            t.join(timeout=2.0)
+            if t is not writer and t is not relay_thread:  # either may be inside a blocked call
+                t.join(timeout=2.0)
         outcome.stderr_tail = stderr_buf.text()
+    if relay_error:
+        raise relay_error[0]
     return outcome
 
 
@@ -530,16 +630,39 @@ def _cut(value: Any, limit: int) -> str | None:
     if value is None:
         return None
     text = value if isinstance(value, str) else str(value)
-    return text[:limit]
+    return clean_text(text[:limit])
+
+
+def _finite_number(value: Any) -> float | None:
+    """A JSON number as a finite float, else None (NaN, Infinity, bool, and ints too big for a float)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _clean_metrics(raw: Any) -> dict[str, float]:
+    if not isinstance(raw, dict):
+        return {}
+    metrics: dict[str, float] = {}
+    for key, value in raw.items():
+        number = _finite_number(value)
+        if number is not None:
+            metrics[clean_text(str(key)[:64])] = number
+        if len(metrics) >= MAX_METRICS:
+            break
+    return metrics
 
 
 def _transcript_from_frame(
     frame: dict[str, Any], *, project_id: str, run_id: str, scorer: str
 ) -> tuple[SandboxTaskTranscript, int]:
     score_frame = frame.get("score") if isinstance(frame.get("score"), dict) else {}
-    raw_value = score_frame.get("value")
-    score = float(raw_value) if isinstance(raw_value, (int, float)) and not isinstance(raw_value, bool) else 0.0
-    if not math.isfinite(score) or not 0.0 <= score <= 1.0:
+    score = _finite_number(score_frame.get("value"))
+    if score is None or not 0.0 <= score <= 1.0:
         score = 0.0
     usage = frame.get("usage") if isinstance(frame.get("usage"), dict) else {}
 
@@ -569,8 +692,8 @@ def _transcript_from_frame(
                 "role": _cut(msg.get("role"), 32),
                 "content": _cut(msg.get("content"), 4000) or "",
             })
-    total_time = frame.get("total_time")
-    duration_ms = float(total_time) * 1000.0 if isinstance(total_time, (int, float)) and math.isfinite(total_time) else 0.0
+    total_time = _finite_number(frame.get("total_time"))
+    duration_ms = total_time * 1000.0 if total_time is not None else 0.0
     transcript = SandboxTaskTranscript(
         project_id=project_id,
         sandbox_run_id=run_id,
@@ -618,7 +741,7 @@ def _finalize(
             return
         if run.status != "cancelled" and status is not None:
             run.status = status
-            run.error = error[:2000] if error else None
+            run.error = clean_text(error[:2000]) if error else None
         total = len(transcripts)
         passed = sum(1 for t in transcripts if t.status == "passed")
         run.total_tasks = total
@@ -769,10 +892,7 @@ def execute_inspect_run(
         "executed": executed,
         "inspect_version": _cut(done.get("inspect_version"), 32),
         "inspect_status": _cut(done.get("status"), 32),
-        "metrics": {
-            str(k)[:64]: v for k, v in (done.get("metrics") or {}).items()
-            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-        } if isinstance(done.get("metrics"), dict) else {},
+        "metrics": _clean_metrics(done.get("metrics")),
         "exit_code": outcome.exit_code,
         "timed_out": outcome.timed_out,
         "cancelled": outcome.cancelled,
@@ -808,7 +928,7 @@ def execute_inspect_run(
             f"{stderr_tail[-500:]}"
         )
     elif done.get("status") != "success":
-        status, error = "failed", f"Inspect evaluation {done.get('status')}: {_cut(done.get('error'), 1500)}"
+        status, error = "failed", f"Inspect evaluation {_cut(done.get('status'), 64)}: {_cut(done.get('error'), 1500)}"
     elif len(transcripts) != len(samples):
         status = "failed"
         error = f"Inspect returned {len(transcripts)} of {len(samples)} samples"

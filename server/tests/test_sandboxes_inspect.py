@@ -95,6 +95,7 @@ class FakeProcess:
         self._c_out = os.fdopen(out_w, "wb", buffering=0)
         self._c_err = os.fdopen(err_w, "wb", buffering=0)
         self.returncode: int | None = None
+        self._reading = False
         self.killed = threading.Event()
         self._thread = threading.Thread(target=self._run, args=(behaviour,), daemon=True)
         self._thread.start()
@@ -107,7 +108,11 @@ class FakeProcess:
         self._c_out.write(data)
 
     def recv(self) -> dict[str, Any] | None:
-        line = self._c_in.readline()
+        self._reading = True
+        try:
+            line = self._c_in.readline()
+        finally:
+            self._reading = False
         return json.loads(line) if line else None
 
     def log(self, text: str) -> None:
@@ -133,6 +138,8 @@ class FakeProcess:
         return self.returncode
 
     def wait(self, timeout=None):
+        if self.killed.is_set():  # like Popen: a killed process is reaped at once
+            return self.returncode
         self._thread.join(timeout)
         if self._thread.is_alive():
             raise subprocess.TimeoutExpired("docker", timeout)
@@ -141,7 +148,10 @@ class FakeProcess:
     def kill(self):
         self.killed.set()
         self.returncode = -9
-        for f in (self._c_out, self._c_err):
+        # A dead process closes its pipe ends. Closing a buffered reader that another thread is blocked
+        # in deadlocks, so a container blocked in recv() is woken by closing the host's write end instead.
+        ends = [self._c_out, self._c_err, self.stdin if self._reading else self._c_in]
+        for f in ends:
             try:
                 f.close()
             except OSError:
