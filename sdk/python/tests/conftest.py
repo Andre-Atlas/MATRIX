@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import sys
 import threading
 
 import httpx
@@ -7,6 +9,15 @@ import pytest
 
 import matrix_sdk as mx
 from matrix_sdk import tracking
+
+# macOS arm64: the xgboost/lightgbm wheels link Homebrew's libomp via @rpath while
+# scikit-learn and torch each bundle their own libomp. Two OpenMP runtimes in one
+# process segfault (xgboost/data.py _from_numpy_array) or deadlock as soon as a
+# second runtime spins up a thread pool. Single-threaded OpenMP avoids the pools;
+# it must be set before any of those libraries are imported. Linux wheels share
+# libgomp, so CI is unaffected and keeps its default threading.
+if sys.platform == "darwin":
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 
 class FakeServer:
