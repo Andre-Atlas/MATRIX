@@ -215,7 +215,7 @@ class DataSetsClient:
             body["message"] = message
         if parent_version is not None:
             body["parent_version"] = parent_version
-        resp = http.post(f"/api/v1/data-sets/{_seg(name)}/versions", json=body)
+        resp = http.post(f"/api/v1/data-sets/{_seg(name)}/versions", json=body, timeout=_TRANSFER_TIMEOUT)
         if resp.status_code not in (200, 201):
             raise _fail("could not create the version", resp)
         return {**resp.json(), "created": resp.status_code == 201}
@@ -238,7 +238,13 @@ class DataSetsClient:
 
     # -- download
     def download(
-        self, name: str, version: int | str, path: str, dest: str | os.PathLike[str] | None = None
+        self,
+        name: str,
+        version: int | str,
+        path: str,
+        dest: str | os.PathLike[str] | None = None,
+        *,
+        _external_client: httpx.Client | None = None,
     ) -> Path:
         """Download one file of a version, verify its sha256 and return the local path (`dest`, or
         the file's name in the current directory). A presigned redirect is followed without
@@ -269,9 +275,13 @@ class DataSetsClient:
         try:
             redirect = stream_into(self._client._http, url)
             if redirect is not None:
-                with httpx.Client(**client_kwargs()) as external:
-                    if stream_into(external, redirect) is not None:
+                if _external_client is not None:
+                    if stream_into(_external_client, redirect) is not None:
                         raise MatrixError(f"could not download {path}: the storage host redirected again")
+                else:
+                    with httpx.Client(**client_kwargs()) as external:
+                        if stream_into(external, redirect) is not None:
+                            raise MatrixError(f"could not download {path}: the storage host redirected again")
             got = hasher.hexdigest()
             if expected[0] and got != expected[0].lower():
                 raise MatrixError(f"sha256 mismatch for {path}: expected {expected[0]}, got {got}")
@@ -288,11 +298,12 @@ class DataSetsClient:
         """Download every file of a version into `directory`, keeping the data-set paths."""
         root = Path(directory).resolve()
         out: list[Path] = []
-        for entry in self.list_files(name, version):
-            target = (root / entry["path"]).resolve()
-            if root not in target.parents:  # the server validates paths; defence in depth
-                raise MatrixError(f"refusing to write outside {root}: {entry['path']!r}")
-            out.append(self.download(name, version, entry["path"], target))
+        with httpx.Client(**client_kwargs()) as external:
+            for entry in self.list_files(name, version):
+                target = (root / entry["path"]).resolve()
+                if root not in target.parents:  # the server validates paths; defence in depth
+                    raise MatrixError(f"refusing to write outside {root}: {entry['path']!r}")
+                out.append(self.download(name, version, entry["path"], target, _external_client=external))
         return out
 
 

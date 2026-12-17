@@ -46,11 +46,14 @@ export function GatewayDashboard({
   const showSimulatedBanner =
     isSimulated ||
     logs.some((l) => l.simulated === true || l.provider.toLowerCase() === "mock") ||
-    providers.some((p) => p.provider?.toLowerCase() === "mock");
+    providers.some(
+      (p) => p.simulated === true || (p.provider ?? p.name)?.toLowerCase() === "mock",
+    );
 
   const liveProviders = providers
+    .filter((p) => p.simulated !== true && (p.provider ?? p.name)?.toLowerCase() !== "mock")
     .map((p) => p.provider ?? p.name)
-    .filter((p): p is string => Boolean(p && p.toLowerCase() !== "mock"));
+    .filter((p): p is string => Boolean(p));
   const hasLiveProvider = !showSimulatedBanner && liveProviders.length > 0;
   const liveProvidersLabel = liveProviders.slice(0, 2).join(", ");
 
