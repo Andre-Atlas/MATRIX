@@ -243,6 +243,7 @@ class Run:
 
         self.dropped_points = 0
         self.status = "running"
+        self.finish_error: str | None = None
         self._step = 0
         self._cv = threading.Condition()
         self._points: deque[dict[str, Any]] = deque()
@@ -498,8 +499,24 @@ class Run:
         body: dict[str, Any] = {"status": status}
         if error:
             body["error"] = error[:MAX_ERROR_CHARS]
-        self._call("PATCH", f"/api/v1/runs/{_seg(self.id)}", body,
-                   deadline=max(deadline, time.monotonic() + 2.0))
+        patch_resp = self._call(
+            "PATCH",
+            f"/api/v1/runs/{_seg(self.id)}",
+            body,
+            deadline=max(deadline, time.monotonic() + 2.0),
+        )
+        if patch_resp is None:
+            self.finish_error = "PATCH timed out or gave up"
+            logger.warning("run %s: could not finalize run status (PATCH gave up)", self.id)
+        elif patch_resp.status_code >= 400:
+            detail = patch_resp.text[:200]
+            self.finish_error = f"HTTP {patch_resp.status_code}: {detail}"
+            logger.warning(
+                "run %s: finish PATCH returned HTTP %d: %s",
+                self.id,
+                patch_resp.status_code,
+                detail,
+            )
         global _current
         with _current_lock:
             if _current is self:
@@ -747,6 +764,7 @@ def start_run(
     client: MatrixClient | None = None,
     flush_timeout: float = 30.0,
     system_backends: list[Any] | None = None,
+    git_info: Mapping[str, Any] | None = None,
     **run_options: Any,
 ) -> Run:
     """Creates the run (`POST /api/v1/runs`, synchronous) and starts its sender, heartbeat and telemetry.
@@ -784,10 +802,19 @@ def start_run(
         params = jsonable(_config_dict(config))
         if params:
             body["params"] = params
+        git_payload: dict[str, Any] = {}
         if capture_git:
             git = _capture_git_safe()
             if git is not None:
-                body["git"] = git
+                git_payload.update(git)
+        if git_info is not None:
+            if not isinstance(git_info, Mapping):
+                raise TypeError("git_info must be a mapping")
+            git_payload.update({k: v for k, v in jsonable(dict(git_info)).items() if v is not None})
+        if isinstance(git_payload.get("remote"), str):
+            git_payload["remote"] = strip_credentials(git_payload["remote"])
+        if git_payload:
+            body["git"] = git_payload
         if capture_env:
             body["env"] = capture_env_safe()
         if dataset_version is not None:
