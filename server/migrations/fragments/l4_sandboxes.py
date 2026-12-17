@@ -1,7 +1,8 @@
 """L4 migration fragment: Inspect AI sandbox engine (`sandbox_runs.engine_info`) and the clean-up of
 explicit `null` limits in stored `sandbox_policy` values.
 
-Not an Alembic revision itself (the coordinator assembles 0010+). Requires revision 0009.
+Assembled into revision 0010 (`versions/20261217_0010_ciclo3_tudo_local.py`); kept here as its source,
+like the 0009 fragments. Requires revision 0009.
 
 - `sandbox_runs.engine_info` (JSON, nullable): what the real engine did (Inspect version, image id,
   model, exit code, caps hit). NULL for runs of the `docker`/`fake` backends and older rows.

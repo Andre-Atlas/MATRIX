@@ -1,6 +1,7 @@
 """L2 (gateway virtual keys `mxv_`) migration fragment.
 
-Not an Alembic revision itself: the coordinator (C8) merges the fragments into 0010. Matches
+Assembled into revision 0010 (`versions/20261217_0010_ciclo3_tudo_local.py`); kept here as its source,
+like the 0009 fragments. Matches
 `matrix_server.gateway.models.GatewayVirtualKey` (verified by `tests/test_l2_gateway_migration_fragment.py`).
 Requires `projects` and `users` (present since 0001/0003). Adds one table and touches nothing else.
 """

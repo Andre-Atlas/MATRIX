@@ -1,9 +1,12 @@
 """L7 migration fragment: file data-sets (`data_sets`, `data_set_versions`, `data_set_files`,
 `data_set_tags`; contract G3 section 2).
 
-Not an Alembic revision itself (the coordinator assembles 0010+). Requires revision 0009.
+Assembled into revision 0010 (`versions/20261217_0010_ciclo3_tudo_local.py`); kept here as its source,
+like the 0009 fragments. Requires revision 0009.
 Purely additive: `downgrade()` drops the four tables (and the manifests and tags in them; the
-artifacts they point at are untouched).
+artifacts they point at are untouched) and the `mlops_artifact_lineage` edges from or to a
+`data_set_version` node, which would otherwise point at rows that no longer exist (0009 code does not
+know that node kind). `runs.dataset_version_id` keeps the id as an opaque reference.
 """
 
 from __future__ import annotations
@@ -80,5 +83,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(
+        sa.text(
+            "DELETE FROM mlops_artifact_lineage "
+            "WHERE source_type = 'data_set_version' OR target_type = 'data_set_version'"
+        )
+    )
     for table in TABLES:
         op.drop_table(table)  # indexes go with the table

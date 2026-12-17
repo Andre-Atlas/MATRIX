@@ -1,8 +1,8 @@
 """Tests for Alembic revision 0009 (`20261119_0009_reconciliacao_t5_t8.py`).
 
-Exercises `0008 -> 0009 -> 0008 -> 0009` on both SQLite and PostgreSQL (when
-`MATRIX_TEST_DATABASE_URL` is set), including `'sandbox_unavailable'` status rows
-in `sandbox_runs` and `alembic.autogenerate.compare_metadata` checks.
+Exercises `0008 -> 0009 -> 0008 -> 0009` (through head 0010, which sits on top) on both SQLite and
+PostgreSQL (when `MATRIX_TEST_DATABASE_URL` is set), including `'sandbox_unavailable'` status rows
+in `sandbox_runs` and `alembic.autogenerate.compare_metadata` checks at head.
 """
 
 from __future__ import annotations
@@ -26,35 +26,33 @@ SERVER_DIR = Path(__file__).resolve().parents[1]
 REV_0009_PATH = SERVER_DIR / "migrations" / "versions" / "20261119_0009_reconciliacao_t5_t8.py"
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 
-# Tables whose migration is a fragment not assembled yet (L7 `/data-sets`, L2 gateway virtual keys -> 0010,
-# task C8): the models have them, revision 0009 does not. Drop this once 0010 exists.
-PENDING_FRAGMENT_TABLES = frozenset(
-    {"data_sets", "data_set_versions", "data_set_files", "data_set_tags", "gateway_virtual_keys"}
-)
-# Columns added by fragments not assembled yet (L4 sandboxes -> 0010, task C8). Drop once 0010 exists.
-PENDING_FRAGMENT_COLUMNS = frozenset(
-    {("sandbox_runs", "engine_info")}
-    # L6 safety scans (fragment `l6_safety.py` -> 0010, task C8)
-    | {("safety_scans", c) for c in ("message", "error_count", "not_tested_count", "config", "job_id", "finished_at")}
-)
+REV_0010_PATH = SERVER_DIR / "migrations" / "versions" / "20261217_0010_ciclo3_tudo_local.py"
 
 
 def _models_diff(conn, **opts):
-    def include(obj, name, type_, reflected, compare_to):
-        table = name if type_ == "table" else getattr(getattr(obj, "table", None), "name", None)
-        if type_ == "column" and (table, name) in PENDING_FRAGMENT_COLUMNS:
-            return False
-        return table not in PENDING_FRAGMENT_TABLES
-
-    return compare_metadata(MigrationContext.configure(conn, opts={**opts, "include_object": include}), Base.metadata)
+    """The schema against the models. Only meaningful at head (0010): the models include its tables."""
+    return compare_metadata(MigrationContext.configure(conn, opts=opts), Base.metadata)
 
 
-def _load_rev_0009():
-    spec = importlib.util.spec_from_file_location("rev_0009_reconciliacao_t5_t8", REV_0009_PATH)
+def _load_rev(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _load_rev_0009():
+    return _load_rev(REV_0009_PATH, "rev_0009_reconciliacao_t5_t8")
+
+
+def _load_rev_0010():
+    return _load_rev(REV_0010_PATH, "rev_0010_ciclo3_tudo_local")
+
+
+def _run(eng: sa.Engine, fn) -> None:
+    with eng.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        fn()
 
 
 def _drop_all_tables(engine: sa.Engine) -> None:
@@ -201,33 +199,33 @@ def _assert_0009_data_and_schema(engine: sa.Engine) -> None:
 
 
 def test_0009_roundtrip_sqlite(tmp_path):
-    """Test 0008 -> 0009 -> 0008 -> 0009 on SQLite including `sandbox_unavailable` downgrade."""
-    rev_0009 = _load_rev_0009()
+    """0008 -> 0009 -> 0010 -> 0009 -> 0008 -> 0009 -> 0010 on SQLite, including the `sandbox_unavailable`
+    downgrade; the schema matches the models at head (0010)."""
+    rev_0009, rev_0010 = _load_rev_0009(), _load_rev_0010()
     eng = make_engine(f"sqlite:///{tmp_path / 'mig_0009.db'}")
     try:
-        # Start from Base.metadata and downgrade 0009 once to construct the exact 0008 SQLite schema
+        # Start from Base.metadata (head) and downgrade 0010 and 0009 to construct the exact 0008 SQLite schema
         Base.metadata.create_all(eng)
-        with eng.begin() as conn, Operations.context(MigrationContext.configure(conn)):
-            rev_0009.downgrade()
+        _run(eng, rev_0010.downgrade)
+        _run(eng, rev_0009.downgrade)
 
         with eng.begin() as conn:
             _seed_0008_rows(conn)
 
-        # 0008 -> 0009
-        with eng.begin() as conn, Operations.context(MigrationContext.configure(conn)):
-            rev_0009.upgrade()
-
+        _run(eng, rev_0009.upgrade)  # 0008 -> 0009
+        _assert_0009_data_and_schema(eng)
+        _run(eng, rev_0010.upgrade)  # 0009 -> 0010 (head)
         _assert_0009_data_and_schema(eng)
         with eng.connect() as conn:
             diff = _models_diff(conn, compare_type=False)
         assert diff == [], diff
 
+        _run(eng, rev_0010.downgrade)  # back to 0009
         with eng.begin() as conn:
             _insert_0009_edge_rows(conn)
 
         # 0009 -> 0008 (must remap 'sandbox_unavailable' to 'failed')
-        with eng.begin() as conn, Operations.context(MigrationContext.configure(conn)):
-            rev_0009.downgrade()
+        _run(eng, rev_0009.downgrade)
 
         with eng.connect() as conn:
             status = conn.execute(
@@ -243,11 +241,10 @@ def test_0009_roundtrip_sqlite(tmp_path):
         assert "simulated" not in {c["name"] for c in insp.get_columns("sandbox_runs")}
         assert "sweeps" not in set(insp.get_table_names())
 
-        # 0008 -> 0009 again
-        with eng.begin() as conn, Operations.context(MigrationContext.configure(conn)):
-            rev_0009.upgrade()
-
+        # 0008 -> 0009 -> 0010 again
+        _run(eng, rev_0009.upgrade)
         _assert_0009_data_and_schema(eng)
+        _run(eng, rev_0010.upgrade)
         with eng.connect() as conn:
             diff2 = _models_diff(conn, compare_type=False)
         assert diff2 == [], diff2
@@ -256,7 +253,7 @@ def test_0009_roundtrip_sqlite(tmp_path):
 
 
 def test_0009_alembic_roundtrip_postgres():
-    """Test real Alembic `0008 -> 0009 -> 0008 -> 0009` on PostgreSQL with `compare_metadata`."""
+    """Real Alembic `0008 -> 0009 -> head -> 0009 -> 0008 -> head` on PostgreSQL with `compare_metadata` at head."""
     if not PG_URL:
         pytest.skip("MATRIX_TEST_DATABASE_URL not set")
 
@@ -270,14 +267,17 @@ def test_0009_alembic_roundtrip_postgres():
         with eng.begin() as conn:
             _seed_0008_rows(conn)
 
-        # 0008 -> 0009
+        # 0008 -> 0009 -> head (0010)
         command.upgrade(cfg, "0009")
+        _assert_0009_data_and_schema(eng)
+        command.upgrade(cfg, "head")
         _assert_0009_data_and_schema(eng)
         with eng.connect() as conn:
             diff = _models_diff(conn, compare_type=True)
         assert diff == [], diff
 
-        # Insert 'sandbox_unavailable' (19 chars) and NULL global_score before downgrade
+        # Insert 'sandbox_unavailable' (19 chars) and NULL global_score at 0009, before its downgrade
+        command.downgrade(cfg, "0009")
         with eng.begin() as conn:
             _insert_0009_edge_rows(conn)
 
@@ -295,8 +295,8 @@ def test_0009_alembic_roundtrip_postgres():
         assert "simulated" not in sb_cols
         assert getattr(sb_cols["status"]["type"], "length", None) == 16
 
-        # 0008 -> 0009 again
-        command.upgrade(cfg, "0009")
+        # 0008 -> head again
+        command.upgrade(cfg, "head")
         _assert_0009_data_and_schema(eng)
         with eng.connect() as conn:
             diff2 = _models_diff(conn, compare_type=True)

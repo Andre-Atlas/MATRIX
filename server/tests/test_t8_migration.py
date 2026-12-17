@@ -1,4 +1,5 @@
-"""The T8 migration fragment matches `gateway.models` and T8 `safety_scans` schema."""
+"""The T8 migration fragment (0009) and, on top of it, the L6 fragment (0010) give `safety_scans` and the
+T8 gateway tables exactly the schema of the models."""
 
 import importlib.util
 import os
@@ -18,16 +19,20 @@ from matrix_server.storage.db import Base, make_engine
 FRAGMENT = (
     Path(__file__).resolve().parents[1] / "migrations" / "fragments" / "t8_gateway_safety_vectors.py"
 )
+# Revision 0010 adds the L6 columns to `safety_scans` on top of T8 (0009).
+L6_FRAGMENT = FRAGMENT.with_name("l6_safety.py")
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
-# Added to `safety_scans` by the L6 fragment (`l6_safety.py`), after T8: not part of what this test checks.
-L6_COLUMNS = frozenset({"message", "error_count", "not_tested_count", "config", "job_id", "finished_at"})
 
 
-def _fragment():
-    spec = importlib.util.spec_from_file_location("t8_gateway_safety_vectors", FRAGMENT)
+def _load(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _fragment():
+    return _load(FRAGMENT, "t8_gateway_safety_vectors")
 
 
 def _create_0008_safety_scans(engine) -> None:
@@ -68,23 +73,23 @@ def engine(request, tmp_path):
 
 
 def test_t8_fragment_matches_models(engine):
-    fragment = _fragment()
+    fragment, l6 = _fragment(), _load(L6_FRAGMENT, "l6_safety")
     _create_0008_safety_scans(engine)
 
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
-        fragment.upgrade()
+        fragment.upgrade()  # 0009
+        l6.upgrade()  # 0010
 
     target = MetaData()
     for name in ("safety_scans", *fragment.TABLES):
         Base.metadata.tables[name].to_metadata(target)
 
-    def include(obj, name, type_, reflected, compare_to):  # L6 columns come from another fragment
-        return not (type_ == "column" and obj.table.name == "safety_scans" and name in L6_COLUMNS)
-
     with engine.connect() as conn:
-        opts = {"compare_type": True, "include_object": include}
-        diff = compare_metadata(MigrationContext.configure(conn, opts=opts), target)
+        diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), target)
     assert diff == []
+
+    with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        l6.downgrade()  # back to 0009: T8 schema only
 
     # Verify nullable global_score works and downgrade cleanly restores 0008 schema
     with engine.begin() as conn:

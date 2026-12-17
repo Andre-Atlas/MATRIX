@@ -1,12 +1,11 @@
-"""The L4 migration fragment (`l4_sandboxes.py`) applied over the current schema (head 0009)."""
+"""The L4 migration fragment (`l4_sandboxes.py`, assembled into revision 0010) over the 0009
+schema, and revision 0010 in the real Alembic chain."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
 import os
-import re
-import shutil
 import uuid
 from pathlib import Path
 
@@ -14,9 +13,9 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.autogenerate import compare_metadata
-from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from migration_helpers import HEAD, alembic_cfg, db_revision, private_pg_schema
 
 from matrix_server.storage import models  # noqa: F401 - register every table on Base.metadata
 from matrix_server.storage.db import Base, make_engine
@@ -39,17 +38,10 @@ def _apply(engine: sa.Engine, fn) -> None:
         fn()
 
 
-def _alembic_cfg(url: str, script_location: Path) -> Config:
-    cfg = Config(str(SERVER_DIR / "alembic.ini"))
-    cfg.set_main_option("script_location", str(script_location))
-    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    return cfg
-
-
 def _schema_0009(engine: sa.Engine, url: str) -> None:
-    """Head 0009: `alembic upgrade head` on PostgreSQL; on SQLite the models without the L4 column."""
+    """Revision 0009: `alembic upgrade 0009` on PostgreSQL; on SQLite the models without the L4 column."""
     if engine.dialect.name == "postgresql":
-        command.upgrade(_alembic_cfg(url, SERVER_DIR / "migrations"), "head")
+        command.upgrade(alembic_cfg(url), "0009")
         return
     Base.metadata.create_all(engine)
     _apply(engine, lambda: _drop_engine_info())
@@ -164,61 +156,32 @@ def test_upgrade_removes_only_null_limit_keys(engine):
 
 
 @pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
-def test_fragment_runs_inside_a_real_alembic_revision_chain(tmp_path):
-    """A throw-away 0010 that loads the fragment, chained after the real 0009: upgrade, downgrade -1
-    and upgrade again on PostgreSQL, as the coordinator's 0010 will (without assembling it)."""
-    versions = SERVER_DIR / "migrations" / "versions"
-    script = tmp_path / "migrations"
-    shutil.copytree(SERVER_DIR / "migrations", script, ignore=shutil.ignore_patterns("__pycache__", "versions"))
-    (script / "versions").mkdir()
-    for f in versions.glob("*.py"):
-        shutil.copy(f, script / "versions" / f.name)
-    head = max(f.name for f in versions.glob("*.py"))
-    assert re.search(r"_0009_", head), f"head moved to {head}: re-check the fragment's `Requires revision` note"
-    (script / "versions" / "20261201_0010_tmp_l4.py").write_text(
-        "import importlib.util\n"
-        "revision = '0010tmp'\n"
-        "down_revision = '0009'\n"
-        "branch_labels = None\n"
-        "depends_on = None\n"
-        f"_path = {str(FRAGMENT)!r}\n"
-        "def _fragment():\n"
-        "    spec = importlib.util.spec_from_file_location('tmp_l4', _path)\n"
-        "    module = importlib.util.module_from_spec(spec)\n"
-        "    spec.loader.exec_module(module)\n"
-        "    return module\n"
-        "def upgrade():\n"
-        "    _fragment().upgrade()\n"
-        "def downgrade():\n"
-        "    _fragment().downgrade()\n"
-    )
-    schema = f"l4a_{uuid.uuid4().hex[:10]}"
-    admin = sa.create_engine(PG_URL)
-    with admin.begin() as conn:
-        conn.execute(sa.text(f"CREATE SCHEMA {schema}"))
-    sep = "&" if "?" in PG_URL else "?"
-    url = f"{PG_URL}{sep}options=-csearch_path%3D{schema}"
-    cfg = _alembic_cfg(url, script)
-    eng = make_engine(url)
-    try:
-        def version() -> str:
+def test_revision_0010_in_the_real_alembic_chain():
+    """The real revision 0010 on PostgreSQL: `upgrade head` from an empty schema; and from 0009 with an old
+    run whose policy holds null limits: `upgrade head` cleans it, `downgrade 0009` drops `engine_info` and
+    keeps the run, `upgrade head` again matches the models."""
+    with private_pg_schema("l4a") as url:
+        cfg = alembic_cfg(url)
+        eng = make_engine(url)
+        try:
+            command.upgrade(cfg, "head")
+            assert db_revision(eng) == HEAD and "engine_info" in _columns(eng) and _diffs(eng) == []
+            command.downgrade(cfg, "0009")
+            assert db_revision(eng) == "0009" and "engine_info" not in _columns(eng)
+            with eng.begin() as conn:
+                _insert_run(conn, "legacy", {"max_steps": None, "task_timeout_seconds": None, "cpus": 1})
+            command.upgrade(cfg, "head")
+            assert db_revision(eng) == HEAD and _diffs(eng) == []
             with eng.connect() as conn:
-                return conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-
-        command.upgrade(cfg, "0009")
-        with eng.begin() as conn:
-            _insert_run(conn, "legacy", {"max_steps": None})
-        command.upgrade(cfg, "head")
-        assert version() == "0010tmp" and "engine_info" in _columns(eng) and _diffs(eng) == []
-        with eng.connect() as conn:
-            assert _policy(conn, "legacy") == {}
-        command.downgrade(cfg, "-1")
-        assert version() == "0009" and "engine_info" not in _columns(eng)
-        command.upgrade(cfg, "head")
-        assert version() == "0010tmp" and _diffs(eng) == []
-        command.downgrade(cfg, "0009")
-    finally:
-        eng.dispose()
-        with admin.begin() as conn:
-            conn.execute(sa.text(f"DROP SCHEMA {schema} CASCADE"))
-        admin.dispose()
+                assert _policy(conn, "legacy") == {"cpus": 1}
+            with eng.begin() as conn:
+                conn.execute(sa.text("UPDATE sandbox_runs SET engine_info = :e WHERE id = 'legacy'"),
+                             {"e": json.dumps({"engine": "inspect"})})
+            command.downgrade(cfg, "0009")
+            assert "engine_info" not in _columns(eng)
+            with eng.connect() as conn:
+                assert _policy(conn, "legacy") == {"cpus": 1}  # the removed null keys are not restored
+            command.upgrade(cfg, "head")
+            assert db_revision(eng) == HEAD and _diffs(eng) == []
+        finally:
+            eng.dispose()

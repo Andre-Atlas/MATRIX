@@ -1,6 +1,7 @@
 """L6 migration fragment: safety scans against a real target (`safety_scans` gets the columns a worker job needs).
 
-Not an Alembic revision itself (the coordinator assembles 0010+). Requires revision 0009.
+Assembled into revision 0010 (`versions/20261217_0010_ciclo3_tudo_local.py`); kept here as its source,
+like the 0009 fragments. Requires revision 0009.
 
 - `message` (Text, nullable): why a scan is simulated, not evaluated, partial or failed.
 - `error_count`, `not_tested_count` (Integer, NOT NULL, default 0): probes the target did not answer and
@@ -15,7 +16,8 @@ Not an Alembic revision itself (the coordinator assembles 0010+). Requires revis
   becomes `not_evaluated` with no score. Old verdict rows get a `message` that says where the answer came from.
 
 `downgrade()` drops the six columns. Scans started by L6 code (status `queued`, `running`, `error`,
-`cancelled`) stay as they are, and the data fixes are not undone.
+`cancelled`) stay as they are, and the data fixes are not undone. Without `config`, a later `upgrade()`
+cannot tell an L6 scan from an old one and labels it like one (`simulated`, legacy message on a verdict).
 """
 
 from __future__ import annotations

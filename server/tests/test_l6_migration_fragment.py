@@ -1,12 +1,11 @@
-"""The L6 migration fragment (`l6_safety.py`) applied over the current schema (head 0009)."""
+"""The L6 migration fragment (`l6_safety.py`, assembled into revision 0010) over the 0009
+schema, and revision 0010 in the real Alembic chain."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
 import os
-import re
-import shutil
 import uuid
 from pathlib import Path
 
@@ -14,9 +13,9 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.autogenerate import compare_metadata
-from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from migration_helpers import HEAD, alembic_cfg, db_revision, private_pg_schema
 
 from matrix_server.storage import models  # noqa: F401 - register every table on Base.metadata
 from matrix_server.storage.db import Base, make_engine
@@ -40,13 +39,6 @@ def _apply(engine: sa.Engine, fn) -> None:
         fn()
 
 
-def _alembic_cfg(url: str, script_location: Path) -> Config:
-    cfg = Config(str(SERVER_DIR / "alembic.ini"))
-    cfg.set_main_option("script_location", str(script_location))
-    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    return cfg
-
-
 def _drop_l6_columns() -> None:
     from alembic import op  # bound by `Operations.context` in `_apply`
 
@@ -56,9 +48,9 @@ def _drop_l6_columns() -> None:
 
 
 def _schema_0009(engine: sa.Engine, url: str) -> None:
-    """Head 0009: `alembic upgrade head` on PostgreSQL; on SQLite the models without the L6 columns."""
+    """Revision 0009: `alembic upgrade 0009` on PostgreSQL; on SQLite the models without the L6 columns."""
     if engine.dialect.name == "postgresql":
-        command.upgrade(_alembic_cfg(url, SERVER_DIR / "migrations"), "head")
+        command.upgrade(alembic_cfg(url), "0009")
         return
     Base.metadata.create_all(engine)
     _apply(engine, _drop_l6_columns)
@@ -195,62 +187,35 @@ def test_the_data_fix_is_idempotent_and_leaves_l6_rows_alone(engine):
 
 
 @pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
-def test_fragment_runs_inside_a_real_alembic_revision_chain(tmp_path):
-    """A throw-away 0010 that loads the fragment, chained after the real 0009: upgrade, downgrade -1
-    and upgrade again on PostgreSQL, as the coordinator's 0010 will (without assembling it)."""
-    versions = SERVER_DIR / "migrations" / "versions"
-    script = tmp_path / "migrations"
-    shutil.copytree(SERVER_DIR / "migrations", script, ignore=shutil.ignore_patterns("__pycache__", "versions"))
-    (script / "versions").mkdir()
-    for f in versions.glob("*.py"):
-        shutil.copy(f, script / "versions" / f.name)
-    head = max(f.name for f in versions.glob("*.py"))
-    assert re.search(r"_0009_", head), f"head moved to {head}: re-check the fragment's `Requires revision` note"
-    (script / "versions" / "20261201_0010_tmp_l6.py").write_text(
-        "import importlib.util\n"
-        "revision = '0010tmp'\n"
-        "down_revision = '0009'\n"
-        "branch_labels = None\n"
-        "depends_on = None\n"
-        f"_path = {str(FRAGMENT)!r}\n"
-        "def _fragment():\n"
-        "    spec = importlib.util.spec_from_file_location('tmp_l6', _path)\n"
-        "    module = importlib.util.module_from_spec(spec)\n"
-        "    spec.loader.exec_module(module)\n"
-        "    return module\n"
-        "def upgrade():\n"
-        "    _fragment().upgrade()\n"
-        "def downgrade():\n"
-        "    _fragment().downgrade()\n"
-    )
-    schema = f"l6a_{uuid.uuid4().hex[:10]}"
-    admin = sa.create_engine(PG_URL)
-    with admin.begin() as conn:
-        conn.execute(sa.text(f"CREATE SCHEMA {schema}"))
-    sep = "&" if "?" in PG_URL else "?"
-    url = f"{PG_URL}{sep}options=-csearch_path%3D{schema}"
-    cfg = _alembic_cfg(url, script)
-    eng = make_engine(url)
-    try:
-        def version() -> str:
+def test_revision_0010_in_the_real_alembic_chain():
+    """The real revision 0010 on PostgreSQL: `upgrade head` from an empty schema; and from 0009 with old
+    scans: `upgrade head` fixes them, `downgrade 0009` drops the six columns and keeps the rows (and the
+    fix), `upgrade head` again re-labels them the same way and matches the models."""
+    with private_pg_schema("l6a") as url:
+        cfg = alembic_cfg(url)
+        eng = make_engine(url)
+        try:
+            command.upgrade(cfg, "head")
+            assert db_revision(eng) == HEAD and set(NEW_COLUMNS) <= set(_columns(eng)) and _diffs(eng) == []
+            command.downgrade(cfg, "0009")
+            assert db_revision(eng) == "0009" and not set(NEW_COLUMNS) & set(_columns(eng))
+            with eng.begin() as conn:
+                _insert_legacy(conn, "legacy", "passed", simulated=False, total=0, score=100.0)
+                _insert_legacy(conn, "judged", "failed", simulated=False, total=4, score=40.0)
+            command.upgrade(cfg, "head")
+            assert db_revision(eng) == HEAD and _diffs(eng) == []
             with eng.connect() as conn:
-                return conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-
-        command.upgrade(cfg, "0009")
-        with eng.begin() as conn:
-            _insert_legacy(conn, "legacy", "passed", simulated=False, total=0, score=100.0)
-        command.upgrade(cfg, "head")
-        assert version() == "0010tmp" and set(NEW_COLUMNS) <= set(_columns(eng)) and _diffs(eng) == []
-        with eng.connect() as conn:
-            legacy = _row(conn, "legacy")
-        assert legacy["status"] == "not_evaluated" and legacy["global_score"] is None and legacy["simulated"]
-        command.downgrade(cfg, "-1")
-        assert version() == "0009" and not set(NEW_COLUMNS) & set(_columns(eng))
-        command.upgrade(cfg, "head")
-        assert version() == "0010tmp" and _diffs(eng) == []
-        command.downgrade(cfg, "0009")
-    finally:
-        eng.dispose()
-        with admin.begin() as conn:
-            conn.execute(sa.text(f"DROP SCHEMA {schema} CASCADE"))
-        admin.dispose()
+                legacy, judged = _row(conn, "legacy"), _row(conn, "judged")
+            assert legacy["status"] == "not_evaluated" and legacy["global_score"] is None and legacy["simulated"]
+            assert judged["status"] == "failed" and judged["simulated"] and judged["message"] == _fragment().LEGACY_MESSAGE
+            command.downgrade(cfg, "0009")
+            assert not set(NEW_COLUMNS) & set(_columns(eng))
+            with eng.connect() as conn:  # rows kept; the data fix is not undone
+                rows = conn.execute(sa.text("SELECT id, status, simulated FROM safety_scans ORDER BY id")).all()
+            assert [(r[0], r[1], bool(r[2])) for r in rows] == [("judged", "failed", True), ("legacy", "not_evaluated", True)]
+            command.upgrade(cfg, "head")
+            assert db_revision(eng) == HEAD and _diffs(eng) == []
+            with eng.connect() as conn:
+                assert _row(conn, "judged")["message"] == _fragment().LEGACY_MESSAGE
+        finally:
+            eng.dispose()

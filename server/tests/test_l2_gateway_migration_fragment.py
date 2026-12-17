@@ -1,4 +1,5 @@
-"""The L2 migration fragment (`l2_gateway.py`) applied over the current schema (head 0009)."""
+"""The L2 migration fragment (`l2_gateway.py`, assembled into revision 0010) over the 0009 schema, and
+revision 0010 in the real Alembic chain."""
 
 from __future__ import annotations
 
@@ -11,9 +12,9 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.autogenerate import compare_metadata
-from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from migration_helpers import HEAD, alembic_cfg, db_revision, private_pg_schema
 
 from matrix_server.storage import models  # noqa: F401 - register every table on Base.metadata
 from matrix_server.storage.db import Base, make_engine
@@ -32,12 +33,9 @@ def _fragment():
 
 
 def _current_schema(engine: sa.Engine, url: str, fragment) -> None:
-    """Head 0009 (`alembic upgrade head`) on PostgreSQL; every other model table on SQLite."""
+    """Revision 0009 (`alembic upgrade 0009`) on PostgreSQL; every other model table on SQLite."""
     if engine.dialect.name == "postgresql":
-        cfg = Config(str(SERVER_DIR / "alembic.ini"))
-        cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
-        cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-        command.upgrade(cfg, "head")
+        command.upgrade(alembic_cfg(url), "0009")
         return
     tables = [t for t in Base.metadata.sorted_tables if t.name not in fragment.TABLES]
     Base.metadata.create_all(engine, tables=tables)
@@ -139,3 +137,30 @@ def test_fragment_matches_models_round_trips_and_touches_nothing_else(engine):
     _apply(eng, fragment.upgrade)  # re-applicable after a downgrade
     assert _diffs(eng, fragment.TABLES) == []
     _apply(eng, fragment.downgrade)
+
+
+@pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
+def test_revision_0010_creates_the_table_in_the_real_alembic_chain():
+    """The real revision 0010 on PostgreSQL: `upgrade head` from an empty schema, `downgrade 0009` with a key
+    in the table (it goes with the table, nothing else changes) and `upgrade head` again."""
+    with private_pg_schema("l2a") as url:
+        cfg = alembic_cfg(url)
+        eng = make_engine(url)
+        try:
+            command.upgrade(cfg, "head")
+            assert db_revision(eng) == HEAD and _diffs(eng, _fragment().TABLES) == []
+            with eng.begin() as conn:
+                conn.execute(sa.text("INSERT INTO projects (id, name, created_at) VALUES ('p1', 'p', CURRENT_TIMESTAMP)"))
+                conn.execute(sa.text(
+                    "INSERT INTO gateway_virtual_keys (id, project_id, name, prefix, key_hash, created_at) "
+                    "VALUES ('k1', 'p1', 'ci', 'abcd1234', :h, CURRENT_TIMESTAMP)"), {"h": "0" * 64})
+            command.downgrade(cfg, "0009")
+            assert db_revision(eng) == "0009"
+            after = _snapshot(eng)
+            assert "gateway_virtual_keys" not in after and "gateway_requests" in after
+            with eng.connect() as conn:
+                assert conn.execute(sa.text("SELECT count(*) FROM projects")).scalar_one() == 1
+            command.upgrade(cfg, "head")
+            assert db_revision(eng) == HEAD and _diffs(eng, _fragment().TABLES) == []
+        finally:
+            eng.dispose()

@@ -1,4 +1,5 @@
-"""The L7 migration fragment (`l7_data_sets.py`) applied over the current schema (head 0009)."""
+"""The L7 migration fragment (`l7_data_sets.py`, assembled into revision 0010) over the 0009 schema, and
+revision 0010 in the real Alembic chain."""
 
 from __future__ import annotations
 
@@ -11,9 +12,9 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.autogenerate import compare_metadata
-from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from migration_helpers import HEAD, alembic_cfg, db_revision, private_pg_schema
 
 from matrix_server.storage import models  # noqa: F401 - register every table on Base.metadata
 from matrix_server.storage.db import Base, make_engine
@@ -32,20 +33,13 @@ def _fragment():
 
 
 def _current_schema(engine: sa.Engine, url: str, fragment) -> None:
-    """The schema at head 0009: `alembic upgrade head` on PostgreSQL (the migrations are not
+    """The schema at revision 0009: `alembic upgrade 0009` on PostgreSQL (the migrations are not
     SQLite-compatible), every other table of the models on SQLite."""
     if engine.dialect.name == "postgresql":
-        _alembic_head(url)
+        command.upgrade(alembic_cfg(url), "0009")
         return
     tables = [t for t in Base.metadata.sorted_tables if t.name not in fragment.TABLES]
     Base.metadata.create_all(engine, tables=tables)
-
-
-def _alembic_head(url: str) -> None:
-    cfg = Config(str(SERVER_DIR / "alembic.ini"))
-    cfg.set_main_option("script_location", str(SERVER_DIR / "migrations"))
-    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    command.upgrade(cfg, "head")
 
 
 def _apply(engine: sa.Engine, fn) -> None:
@@ -201,71 +195,60 @@ def test_downgrade_with_data_drops_the_four_tables_and_keeps_everything_else(eng
     assert sorted(sa.inspect(eng).get_table_names()) == other
 
 
-@pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
-def test_fragment_runs_inside_a_real_alembic_revision_chain(tmp_path):
-    """A throw-away revision (not in the repository) that loads the fragment the way `0009` loads its
-    own, chained after the real `0009`: `alembic upgrade head`, `downgrade -1` and `upgrade head`
-    again on PostgreSQL, with the version table following. This is what the coordinator's `0010`
-    will do, without assembling it."""
-    import re
-    import shutil
-
-    versions = SERVER_DIR / "migrations" / "versions"
-    script = tmp_path / "migrations"
-    shutil.copytree(SERVER_DIR / "migrations", script, ignore=shutil.ignore_patterns("__pycache__", "versions"))
-    (script / "versions").mkdir()
-    for f in versions.glob("*.py"):
-        shutil.copy(f, script / "versions" / f.name)
-    head = max(f.name for f in versions.glob("*.py"))
-    assert re.search(r"_0009_", head), f"head moved to {head}: re-check the fragment's `Requires revision` note"
-    (script / "versions" / "20261201_0010_tmp_l7.py").write_text(
-        "import importlib.util\n"
-        "revision = '0010tmp'\n"
-        "down_revision = '0009'\n"
-        "branch_labels = None\n"
-        "depends_on = None\n"
-        f"_path = {str(FRAGMENT)!r}\n"
-        "def _fragment():\n"
-        "    spec = importlib.util.spec_from_file_location('tmp_l7', _path)\n"
-        "    module = importlib.util.module_from_spec(spec)\n"
-        "    spec.loader.exec_module(module)\n"
-        "    return module\n"
-        "def upgrade():\n"
-        "    _fragment().upgrade()\n"
-        "def downgrade():\n"
-        "    _fragment().downgrade()\n"
+def _lineage_edge(conn, edge_id: str, source_type: str, source_id: str) -> None:
+    conn.execute(
+        sa.text(
+            "INSERT INTO mlops_artifact_lineage (id, project_id, source_type, source_id, target_type, target_id, "
+            "relation, metadata, created_at) VALUES (:id, 'p1', :st, :sid, 'run', 'r1', 'trained_on', '{}', "
+            "CURRENT_TIMESTAMP)"
+        ),
+        {"id": edge_id, "st": source_type, "sid": source_id},
     )
-    schema = f"l7a_{uuid.uuid4().hex[:10]}"
-    admin = sa.create_engine(PG_URL)
-    with admin.begin() as conn:
-        conn.execute(sa.text(f"CREATE SCHEMA {schema}"))
-    sep = "&" if "?" in PG_URL else "?"
-    url = f"{PG_URL}{sep}options=-csearch_path%3D{schema}"
-    cfg = Config(str(SERVER_DIR / "alembic.ini"))
-    cfg.set_main_option("script_location", str(script))
-    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    eng = make_engine(url)
-    try:
-        def state():
-            tables = set(sa.inspect(eng).get_table_names())
-            with eng.connect() as conn:
-                version = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-            return tables, version
 
-        command.upgrade(cfg, "head")
-        tables, version = state()
-        assert version == "0010tmp" and set(_fragment().TABLES) <= tables
-        command.downgrade(cfg, "-1")
-        tables, version = state()
-        assert version == "0009" and not tables & set(_fragment().TABLES) and "runs" in tables
-        command.upgrade(cfg, "head")
-        tables, version = state()
-        assert version == "0010tmp" and set(_fragment().TABLES) <= tables
-        assert _l7_diffs(eng, _fragment().TABLES) == []
-        command.downgrade(cfg, "0009")
-        assert not set(sa.inspect(eng).get_table_names()) & set(_fragment().TABLES)
-    finally:
-        eng.dispose()
-        with admin.begin() as conn:
-            conn.execute(sa.text(f"DROP SCHEMA {schema} CASCADE"))
-        admin.dispose()
+
+def test_downgrade_deletes_the_lineage_edges_of_data_set_versions_only(engine):
+    eng, url = engine
+    fragment = _fragment()
+    _current_schema(eng, url, fragment)
+    _apply(eng, fragment.upgrade)
+    with eng.begin() as conn:
+        _lineage_edge(conn, "e-dsv", "data_set_version", "v1")
+        _lineage_edge(conn, "e-commit", "dataset_commit", "c1")
+    _apply(eng, fragment.downgrade)
+    with eng.connect() as conn:
+        left = set(conn.execute(sa.text("SELECT id FROM mlops_artifact_lineage")).scalars())
+    assert left == {"e-commit"}  # the edge to a dropped version would dangle; the others stay
+
+
+@pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
+def test_revision_0010_creates_the_tables_in_the_real_alembic_chain():
+    """The real revision 0010 on PostgreSQL: `upgrade head` from an empty schema, then `downgrade 0009`
+    with data (the four tables and the version's lineage edges go, the rest stays) and `upgrade head`."""
+    with private_pg_schema("l7a") as url:
+        cfg = alembic_cfg(url)
+        eng = make_engine(url)
+        try:
+            command.upgrade(cfg, "head")
+            assert db_revision(eng) == HEAD
+            assert set(_fragment().TABLES) <= set(sa.inspect(eng).get_table_names())
+            assert _l7_diffs(eng, _fragment().TABLES) == []
+            with eng.begin() as conn:
+                conn.execute(sa.text(
+                    "INSERT INTO data_sets (id, project_id, name, kind, created_at) "
+                    "VALUES ('d1', 'p1', 'c', 'files', CURRENT_TIMESTAMP)"))
+                conn.execute(sa.text(
+                    "INSERT INTO data_set_versions (id, project_id, data_set_id, version, manifest_sha256, "
+                    "file_count, total_bytes, source_type, created_at) "
+                    "VALUES ('v1', 'p1', 'd1', 1, :h, 0, 0, 'upload', CURRENT_TIMESTAMP)"), {"h": "0" * 64})
+                _lineage_edge(conn, "e-dsv", "data_set_version", "v1")
+                _lineage_edge(conn, "e-commit", "dataset_commit", "c1")
+            command.downgrade(cfg, "0009")
+            assert db_revision(eng) == "0009"
+            tables = set(sa.inspect(eng).get_table_names())
+            assert not tables & set(_fragment().TABLES) and "runs" in tables
+            with eng.connect() as conn:
+                assert set(conn.execute(sa.text("SELECT id FROM mlops_artifact_lineage")).scalars()) == {"e-commit"}
+            command.upgrade(cfg, "head")
+            assert db_revision(eng) == HEAD and _l7_diffs(eng, _fragment().TABLES) == []
+        finally:
+            eng.dispose()
