@@ -24,6 +24,8 @@ ALLOWED = frozenset(
         ("tests/test_sandboxes_inspect.py", "Docker daemon not available"),
         # L4: the real Inspect evaluation also needs the local model server (ADR-016).
         ("tests/test_sandboxes_inspect.py", "Ollama not available"),
+        # L3: the real text/vision benchmark engines also need the local model server (ADR-017).
+        ("tests/test_benchmarks_real_ollama.py", "Ollama not available"),
     }
 )
 # `SKIPPED [3] tests/test_x.py:10: motivo` (pytest -rs); the count is absent for a single skip.
