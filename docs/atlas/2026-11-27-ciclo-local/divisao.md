@@ -34,6 +34,6 @@ Projeto no Linear: **MATRIX · Ciclo 3 — tudo local** (time `AND`). Plano: [pl
 - O Claude integra esse branch antes de C8 e de C9. Nenhum dos dois reescreve o histórico do outro.
 - Migrações só como fragmento em `server/migrations/fragments/`. Quem monta a `0010` é o Claude (C8).
 - Um banco de teste por agente (`matrix_test_a` a `matrix_test_d`). Nunca compartilhar.
-- Commit por tarefa, adicionando por caminho (nunca `git add -A`), push frequente, sem segredos.
+- Commit por tarefa, adicionando por caminho (nunca `git add -A`), sem push (versionamento local, ver `AGENTS.md`), sem segredos.
 - Cada lado move a própria issue no Linear (In Progress, In Review, Done).
 - Não abrir PR nem mexer no `main` sem o usuário pedir.
