@@ -451,15 +451,36 @@ def test_http_runner_via_egress_client_against_fake_openai_server(env, monkeypat
         server.server_close()
 
 
-# --- 5. BenchmarkEngine Stubs (lm_eval / vlmeval -> EngineUnavailable) ------
+# --- 5. Real engines without a local model server (L3: labelled simulation, or require_real) ----
+
+
+@pytest.fixture(autouse=True)
+def _no_local_model_server(monkeypatch):
+    """These tests never reach a model server: the real engines find none configured."""
+    monkeypatch.delenv("MATRIX_LOCAL_MODEL_ENDPOINTS", raising=False)
+    monkeypatch.delenv("MATRIX_LOCAL_LLM_URL", raising=False)
 
 
 @pytest.mark.parametrize("backend", ["lm_eval", "vlmeval"])
-def test_real_engine_stubs_raise_engine_unavailable(env, backend: str):
+def test_real_engines_are_simulated_until_real_numbers_exist(env, backend: str):
     engine = get_benchmark_engine(backend)
-    assert engine.simulated is False
-    with pytest.raises(EngineUnavailable, match="install the real engine"):
-        engine.run(None, [], session_factory=env["app"].state.session_factory)  # type: ignore[arg-type]
+    assert engine.simulated is True  # a queued run is not real until the engine produced numbers
+
+
+@pytest.mark.parametrize(
+    ("backend", "suite", "task"), [("lm_eval", "lm_eval", "gsm8k"), ("vlmeval", "vlmevalkit", "pope")]
+)
+def test_real_engine_require_real_without_server_raises_engine_unavailable(env, backend, suite, task):
+    engine = get_benchmark_engine(backend)
+    run = BenchmarkRun(
+        id="r1", project_id="p1", name="n", suite=suite, tasks=[task], runner_backend=backend,
+        runner_config={"require_real": True}, eval_mode="generate_until", num_fewshot=0,
+        target_model="qwen2.5:0.5b", status="running", simulated=True, summary_metrics={},
+    )
+    from matrix_server.benchmarks.catalog import TASK_CATALOG
+
+    with pytest.raises(EngineUnavailable, match="no local model server configured"):
+        engine.run(run, [TASK_CATALOG[task]], session_factory=env["app"].state.session_factory)
 
 
 # --- 6. Anti-IDOR and Multi-Tenant Isolation --------------------------------
@@ -786,7 +807,7 @@ def test_sync_exec_engine_unavailable_and_egress_error_do_not_500(env):
     member = env["member_token_a"]
     app = env["app"]
 
-    # 1. lm_eval EngineUnavailable -> 201 with persisted failed run (no 500)
+    # 1. lm_eval + require_real without a local server -> 201 with persisted failed run (no 500)
     resp_eng = client.post(
         "/api/v1/benchmarks/runs",
         headers=auth(member),
@@ -795,6 +816,7 @@ def test_sync_exec_engine_unavailable_and_egress_error_do_not_500(env):
             "suite": "lm_eval",
             "tasks": ["gsm8k"],
             "runner_backend": "lm_eval",
+            "runner_config": {"require_real": True},
             "target_model": "llama-3",
             "sync_exec": True,
         },
@@ -802,7 +824,7 @@ def test_sync_exec_engine_unavailable_and_egress_error_do_not_500(env):
     assert resp_eng.status_code == 201, resp_eng.text
     eng_data = resp_eng.json()
     assert eng_data["status"] == "failed"
-    assert "install the real engine" in (eng_data["error"] or "")
+    assert "no local model server configured" in (eng_data["error"] or "")
 
     # 2. Async run_benchmark_job sets non_retryable=True on EngineUnavailable
     resp_async = client.post(
@@ -811,9 +833,10 @@ def test_sync_exec_engine_unavailable_and_egress_error_do_not_500(env):
         json={
             "name": "async-vlmeval-unavailable",
             "suite": "vlmevalkit",
-            "tasks": ["docvqa"],
+            "tasks": ["pope"],
             "runner_backend": "vlmeval",
-            "target_model": "qwen-vl",
+            "runner_config": {"require_real": True},
+            "target_model": "moondream",
             "sync_exec": False,
         },
     )
