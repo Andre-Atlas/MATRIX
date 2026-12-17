@@ -128,6 +128,7 @@ Idempotente. Chave de outro projeto ou inexistente: 404. Criação e revogação
 | 403 | `model_not_allowed_for_key` | modelo fora de `allowed_models` da chave virtual |
 | 404 | — | `X-Matrix-Project` diferente do projeto da chave |
 | 422 | `max_tokens_cap_exceeded`, `n_cap_exceeded` | acima dos tetos (8192 tokens, `n` até 4) |
+| 422 | `model_unpriced_for_budget` | chave com `budget_usd` pedindo modelo remoto sem preço na tabela |
 | 422 | `stream_not_supported`, `embeddings_not_supported`, `invalid_input` | ver acima |
 | 429 | `budget_exceeded` (`budget: "usd"\|"tokens"`) | orçamento da chave virtual esgotado |
 | 429 | `key_rate_limited` | RPM/TPM da chave virtual |
@@ -145,3 +146,12 @@ Idempotente. Chave de outro projeto ou inexistente: 404. Criação e revogação
 ## Configuração do operador (não vem de requisição)
 
 `MATRIX_LOCAL_MODEL_ENDPOINTS`, `MATRIX_LOCAL_LLM_URL`, `MATRIX_LOCAL_{CHAT,EMBED,VISION}_MODEL` (ADR-016); `MATRIX_GATEWAY_LOCAL_MODELS` (modelos locais extras), `MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS` (padrão 300), `MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS` (padrão 120).
+
+## Ajustes da revisão de segurança (C4)
+
+- `n` precisa ser um inteiro JSON (`true`, `2.9`, `"2"`, `NaN` e `Infinity` dão 422).
+- `model` (até 200 caracteres), `provider` (64) e `name` da chave (200) não aceitam caracteres de controle.
+- `allowed_models` vale por par (provedor, modelo): nomes locais só autorizam o Ollama.
+- Stream cortado no prazo do upstream (mais 5 s) é gravado como `CANCELLED`.
+- Um stream já aberto sobrevive à revogação da chave até terminar; as requisições novas dão 401.
+- Detalhes: `docs/atlas/2026-11-27-ciclo-local/reviews/C4-gateway.md`.
