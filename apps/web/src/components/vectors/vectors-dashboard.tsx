@@ -5,7 +5,7 @@ import type { VectorDriftResponse, VectorProjectionResponse } from "@/lib/types"
 import { VectorProjector } from "./vector-projector";
 import { DriftMonitor } from "./drift-monitor";
 import { ClusterGapList } from "./cluster-gap-list";
-import { Kpi, SimulatedBadge } from "@/components/ui";
+import { EngineProvenanceBadge, Kpi } from "@/components/ui";
 
 interface VectorsDashboardProps {
   projection: VectorProjectionResponse;
@@ -25,21 +25,32 @@ export function VectorsDashboard({ projection, drift }: VectorsDashboardProps) {
     projection.engine === "pca-lite" ||
     drift.mode === "demo";
 
+  const engineLabel = projection.engine || (isSimulated ? "pca-lite" : "umap+hdbscan");
+  const embeddingLabel =
+    projection.embedding || (isSimulated ? "hash-3gram (demo)" : undefined);
+
   return (
     <div className="space-y-6">
-      {isSimulated && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-700/60 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200"
-        >
-          <SimulatedBadge reason={projection.engine || "pca-lite / demo"} />
-          <span>
-            Vector projection ({projection.engine || "pca-lite"} ·{" "}
-            {projection.embedding || "hash-3gram (demo)"}) and drift metrics are running in
-            simulated demo mode.
-          </span>
-        </div>
-      )}
+      <div
+        role="status"
+        className={`flex flex-wrap items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${
+          isSimulated
+            ? "border-amber-700/60 bg-amber-950/30 text-amber-200"
+            : "border-emerald-800/60 bg-emerald-950/30 text-emerald-200"
+        }`}
+      >
+        <EngineProvenanceBadge
+          simulated={isSimulated}
+          engine={engineLabel}
+          embedding={embeddingLabel}
+          reason={isSimulated ? projection.engine || "pca-lite / demo" : undefined}
+        />
+        <span>
+          {isSimulated
+            ? "Vector projection and drift metrics are running in simulated demo mode."
+            : "Vector projection and statistical drift metrics computed on real embeddings."}
+        </span>
+      </div>
 
       {/* Top KPI Cards Row */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

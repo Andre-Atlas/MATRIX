@@ -1384,7 +1384,7 @@ export type BenchmarkTaskResult = {
   modality: "text" | "multimodal" | string;
   eval_mode: BenchmarkEvalMode | string;
   num_fewshot: number;
-  sample_count: number;
+  sample_count: number | null;
   primary_metric: string;
   primary_score: number;
   metrics: Record<string, number>;
@@ -1412,6 +1412,8 @@ export type BenchmarkRun = {
   job_id: string | null;
   error: string | null;
   simulated?: boolean;
+  simulated_reason?: string | null;
+  progress?: Record<string, unknown> | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -1670,7 +1672,9 @@ export type CanonicalSweepRun = {
 export type CanonicalSweepDetail = {
   sweep: CanonicalSweep;
   runs: CanonicalSweepRun[];
-  importance: Record<string, number>[] | null;
+  importance:
+    | Array<{ param?: string; name?: string; importance?: number } | Record<string, number>>
+    | null;
   importance_note?: string | null;
 };
 
@@ -1718,6 +1722,110 @@ export type WebhookDelivery = {
   last_attempt_at: string | null;
   delivered_at: string | null;
 };
+
+// ── File-backed Data Sets (L7: /api/v1/data-sets) ──────────────────────────────────────────────
+
+export type DataSetKind = "files";
+
+export type DataSetLatestVersion = {
+  version: number;
+  file_count: number;
+  total_bytes: number;
+  created_at: string;
+};
+
+export type DataSetSummary = {
+  id: string;
+  name: string;
+  kind: DataSetKind | string;
+  description: string | null;
+  version_count: number;
+  latest_version: DataSetLatestVersion | null;
+  created_at: string;
+  created_by: string | null;
+};
+
+export type DataSetDetail = DataSetSummary & {
+  tags: Record<string, number>;
+};
+
+export type DataSetVersionSource = {
+  type?: string;
+  ref?: string | null;
+  [key: string]: unknown;
+} | null;
+
+export type DataSetVersionSummary = {
+  id: string;
+  dataset: string;
+  data_set_id: string;
+  version: number;
+  parent_version: number | null;
+  manifest_sha256: string;
+  file_count: number;
+  total_bytes: number;
+  message: string | null;
+  source: DataSetVersionSource;
+  tags: string[];
+  created_at: string;
+  created_by: string | null;
+};
+
+export type DataSetFileEntry = {
+  path: string;
+  sha256: string;
+  size: number;
+  artifact_id: string;
+  media_type: string | null;
+};
+
+export type DataSetVersionDetail = {
+  version: DataSetVersionSummary;
+  files: {
+    items: DataSetFileEntry[];
+    next_cursor: string | null;
+  };
+};
+
+export type DataSetDiffFile = {
+  path: string;
+  sha256: string;
+  size: number;
+};
+
+export type DataSetDiffModified = {
+  path: string;
+  from: { sha256: string; size: number };
+  to: { sha256: string; size: number };
+};
+
+export type DataSetDiffCounts = {
+  added: number;
+  removed: number;
+  modified: number;
+};
+
+export type DataSetDiffResponse = {
+  from_version: number;
+  to_version: number;
+  added: DataSetDiffFile[];
+  removed: DataSetDiffFile[];
+  modified: DataSetDiffModified[];
+  unchanged_count: number;
+  counts: DataSetDiffCounts;
+  next_cursor: string | null;
+};
+
+export type DataSetsListResponse = {
+  items: DataSetSummary[];
+  next_cursor: string | null;
+};
+
+export type DataSetVersionsListResponse = {
+  items: DataSetVersionSummary[];
+  next_cursor: number | null;
+};
+
 
 
 

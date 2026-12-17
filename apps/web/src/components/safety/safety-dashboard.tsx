@@ -10,7 +10,7 @@ import type {
   SafetyScan,
   SafetyScanReport,
 } from "@/lib/types";
-import { NotEvaluatedBadge, SimulatedBadge } from "@/components/ui";
+import { EngineProvenanceBadge, InlineErrorAlert, NotEvaluatedBadge } from "@/components/ui";
 import { FindingsTable } from "./findings-table";
 import { NewScanModal } from "./new-scan-modal";
 import { OwaspMatrix } from "./owasp-matrix";
@@ -47,15 +47,16 @@ export function SafetyDashboard({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(initialError);
   const [loadingDetails, setLoadingDetails] = useState(false);
-  const fetchedScanIdsRef = useRef<Set<string>>(
-    new Set(
-      initialReport?.scan?.id
-        ? [initialReport.scan.id]
-        : initialError && (initialScans[0]?.id ?? (initialScans[0] as any)?.scan_id)
-          ? [String(initialScans[0]?.id ?? (initialScans[0] as any)?.scan_id)]
-          : [],
-    ),
-  );
+  const fetchedScanIdsRef = useRef<Set<string>>((() => {
+    const ids = new Set<string>(allFindings.map((f) => f.scan_id));
+    if (initialReport?.scan?.id) {
+      ids.add(initialReport.scan.id);
+    } else if (initialError) {
+      const firstId = initialScans[0]?.id ?? (initialScans[0] as any)?.scan_id;
+      if (firstId) ids.add(String(firstId));
+    }
+    return ids;
+  })());
 
   const handleCloseModal = useCallback(() => setIsModalOpen(false), []);
 
@@ -107,11 +108,7 @@ export function SafetyDashboard({
   // Fetch findings for selectedScanId if not yet loaded
   useEffect(() => {
     if (!selectedScanId) return;
-    if (
-      fetchedScanIdsRef.current.has(selectedScanId) ||
-      findings.some((f) => f.scan_id === selectedScanId)
-    ) {
-      fetchedScanIdsRef.current.add(selectedScanId);
+    if (fetchedScanIdsRef.current.has(selectedScanId)) {
       return;
     }
 
@@ -121,7 +118,7 @@ export function SafetyDashboard({
     return () => {
       cancelled = true;
     };
-  }, [selectedScanId, findings, loadScanDetails]);
+  }, [selectedScanId, loadScanDetails]);
 
   // Find currently active scan
   const activeScan = useMemo(() => {
@@ -190,20 +187,11 @@ export function SafetyDashboard({
   return (
     <div className="space-y-6">
       {fetchError && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-800/80 bg-red-950/40 px-3.5 py-2.5 text-xs text-red-200"
-        >
-          <span>{fetchError}</span>
-          <button
-            type="button"
-            disabled={loadingDetails}
-            onClick={() => void loadScanDetails(activeScan.id)}
-            className="inline-flex h-7 items-center rounded border border-red-700/70 bg-red-900/40 px-2.5 text-xs font-medium text-red-100 hover:bg-red-900/60 disabled:opacity-50"
-          >
-            {loadingDetails ? "Retrying…" : "Retry"}
-          </button>
-        </div>
+        <InlineErrorAlert
+          message={fetchError}
+          retrying={loadingDetails}
+          onRetry={() => void loadScanDetails(activeScan.id)}
+        />
       )}
 
       {/* Top Bar: Scan Selector & Launch Scan Button */}
@@ -233,7 +221,14 @@ export function SafetyDashboard({
               );
             })}
           </select>
-          {activeScan.simulated === true && <SimulatedBadge reason="simulated_outputs" />}
+          {activeScan.status !== "not_evaluated" &&
+            (activeScan.simulated === true || activeScan.simulated === false) && (
+              <EngineProvenanceBadge
+                simulated={activeScan.simulated === true}
+                engine={activeScan.simulated === true ? undefined : "live_probes"}
+                reason={activeScan.simulated === true ? "simulated_outputs" : undefined}
+              />
+            )}
           {activeScan.status === "not_evaluated" && <NotEvaluatedBadge />}
           <span className="text-xs text-zinc-400 font-mono">
             {new Date(activeScan.created_at).toLocaleDateString()}

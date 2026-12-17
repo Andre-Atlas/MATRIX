@@ -116,7 +116,7 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="font-mono text-xl font-bold tabular-nums text-sky-200">
-                  {formatPercent(detail.logitsAcc ?? detail.primaryScore)}
+                  {formatPercent(detail.logitsAcc)}
                 </span>
                 <span className="text-[11px] text-zinc-400">logits_acc</span>
               </div>
@@ -137,7 +137,7 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="font-mono text-xl font-bold tabular-nums text-violet-200">
-                  {formatPercent(detail.genAcc ?? detail.primaryScore)}
+                  {formatPercent(detail.genAcc)}
                 </span>
                 <span className="text-[11px] text-zinc-400">gen_acc</span>
               </div>
@@ -155,7 +155,7 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
             <div className="mt-2 flex items-center justify-between text-xs">
               <span className="text-zinc-400">Parser Extraction Failures</span>
               <span className="font-mono tabular-nums text-amber-300 font-semibold">
-                {detail.parseErrorPct !== null ? `${detail.parseErrorPct.toFixed(1)}%` : "0.0%"}
+                {detail.parseErrorPct !== null ? `${detail.parseErrorPct.toFixed(1)}%` : "—"}
               </span>
             </div>
             <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
@@ -184,7 +184,7 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
             <div className="mt-2 flex items-baseline justify-between text-xs">
               <span className="text-zinc-400">Symbolic Accuracy</span>
               <span className="font-mono tabular-nums text-emerald-300 font-semibold">
-                {formatPercent(detail.sympyEquivAcc ?? (detail.primaryScore + 0.015))}
+                {formatPercent(detail.sympyEquivAcc)}
               </span>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">
@@ -201,18 +201,20 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
               <div>
                 <div className="text-[10px] text-zinc-400 uppercase">p50 Latency</div>
                 <div className="mt-0.5 text-zinc-200">
-                  {detail.latencyP50 ? `${detail.latencyP50.toFixed(1)}ms` : "145.0ms"}
+                  {detail.latencyP50 !== null ? `${detail.latencyP50.toFixed(1)}ms` : "—"}
                 </div>
               </div>
               <div>
                 <div className="text-[10px] text-zinc-400 uppercase">p95 Latency</div>
                 <div className="mt-0.5 text-zinc-200">
-                  {detail.latencyP95 ? `${detail.latencyP95.toFixed(1)}ms` : "295.0ms"}
+                  {detail.latencyP95 !== null ? `${detail.latencyP95.toFixed(1)}ms` : "—"}
                 </div>
               </div>
               <div>
                 <div className="text-[10px] text-zinc-400 uppercase">Samples</div>
-                <div className="mt-0.5 text-zinc-200">{detail.sampleCount}</div>
+                <div className="mt-0.5 text-zinc-200">
+                  {detail.sampleCount !== null ? detail.sampleCount.toLocaleString() : "—"}
+                </div>
               </div>
             </div>
           </div>

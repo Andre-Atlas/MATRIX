@@ -48,80 +48,79 @@ export default async function TrainingPage({ searchParams }: TrainingPageProps) 
     initialError = err instanceof Error ? err.message : "Failed to load training runs and sweeps.";
   }
 
-  // Pre-fetch reports for classic ML evaluation across initial runs
-  const reportsByRun: Record<string, Report[]> = {};
-  if (rawRuns.length > 0) {
-    const reportSlice = rawRuns.slice(0, 12);
-    const reportResults = await Promise.allSettled(
-      reportSlice.map((r) =>
-        apiGet<{ items: Report[] }>(`/api/v1/runs/${encodeURIComponent(r.id)}/reports`),
-      ),
-    );
-    reportResults.forEach((res, idx) => {
-      if (res.status === "rejected") {
-        unstable_rethrow(res.reason);
-      } else if (Array.isArray(res.value?.items)) {
-        reportsByRun[reportSlice[idx].id] = res.value.items;
-      }
-    });
+  const candidateRawRuns: Run[] = [];
+  if (initialRunId) {
+    const target = rawRuns.find((r) => r.id === initialRunId);
+    if (target) candidateRawRuns.push(target);
   }
+  for (const r of rawRuns) {
+    if (candidateRawRuns.length >= 3) break;
+    if (!candidateRawRuns.some((c) => c.id === r.id)) {
+      candidateRawRuns.push(r);
+    }
+  }
+
+  const reportSlice = rawRuns.slice(0, 12);
+  const [reportResults, seriesResults, initialSweepDetail] = await Promise.all([
+    reportSlice.length > 0
+      ? Promise.allSettled(
+          reportSlice.map((r) =>
+            apiGet<{ items: Report[] }>(`/api/v1/runs/${encodeURIComponent(r.id)}/reports`),
+          ),
+        )
+      : Promise.resolve([] as PromiseSettledResult<{ items: Report[] }>[]),
+    candidateRawRuns.length > 0
+      ? Promise.allSettled(
+          candidateRawRuns.map(async (rawRun) => {
+            const keyStats = await apiGet<{ keys: MetricKeyStat[] }>(
+              `/api/v1/runs/${encodeURIComponent(rawRun.id)}/metric-keys`,
+            )
+              .then((r) => r.keys)
+              .catch((err) => {
+                unstable_rethrow(err);
+                return undefined;
+              });
+            const preRun = canonicalRunToTrainingRun(rawRun);
+            const keys = canonicalRunMetricKeys(preRun, keyStats);
+            const seriesResp = await apiGet<SeriesResponse>(
+              `/api/v1/runs/${encodeURIComponent(rawRun.id)}/metrics`,
+              { keys: keys.join(",") },
+            );
+            return { runId: rawRun.id, series: canonicalSeriesToTrainingSeries(seriesResp) };
+          }),
+        )
+      : Promise.resolve([] as PromiseSettledResult<{ runId: string; series: Record<string, TrainingMetricPoint[]> }>[]),
+    sweeps.length > 0
+      ? apiGet<CanonicalSweepDetail | SweepDetail>(
+          `/api/v1/sweeps/${encodeURIComponent(sweeps[0].id)}`,
+        )
+          .then((rawDetail) => canonicalSweepDetailToSweepDetail(rawDetail))
+          .catch((err) => {
+            unstable_rethrow(err);
+            return null;
+          })
+      : Promise.resolve(null),
+  ]);
+
+  const reportsByRun: Record<string, Report[]> = {};
+  reportResults.forEach((res, idx) => {
+    if (res.status === "rejected") {
+      unstable_rethrow(res.reason);
+    } else if (Array.isArray(res.value?.items)) {
+      reportsByRun[reportSlice[idx].id] = res.value.items;
+    }
+  });
 
   const runs: TrainingRun[] = rawRuns.map((r) =>
     canonicalRunToTrainingRun(r, reportsByRun[r.id]),
   );
 
-  // Pre-fetch metric series for the targeted run (if any) + first 2 runs
-  const candidateRuns: TrainingRun[] = [];
-  if (initialRunId) {
-    const target = runs.find((r) => r.id === initialRunId);
-    if (target) candidateRuns.push(target);
-  }
-  for (const r of runs) {
-    if (candidateRuns.length >= 3) break;
-    if (!candidateRuns.some((c) => c.id === r.id)) {
-      candidateRuns.push(r);
-    }
-  }
-
   const initialSeriesByRun: Record<string, Record<string, TrainingMetricPoint[]>> = {};
-  if (candidateRuns.length > 0) {
-    const seriesResults = await Promise.allSettled(
-      candidateRuns.map(async (run) => {
-        const keyStats = await apiGet<{ keys: MetricKeyStat[] }>(
-          `/api/v1/runs/${encodeURIComponent(run.id)}/metric-keys`,
-        )
-          .then((r) => r.keys)
-          .catch((err) => {
-            unstable_rethrow(err);
-            return undefined;
-          });
-        const keys = canonicalRunMetricKeys(run, keyStats);
-        const seriesResp = await apiGet<SeriesResponse>(
-          `/api/v1/runs/${encodeURIComponent(run.id)}/metrics`,
-          { keys: keys.join(",") },
-        );
-        return { runId: run.id, series: canonicalSeriesToTrainingSeries(seriesResp) };
-      }),
-    );
-    for (const res of seriesResults) {
-      if (res.status === "rejected") {
-        unstable_rethrow(res.reason);
-      } else {
-        initialSeriesByRun[res.value.runId] = res.value.series;
-      }
-    }
-  }
-
-  let initialSweepDetail: SweepDetail | null = null;
-  if (sweeps.length > 0) {
-    try {
-      const rawDetail = await apiGet<CanonicalSweepDetail | SweepDetail>(
-        `/api/v1/sweeps/${encodeURIComponent(sweeps[0].id)}`,
-      );
-      initialSweepDetail = canonicalSweepDetailToSweepDetail(rawDetail);
-    } catch (err) {
-      unstable_rethrow(err);
-      initialSweepDetail = null;
+  for (const res of seriesResults) {
+    if (res.status === "rejected") {
+      unstable_rethrow(res.reason);
+    } else {
+      initialSeriesByRun[res.value.runId] = res.value.series;
     }
   }
 

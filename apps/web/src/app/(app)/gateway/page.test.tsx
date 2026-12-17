@@ -125,6 +125,7 @@ describe("GatewayPage", () => {
 
     expect(screen.getByText("AI Gateway & Inference Proxy")).toBeTruthy();
     expect(screen.getByText("12")).toBeTruthy();
+    expect(screen.getByText("Real engine")).toBeTruthy();
     expect(screen.queryByText(/displaying simulated\/mock data/i)).toBeNull();
   });
 
@@ -142,5 +143,6 @@ describe("GatewayPage", () => {
     render(el);
 
     expect(screen.getByText(/displaying simulated\/mock data/i)).toBeTruthy();
+    expect(screen.getByText("Simulated")).toBeTruthy();
   });
 });

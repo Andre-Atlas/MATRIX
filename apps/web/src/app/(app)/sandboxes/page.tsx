@@ -30,6 +30,7 @@ export default async function SandboxesPage({
       : initialRuns[0]?.id ?? null;
 
   let initialTranscripts: SandboxTaskTranscript[] = [];
+  let initialTranscriptError: string | null = null;
   if (initialSelectedRunId) {
     try {
       const trResp = await apiGet<
@@ -38,7 +39,8 @@ export default async function SandboxesPage({
       initialTranscripts = Array.isArray(trResp) ? trResp : trResp?.items ?? [];
     } catch (err) {
       unstable_rethrow(err);
-      // transcripts optional on initial load
+      initialTranscriptError =
+        err instanceof Error ? err.message : "Could not load sandbox transcripts.";
     }
   }
 
@@ -48,6 +50,7 @@ export default async function SandboxesPage({
       initialTranscripts={initialTranscripts}
       initialSelectedRunId={initialSelectedRunId}
       initialError={initialError}
+      initialTranscriptError={initialTranscriptError}
       initialTaskKey={sp?.task}
     />
   );

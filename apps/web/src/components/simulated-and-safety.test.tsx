@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
-import { NotEvaluatedBadge, SimulatedBadge } from "@/components/ui";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { vi } from "vitest";
+import {
+  EngineProvenanceBadge,
+  InlineErrorAlert,
+  NotEvaluatedBadge,
+  SimulatedBadge,
+} from "@/components/ui";
 import { SafetyDashboard } from "@/components/safety/safety-dashboard";
 import { SafetyGauge } from "@/components/safety/safety-gauge";
 import { GatewayLogsTable } from "@/components/gateway/gateway-logs-table";
@@ -14,7 +20,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe("SimulatedBadge & NotEvaluatedBadge (WCAG 2.2 AA)", () => {
+describe("SimulatedBadge, NotEvaluatedBadge, EngineProvenanceBadge & InlineErrorAlert (WCAG 2.2 AA)", () => {
   it("renders SimulatedBadge with non-color-only icon and text", () => {
     render(<SimulatedBadge />);
     const badge = screen.getByLabelText(/Simulated/i);
@@ -26,6 +32,34 @@ describe("SimulatedBadge & NotEvaluatedBadge (WCAG 2.2 AA)", () => {
     render(<NotEvaluatedBadge />);
     const badge = screen.getByLabelText("Not evaluated");
     expect(badge.textContent).toContain("Not evaluated");
+  });
+
+  it("renders EngineProvenanceBadge for both Real engine and Simulated modes", () => {
+    const { rerender } = render(
+      <EngineProvenanceBadge simulated={false} engine="umap+hdbscan" embedding="all-MiniLM-L6-v2" />,
+    );
+    expect(screen.getByLabelText("Real engine (umap+hdbscan · all-MiniLM-L6-v2)").textContent).toContain("Real engine");
+    expect(screen.getByText("umap+hdbscan · all-MiniLM-L6-v2")).toBeTruthy();
+
+    rerender(<EngineProvenanceBadge simulated={true} engine="pca-lite" />);
+    expect(screen.getByLabelText("Simulated (pca-lite)").textContent).toContain("Simulated");
+    expect(screen.getByText("pca-lite")).toBeTruthy();
+  });
+
+  it("renders InlineErrorAlert with role=alert and interactive Retry button", () => {
+    const onRetry = vi.fn();
+    render(
+      <InlineErrorAlert
+        title="Load failed"
+        message="Database connection timed out"
+        onRetry={onRetry}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Load failed:");
+    expect(alert.textContent).toContain("Database connection timed out");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
 

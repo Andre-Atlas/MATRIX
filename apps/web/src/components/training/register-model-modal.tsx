@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { InlineErrorAlert } from "@/components/ui";
 import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
 import { proxy } from "@/lib/proxy-client";
 import type {
@@ -42,6 +43,7 @@ function extractLoraConfig(run: TrainingRun | null): LoraConfig | null {
 export function RegisterModelModal({ open, run, onClose }: RegisterModelModalProps) {
   const [models, setModels] = useState<RegisteredModel[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsLoadError, setModelsLoadError] = useState<string | null>(null);
   const [mode, setMode] = useState<"existing" | "new">("new");
   const [selectedModelId, setSelectedModelId] = useState("");
   const [newName, setNewName] = useState("");
@@ -62,6 +64,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
     if (!open) return;
     previousFocusRef.current = document.activeElement as HTMLElement | null;
     setError(null);
+    setModelsLoadError(null);
     setCreated(null);
     setNewName(run ? `${run.name}-model` : "");
     setNewDescription(run?.base_model ? `Registered from ${run.name} (${run.base_model})` : "");
@@ -84,8 +87,13 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
           setSelectedModelId(items[0].id);
         }
       })
-      .catch(() => {
-        if (!cancelled) setModels([]);
+      .catch((err) => {
+        if (!cancelled) {
+          setModels([]);
+          setModelsLoadError(
+            err instanceof Error ? err.message : "Could not load existing models.",
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingModels(false);
@@ -231,6 +239,12 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
               >
                 {error}
               </div>
+            )}
+            {modelsLoadError && (
+              <InlineErrorAlert
+                title="Existing models unavailable"
+                message={modelsLoadError}
+              />
             )}
 
             <div className="flex gap-2">

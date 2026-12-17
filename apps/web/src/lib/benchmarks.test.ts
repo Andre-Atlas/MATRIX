@@ -33,7 +33,12 @@ describe("benchmarks helpers", () => {
     expect(kpis.completedRuns).toBe(3);
     expect(kpis.avgMmluPro).toBeCloseTo(0.648, 2);
     expect(kpis.avgMultimodal).toBeGreaterThan(0.5);
-    expect(kpis.totalGpus).toBe(8);
+    expect(kpis.activeGpuRunners).toBe(0);
+    expect(kpis.totalGpus).toBeNull();
+    const emptyKpis = computeBenchmarkKpis([]);
+    expect(emptyKpis.runnerBackends).toEqual([]);
+    expect(emptyKpis.activeGpuRunners).toBe(0);
+    expect(emptyKpis.totalGpus).toBeNull();
   });
 
   it("filters benchmark runs by search, suite, runner, status", () => {
@@ -121,5 +126,12 @@ describe("benchmarks helpers", () => {
     const kpis = computeBenchmarkKpis([lmRun, vlmRun]);
     expect(kpis.avgMmluPro).toBeCloseTo(0.72, 4);
     expect(kpis.avgMultimodal).toBeCloseTo(0.65, 4);
+
+    const gsmBreakdown = extractTaskBreakdown(lmRun, "gsm8k");
+    expect(gsmBreakdown.sympyEquivAcc).toBeNull();
+    expect(gsmBreakdown.logitsAcc).toBeNull();
+    expect(gsmBreakdown.parseErrorPct).toBeNull();
+    expect(gsmBreakdown.sampleCount).toBeNull();
+    expect(gsmBreakdown.latencyP50).toBeNull();
   });
 });

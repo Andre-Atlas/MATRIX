@@ -52,6 +52,45 @@ describe("layoutLineageNodes", () => {
     expect(byId["exp:1"].position.x).toBe(byId["scan:1"].position.x);
     expect(byId["exp:1"].position.y).not.toBe(byId["scan:1"].position.y);
   });
+
+  it("maps canonical entity node_types cleanly and terminates on cyclic edges", () => {
+    const nodes: LineageNode[] = [
+      { id: "dsv:1", node_type: "data_set_version", entity_id: "1", label: "dsv", metadata: {} },
+      { id: "sw:1", node_type: "sweep", entity_id: "1", label: "sw", metadata: {} },
+      { id: "br:1", node_type: "benchmark_run", entity_id: "1", label: "br", metadata: {} },
+      { id: "sr:1", node_type: "sandbox_run", entity_id: "1", label: "sr", metadata: {} },
+    ];
+    const edges: LineageEdge[] = [
+      {
+        id: "c1",
+        source: "dsv:1",
+        target: "sw:1",
+        source_type: "data_set_version",
+        source_id: "1",
+        target_type: "sweep",
+        target_id: "1",
+        relation: "used_by",
+        metadata: {},
+      },
+      {
+        id: "c2",
+        source: "sw:1",
+        target: "dsv:1",
+        source_type: "sweep",
+        source_id: "1",
+        target_type: "data_set_version",
+        target_id: "1",
+        relation: "cycle",
+        metadata: {},
+      },
+    ];
+    const positioned = layoutLineageNodes(nodes, edges);
+    expect(positioned).toHaveLength(4);
+    const byId = Object.fromEntries(positioned.map((n) => [n.id, n]));
+    expect(byId["dsv:1"].column).toBeLessThan(byId["sw:1"].column);
+    expect(byId["br:1"].column).toBe(4);
+    expect(byId["sr:1"].column).toBe(4);
+  });
 });
 
 describe("computeConnectedPath", () => {

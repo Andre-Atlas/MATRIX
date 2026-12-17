@@ -126,10 +126,17 @@ describe("sweeps lib helpers", () => {
     expect(ok.valid).toBe(true);
   });
 
-  it("normalizes importance scores in descending order", () => {
-    const out = normalizeImportance([{ r: 0.25 }, { lr: 0.75 }]);
-    expect(out.map((x) => x.param)).toEqual(["lr", "r"]);
-    expect(out[0].score).toBe(0.75);
+  it("normalizes importance scores in descending order for legacy and canonical formats", () => {
+    const legacyOut = normalizeImportance([{ r: 0.25 }, { lr: 0.75 }]);
+    expect(legacyOut.map((x) => x.param)).toEqual(["lr", "r"]);
+    expect(legacyOut[0].score).toBe(0.75);
+
+    const canonicalOut = normalizeImportance([
+      { param: "r", importance: 0.35 },
+      { param: "lr", importance: 0.65 },
+    ]);
+    expect(canonicalOut.map((x) => x.param)).toEqual(["lr", "r"]);
+    expect(canonicalOut[0].score).toBe(0.65);
   });
 });
 

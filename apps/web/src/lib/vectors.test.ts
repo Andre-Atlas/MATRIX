@@ -313,4 +313,21 @@ describe("Vector Mock API responses", () => {
     expect(drift.simulated).toBe(true);
     expect(drift.mode).toBe("demo");
   });
+
+  it("does not fabricate wasserstein, drifting clusters, or Portuguese strings when omitted", () => {
+    const { projection, drift } = adaptVectorsData(
+      {
+        engine: "pca-lite",
+        points: [{ id: "p1", type: "query", cluster_id: "0", x: 1, y: 2 }],
+        clusters: [{ id: "0", name: "C0" }],
+        gaps: [{ id: "gap-raw", cluster_id: "0" }],
+      },
+      { status: "healthy", metrics: { jsd: 0.02, psi: 0.03 } },
+    );
+    expect(projection.reduction_method).toBe("pca");
+    expect(projection.gaps[0].missing_topic).toBe("Uncovered topic");
+    expect(projection.gaps[0].suggested_action).toMatch(/Index additional documentation/);
+    expect(drift.metrics.wasserstein).toBeUndefined();
+    expect(drift.top_drifting_clusters).toEqual([]);
+  });
 });
