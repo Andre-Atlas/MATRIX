@@ -160,3 +160,13 @@ Priorizado para fechamento antes do Gate 2 por severidade e, dentro dela, menor 
 - fix · small — C3-L2: adicionar usuário não-root (`USER node`) em `apps/web/Dockerfile` (LOW, confirmado; sobreposição com P-13)
 - fix · small — C3-L5: investigar/mitigar crash SIGSEGV de `xgboost` em `sdk/python/tests/test_integrations.py` no macOS Python 3.14.9 (LOW, confirmado)
 - fix · standard — C3-L3: atualizar `next` e dependências de `apps/web/package.json` para fechar alertas de `npm audit` (LOW, confirmado)
+
+## Revisão dos 6 HIGH (2026-12-17, sobre `5ceed0e`)
+
+Executado no Mac: servidor 1524 passed, 719 skipped (sem PostgreSQL, ClickHouse, S3 e Docker) e ruff limpo; SDK 129 passed sem `test_integrations.py`, `check_skips --strict-local` sem inesperados; web `tsc`, 561 testes, build, fluxo E2E A3 e axe (mock) passaram.
+
+- CI: o job `server` falhava em 2 testes de `test_benchmarks_api.py` porque o CI não instala `lm-eval`. Corrigidos e verificados com e sem o pacote.
+- `test_integrations.py` no macOS com Python 3.14: os testes de treino real de LightGBM e XGBoost causam segfault, ou travam a suíte inteira do SDK. No Linux do CI o job `sdk` passa. LOW, aberto.
+- H3: `Cache: <15ms` segue fixo em `gateway-metrics.tsx`, e a correção não trouxe teste web novo.
+- O job `engines` (manual) não foi executado.
+- O PR #3 foi aberto antes do Gate 2.
