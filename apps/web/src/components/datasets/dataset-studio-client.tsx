@@ -7,7 +7,7 @@ import { inputPreview } from "@/lib/eval-matrix";
 import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
 import { proxy } from "@/lib/proxy-client";
 import type { Dataset, DatasetBranch, DatasetCommit, DatasetCommitItem, DatasetItem } from "@/lib/types";
-import { EmptyState, Mono, td, th } from "@/components/ui";
+import { EmptyState, InlineErrorAlert, Mono, td, th } from "@/components/ui";
 import { AddItemForm } from "@/components/evals/add-item-form";
 import { DeleteItemButton } from "@/components/evals/delete-item-button";
 import { secondaryBtn } from "@/components/evals/ui";
@@ -21,6 +21,7 @@ export interface DatasetStudioClientProps {
   initialItems: DatasetItem[];
   initialBranches: DatasetBranch[];
   initialCommits: DatasetCommit[];
+  initialError?: string | null;
 }
 
 export function DatasetStudioClient({
@@ -28,6 +29,7 @@ export function DatasetStudioClient({
   initialItems,
   initialBranches,
   initialCommits,
+  initialError = null,
 }: DatasetStudioClientProps) {
   const [branches, setBranches] = useState<DatasetBranch[]>(initialBranches);
   const [activeBranch, setActiveBranch] = useState<string>(
@@ -37,7 +39,9 @@ export function DatasetStudioClient({
   const [showTimeline, setShowTimeline] = useState(false);
   const [items, setItems] = useState<(DatasetItem | DatasetCommitItem)[]>(initialItems);
   const [loadingItems, setLoadingItems] = useState(false);
+  const [branchError, setBranchError] = useState<string | null>(initialError);
   const [selectedItem, setSelectedItem] = useState<(DatasetItem | DatasetCommitItem) | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const activeBranchObj = branches.find((b) => b.name === activeBranch) || branches[0];
   const currentHeadCommitId = activeBranchObj?.head_commit_id;
@@ -56,38 +60,44 @@ export function DatasetStudioClient({
       if (!activeBranch) return;
       try {
         setLoadingItems(true);
+        setBranchError(null);
         // Fetch commits for this branch
         const cData = await proxy<{ items?: DatasetCommit[] }>(
           "GET",
           `datasets/${encodeURIComponent(dataset.id)}/commits?branch=${encodeURIComponent(activeBranch)}`,
         );
-        if (!cancelled && Array.isArray(cData?.items)) {
-          setCommits(cData.items);
-          const head = cData.items[0];
-          if (head) {
-            // Fetch items for head commit
-            const iData = await proxy<{ items?: DatasetCommitItem[] }>(
-              "GET",
-              `datasets/${encodeURIComponent(dataset.id)}/commits/${encodeURIComponent(head.id)}/items`,
-            );
-            if (!cancelled && Array.isArray(iData?.items) && iData.items.length > 0) {
-              setItems(iData.items);
-              return;
-            }
-          }
+        if (cancelled) return;
+        const nextCommits = Array.isArray(cData?.items) ? cData.items : [];
+        setCommits(nextCommits);
+        const head = nextCommits[0];
+        if (!head) {
+          setItems([]);
+          return;
         }
-      } catch {
-        // Fallback to initial items on network error
+        // Fetch items for head commit
+        const iData = await proxy<{ items?: DatasetCommitItem[] }>(
+          "GET",
+          `datasets/${encodeURIComponent(dataset.id)}/commits/${encodeURIComponent(head.id)}/items`,
+        );
+        if (!cancelled) {
+          setItems(Array.isArray(iData?.items) ? iData.items : []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setBranchError(
+            err instanceof Error ? err.message : "Failed to load branch items.",
+          );
+        }
       } finally {
         if (!cancelled) setLoadingItems(false);
       }
     }
 
-    loadBranchData();
+    void loadBranchData();
     return () => {
       cancelled = true;
     };
-  }, [dataset.id, activeBranch]);
+  }, [dataset.id, activeBranch, reloadNonce]);
 
   const handleBranchCreated = (newBranch: DatasetBranch) => {
     setBranches((prev) => [...prev, newBranch]);
@@ -189,6 +199,18 @@ export function DatasetStudioClient({
       <div className="mb-4">
         <AddItemForm datasetId={dataset.id} />
       </div>
+
+      {/* Branch / Versioning Error Alert */}
+      {branchError && (
+        <div className="mb-4">
+          <InlineErrorAlert
+            title="Versioning error"
+            message={branchError}
+            retrying={loadingItems}
+            onRetry={() => setReloadNonce((n) => n + 1)}
+          />
+        </div>
+      )}
 
       {/* W&B Tables Multimodal Inspector Items Table */}
       {loadingItems ? (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import random
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
@@ -23,15 +24,20 @@ from matrix_server.vectors.drift import (
     compute_jsd,
     compute_psi,
 )
+from matrix_server.vectors.embeddings import embed_texts
 from matrix_server.vectors.projection import (
+    DEFAULT_PROJECTION_ENGINE,
     ClusterSummary,
     DocumentItem,
+    EngineUnavailable,
+    HDBSCANClusterEngine,
     QueryItem,
     VectorPoint,
-    build_vector_projection,
     cluster_embeddings,
-    deterministic_text_embedding,
+    run_vector_projection,
 )
+
+logger = logging.getLogger("matrix_server.api.vectors")
 
 router = APIRouter(prefix="/api/v1/vectors", tags=["vectors"])
 
@@ -63,8 +69,9 @@ def _extract_items_from_spans(
     store: SpanStore,
     project_id: str,
     max_traces: int = 100,
+    max_items: int = 400,
 ) -> tuple[list[QueryItem], list[DocumentItem]]:
-    """Extracts queries and retrieved documents from stored project spans."""
+    """Extracts a bounded set of queries and retrieved documents from stored project spans."""
     traces, _ = store.list_traces(project_id=project_id, limit=max_traces)
     if not traces:
         return [], []
@@ -73,19 +80,23 @@ def _extract_items_from_spans(
     documents: list[DocumentItem] = []
 
     for t in traces:
+        if len(queries) + len(documents) >= max_items:
+            break
         res = by_trace.get(t.trace_id)
         if not res:
             continue
         summary, spans = res
 
-        # Average trace score if present
+        # Average trace score if present (TraceSummary.scores maps metric name -> float)
         avg_score: float | None = None
         if summary.scores:
-            vals = [s.value for s in summary.scores.values()]
+            vals = [float(v) for v in summary.scores.values()]
             if vals:
                 avg_score = sum(vals) / len(vals)
 
         for s in spans:
+            if len(queries) + len(documents) >= max_items:
+                break
             # Extract query from LLM/CHAIN/AGENT root spans
             if s.input and (s.kind in (SpanKind.LLM, SpanKind.CHAIN, SpanKind.AGENT) or not s.parent_span_id):
                 queries.append(
@@ -100,6 +111,8 @@ def _extract_items_from_spans(
 
             # Extract documents from RETRIEVER spans or span.documents
             for doc in s.documents:
+                if len(queries) + len(documents) >= max_items:
+                    break
                 documents.append(
                     DocumentItem(
                         id=f"doc-{doc.id or s.span_id}",
@@ -190,16 +203,24 @@ def get_vector_projection(
     queries, documents = _extract_items_from_spans(store, principal.project_id)
 
     # Fallback to realistic baseline if project has insufficient traces
-    if len(queries) + len(documents) < 6:
+    used_synthetic = len(queries) + len(documents) < 6
+    if used_synthetic:
         syn_queries, syn_docs = _generate_synthetic_baseline(principal.project_id)
         queries = queries + syn_queries
         documents = documents + syn_docs
 
-    all_points, clusters = build_vector_projection(
+    session_factory = getattr(request.app.state, "session_factory", None)
+    result = run_vector_projection(
         queries=queries,
         documents=documents,
         n_components=3,
+        prefer_real=True,
+        used_synthetic_data=used_synthetic,
+        project_id=principal.project_id,
+        session_factory=session_factory,
     )
+    all_points = result.points
+    clusters = result.clusters
 
     # Compute total metadata before filtering
     total_q = sum(1 for p in all_points if p.kind == "query")
@@ -220,12 +241,18 @@ def get_vector_projection(
     return VectorProjectionResponse(
         points=paginated_points,
         clusters=clusters,
+        engine=result.engine,
+        embedding=result.embedding,
+        simulated=result.simulated,
         metadata=VectorProjectionMetadata(
             total_points=total_pts,
             total_queries=total_q,
             total_documents=total_d,
             total_gaps=total_g,
             gap_ratio=gap_ratio,
+            engine=result.engine,
+            embedding=result.embedding,
+            simulated=result.simulated,
         ),
     )
 
@@ -261,30 +288,57 @@ def get_vector_drift(
         for t in traces_ref:
             res = by_trace.get(t.trace_id)
             if res and res[1]:
-                s = res[1][0]
-                if s.input:
+                s = next((sp for sp in res[1] if sp.input), None)
+                if s and s.input:
                     ref_queries.append(QueryItem(id=s.span_id, text=s.input))
 
         for t in traces_prod:
             res = by_trace.get(t.trace_id)
             if res and res[1]:
-                s = res[1][0]
-                if s.input:
+                s = next((sp for sp in res[1] if sp.input), None)
+                if s and s.input:
                     prod_queries.append(QueryItem(id=s.span_id, text=s.input))
 
-        ref_embs = [q.embedding or deterministic_text_embedding(q.text) for q in ref_queries]
-        prod_embs = [q.embedding or deterministic_text_embedding(q.text) for q in prod_queries]
+        if len(ref_queries) >= 5 and len(prod_queries) >= 3:
+            session_factory = getattr(request.app.state, "session_factory", None)
+            all_texts = [q.text for q in ref_queries] + [q.text for q in prod_queries]
+            emb_res = embed_texts(
+                all_texts,
+                prefer_real=True,
+                project_id=principal.project_id,
+                session_factory=session_factory,
+            )
+            n_ref = len(ref_queries)
+            ref_embs = emb_res.vectors[:n_ref]
+            prod_embs = emb_res.vectors[n_ref:]
 
-        if len(ref_embs) >= num_clusters and len(prod_embs) >= num_clusters:
-            ref_clusters, _ = cluster_embeddings(ref_embs, k=num_clusters)
-            prod_clusters, _ = cluster_embeddings(prod_embs, k=num_clusters)
+            if not emb_res.simulated:
+                try:
+                    all_labels, centroids = HDBSCANClusterEngine().cluster(emb_res.vectors)
+                    return compute_drift_report(
+                        reference_embeddings=ref_embs,
+                        production_embeddings=prod_embs,
+                        reference_clusters=all_labels[:n_ref],
+                        production_clusters=all_labels[n_ref:],
+                        num_clusters=len(centroids),
+                        engine="hdbscan",
+                        embedding=emb_res.embedding_label,
+                        simulated=False,
+                    )
+                except EngineUnavailable as exc:
+                    logger.info("Falling back to PCA-lite drift clustering: %s", exc)
 
+            actual_k = min(num_clusters, len(emb_res.vectors))
+            all_labels, _ = cluster_embeddings(emb_res.vectors, k=actual_k)
             return compute_drift_report(
                 reference_embeddings=ref_embs,
                 production_embeddings=prod_embs,
-                reference_clusters=ref_clusters,
-                production_clusters=prod_clusters,
-                num_clusters=num_clusters,
+                reference_clusters=all_labels[:n_ref],
+                production_clusters=all_labels[n_ref:],
+                num_clusters=actual_k,
+                engine=DEFAULT_PROJECTION_ENGINE,
+                embedding=emb_res.embedding_label,
+                simulated=True,
             )
 
     # Provide high-fidelity baseline report

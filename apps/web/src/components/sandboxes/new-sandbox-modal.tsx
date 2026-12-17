@@ -15,7 +15,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
   // Section 1: Dataset
   const [name, setName] = useState("");
   const [datasetId, setDatasetId] = useState("ds-code-tasks");
-  const [runnerBackend, setRunnerBackend] = useState<"docker" | "k8s" | "local_sandbox">("docker");
+  const [runnerBackend, setRunnerBackend] = useState<"docker" | "inspect" | "k8s" | "local_sandbox">("docker");
   const [networkMode, setNetworkMode] = useState<"none" | "restricted" | "bridge">("none");
   const [cpus, setCpus] = useState(2);
   const [memoryMb, setMemoryMb] = useState(2048);
@@ -24,6 +24,8 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
   // Section 2: Solver
   const [solverStrategy, setSolverStrategy] = useState("react");
   const [solverModel, setSolverModel] = useState("claude-3-5-sonnet");
+  const [inspectPrompt, setInspectPrompt] = useState("What is 2+2? Reply with only the number.");
+  const [inspectExpected, setInspectExpected] = useState("4");
   const [maxSteps, setMaxSteps] = useState(15);
   const [tokenLimit, setTokenLimit] = useState(8000);
 
@@ -90,22 +92,41 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
     setSubmitting(true);
     setError(null);
 
+    const isInspect = runnerBackend === "inspect";
     const payload: CreateSandboxRunRequest = {
       name: name.trim(),
       runner_backend: runnerBackend,
-      dataset_id: datasetId.trim() || null,
-      solver_config: {
-        strategy: solverStrategy,
-        model: solverModel,
-        max_steps: Number(maxSteps),
-        token_limit: Number(tokenLimit),
-      },
-      scorer_config: {
-        type: scorerType,
-        target: scorerTarget.trim(),
-      },
+      dataset_id: isInspect ? null : datasetId.trim() || null,
+      solver_config: isInspect
+        ? {
+            tasks: [
+              {
+                task_key: "task-1",
+                prompt: inspectPrompt.trim() || "What is 2+2?",
+                expected_output: inspectExpected.trim() || "4",
+              },
+            ],
+            model: solverModel,
+            max_tokens: 256,
+          }
+        : {
+            strategy: solverStrategy,
+            model: solverModel,
+            max_steps: Number(maxSteps),
+            token_limit: Number(tokenLimit),
+          },
+      scorer_config: isInspect
+        ? {
+            name: scorerType,
+            ...(scorerType === "regex" ? { pattern: scorerTarget.trim() } : {}),
+            ...(scorerType === "llm_judge" && scorerTarget.trim() ? { rubric: scorerTarget.trim() } : {}),
+          }
+        : {
+            type: scorerType,
+            target: scorerTarget.trim(),
+          },
       sandbox_policy: {
-        network_mode: networkMode,
+        network_mode: isInspect ? "none" : networkMode,
         timeout_seconds: Number(timeoutSeconds),
         memory_mb: Number(memoryMb),
         cpus: Number(cpus),
@@ -245,11 +266,21 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                   <select
                     id="sb-runner-backend"
                     value={runnerBackend}
-                    onChange={(e) =>
-                      setRunnerBackend(e.target.value as "docker" | "k8s" | "local_sandbox")
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value as "docker" | "inspect" | "k8s" | "local_sandbox";
+                      setRunnerBackend(val);
+                      if (val === "inspect") {
+                        setNetworkMode("none");
+                        setSolverModel("qwen2.5:0.5b");
+                        setScorerType("includes");
+                        setScorerTarget("");
+                        setSyncExec(false);
+                        setTimeoutSeconds(600);
+                      }
+                    }}
                     className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
+                    <option value="inspect">Inspect AI (Local Ollama + Hardened Docker)</option>
                     <option value="docker">Docker (Containerized)</option>
                     <option value="k8s">Kubernetes (Pod Sandbox)</option>
                     <option value="local_sandbox">Local Process Sandbox</option>
@@ -341,6 +372,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     onChange={(e) => setSolverModel(e.target.value)}
                     className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
+                    <option value="qwen2.5:0.5b">qwen2.5:0.5b (Local Ollama)</option>
                     <option value="claude-3-5-sonnet">claude-3-5-sonnet</option>
                     <option value="gpt-4o">gpt-4o</option>
                     <option value="claude-3-5-haiku">claude-3-5-haiku</option>
@@ -348,6 +380,35 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                   </select>
                 </div>
               </div>
+
+              {runnerBackend === "inspect" && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="sb-inspect-prompt" className="block text-xs font-medium text-zinc-300">
+                      Task Prompt
+                    </label>
+                    <input
+                      id="sb-inspect-prompt"
+                      type="text"
+                      value={inspectPrompt}
+                      onChange={(e) => setInspectPrompt(e.target.value)}
+                      className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sb-inspect-expected" className="block text-xs font-medium text-zinc-300">
+                      Expected Output
+                    </label>
+                    <input
+                      id="sb-inspect-expected"
+                      type="text"
+                      value={inspectExpected}
+                      onChange={(e) => setInspectExpected(e.target.value)}
+                      className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -400,9 +461,21 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     onChange={(e) => setScorerType(e.target.value)}
                     className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
-                    <option value="unit_test">Unit Test Exit 0 (pytest)</option>
-                    <option value="json_schema">Filesystem & Schema Assertion</option>
-                    <option value="llm_rubric">LLM-as-Judge Rubric</option>
+                    {runnerBackend === "inspect" ? (
+                      <>
+                        <option value="includes">includes (target contained)</option>
+                        <option value="match">match (target at end)</option>
+                        <option value="exact">exact (normalized equality)</option>
+                        <option value="regex">regex (bounded RE2-like)</option>
+                        <option value="llm_judge">llm_judge (local model QA)</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="unit_test">Unit Test Exit 0 (pytest)</option>
+                        <option value="json_schema">Filesystem &amp; Schema Assertion</option>
+                        <option value="llm_rubric">LLM-as-Judge Rubric</option>
+                      </>
+                    )}
                   </select>
                 </div>
 

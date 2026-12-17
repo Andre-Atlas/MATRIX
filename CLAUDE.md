@@ -20,3 +20,12 @@ Este bloco é gerado pelo instalador do ATLAS. Edite fora dos marcadores.
 
 Sempre que precisar consultar o usuário para decisões de escopo, arquitetura, design ou priorização entre opções, **use obrigatoriamente a ferramenta interativa de perguntas com opções/checkbox (`ask_question`)** (equivalente ao estilo *checkbox with options / multicheck*), usando `is_multi_select: true` quando múltiplas seleções forem válidas. Evite listas de perguntas em texto simples.
 
+## Git local e GitHub
+
+O git desta pasta (`~/MATRIX`) é a conexão entre os agentes: o log e os commits locais mostram o que cada um fez. O trabalho continua indo para o GitHub.
+
+- Claude e Antigravity trabalham nesta mesma pasta, no branch `feat/ciclo3-antigravity`.
+- Passagem entre agentes é por commit local. Antes de começar uma tarefa, leia o `git log`; não é preciso `push` nem `pull` para o outro lado enxergar.
+- Depois de commitar, envie o branch ao GitHub com `git push`. Se o push for rejeitado, avise o usuário: nunca use `--force`.
+- Não troque de branch nem use `stash`, `reset` ou `checkout` de arquivos sem combinar: a árvore de trabalho é compartilhada.
+- Commit por caminho (nunca `git add -A`) e deixe no índice só o que é seu.

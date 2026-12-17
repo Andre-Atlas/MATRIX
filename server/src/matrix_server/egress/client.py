@@ -22,7 +22,6 @@ import httpcore
 import httpx
 from sqlalchemy.orm import Session
 
-from matrix_server import audit
 from matrix_server.egress.policy import (
     EgressError,
     EgressSettings,
@@ -143,6 +142,8 @@ def _decode_body(raw: bytes, content_encoding: str, limit: int) -> bytes:
 
 
 class EgressClient:
+    allowed_methods: frozenset[str] = _ALLOWED_METHODS
+
     def __init__(
         self,
         *,
@@ -168,6 +169,9 @@ class EgressClient:
     # audit ---------------------------------------------------------------------------------------
 
     def _audit(self, host: str | None, **detail: Any) -> None:
+        # Imported here: audit -> storage -> gateway -> egress would be a cycle (audit T-1).
+        from matrix_server import audit
+
         session = self.session_factory()
         try:
             audit.record(
@@ -206,7 +210,7 @@ class EgressClient:
     ) -> EgressResponse:
         method = method.upper()
         try:
-            if method not in _ALLOWED_METHODS:
+            if method not in self.allowed_methods:
                 raise EgressError("method_not_allowed", "HTTP method not allowed")
             if content is not None and json is not None:
                 raise EgressError("invalid_request", "pass either content or json, not both")

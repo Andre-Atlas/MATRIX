@@ -23,6 +23,7 @@ gpu = ["nvidia-ml-py"]
 dev = [
     "accelerate>=1.15.0",
     "lightgbm>=4.7.0",
+    "pandas",
     "pytest",
     "ruff",
     "scikit-learn>=1.9.1",

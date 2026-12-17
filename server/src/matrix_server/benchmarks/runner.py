@@ -20,6 +20,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server import audit
 from matrix_server.benchmarks.catalog import TASK_CATALOG, BenchmarkTaskDef
+from matrix_server.benchmarks.errors import BenchmarkCancelled, EngineUnavailable, RealEngineError
+from matrix_server.benchmarks.local_engine import (
+    LocalModelSession,
+    RunControl,
+    parse_real_config,
+    resolve_local_engine,
+    validate_real_options,
+)
 from matrix_server.egress import EgressError, EgressSettings, classify_ip, egress_client
 from matrix_server.egress.policy import best_effort_host, check_url
 from matrix_server.storage.db import utcnow
@@ -32,12 +40,6 @@ BENCHMARK_API_KEY_ENV_PREFIX = "MATRIX_BENCH_API_KEY_"
 MAX_HTTP_TIMEOUT_SECONDS = 300.0
 HTTP_BENCHMARK_MAX_WORKERS = 4
 _CONTROL_OR_WS_RE = re.compile(r"[\x00-\x20\x7f]")
-
-
-class EngineUnavailable(RuntimeError):
-    """Raised when an optional real benchmark engine (`lm_eval`, `vlmeval`) is not installed."""
-
-    non_retryable: bool = True
 
 
 class BenchmarkCredentialError(RuntimeError):
@@ -144,6 +146,9 @@ def validate_runner_config(config: dict[str, Any] | None, *, backend: str) -> No
         ):
             raise ValueError("runner_config.timeout_seconds must be a positive finite number")
 
+    if backend in ("lm_eval", "vlmeval"):
+        validate_real_options(cfg)
+
     if backend in ("http", "vllm"):
         endpoint_url = cfg.get("endpoint_url")
         if not endpoint_url:
@@ -160,7 +165,15 @@ class BenchmarkEngine(abc.ABC):
     """Abstract interface for benchmark execution engines (`local_sim`, `http`, `lm_eval`, `vlmeval`)."""
 
     name: str
+    # Whether the engine produces simulated numbers. For the real engines this is the pessimistic
+    # default (a queued run is `simulated=True` until real numbers exist): the truth is per task
+    # (`BenchmarkTaskResult.simulated`) and the run is simulated if any task is.
     simulated: bool
+    simulated_notice: str | None = None  # why the numbers are simulated, for engines that always are
+
+    def __init__(self) -> None:
+        # Per task details recorded by `run()`: engine, version, fixture, limits, simulated_reason...
+        self.task_details: dict[str, dict[str, Any]] = {}
 
     @abc.abstractmethod
     def run(
@@ -178,6 +191,7 @@ class LocalSimBenchmarkEngine(BenchmarkEngine):
 
     name = "local_sim"
     simulated = True
+    simulated_notice = "deterministic local simulator: reproducible hashes, not model evaluations"
 
     def run(
         self,
@@ -208,6 +222,7 @@ class HttpBenchmarkEngine(BenchmarkEngine):
 
     name = "http"
     simulated = True
+    simulated_notice = "http/vllm backend has no dataset scorer yet: scores are derived from the response hash"
 
     def run(
         self,
@@ -220,10 +235,13 @@ class HttpBenchmarkEngine(BenchmarkEngine):
 
 
 class LmEvalBenchmarkEngine(BenchmarkEngine):
-    """Stub for real `lm-evaluation-harness` engine (ADR-010)."""
+    """Real `lm-evaluation-harness` on the local model server (ADR-010, ADR-016). Runs fixture tasks
+    (`lm_eval_engine.TEXT_FIXTURES`) with `simulated=False`; anything it cannot run (extra not
+    installed, no local server, model not approved or pulled, task without fixture) becomes a
+    labelled simulation, or a failure with `runner_config.require_real`."""
 
     name = "lm_eval"
-    simulated = False
+    simulated = True
 
     def run(
         self,
@@ -232,15 +250,30 @@ class LmEvalBenchmarkEngine(BenchmarkEngine):
         *,
         session_factory: Callable[[], Session],
     ) -> list[BenchmarkTaskResult]:
-        del run, task_defs, session_factory
-        raise EngineUnavailable("install the real engine")
+        from matrix_server.benchmarks import lm_eval_engine
+
+        def preflight() -> None:
+            if lm_eval_engine.lm_eval_version() is None:
+                raise EngineUnavailable("lm-eval is not installed (uv sync --extra engines)")
+
+        return _execute_real_engine(
+            self,
+            run,
+            task_defs,
+            session_factory,
+            vision=False,
+            preflight=preflight,
+            unsupported=lm_eval_engine.unsupported_reason,
+            run_task=lm_eval_engine.run_lm_eval_task,
+        )
 
 
 class VlmEvalBenchmarkEngine(BenchmarkEngine):
-    """Stub for real `VLMEvalKit` engine (ADR-010)."""
+    """Vision engine on the local Ollama (`moondream`). VLMEvalKit itself is not used (ADR-010,
+    ADR-016; the reasons are in `vision_engine`): a minimal adapter with the same contract."""
 
     name = "vlmeval"
-    simulated = False
+    simulated = True
 
     def run(
         self,
@@ -249,8 +282,85 @@ class VlmEvalBenchmarkEngine(BenchmarkEngine):
         *,
         session_factory: Callable[[], Session],
     ) -> list[BenchmarkTaskResult]:
-        del run, task_defs, session_factory
-        raise EngineUnavailable("install the real engine")
+        from matrix_server.benchmarks import vision_engine
+
+        return _execute_real_engine(
+            self,
+            run,
+            task_defs,
+            session_factory,
+            vision=True,
+            preflight=lambda: None,
+            unsupported=vision_engine.unsupported_reason,
+            run_task=vision_engine.run_vision_task,
+        )
+
+
+def _execute_real_engine(
+    engine: BenchmarkEngine,
+    run: BenchmarkRun,
+    task_defs: list[BenchmarkTaskDef],
+    factory: Callable[[], Session],
+    *,
+    vision: bool,
+    preflight: Callable[[], None],
+    unsupported: Callable[[BenchmarkTaskDef, BenchmarkRun], str | None],
+    run_task: Callable[..., tuple[BenchmarkTaskResult, dict[str, Any]]],
+) -> list[BenchmarkTaskResult]:
+    """Run each task on the real engine when it can, else as a labelled simulation.
+
+    The run is cancelled/timed out through `RunControl`; a real task that starts and fails fails the
+    run (no silent replacement by simulated numbers). Progress goes to `summary_metrics["progress"]`.
+    """
+    cfg = parse_real_config(run.runner_config, vision=vision)
+    control = RunControl(factory, run.id, max_seconds=cfg.max_seconds, tasks_total=len(task_defs))
+    base_url: str | None = None
+    global_reason: str | None = None
+    try:
+        preflight()
+        base_url = resolve_local_engine(
+            run.target_model, vision=vision, project_id=run.project_id, factory=factory
+        )
+    except EngineUnavailable as exc:
+        if cfg.require_real:
+            raise
+        global_reason = exc.reason
+
+    results: list[BenchmarkTaskResult] = []
+    for index, task in enumerate(task_defs):
+        control.check()
+        control.update(current_task=task.name, task_samples_total=0, task_samples_done=0, force=True)
+        reason = global_reason or unsupported(task, run)
+        if reason is not None:
+            if cfg.require_real:
+                raise EngineUnavailable(reason)
+            results.extend(
+                run_local_sim(
+                    project_id=run.project_id,
+                    benchmark_run_id=run.id,
+                    target_model=run.target_model,
+                    eval_mode="multimodal" if vision else run.eval_mode,
+                    num_fewshot=run.num_fewshot,
+                    task_defs=[task],
+                    seed=cfg.seed,
+                )
+            )
+            engine.task_details[task.name] = {"engine": "local_sim", "simulated_reason": reason}
+        else:
+            assert base_url is not None  # no reason means the server was resolved
+            session = LocalModelSession(
+                base_url=base_url,
+                model=run.target_model,
+                project_id=run.project_id,
+                factory=factory,
+                control=control,
+                cfg=cfg,
+            )
+            result, details = run_task(task, run=run, cfg=cfg, session=session, control=control)
+            results.append(result)
+            engine.task_details[task.name] = details
+        control.update(tasks_done=index + 1, force=True)
+    return results
 
 
 def get_benchmark_engine(backend: str) -> BenchmarkEngine:
@@ -575,14 +685,41 @@ def run_benchmark_job(
                 "tasks": {r.task_name: r.primary_score for r in results},
             }
 
-            persisted_run.simulated = engine.simulated
+            simulated_tasks = sorted(r.task_name for r in results if r.simulated)
+            persisted_run.simulated = bool(simulated_tasks) if results else engine.simulated
+            summary["engine"] = engine.name
+            summary["real_tasks"] = sorted(r.task_name for r in results if not r.simulated)
+            summary["simulated_tasks"] = simulated_tasks
+            if engine.task_details:
+                summary["task_details"] = engine.task_details
+            reasons: list[str] = []
+            if persisted_run.simulated:
+                if engine.simulated_notice:
+                    reasons.append(engine.simulated_notice)
+                for task_name in simulated_tasks:
+                    reason = (engine.task_details.get(task_name) or {}).get("simulated_reason")
+                    if isinstance(reason, str) and reason not in reasons:
+                        reasons.append(reason)
+            summary["simulated_reason"] = "; ".join(reasons)[:1000] or None
+            previous = (persisted_run.summary_metrics or {}).get("progress")
+            summary["progress"] = {
+                **(previous if isinstance(previous, dict) else {}),
+                "tasks_total": len(results),
+                "tasks_done": len(results),
+                "current_task": None,
+                "updated_at": utcnow().isoformat().replace("+00:00", "Z"),
+            }
             persisted_run.summary_metrics = summary
             persisted_run.status = "completed"
             persisted_run.finished_at = utcnow()
 
             _record_benchmark_lineage(db, persisted_run)
+    except BenchmarkCancelled:
+        # The API already set the status to `cancelled`; no results are kept.
+        log.info("Benchmark run %s was cancelled while running", benchmark_run_id)
+        return
     except Exception as exc:
-        if isinstance(exc, (EgressError, EngineUnavailable, BenchmarkCredentialError, ValueError)):
+        if isinstance(exc, (EgressError, EngineUnavailable, RealEngineError, BenchmarkCredentialError, ValueError)):
             exc.non_retryable = True
             log.warning(
                 "Benchmark run %s blocked/unavailable (%s): %s",

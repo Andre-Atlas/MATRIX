@@ -67,15 +67,17 @@ class GatewayRateLimiter:
         project_id: str,
         estimated_tokens: int = 0,
         scope: str = "default",
+        limits: tuple[int, int] | None = None,
     ) -> tuple[bool, str | None, int]:
         """Atomically checks and reserves 1 request and `estimated_tokens` in the current 60s window.
 
-        Must be called BEFORE dispatching to an LLM provider.
+        Must be called BEFORE dispatching to an LLM provider. `limits=(rpm, tpm)` overrides the
+        project's limits for this `scope` (virtual keys count in their own scope `vk:<id>`).
         Returns `(allowed, reason_if_blocked, window_start)`.
         """
         est = max(0, int(estimated_tokens))
         window_start = _current_window_start(self.window_seconds)
-        rpm_limit, tpm_limit = self.get_limits(project_id)
+        rpm_limit, tpm_limit = limits if limits is not None else self.get_limits(project_id)
 
         if self.session_factory is not None:
             return self._acquire_db(project_id, scope, window_start, est, rpm_limit, tpm_limit)

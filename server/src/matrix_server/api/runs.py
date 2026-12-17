@@ -38,6 +38,7 @@ from matrix_server.runs.store import (
 )
 from matrix_server.storage import jobs
 from matrix_server.storage.db import as_utc, get_db, utcnow
+from matrix_server.sweeps.models import Sweep
 
 log = logging.getLogger(__name__)
 
@@ -355,35 +356,12 @@ StepBound = Annotated[int | None, Query(ge=0, le=service.MAX_STEP)]
 # --------------------------------------------------------------------------- runs
 
 
-_HEX_32 = re.compile(r"^[0-9a-f]{32}$")
-
-
 def _validate_dataset_version_ref(db: Session, project_id: str, ref: str) -> str | None:
-    """Validate `runs.dataset_version_id` when it references a dataset commit or dataset.
-
-    Returns the lineage node kind (`dataset_commit` or `dataset`) if the reference resolves to a
-    project entity, or `None` for legacy opaque external refs (e.g. G1 tests without datasets).
-    Blocks cross-project references and unknown 32-hex IDs or unknown refs when the project has
-    datasets/commits (422).
-    """
-    from matrix_server.storage.models import Dataset, DatasetCommit
-
-    if db.scalar(select(DatasetCommit.id).where(DatasetCommit.id == ref, DatasetCommit.project_id == project_id)):
-        return "dataset_commit"
-    if db.scalar(select(Dataset.id).where(Dataset.id == ref, Dataset.project_id == project_id)):
-        return "dataset"
-    # Always block cross-project references.
-    if db.scalar(select(DatasetCommit.id).where(DatasetCommit.id == ref)) is not None:
-        raise HTTPException(status_code=422, detail="dataset commit not found")
-    if db.scalar(select(Dataset.id).where(Dataset.id == ref)) is not None:
-        raise HTTPException(status_code=422, detail="dataset not found")
-    # If the ID looks like a MATRIX UUID or the project already uses dataset commits, require it to exist.
-    has_commits = db.scalar(
-        select(DatasetCommit.id).where(DatasetCommit.project_id == project_id).limit(1)
-    )
-    if _HEX_32.match(ref) or has_commits is not None:
-        raise HTTPException(status_code=422, detail="dataset commit not found")
-    return None
+    """`service.dataset_ref_kind` with its refusal as a 422."""
+    try:
+        return service.dataset_ref_kind(db, project_id, ref)
+    except service.DatasetRefError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
 @router.post("/runs", response_model=RunOut, status_code=201)
@@ -400,6 +378,10 @@ def create_run(
         select(Run.id).where(Run.id == body.parent_run_id, Run.project_id == project_id)
     ) is None:
         raise HTTPException(status_code=422, detail="parent run not found")
+    if body.sweep_id is not None and db.scalar(
+        select(Sweep.id).where(Sweep.id == body.sweep_id, Sweep.project_id == project_id)
+    ) is None:
+        raise HTTPException(status_code=404, detail="sweep not found")
     dataset_node_kind: str | None = None
     if body.dataset_version_id is not None:
         dataset_node_kind = _validate_dataset_version_ref(db, project_id, body.dataset_version_id)
@@ -547,6 +529,10 @@ def patch_run(
         if run.ended_at is None:
             run.ended_at = utcnow()
         run.status = body.status
+        if body.status == "finished" and run.sweep_id is not None:
+            from matrix_server.sweeps import service as sweep_service
+
+            sweep_service.enqueue_importance_refresh(db, principal.project_id, run.sweep_id)
     if "error" in body.model_fields_set:
         run.error = body.error
     db.commit()

@@ -454,15 +454,24 @@ class SafetyScan(Base):
     project_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     target_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     target_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="passed")
+    # queued | running | passed | warning | failed | not_evaluated | error | cancelled. Never defaults to a
+    # verdict: a row nobody judged is `not_evaluated`, not `passed` (L6).
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_evaluated")
     global_score: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
-    simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    total_probes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    total_probes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # counted: passed + failed
     passed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     categories_summary: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     findings: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    # L6 (fragment `l6_safety.py`): scans against a real target run as a worker job.
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)  # why simulated / not evaluated / partial
+    error_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    not_tested_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    config: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # name, limits, probe ids
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 # --- MLOps Studio (Training, Sweeps, Artifacts, Lineage & Model Registry) ----
@@ -839,6 +848,8 @@ class SandboxRun(Base):
     total_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # L4: what the real engine did (Inspect version, image id, model, exit code, caps hit...).
+    engine_info: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -880,6 +891,7 @@ class SandboxTaskTranscript(Base):
 # --- Model modules registered here (one import per module, appended by each task) ------------
 # Keeps Base.metadata complete for Alembic and create_all without every task editing this file.
 import matrix_server.artifacts.models
+import matrix_server.data_sets.models
 import matrix_server.egress.models
 import matrix_server.gateway.models
 import matrix_server.mlops.registry_models

@@ -84,7 +84,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
 
           {/* Status buttons */}
           <div className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950/60 p-0.5">
-            {(["all", "CACHE_HIT", "DIRECT", "FALLBACK", "ERROR"] as const).map((st) => (
+            {(["all", "CACHE_HIT", "DIRECT", "FALLBACK", "CANCELLED", "ERROR"] as const).map((st) => (
               <button
                 key={st}
                 type="button"

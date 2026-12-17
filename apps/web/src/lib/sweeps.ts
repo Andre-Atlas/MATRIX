@@ -51,16 +51,37 @@ export type ImportanceEntry = {
   score: number;
 };
 
-/** Normalizes backend `importance` (`[{lr: 0.6}, {bs: 0.4}]` or `Record<string, number>`) into sorted entries. */
+/** Normalizes backend `importance` (`[{param, importance}]`, `[{lr: 0.6}]`, or `Record<string, number>`) into sorted entries. */
 export function normalizeImportance(
-  importance: Record<string, number>[] | Record<string, number> | null | undefined,
+  importance:
+    | Array<{ param?: string; name?: string; importance?: number } | Record<string, number>>
+    | Record<string, number>
+    | null
+    | undefined,
 ): ImportanceEntry[] {
   if (!importance) return [];
   const entries: ImportanceEntry[] = [];
   if (Array.isArray(importance)) {
     for (const item of importance) {
       if (!item || typeof item !== "object") continue;
-      for (const [k, v] of Object.entries(item)) {
+      const obj = item as Record<string, unknown>;
+      if (
+        typeof obj.param === "string" &&
+        typeof obj.importance === "number" &&
+        Number.isFinite(obj.importance)
+      ) {
+        entries.push({ param: obj.param, score: obj.importance });
+        continue;
+      }
+      if (
+        typeof obj.name === "string" &&
+        typeof obj.importance === "number" &&
+        Number.isFinite(obj.importance)
+      ) {
+        entries.push({ param: obj.name, score: obj.importance });
+        continue;
+      }
+      for (const [k, v] of Object.entries(obj)) {
         if (typeof v === "number" && Number.isFinite(v)) {
           entries.push({ param: k, score: v });
         }

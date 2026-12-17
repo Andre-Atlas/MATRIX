@@ -7,35 +7,39 @@ export const dynamic = "force-dynamic";
 
 export default async function DatasetPage({ params }: { params: Promise<{ datasetId: string }> }) {
   const { datasetId } = await params;
-  let detail: DatasetDetail;
-  try {
-    detail = await apiGet<DatasetDetail>(`/api/v1/datasets/${encodeURIComponent(datasetId)}`);
-  } catch (e) {
-    unstable_rethrow(e);
-    if (isNotFound(e)) notFound();
-    throw e;
-  }
+  const encodedId = encodeURIComponent(datasetId);
+  const [detailRes, brRes, comRes] = await Promise.allSettled([
+    apiGet<DatasetDetail>(`/api/v1/datasets/${encodedId}`),
+    apiGet<{ items: DatasetBranch[] }>(`/api/v1/datasets/${encodedId}/branches`),
+    apiGet<{ items: DatasetCommit[] }>(`/api/v1/datasets/${encodedId}/commits`),
+  ]);
 
+  if (detailRes.status === "rejected") {
+    unstable_rethrow(detailRes.reason);
+    if (isNotFound(detailRes.reason)) notFound();
+    throw detailRes.reason;
+  }
+  const detail = detailRes.value;
+
+  const warnings: string[] = [];
   let branches: DatasetBranch[] = [];
-  try {
-    const brRes = await apiGet<{ items: DatasetBranch[] }>(
-      `/api/v1/datasets/${encodeURIComponent(datasetId)}/branches`
+  if (brRes.status === "rejected") {
+    unstable_rethrow(brRes.reason);
+    warnings.push(
+      `Branches unavailable (${brRes.reason instanceof Error ? brRes.reason.message : "unknown error"})`,
     );
-    branches = brRes.items || [];
-  } catch (e) {
-    unstable_rethrow(e);
-    branches = [];
+  } else {
+    branches = brRes.value.items || [];
   }
 
   let commits: DatasetCommit[] = [];
-  try {
-    const comRes = await apiGet<{ items: DatasetCommit[] }>(
-      `/api/v1/datasets/${encodeURIComponent(datasetId)}/commits`
+  if (comRes.status === "rejected") {
+    unstable_rethrow(comRes.reason);
+    warnings.push(
+      `Commits unavailable (${comRes.reason instanceof Error ? comRes.reason.message : "unknown error"})`,
     );
-    commits = comRes.items || [];
-  } catch (e) {
-    unstable_rethrow(e);
-    commits = [];
+  } else {
+    commits = comRes.value.items || [];
   }
 
   return (
@@ -44,6 +48,7 @@ export default async function DatasetPage({ params }: { params: Promise<{ datase
       initialItems={detail.items}
       initialBranches={branches}
       initialCommits={commits}
+      initialError={warnings.length > 0 ? warnings.join("; ") : null}
     />
   );
 }

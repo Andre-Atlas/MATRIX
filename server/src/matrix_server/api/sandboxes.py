@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from matrix_server.api.artifacts import get_store
 from matrix_server.auth import Principal, Role, require
+from matrix_server.sandboxes.inspect_engine import resolve_inspect_policy, validate_inspect_config
 from matrix_server.sandboxes.runner import (
     SandboxPolicyError,
     is_fake_backend_allowed,
@@ -32,6 +33,7 @@ from matrix_server.storage import jobs
 from matrix_server.storage.db import as_utc, get_db, utcnow
 from matrix_server.storage.models import (
     Dataset,
+    DatasetCommit,
     SandboxRun,
     SandboxTaskTranscript,
 )
@@ -108,6 +110,7 @@ def _run_out(run: SandboxRun) -> dict[str, Any]:
         "total_cost_usd": run.total_cost_usd,
         "job_id": run.job_id,
         "error": run.error,
+        "engine_info": run.engine_info,
         "created_at": _iso_utc(run.created_at),
         "started_at": _iso_utc(run.started_at),
         "finished_at": _iso_utc(run.finished_at),
@@ -157,13 +160,67 @@ def _transcript_detail_out(t: SandboxTaskTranscript) -> dict[str, Any]:
 
 class CreateSandboxRunIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    runner_backend: Literal["docker", "fake"] = "docker"
+    runner_backend: Literal["docker", "fake", "inspect"] = "docker"
     dataset_id: str | None = Field(default=None, max_length=32)
     dataset_commit_id: str | None = Field(default=None, max_length=32)
     solver_config: dict[str, Any] = Field(default_factory=dict)
     scorer_config: dict[str, Any] = Field(default_factory=dict)
     sandbox_policy: dict[str, Any] = Field(default_factory=dict)
     sync_exec: bool = False
+
+
+MAX_TASKS_PER_REQUEST = 1000
+
+
+def _validate_task_shapes(solver_config: dict[str, Any]) -> None:
+    """Refuse a `solver_config` whose tasks the worker could not read. Before this, `"tasks": "abc"`
+    or `[null]` was stored and every attempt of the job crashed on it, and `"initial_files": 5` was
+    a 500 here."""
+
+    def bad(message: str) -> HTTPException:
+        return HTTPException(status_code=422, detail=message)
+
+    def files(value: Any, label: str) -> None:
+        if not isinstance(value, dict) or not all(isinstance(v, (str, bytes)) for v in value.values()):
+            raise bad(f"{label} must be an object of file contents (strings)")
+
+    if "initial_files" in solver_config:
+        files(solver_config["initial_files"], "solver_config.initial_files")
+    if "prompt" in solver_config and not isinstance(solver_config["prompt"], str):
+        raise bad("solver_config.prompt must be a string")
+    if "tasks" not in solver_config:
+        return
+    tasks = solver_config["tasks"]
+    if not isinstance(tasks, list) or len(tasks) > MAX_TASKS_PER_REQUEST:
+        raise bad(f"solver_config.tasks must be a list of at most {MAX_TASKS_PER_REQUEST} objects")
+    for idx, task in enumerate(tasks):
+        label = f"solver_config.tasks[{idx}]"
+        if not isinstance(task, dict):
+            raise bad(f"{label} must be an object")
+        for key in ("task_key", "prompt"):
+            if key in task and not isinstance(task[key], str):
+                raise bad(f"{label}.{key} must be a string")
+        if "initial_files" in task:
+            files(task["initial_files"], f"{label}.initial_files")
+        if "env" in task and (
+            not isinstance(task["env"], dict) or not all(isinstance(v, str) for v in task["env"].values())
+        ):
+            raise bad(f"{label}.env must be an object of strings")
+
+
+def _require_test_commands(solver_config: dict[str, Any], scorer_config: dict[str, Any] | None) -> None:
+    """Inline tasks scored by `unit_test` must bring something to run (audit F-3)."""
+    scorer = scorer_config or {}
+    if scorer.get("name", "unit_test") != "unit_test":
+        return
+    if any(scorer.get(key) for key in ("command", "test_cmd", "test_script")):
+        return
+    for idx, task in enumerate(solver_config.get("tasks") or []):
+        if not (task.get("test_cmd") or task.get("test_script")):
+            raise HTTPException(
+                status_code=422,
+                detail=f"solver_config.tasks[{idx}] needs test_cmd or test_script for the unit_test scorer",
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -196,35 +253,40 @@ def create_sandbox_run(
 
     policy = dict(body.sandbox_policy or {})
     try:
-        validate_sandbox_policy(policy)
-        validate_scorer_config(body.scorer_config)
+        if body.runner_backend == "inspect":
+            resolve_inspect_policy(policy)
+            validate_inspect_config(body.solver_config, body.scorer_config)
+        else:
+            validate_sandbox_policy(policy)
+            validate_scorer_config(body.scorer_config, backend=body.runner_backend)
     except SandboxPolicyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    _validate_task_shapes(body.solver_config)
+
     # Path traversal checks on initial files and task keys
     initial_files = body.solver_config.get("initial_files", {})
-    if isinstance(initial_files, dict):
-        for fpath in initial_files:
+    for fpath in initial_files:
+        try:
+            validate_sandbox_path(fpath, "initial_file path")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    for t in body.solver_config.get("tasks", []):
+        t_key = t.get("task_key", "")
+        if t_key:
             try:
-                validate_sandbox_path(fpath, "initial_file path")
+                validate_sandbox_path(t_key, "task_key")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        for fpath in t.get("initial_files", {}):
+            try:
+                validate_sandbox_path(fpath, "task initial_file")
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    tasks = body.solver_config.get("tasks", [])
-    if isinstance(tasks, list):
-        for t in tasks:
-            if isinstance(t, dict):
-                t_key = t.get("task_key", "")
-                if t_key:
-                    try:
-                        validate_sandbox_path(t_key, "task_key")
-                    except ValueError as exc:
-                        raise HTTPException(status_code=400, detail=str(exc)) from exc
-                for fpath in t.get("initial_files", {}):
-                    try:
-                        validate_sandbox_path(fpath, "task initial_file")
-                    except ValueError as exc:
-                        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if body.runner_backend == "docker" and not body.dataset_id:
+        _require_test_commands(body.solver_config, body.scorer_config)
 
     # Anti-IDOR: Check dataset ownership if provided
     if body.dataset_id:
@@ -236,6 +298,15 @@ def create_sandbox_run(
         )
         if ds is None:
             raise HTTPException(status_code=404, detail="dataset not found")
+    if body.dataset_commit_id:
+        commit_query = select(DatasetCommit.id).where(
+            DatasetCommit.id == body.dataset_commit_id,
+            DatasetCommit.project_id == principal.project_id,
+        )
+        if body.dataset_id:
+            commit_query = commit_query.where(DatasetCommit.dataset_id == body.dataset_id)
+        if db.scalar(commit_query) is None:
+            raise HTTPException(status_code=404, detail="dataset commit not found")
 
     run = SandboxRun(
         project_id=principal.project_id,

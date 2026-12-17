@@ -353,6 +353,37 @@ describe("DatasetStudioClient (LakeFS Branching & Multimodal Inspector)", () => 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: /dci-/i })).toBeNull();
   });
+
+  it("clears previous items when switching to an empty branch", async () => {
+    vi.spyOn(global, "fetch")
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: async () => JSON.stringify({ items: [{ id: "c-feat-01", message: "empty branch" }] }),
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: async () => JSON.stringify({ items: [] }),
+      } as unknown as Response);
+
+    render(
+      <DatasetStudioClient
+        dataset={mockDataset}
+        initialItems={mockItems}
+        initialBranches={mockBranches}
+        initialCommits={mockCommits}
+      />,
+    );
+
+    const branchSelect = screen.getByRole("combobox", { name: /select active branch/i });
+    fireEvent.change(branchSelect, { target: { value: "feat/multimodal-v2" } });
+
+    expect(await screen.findByText(/This dataset branch has no items/i)).toBeTruthy();
+    expect(screen.queryByText(/Q3/i)).toBeNull();
+  });
 });
 
 describe("SpanPanel (Multimodal Span Preview & Lightbox)", () => {

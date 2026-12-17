@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
+import numbers
 import threading
 import warnings
 from collections.abc import Callable
@@ -186,6 +187,8 @@ class TrainingRun:
         step: int,
         epoch: float | None = None,
         category: str = "train",
+        *,
+        _sync: bool = True,
     ) -> None:
         """Enqueue a dictionary of scalar metrics via canonical `Run.log()`."""
         if self._finished:
@@ -218,7 +221,8 @@ class TrainingRun:
             if epoch_val is not None:
                 clean_metrics["epoch"] = epoch_val
             self._run.log(clean_metrics, step=step_int)
-            self._sync_pruning()
+            if _sync:
+                self._sync_pruning()
 
     def flush(self, timeout: float = 10.0) -> None:
         """Synchronously wait until all queued metrics have been sent."""
@@ -325,6 +329,15 @@ class MLOpsClient:
             _validate_finite(hardware_info, label="hardware_info")
 
         config = dict(hyperparameters or {})
+        if base_model is not None:
+            config.setdefault("mlops.base_model", base_model)
+        if hardware_info is not None:
+            config.setdefault("mlops.hardware_info", dict(hardware_info))
+        if run_type != "lora":
+            config.setdefault("mlops.run_type", run_type)
+        if framework != "pytorch":
+            config.setdefault("mlops.framework", framework)
+        git_info = {"commit": git_commit} if git_commit else None
         run = canonical_start_run(
             name=name,
             tags=list(tags or ()),
@@ -332,6 +345,7 @@ class MLOpsClient:
             system_metrics=False,
             capture_git=False,
             capture_env=False,
+            git_info=git_info,
             dataset_version=dataset_id,
             sweep_id=sweep_id,
             parent_run_id=parent_run_id,
@@ -359,6 +373,18 @@ class MLOpsClient:
             DeprecationWarning,
             stacklevel=2,
         )
+        if isinstance(max_concurrent, bool) or not isinstance(max_concurrent, numbers.Integral):
+            raise TypeError("max_concurrent must be an integer")
+        max_concurrent_int = int(max_concurrent)
+        if max_concurrent_int < 1:
+            raise ValueError("max_concurrent must be >= 1")
+        if max_concurrent_int != 4:
+            warnings.warn(
+                "MLOpsClient.create_sweep(max_concurrent=...) is advisory only; "
+                "run multiple sweep agent workers to control concurrency.",
+                UserWarning,
+                stacklevel=2,
+            )
         _validate_finite(search_space, label="search_space")
         canonical_method = "tpe" if method == "bayes" else method
         config: dict[str, Any] = {
@@ -366,6 +392,7 @@ class MLOpsClient:
             "metric": {"key": metric_name, "goal": metric_goal},
             "parameters": _translate_search_space(search_space),
             "max_runs": int(max_trials),
+            "max_concurrent": max_concurrent_int,
         }
         early_stop = _translate_early_stopping(early_stopping)
         if early_stop is not None:
@@ -522,9 +549,10 @@ class MatrixTrainerCallback:
             train_metrics = {k: v for k, v in numeric.items() if not k.startswith("eval_")}
             eval_metrics = {k: v for k, v in numeric.items() if k.startswith("eval_")}
             if train_metrics:
-                self.run.log(train_metrics, step=step, epoch=epoch, category="train")
+                self.run.log(train_metrics, step=step, epoch=epoch, category="train", _sync=False)
             if eval_metrics:
-                self.run.log(eval_metrics, step=step, epoch=epoch, category="eval")
+                self.run.log(eval_metrics, step=step, epoch=epoch, category="eval", _sync=False)
+            self.run._sync_pruning()
 
         if self.run.should_stop and control is not None:
             control.should_training_stop = True

@@ -379,3 +379,31 @@ def test_log_report_validation(make_run):
         run.log_report("roc", "x", {})
     with pytest.raises(ValueError, match="limit"):
         run.log_report("custom", "big", {"blob": "x" * (3 * 1024 * 1024)})
+
+
+def test_finish_records_error_and_warns_on_4xx(server, client, caplog):
+    run = client.start_run(
+        name="git-override",
+        capture_git=False,
+        capture_env=False,
+        system_metrics=False,
+        git_info={"commit": "deadbeef1234", "branch": "feat/test"},
+    )
+    (_, _, _, create_body) = server.calls("POST", "/api/v1/runs")[-1]
+    assert create_body["git"] == {"commit": "deadbeef1234", "branch": "feat/test"}
+
+    import httpx as _httpx
+
+    orig = run._http.request
+
+    def return_404(method, path, **kwargs):
+        if method == "PATCH":
+            return _httpx.Response(404, json={"detail": "missing run"})
+        return orig(method, path, **kwargs)
+
+    run._http.request = return_404
+    with caplog.at_level(logging.WARNING, logger="matrix_sdk.tracking"):
+        run.finish()
+    assert run.finish_error is not None and "404" in run.finish_error
+    assert "404" in caplog.text
+

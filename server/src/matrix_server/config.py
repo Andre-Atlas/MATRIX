@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     project_quota_bytes: int = 50 * 1024**3
     verify_hash_max_bytes: int = 256 * 1024**2
     artifact_url_ttl_seconds: int = 3600
+    # File data-sets (contract G3 section 2): files per version (MATRIX_DATA_SET_MAX_FILES). A manifest
+    # is also bounded by `max_body_bytes` (about 150 bytes per entry), whichever is reached first.
+    data_set_max_files: int = 100_000
 
     # Sandboxes (ADR-010, T7): operator image allowlist and default container resource limits.
     sandbox_images: str = "python:3.12-slim"

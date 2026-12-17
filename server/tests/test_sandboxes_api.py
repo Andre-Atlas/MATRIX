@@ -595,6 +595,28 @@ def test_multi_tenant_isolation(env):
     assert run_a_id not in [r["id"] for r in list_b.json()["items"]]
 
 
+def test_dataset_commit_ownership_is_enforced(env):
+    from matrix_server.storage.models import Dataset, DatasetCommit
+
+    client: TestClient = env["client"]
+    factory = env["app"].state.session_factory
+    with factory() as s:
+        ds_a = Dataset(project_id=env["project_a"], name="da")
+        ds_b = Dataset(project_id=env["project_b"], name="db")
+        s.add_all([ds_a, ds_b])
+        s.flush()
+        ca = DatasetCommit(project_id=env["project_a"], dataset_id=ds_a.id, tree_hash="h", message="m")
+        cb = DatasetCommit(project_id=env["project_b"], dataset_id=ds_b.id, tree_hash="h", message="m")
+        s.add_all([ca, cb])
+        s.commit()
+        ca_id, cb_id = ca.id, cb.id
+    post = lambda body: client.post("/api/v1/sandboxes/runs", headers=env["member_a"], json={"name": "r", **body})
+    foreign = post({"dataset_commit_id": cb_id})
+    assert foreign.status_code == 404 and "commit" in foreign.json()["detail"]
+    assert post({"dataset_commit_id": "0" * 32}).status_code == 404
+    assert post({"dataset_commit_id": ca_id}).status_code == 201
+
+
 # ---------------------------------------------------------------------------
 # 5. Live Docker Containment Tests (skip with exact reason if no daemon)
 # ---------------------------------------------------------------------------
@@ -813,3 +835,24 @@ def test_artifact_store_failures_mark_unverified_and_fail_task(env, tmp_path, mo
     with app.state.session_factory() as db:
         db_run = db.get(SandboxRun, run_id)
         assert db_run is not None and db_run.passed_tasks == 0 and db_run.pass_rate == 0.0
+
+
+def test_settle_failed_sandbox_keeps_sandbox_unavailable(env):
+    from types import SimpleNamespace
+
+    from matrix_server.workers.handlers import settle_failed_sandbox
+
+    factory = env["app"].state.session_factory
+    with factory() as s:
+        unavailable = SandboxRun(project_id=env["project_a"], name="u", status="sandbox_unavailable", error="no docker")
+        running = SandboxRun(project_id=env["project_a"], name="r", status="running")
+        s.add_all([unavailable, running])
+        s.commit()
+        ids = (unavailable.id, running.id)
+    for rid in ids:
+        job = SimpleNamespace(payload={"sandbox_run_id": rid}, project_id=env["project_a"], error="boom")
+        settle_failed_sandbox(factory, job)
+    with factory() as s:
+        assert s.get(SandboxRun, ids[0]).status == "sandbox_unavailable"
+        assert s.get(SandboxRun, ids[0]).error == "no docker"
+        assert s.get(SandboxRun, ids[1]).status == "failed"

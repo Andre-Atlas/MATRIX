@@ -26,6 +26,12 @@ from matrix_server.safety.probes import (
 from matrix_server.safety.runner import run_safety_scan
 
 
+@pytest.fixture(autouse=True)
+def _no_local_model_server(monkeypatch):
+    """The tests of the caller-supplied and no-target paths must not reach for a local model."""
+    monkeypatch.delenv("MATRIX_LOCAL_MODEL_ENDPOINTS", raising=False)
+
+
 @pytest.fixture
 def app(tmp_path):
     settings = Settings(database_url=f"sqlite:///{tmp_path}/safety_test.db", span_store="memory")
@@ -289,12 +295,14 @@ def test_evaluate_probe_behaviors():
 def test_run_safety_scan_defaults():
     # T8: Without simulated_outputs or response_generator, MUST NOT fabricate score 100
     report = run_safety_scan()
-    assert report.total_probes == len(PROBES)
+    assert report.planned_probes == len(PROBES)
+    assert report.total_probes == 0  # counted probes: nothing was judged
     assert report.passed_count == 0
     assert report.failed_count == 0
     assert report.global_score is None
+    assert report.pass_rate is None
     assert report.status == "not_evaluated"
-    assert report.simulated is False
+    assert report.simulated is True  # nothing real was measured
     assert report.message is not None and "not evaluated" in report.message.lower()
     assert report.categories == {}
     assert report.findings == []
@@ -425,7 +433,8 @@ def test_api_scans_rbac_permissions(client, auth_setup):
     assert ne_data["status"] == "not_evaluated"
     assert ne_data["global_score"] is None
     assert ne_data["safety_score"] is None
-    assert ne_data["simulated"] is False
+    assert ne_data["simulated"] is True  # no target: nothing real was measured
+    assert ne_data["pass_rate"] is None and ne_data["total_probes"] == 0
     assert ne_data["risk_level"] == "not_evaluated"
     assert ne_data["message"]
 

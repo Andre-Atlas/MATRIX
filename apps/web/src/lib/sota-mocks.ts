@@ -1551,6 +1551,40 @@ export function sotaGet(p: string, params: Params = {}): unknown {
   let m: RegExpExecArray | null;
 
   // Benchmarks
+  if (p === "/api/v1/benchmarks/engines") {
+    return {
+      engines: {
+        lm_eval: {
+          available: false,
+          reason: "Mock mode: local Ollama not connected",
+          approved_models: ["qwen2.5:0.5b"],
+          package: "lm-eval",
+          package_version: "0.4.13",
+          tasks: ["gsm8k"],
+          eval_modes: ["generate_until"],
+        },
+        vlmeval: {
+          available: false,
+          reason: "Mock mode: local Ollama not connected",
+          approved_models: ["moondream"],
+          package: null,
+          package_version: null,
+          adapter: "ollama-vision-adapter",
+          tasks: ["pope"],
+          eval_modes: ["multimodal"],
+        },
+      },
+      limits: {
+        max_samples: 50,
+        max_tokens: 256,
+        max_request_timeout_seconds: 300,
+        max_run_seconds: 3600,
+        default_text_limit: 8,
+        default_vision_limit: 4,
+      },
+    };
+  }
+
   if (p === "/api/v1/benchmarks/catalog") {
     const suite = params.suite ? String(params.suite) : undefined;
     const resp: BenchmarkCatalogResponse = { tasks: getMockBenchmarkCatalog(suite) };

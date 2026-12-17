@@ -224,17 +224,17 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
     const action =
       p.suggested_action ??
       p.recommended_action ??
-      "Indexar documentação adicional para este tópico";
+      "Index additional documentation for this topic";
     const detected = p.last_detected ?? p.created_at ?? new Date().toISOString();
     return {
       id: String(p.id ?? `gap-${idx}`),
       cluster_id: String(p.cluster_id ?? 0),
       cluster_name: p.cluster_name || `Cluster ${p.cluster_id ?? 0}`,
-      missing_topic: p.missing_topic || p.label || "Tópico sem cobertura documental",
+      missing_topic: p.missing_topic || p.label || "Uncovered topic",
       query_text:
         p.query_text ||
         p.preview ||
-        "Consulta de usuário com baixa proximidade aos documentos",
+        "User query with low similarity to indexed documents",
       severity: p.severity || "warning",
       frequency: freq,
       unanswered_query_count: freq,
@@ -245,13 +245,19 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
     };
   });
 
+  const inferredReduction =
+    rawProj?.reduction_method ??
+    (typeof rawProj?.engine === "string" && rawProj.engine.toLowerCase().startsWith("pca")
+      ? "pca"
+      : "umap");
+
   const projAdapted = {
     points,
     clusters,
     gaps,
     dimensions: rawProj?.dimensions || 3,
     total_points: rawProj?.total_points || rawProj?.metadata?.total_points || points.length,
-    reduction_method: rawProj?.reduction_method || "umap",
+    reduction_method: inferredReduction,
     engine: rawProj?.engine,
     embedding: rawProj?.embedding,
     simulated: rawProj?.simulated,
@@ -260,19 +266,27 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
   const jsdVal =
     typeof rawDrift?.metrics?.jsd === "number"
       ? rawDrift.metrics.jsd
-      : (rawDrift?.metrics?.jensen_shannon?.value ?? 0.05);
+      : typeof rawDrift?.metrics?.jensen_shannon?.value === "number"
+        ? rawDrift.metrics.jensen_shannon.value
+        : 0;
   const psiVal =
     typeof rawDrift?.metrics?.psi === "number"
       ? rawDrift.metrics.psi
-      : (rawDrift?.metrics?.psi?.value ?? 0.04);
+      : typeof rawDrift?.metrics?.psi?.value === "number"
+        ? rawDrift.metrics.psi.value
+        : 0;
   const cosVal =
     typeof rawDrift?.metrics?.centroid_drift === "number"
       ? rawDrift.metrics.centroid_drift
-      : (rawDrift?.metrics?.centroid_cosine?.value ?? 0.02);
-  const wassVal =
+      : typeof rawDrift?.metrics?.centroid_cosine?.value === "number"
+        ? rawDrift.metrics.centroid_cosine.value
+        : 0;
+  const wassRaw =
     typeof rawDrift?.metrics?.wasserstein === "number"
       ? rawDrift.metrics.wasserstein
-      : (rawDrift?.metrics?.wasserstein?.value ?? 0.042);
+      : typeof rawDrift?.metrics?.wasserstein?.value === "number"
+        ? rawDrift.metrics.wasserstein.value
+        : null;
 
   const driftStatus =
     rawDrift?.status || (jsdVal >= 0.25 ? "critical" : jsdVal >= 0.1 ? "warning" : "healthy");
@@ -285,7 +299,7 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
             const score = Number(
               (
                 cd.drift_score ??
-                Math.abs((cd.current_share ?? 0.2) - (cd.baseline_share ?? 0.2))
+                Math.abs((cd.current_share ?? 0) - (cd.baseline_share ?? 0))
               ).toFixed(3),
             );
             const st = score >= 0.2 ? "critical" : score >= 0.08 ? "warning" : "healthy";
@@ -296,88 +310,79 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
               status: st,
             };
           })
-        : clusters.slice(0, 4).map((c: any, i: number) => {
-            const score = Number((jsdVal * (1 - i * 0.18)).toFixed(3));
-            const st =
-              c.health_status && c.health_status !== "healthy"
-                ? c.health_status
-                : score >= 0.2
-                  ? "critical"
-                  : score >= 0.08
-                    ? "warning"
-                    : "healthy";
-            return {
-              cluster_id: c.id,
-              cluster_name: c.name,
-              drift_score: score,
-              status: st,
-            };
-          });
+        : [];
 
   const clustersDriftingCount =
     rawDrift?.clusters_drifting ??
     computedTopDrifting.filter((c: any) => c.status !== "healthy").length;
 
+  const driftMetrics: Record<string, any> = {
+    overall_status: rawDrift?.metrics?.overall_status || driftStatus,
+    baseline_period: rawDrift?.metrics?.baseline_period || "Last 7 days",
+    target_period: rawDrift?.metrics?.target_period || "Current session",
+    last_calculated: rawDrift?.metrics?.last_calculated || new Date().toISOString(),
+    total_queries_analyzed:
+      rawDrift?.metrics?.total_queries_analyzed ??
+      points.filter((p: any) => p.type === "query").length,
+    jensen_shannon: {
+      name: rawDrift?.metrics?.jensen_shannon?.name || "Jensen-Shannon Divergence",
+      description:
+        rawDrift?.metrics?.jensen_shannon?.description ||
+        "Measures symmetric divergence between baseline and current query embedding distributions.",
+      value: jsdVal,
+      threshold_warning: rawDrift?.metrics?.jensen_shannon?.threshold_warning ?? 0.1,
+      threshold_critical: rawDrift?.metrics?.jensen_shannon?.threshold_critical ?? 0.25,
+      status: jsdVal >= 0.25 ? "critical" : jsdVal >= 0.1 ? "warning" : "healthy",
+    },
+    psi: {
+      name: rawDrift?.metrics?.psi?.name || "Population Stability Index (PSI)",
+      description:
+        rawDrift?.metrics?.psi?.description ||
+        "Quantifies population shift across semantic cluster buckets over time.",
+      value: psiVal,
+      threshold_warning: rawDrift?.metrics?.psi?.threshold_warning ?? 0.1,
+      threshold_critical: rawDrift?.metrics?.psi?.threshold_critical ?? 0.25,
+      status: psiVal >= 0.25 ? "critical" : psiVal >= 0.1 ? "warning" : "healthy",
+    },
+    centroid_cosine: {
+      name: rawDrift?.metrics?.centroid_cosine?.name || "Centroid Cosine Drift",
+      description:
+        rawDrift?.metrics?.centroid_cosine?.description ||
+        "Angular displacement (1 - cosine similarity) between query and document cluster centroids.",
+      value: cosVal,
+      threshold_warning: rawDrift?.metrics?.centroid_cosine?.threshold_warning ?? 0.15,
+      threshold_critical: rawDrift?.metrics?.centroid_cosine?.threshold_critical ?? 0.3,
+      status: cosVal >= 0.3 ? "critical" : cosVal >= 0.15 ? "warning" : "healthy",
+    },
+  };
+
+  if (wassRaw !== null) {
+    driftMetrics.wasserstein = {
+      name: rawDrift?.metrics?.wasserstein?.name || "Wasserstein Distance (EMD)",
+      description:
+        rawDrift?.metrics?.wasserstein?.description ||
+        "Earth Mover's Distance across latent vector activation dimensions.",
+      value: wassRaw,
+      threshold_warning: rawDrift?.metrics?.wasserstein?.threshold_warning ?? 0.2,
+      threshold_critical: rawDrift?.metrics?.wasserstein?.threshold_critical ?? 0.4,
+      status: wassRaw >= 0.4 ? "critical" : wassRaw >= 0.2 ? "warning" : "healthy",
+    };
+  }
+
   const driftAdapted = {
     status: driftStatus,
     clusters_drifting: clustersDriftingCount,
     top_drifting_clusters: computedTopDrifting,
+    engine: rawDrift?.engine,
+    embedding: rawDrift?.embedding,
     mode: rawDrift?.mode,
     simulated: rawDrift?.simulated,
-    metrics: {
-      overall_status: rawDrift?.metrics?.overall_status || driftStatus,
-      baseline_period: rawDrift?.metrics?.baseline_period || "Last 7 days",
-      target_period: rawDrift?.metrics?.target_period || "Current session",
-      last_calculated: rawDrift?.metrics?.last_calculated || new Date().toISOString(),
-      total_queries_analyzed:
-        rawDrift?.metrics?.total_queries_analyzed ??
-        points.filter((p: any) => p.type === "query").length,
-      jensen_shannon: {
-        name: rawDrift?.metrics?.jensen_shannon?.name || "Jensen-Shannon Divergence",
-        description:
-          rawDrift?.metrics?.jensen_shannon?.description ||
-          "Measures symmetric divergence between baseline and current query embedding distributions.",
-        value: jsdVal,
-        threshold_warning: rawDrift?.metrics?.jensen_shannon?.threshold_warning ?? 0.1,
-        threshold_critical: rawDrift?.metrics?.jensen_shannon?.threshold_critical ?? 0.25,
-        status: jsdVal >= 0.25 ? "critical" : jsdVal >= 0.1 ? "warning" : "healthy",
-      },
-      psi: {
-        name: rawDrift?.metrics?.psi?.name || "Population Stability Index (PSI)",
-        description:
-          rawDrift?.metrics?.psi?.description ||
-          "Quantifies population shift across semantic cluster buckets over time.",
-        value: psiVal,
-        threshold_warning: rawDrift?.metrics?.psi?.threshold_warning ?? 0.1,
-        threshold_critical: rawDrift?.metrics?.psi?.threshold_critical ?? 0.25,
-        status: psiVal >= 0.25 ? "critical" : psiVal >= 0.1 ? "warning" : "healthy",
-      },
-      centroid_cosine: {
-        name: rawDrift?.metrics?.centroid_cosine?.name || "Centroid Cosine Drift",
-        description:
-          rawDrift?.metrics?.centroid_cosine?.description ||
-          "Angular displacement (1 - cosine similarity) between query and document cluster centroids.",
-        value: cosVal,
-        threshold_warning: rawDrift?.metrics?.centroid_cosine?.threshold_warning ?? 0.15,
-        threshold_critical: rawDrift?.metrics?.centroid_cosine?.threshold_critical ?? 0.3,
-        status: cosVal >= 0.3 ? "critical" : cosVal >= 0.15 ? "warning" : "healthy",
-      },
-      wasserstein: {
-        name: rawDrift?.metrics?.wasserstein?.name || "Wasserstein Distance (EMD)",
-        description:
-          rawDrift?.metrics?.wasserstein?.description ||
-          "Earth Mover's Distance across latent vector activation dimensions.",
-        value: wassVal,
-        threshold_warning: rawDrift?.metrics?.wasserstein?.threshold_warning ?? 0.2,
-        threshold_critical: rawDrift?.metrics?.wasserstein?.threshold_critical ?? 0.4,
-        status: wassVal >= 0.4 ? "critical" : wassVal >= 0.2 ? "warning" : "healthy",
-      },
-    },
+    metrics: driftMetrics,
     timeline: (rawDrift?.history || rawDrift?.timeline || []).map((h: any) => ({
       timestamp: h.timestamp || new Date().toISOString(),
-      jensen_shannon: h.jsd ?? h.jensen_shannon ?? 0.01,
-      psi: h.psi ?? 0.01,
-      centroid_cosine: h.centroid_drift ?? h.centroid_cosine ?? 0.005,
+      jensen_shannon: h.jsd ?? h.jensen_shannon ?? 0,
+      psi: h.psi ?? 0,
+      centroid_cosine: h.centroid_drift ?? h.centroid_cosine ?? 0,
       status: h.drift_level || h.status || "healthy",
     })),
   };

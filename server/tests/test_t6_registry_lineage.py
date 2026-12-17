@@ -974,7 +974,8 @@ def test_worker_non_retryable_benchmark_failures(env):
         assert "NonRetryableJobError" in (j.error or "")
         assert "benchmark_run_id" in (j.error or "")
 
-    # 2. EngineUnavailable (lm_eval stub) fails permanently on attempt 1 without wasting retries
+    # 2. EngineUnavailable (lm_eval with require_real and no approved local model) fails permanently on
+    # attempt 1 without wasting retries (without require_real the run is a labelled simulation, L3)
     with factory() as db, db.begin():
         bm = BenchmarkRun(
             project_id=pid_a,
@@ -982,9 +983,10 @@ def test_worker_non_retryable_benchmark_failures(env):
             suite="lm_eval",
             tasks=["gsm8k"],
             runner_backend="lm_eval",
+            runner_config={"require_real": True},
             target_model="demo",
             status="queued",
-            simulated=False,
+            simulated=True,
             summary_metrics={},
         )
         db.add(bm)
@@ -1080,3 +1082,244 @@ def test_webhook_worker_releases_db_connection_before_http_post(env):
     with factory() as db:
         job = db.scalars(select(Job).where(Job.kind == "webhooks.deliver").order_by(Job.created_at.desc())).first()
         assert job is not None and job.status == "done"
+
+
+# ---------------------------------------------------------------------------
+# 8. L8: webhook terminal states, max_attempts, decryption failure, URL validation; merge/revert caps
+# ---------------------------------------------------------------------------
+
+
+def _webhook_with_queued_delivery(env, name: str, url: str = "http://hooks.example.com/l8"):
+    client: TestClient = env["client"]
+    mid = _create_model(client, env["member_a"], name)["id"]
+    _create_version(client, env["member_a"], mid)
+    created = client.post(
+        f"/api/v1/models/{mid}/webhooks", headers=env["admin_a"], json={"url": url, "events": ["stage.changed"]}
+    )
+    assert created.status_code == 201, created.text
+    wh_id = created.json()["id"]
+    assert (
+        client.post(
+            f"/api/v1/models/{mid}/versions/1/stage", headers=env["admin_a"], json={"stage": "staging"}
+        ).status_code
+        == 200
+    )
+    return mid, wh_id
+
+
+def _deliveries(env, wh_id: str):
+    from matrix_server.mlops.registry_models import WebhookDelivery
+
+    with env["factory"]() as db:
+        return list(db.scalars(select(WebhookDelivery).where(WebhookDelivery.webhook_id == wh_id)))
+
+
+def test_inactive_webhook_delivery_is_cancelled_not_queued_forever(env):
+    _mid, wh_id = _webhook_with_queued_delivery(env, "l8-inactive")
+    with env["factory"]() as db, db.begin():
+        db.get(ModelWebhook, wh_id).active = False
+    worker_runner.load_handler_modules()
+    webhook_handlers.set_secret_key(SECRET_KEY)
+    try:
+        assert worker_runner.run_once(env["factory"], "l8-worker") is True
+    finally:
+        webhook_handlers.set_secret_key(None)
+    (d,) = _deliveries(env, wh_id)
+    assert d.status == "cancelled" and d.last_error == "webhook_inactive" and d.attempts == 0
+
+
+def test_deleted_webhook_delivery_is_cancelled(env):
+    _mid, wh_id = _webhook_with_queued_delivery(env, "l8-deleted")
+    # Simulate the webhook vanishing while the job is queued (SQLite does not cascade without FK pragma).
+    with env["factory"]() as db, db.begin():
+        db.connection().exec_driver_sql("PRAGMA foreign_keys=OFF")
+        db.execute(sa.delete(ModelWebhook).where(ModelWebhook.id == wh_id))
+    worker_runner.load_handler_modules()
+    webhook_handlers.set_secret_key(SECRET_KEY)
+    try:
+        assert worker_runner.run_once(env["factory"], "l8-worker") is True
+    finally:
+        webhook_handlers.set_secret_key(None)
+    (d,) = _deliveries(env, wh_id)
+    assert d.status == "cancelled" and d.last_error == "webhook_deleted"
+
+
+def test_webhook_decryption_failure_marks_failed_without_leaking(env):
+    _mid, wh_id = _webhook_with_queued_delivery(env, "l8-decrypt")
+    worker_runner.load_handler_modules()
+    webhook_handlers.set_secret_key("a-different-master-key-than-the-one-that-encrypted")
+    try:
+        assert worker_runner.run_once(env["factory"], "l8-worker") is True
+    finally:
+        webhook_handlers.set_secret_key(None)
+    (d,) = _deliveries(env, wh_id)
+    assert d.status == "failed"
+    assert d.last_error == "crypto:WebhookDeliveryError"
+    assert d.last_status_code is None
+
+
+def test_webhook_max_attempts_final_failure_is_terminal(env):
+    from matrix_server.mlops import webhooks as wh_mod
+
+    _mid, wh_id = _webhook_with_queued_delivery(env, "l8-max-attempts")
+    client: TestClient = env["client"]
+    assert (
+        client.post(
+            f"/api/v1/projects/{env['pid_a']}/egress-hosts", headers=env["admin_a"], json={"host": "hooks.example.com"}
+        ).status_code
+        == 201
+    )
+
+    class _FailHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self.send_response(500)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    srv, port, _th = _start_receiver(_FailHandler)
+    try:
+        egress.set_resolver_for_tests(lambda host, _p: [PUBLIC_IP])
+        egress.set_dialer_for_tests(lambda ip, _p: ("127.0.0.1", port))
+        with env["factory"]() as db:
+            job = db.scalars(select(Job).where(Job.kind == wh_mod.WEBHOOK_DELIVER_JOB)).first()
+            assert job.max_attempts == wh_mod.WEBHOOK_MAX_ATTEMPTS
+
+        def attempt(n: int) -> str:
+            with env["factory"]() as db:
+                job = db.scalars(select(Job).where(Job.kind == wh_mod.WEBHOOK_DELIVER_JOB)).first()
+                job.attempts = n
+                db.expunge(job)
+                with pytest.raises(wh_mod.WebhookDeliveryError):
+                    wh_mod.deliver_webhook_job(db, job, secret_key=SECRET_KEY, session_factory=env["factory"])
+            return _deliveries(env, wh_id)[0].status
+
+        assert attempt(1) == "queued"  # retry still pending
+        assert attempt(wh_mod.WEBHOOK_MAX_ATTEMPTS) == "failed"  # last attempt is terminal
+    finally:
+        egress.set_resolver_for_tests(None)
+        egress.set_dialer_for_tests(None)
+        srv.shutdown()
+        srv.server_close()
+    (d,) = _deliveries(env, wh_id)
+    assert d.last_error == "http:500" and d.last_status_code == 500
+
+
+def test_webhook_url_validation_rejects_bad_urls(env):
+    client: TestClient = env["client"]
+    mid = _create_model(client, env["member_a"], "l8-url")["id"]
+    for bad in (
+        "ftp://hooks.example.com/x",
+        "http:///nohost",
+        "http://user:pass@hooks.example.com/x",
+        "http://hooks.example.com/" + "a" * 2000,
+        "   ",
+    ):
+        resp = client.post(
+            f"/api/v1/models/{mid}/webhooks", headers=env["admin_a"], json={"url": bad, "events": ["stage.changed"]}
+        )
+        assert resp.status_code in (400, 422), (bad[:40], resp.status_code)
+    resp = client.post(
+        f"/api/v1/models/{mid}/webhooks", headers=env["admin_a"], json={"url": "http://hooks.example.com/ok", "events": ["nope"]}
+    )
+    assert resp.status_code in (400, 422)
+
+
+def test_dataset_merge_and_revert_respect_item_cap(env):
+    client: TestClient = env["client"]
+    m = env["member_a"]
+    ds = client.post("/api/v1/datasets", headers=m, json={"name": "l8-cap"}).json()["id"]
+
+    def commit(branch, keys):
+        r = client.post(
+            f"/api/v1/datasets/{ds}/commits",
+            headers=m,
+            json={"branch": branch, "message": f"c {keys}", "changes": {"upsert": [{"item_key": k, "input": {"k": k}} for k in keys]}},
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    base = commit("main", ["a1", "a2"])
+    assert client.post(f"/api/v1/datasets/{ds}/branches", headers=m, json={"name": "feat", "from_branch": "main"}).status_code == 201
+    commit("feat", ["f1", "f2", "f3"])  # feat: 5 items (cap)
+    commit("main", ["m1"])  # main: 3 items; diverged from feat
+    merged = client.post(
+        f"/api/v1/datasets/{ds}/merge", headers=m, json={"source_branch": "feat", "target_branch": "main"}
+    )
+    assert merged.status_code == 422, merged.text  # union = 6 items > cap 5
+
+    # Revert: lower the cap below the target commit's size.
+    app = env["app"]
+    original = app.state.settings
+    app.state.settings = original.model_copy(update={"max_dataset_commit_items": 1})
+    try:
+        reverted = client.post(
+            f"/api/v1/datasets/{ds}/revert", headers=m, json={"branch": "main", "target_commit_id": base}
+        )
+    finally:
+        app.state.settings = original
+    assert reverted.status_code == 422, reverted.text
+    ok = client.post(f"/api/v1/datasets/{ds}/revert", headers=m, json={"branch": "main", "target_commit_id": base})
+    assert ok.status_code == 201, ok.text
+
+
+def test_model_list_and_detail_are_paginated_and_card_is_excerpted(env):
+    client: TestClient = env["client"]
+    m, v = env["member_a"], env["viewer_a"]
+    big_card = "# Card\n" + "x" * 5000
+    ids = [_create_model(client, m, f"l8-page-{i}")["id"] for i in range(3)]
+    for n in range(1, 4):
+        _create_version(client, m, ids[0], model_card=big_card if n == 3 else "short", metrics_snapshot={"acc": n})
+    _create_version(client, m, ids[1], model_card="ok")
+
+    listing = client.get("/api/v1/mlops/models", headers=v).json()
+    assert len(listing["items"]) == 3 and listing["next_offset"] is None
+    by_id = {i["id"]: i for i in listing["items"]}
+    first = by_id[ids[0]]
+    assert first["latest_version"] == 3 and first["latest_metrics"] == {"acc": 3}
+    assert first["stages"] == {"none": [3, 2, 1]}
+    assert first["latest_model_card_truncated"] is True
+    assert len(first["latest_model_card_excerpt"]) == 280  # never the 5 kB card
+    assert by_id[ids[1]]["latest_model_card_excerpt"] == "ok" and by_id[ids[1]]["latest_model_card_truncated"] is False
+    assert by_id[ids[2]]["latest_version"] is None and by_id[ids[2]]["latest_model_card_excerpt"] is None
+    assert "model_card" not in first and "versions" not in first
+
+    p1 = client.get("/api/v1/mlops/models", headers=v, params={"limit": 2}).json()
+    p2 = client.get("/api/v1/mlops/models", headers=v, params={"limit": 2, "offset": 2}).json()
+    assert (len(p1["items"]), p1["next_offset"], len(p2["items"]), p2["next_offset"]) == (2, 2, 1, None)
+    assert {i["id"] for i in p1["items"] + p2["items"]} == set(ids)
+
+    detail = client.get(f"/api/v1/mlops/models/{ids[0]}", headers=v, params={"versions_limit": 2}).json()
+    assert [x["version"] for x in detail["versions"]] == [3, 2]
+    assert detail["versions_total"] == 3 and detail["versions_next_offset"] == 2
+    assert len(detail["versions"][0]["model_card"]) == len(big_card)
+    rest = client.get(f"/api/v1/mlops/models/{ids[0]}", headers=v, params={"versions_limit": 2, "versions_offset": 2}).json()
+    assert [x["version"] for x in rest["versions"]] == [1] and rest["versions_next_offset"] is None
+    short = client.get(f"/api/v1/mlops/models/{ids[0]}", headers=v, params={"model_card": "excerpt"}).json()
+    assert short["versions"][0]["model_card_truncated"] is True and len(short["versions"][0]["model_card"]) == 280
+    one = client.get(f"/api/v1/mlops/models/{ids[0]}/versions/3", headers=v).json()
+    assert one["model_card"] == big_card
+    assert client.get(f"/api/v1/mlops/models/{ids[0]}/versions/9", headers=v).status_code == 404
+    assert client.get(f"/api/v1/mlops/models/{ids[0]}/versions/3", headers=env["admin_b"]).status_code == 404
+    assert client.get("/api/v1/mlops/models", headers=v, params={"limit": 0}).status_code == 422
+
+
+def test_fetch_hop_edges_respects_aggregate_row_limit(env):
+    from matrix_server.mlops.lineage import _fetch_hop_edges
+
+    client: TestClient = env["client"]
+    m = env["member_a"]
+    parent = client.post("/api/v1/runs", headers=m, json={}).json()["id"]
+    for _ in range(6):
+        assert client.post("/api/v1/runs", headers=m, json={"parent_run_id": parent}).status_code == 201
+    mid = _create_model(client, m, "l8-hop")["id"]
+    for _ in range(6):
+        _create_version(client, m, mid, run_id=parent)
+
+    with env["factory"]() as db:
+        everything = _fetch_hop_edges(db, env["pid_a"], [("run", parent)], "down", row_limit=500)
+        assert len(everything) >= 12  # 6 forks + 6 registered versions: several subqueries contribute
+        capped = _fetch_hop_edges(db, env["pid_a"], [("run", parent)], "down", row_limit=4)
+        assert len(capped) == 4  # aggregate cap, not 4 per subquery

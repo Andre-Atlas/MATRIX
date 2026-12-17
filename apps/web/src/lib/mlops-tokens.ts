@@ -265,6 +265,10 @@ export const SANDBOX_STEP_STYLE: Record<SandboxStepKind, SandboxStepStyle> = {
     label: "Scorer",
     badge: "border-violet-800/70 bg-violet-950/40 text-violet-300",
   },
+  message: {
+    label: "Message",
+    badge: "border-sky-800/70 bg-sky-950/40 text-sky-300",
+  },
 };
 
 export function getSandboxStepStyle(kind: string | null | undefined): SandboxStepStyle {

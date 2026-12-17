@@ -1,11 +1,16 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { formatDuration, formatPercent, formatTimestamp, formatTokens } from "@/lib/format";
 import { PRIMARY_BTN_CLASS, scoreTone } from "@/lib/mlops-tokens";
 import { proxy } from "@/lib/proxy-client";
 import type { ListResponse, SandboxRun, SandboxTaskTranscript } from "@/lib/types";
-import { SimulatedBadge } from "@/components/ui";
+import {
+  EngineProvenanceBadge,
+  InlineErrorAlert,
+  NotEvaluatedBadge,
+  SimulatedBadge,
+} from "@/components/ui";
 import { InspectView } from "./inspect-view";
 import { NewSandboxModal } from "./new-sandbox-modal";
 
@@ -14,6 +19,7 @@ export type SandboxesClientProps = {
   initialTranscripts?: SandboxTaskTranscript[];
   initialSelectedRunId?: string | null;
   initialError?: string | null;
+  initialTranscriptError?: string | null;
   initialTaskKey?: string;
 };
 
@@ -26,6 +32,7 @@ export function SandboxesClient({
   initialTranscripts = [],
   initialSelectedRunId = null,
   initialError = null,
+  initialTranscriptError = null,
 }: SandboxesClientProps) {
   const [runs, setRuns] = useState<SandboxRun[]>(initialRuns);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(
@@ -35,7 +42,7 @@ export function SandboxesClient({
   const [transcriptsByRun, setTranscriptsByRun] = useState<
     Record<string, SandboxTaskTranscript[]>
   >(() => {
-    if (initialSelectedRunId && initialTranscripts.length > 0) {
+    if (initialSelectedRunId && !initialTranscriptError) {
       return { [initialSelectedRunId]: initialTranscripts };
     }
     return {};
@@ -45,6 +52,10 @@ export function SandboxesClient({
   const [listLoading, setListLoading] = useState(false);
   const [loadingTranscripts, setLoadingTranscripts] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
+  const [transcriptError, setTranscriptError] = useState<string | null>(
+    initialTranscriptError,
+  );
+  const [liveStatus, setLiveStatus] = useState("");
 
   // Filters
   const [search, setSearch] = useState("");
@@ -64,9 +75,10 @@ export function SandboxesClient({
   }, [selectedRunId, transcriptsByRun]);
 
   // Select a run and fetch its transcripts if not already loaded
-  const handleSelectRun = async (runId: string) => {
+  const handleSelectRun = async (runId: string, force = false) => {
     setSelectedRunId(runId);
-    if (transcriptsByRun[runId] && transcriptsByRun[runId].length > 0) {
+    setTranscriptError(null);
+    if (!force && Object.prototype.hasOwnProperty.call(transcriptsByRun, runId)) {
       return;
     }
 
@@ -77,12 +89,60 @@ export function SandboxesClient({
       >("GET", `sandboxes/runs/${encodeURIComponent(runId)}/transcripts`);
       const items = Array.isArray(resp) ? resp : resp?.items ?? [];
       setTranscriptsByRun((prev) => ({ ...prev, [runId]: items }));
-    } catch {
-      // Transcript might not exist yet for queued/new runs
+    } catch (err) {
+      setTranscriptError(
+        err instanceof Error ? err.message : "Failed to load sandbox transcripts.",
+      );
     } finally {
       setLoadingTranscripts(false);
     }
   };
+
+  // Poll queued/running runs every 2s
+  const activeRunIds = useMemo(
+    () => runs.filter((r) => r.status === "queued" || r.status === "running").map((r) => r.id),
+    [runs],
+  );
+
+  useEffect(() => {
+    if (activeRunIds.length === 0) return;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      try {
+        const updates = await Promise.all(
+          activeRunIds.map((id) =>
+            proxy<SandboxRun>("GET", `sandboxes/runs/${encodeURIComponent(id)}`).catch(() => null),
+          ),
+        );
+        if (cancelled) return;
+        const byId = new Map<string, SandboxRun>();
+        for (const u of updates) {
+          if (u) byId.set(u.id, u);
+        }
+        if (byId.size > 0) {
+          setRuns((prev) =>
+            prev.map((r) => {
+              const next = byId.get(r.id);
+              if (!next) return r;
+              if (next.status !== r.status && (next.status === "completed" || next.status === "failed" || next.status === "cancelled" || next.status === "sandbox_unavailable")) {
+                setLiveStatus(`Sandbox run ${next.name} ${next.status}.`);
+                if (next.id === selectedRunId) {
+                  void handleSelectRun(next.id, true);
+                }
+              }
+              return next;
+            }),
+          );
+        }
+      } catch {
+        // Non-fatal polling error
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeRunIds]);
 
   // Re-fetch runs for retry or manual refresh
   const handleRefresh = async () => {
@@ -194,10 +254,14 @@ export function SandboxesClient({
 
   return (
     <div className="space-y-6">
+      <div aria-live="polite" className="sr-only">
+        {liveStatus}
+      </div>
+
       {/* Header */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-base font-semibold text-zinc-50">Agent Sandboxes</h1>
+          <h1 className="text-base font-semibold text-zinc-50 text-balance">Agent Sandboxes</h1>
           <p className="mt-0.5 text-xs text-zinc-400">
             Isolated Docker &amp; Kubernetes agent evaluations (Inspect AI)
           </p>
@@ -329,7 +393,7 @@ export function SandboxesClient({
               placeholder="Filter by Run ID, name, dataset..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-64 rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-64 rounded border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
           </div>
 
@@ -341,13 +405,15 @@ export function SandboxesClient({
               id="filter-status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="rounded border border-zinc-600 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <option value="all">All Statuses</option>
-              <option value="completed">Completed</option>
+              <option value="queued">Queued</option>
               <option value="running">Running</option>
+              <option value="completed">Completed</option>
               <option value="failed">Failed</option>
               <option value="cancelled">Cancelled</option>
+              <option value="sandbox_unavailable">Sandbox Unavailable</option>
             </select>
           </div>
 
@@ -359,9 +425,10 @@ export function SandboxesClient({
               id="filter-backend"
               value={backendFilter}
               onChange={(e) => setBackendFilter(e.target.value)}
-              className="rounded border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="rounded border border-zinc-600 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <option value="all">All Runtimes</option>
+              <option value="inspect">Inspect AI</option>
               <option value="docker">Docker</option>
               <option value="k8s">Kubernetes</option>
               <option value="local_sandbox">Local Sandbox</option>
@@ -414,7 +481,6 @@ export function SandboxesClient({
         /* Populated Table State */
         <div className="overflow-x-auto rounded-md border border-zinc-800 bg-zinc-950">
           <table
-            role="grid"
             aria-label="Sandbox Runs"
             className="w-full border-collapse text-left"
           >
@@ -483,17 +549,7 @@ export function SandboxesClient({
                 return (
                   <tr
                     key={r.id}
-                    onClick={() => handleSelectRun(r.id)}
-                    tabIndex={0}
-                    role="row"
-                    aria-selected={isSelected}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        handleSelectRun(r.id);
-                      }
-                    }}
-                    className={`cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    className={`transition-colors ${
                       isSelected
                         ? "bg-zinc-800/60 ring-1 ring-inset ring-emerald-500/40"
                         : "hover:bg-zinc-900/80"
@@ -531,30 +587,34 @@ export function SandboxesClient({
 
                     {/* Runtime */}
                     <td className={tableTd}>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium ${
-                            r.runner_backend === "docker"
-                              ? "border-sky-800/70 bg-sky-950/40 text-sky-300"
-                              : r.runner_backend === "k8s"
-                                ? "border-indigo-800/70 bg-indigo-950/40 text-indigo-300"
-                                : "border-zinc-700 bg-zinc-900 text-zinc-300"
-                          }`}
-                        >
+                      {r.runner_backend === "inspect" ? (
+                        r.status === "completed" && r.engine_info?.executed === true ? (
+                          <EngineProvenanceBadge
+                            simulated={false}
+                            engine="Inspect AI"
+                            embedding={r.engine_info.model ?? undefined}
+                          />
+                        ) : r.status === "sandbox_unavailable" ||
+                          r.engine_info?.executed === false ? (
+                          <NotEvaluatedBadge label="Not evaluated" />
+                        ) : (
+                          <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+                            inspect ({r.status})
+                          </span>
+                        )
+                      ) : r.simulated === true ||
+                        r.runner_backend === "fake" ||
+                        r.runner_backend === "local_sandbox" ? (
+                        <SimulatedBadge reason={r.runner_backend || "fake"} />
+                      ) : (
+                        <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
                           {r.runner_backend === "docker"
                             ? "Docker"
                             : r.runner_backend === "k8s"
                               ? "K8s"
-                              : r.runner_backend === "fake"
-                                ? "Fake"
-                                : "Local"}
+                              : r.runner_backend || "Local"}
                         </span>
-                        {(r.simulated === true ||
-                          r.runner_backend === "fake" ||
-                          r.runner_backend === "local_sandbox") && (
-                          <SimulatedBadge reason={r.runner_backend || "fake"} />
-                        )}
-                      </div>
+                      )}
                     </td>
 
                     {/* Steps */}
@@ -574,7 +634,9 @@ export function SandboxesClient({
 
                     {/* Verdict */}
                     <td className={tableTd}>
-                      {isPass ? (
+                      {r.pass_rate === null && (r.status === "sandbox_unavailable" || r.runner_backend === "inspect") ? (
+                        <NotEvaluatedBadge label="Not evaluated" />
+                      ) : isPass ? (
                         <span className="inline-flex items-center gap-1 rounded border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300">
                           <span aria-hidden="true">✓</span> Pass
                         </span>
@@ -605,23 +667,25 @@ export function SandboxesClient({
                     {/* Actions */}
                     <td className={`${tableTd} text-right`}>
                       <div className="flex items-center justify-end gap-2">
-                        {r.status === "running" && (
+                        {(r.status === "running" || r.status === "queued") && (
                           <button
                             type="button"
+                            aria-label={`Cancel sandbox run ${r.name}`}
                             onClick={(e) => handleCancelRun(r.id, e)}
-                            className="rounded border border-amber-800/70 bg-amber-950/40 px-2 py-0.5 font-mono text-[11px] text-amber-300 hover:bg-amber-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                            className="min-h-10 min-w-10 rounded border border-amber-800/70 bg-amber-950/40 px-2.5 py-1.5 font-mono text-[11px] text-amber-300 hover:bg-amber-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                           >
                             Cancel
                           </button>
                         )}
                         <button
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleSelectRun(r.id);
                           }}
                           aria-label={`Inspect run ${r.id}`}
-                          className={`rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                          className={`min-h-10 rounded px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                             isSelected
                               ? "border border-emerald-600 bg-emerald-950 text-emerald-200"
                               : "border border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
@@ -641,12 +705,55 @@ export function SandboxesClient({
 
       {/* Inspect View Split Panel (Visible when a run is selected) */}
       {selectedRun && (
-        <InspectView
-          run={selectedRun}
-          transcripts={activeTranscripts}
-          loadingTranscripts={loadingTranscripts}
-          onClose={() => setSelectedRunId(null)}
-        />
+        <div className="space-y-3">
+          {(selectedRun.status === "sandbox_unavailable" ||
+            (selectedRun.runner_backend === "inspect" && selectedRun.engine_info?.executed === false)) && (
+            <div
+              role="status"
+              className="rounded-md border border-amber-700/60 bg-amber-950/30 p-3 text-xs text-amber-200 space-y-1"
+            >
+              <div className="font-semibold">
+                {selectedRun.status === "sandbox_unavailable" ? "Sandbox unavailable" : "Inspect container did not execute"}
+              </div>
+              <p className="text-amber-200/90">
+                {selectedRun.error || "Docker daemon or Inspect sandbox image is unavailable."}
+              </p>
+              <p className="font-mono text-[11px] text-amber-300">
+                Hint: run <span className="underline">make sandbox-image</span> and ensure{" "}
+                <span>make llm-up llm-pull</span> is running.
+              </p>
+            </div>
+          )}
+          {selectedRun.engine_info?.truncated && (
+            <div className="inline-flex items-center gap-1.5 rounded border border-amber-700/60 bg-amber-950/40 px-2.5 py-1 text-xs text-amber-200">
+              <span>Truncated: transcript output exceeded 8 MiB limit.</span>
+            </div>
+          )}
+          {selectedRun.engine_info?.stderr_tail && (
+            <details className="rounded-md border border-zinc-800 bg-zinc-900/50 p-3 text-xs">
+              <summary className="cursor-pointer font-medium text-zinc-300">
+                Container stderr tail (diagnostic)
+              </summary>
+              <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-zinc-400">
+                {selectedRun.engine_info.stderr_tail}
+              </pre>
+            </details>
+          )}
+          {transcriptError && (
+            <InlineErrorAlert
+              title="Transcript error"
+              message={transcriptError}
+              retrying={loadingTranscripts}
+              onRetry={() => void handleSelectRun(selectedRun.id, true)}
+            />
+          )}
+          <InspectView
+            run={selectedRun}
+            transcripts={activeTranscripts}
+            loadingTranscripts={loadingTranscripts}
+            onClose={() => setSelectedRunId(null)}
+          />
+        </div>
       )}
 
       {/* Modal: + New Sandbox Run */}

@@ -13,7 +13,7 @@ export function GatewayMetrics({ stats }: GatewayMetricsProps) {
   const savingsPct = grossCost > 0 ? ((savedCost / grossCost) * 100).toFixed(1) : "0.0";
   const cacheHits = stats.cache_hits ?? Math.round(stats.total_requests * stats.cache_hit_rate);
   const p50Ms = stats.latency_p50_ms ?? stats.avg_latency_ms;
-  const p99Ms = stats.latency_p99_ms ?? Math.round(stats.avg_latency_ms * 2.5);
+  const p99Ms = stats.latency_p99_ms ?? null;
 
   return (
     <section aria-label="Gateway KPI Metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -118,13 +118,15 @@ export function GatewayMetrics({ stats }: GatewayMetricsProps) {
           <div>
             <span className="text-xs uppercase text-zinc-400 font-semibold mr-1">p99</span>
             <span className="text-xl font-bold tracking-tight text-amber-400">
-              {formatLatencyMs(p99Ms)}
+              {p99Ms == null ? "—" : formatLatencyMs(p99Ms)}
             </span>
           </div>
         </div>
         <div className="mt-3 flex items-center justify-between text-xs text-zinc-400">
           <span>Cache: &lt;15ms</span>
-          <span className="text-emerald-400 font-mono">99.8% SLO</span>
+          <span className="text-zinc-400 font-mono">
+            {stats.active_providers != null ? `${stats.active_providers} providers` : "Live"}
+          </span>
         </div>
       </div>
     </section>

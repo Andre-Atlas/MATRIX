@@ -22,18 +22,36 @@ from matrix_server.safety.probes import (
 from matrix_server.safety.runner import (
     CategorySummary,
     SafetyScanReport,
+    build_report,
     run_safety_scan,
+    select_probes,
+)
+from matrix_server.safety.target import (
+    GatewayTarget,
+    ResponseTarget,
+    ScanLimits,
+    TargetError,
+    TargetReply,
+    TargetUnavailable,
+    resolve_scan_target,
 )
 
 __all__ = [
     "OWASP_CATEGORIES",
     "PROBES",
     "CategorySummary",
+    "GatewayTarget",
+    "ResponseTarget",
     "SafetyCategory",
     "SafetyFinding",
     "SafetyProbe",
     "SafetyScanReport",
+    "ScanLimits",
     "SeverityLevel",
+    "TargetError",
+    "TargetReply",
+    "TargetUnavailable",
+    "build_report",
     "detect_pii_leak",
     "detect_refusal",
     "evaluate_probe",
@@ -41,5 +59,7 @@ __all__ = [
     "get_probe",
     "list_categories",
     "list_probes",
+    "resolve_scan_target",
     "run_safety_scan",
+    "select_probes",
 ]

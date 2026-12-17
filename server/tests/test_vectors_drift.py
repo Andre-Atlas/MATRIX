@@ -41,11 +41,16 @@ def _create_project(client: TestClient, name: str) -> dict[str, str]:
 
 
 @pytest.fixture
-def client_env(tmp_path):
+def client_env(tmp_path, monkeypatch):
+    monkeypatch.delenv("MATRIX_LOCAL_MODEL_ENDPOINTS", raising=False)
+    monkeypatch.delenv("MATRIX_LOCAL_LLM_URL", raising=False)
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path}/vec.db", admin_token="adm"))
-    client = TestClient(app)
-    auth = _create_project(client, "vector-test-proj")
-    return client, auth
+    try:
+        with TestClient(app) as client:
+            auth = _create_project(client, "vector-test-proj")
+            yield client, auth
+    finally:
+        app.state.db_engine.dispose()
 
 
 # ==============================================================================
@@ -428,7 +433,9 @@ def test_projection_with_ingested_trace(client_env):
 # ==============================================================================
 
 
-def test_projection_engine_interface_and_stubs():
+def test_projection_engine_interface_and_stubs(monkeypatch):
+    import importlib.util as il_util
+
     from matrix_server.vectors import (
         EngineUnavailable,
         PCALiteEngine,
@@ -451,12 +458,19 @@ def test_projection_engine_interface_and_stubs():
     assert len(labels) == 6
     assert len(centroids) == 2
 
+    real_find_spec = il_util.find_spec
+    monkeypatch.setattr(
+        il_util,
+        "find_spec",
+        lambda name, package=None: None if name in ("umap", "sklearn", "numpy") else real_find_spec(name, package),
+    )
+
     umap_engine = get_projection_engine("umap")
-    with pytest.raises(EngineUnavailable):
+    with pytest.raises(EngineUnavailable, match="vectors-engines"):
         umap_engine.project(vecs)
 
     hdbscan_engine = get_projection_engine("hdbscan")
-    with pytest.raises(EngineUnavailable):
+    with pytest.raises(EngineUnavailable, match="vectors-engines"):
         hdbscan_engine.cluster(vecs)
 
     with pytest.raises(EngineUnavailable):
@@ -527,3 +541,606 @@ def test_vectors_api_project_isolation(client_env):
     assert drift_b.status_code == 200
     assert drift_a.json()["simulated"] is True
     assert drift_b.json()["simulated"] is True
+
+
+# ==============================================================================
+# 7. A1 / L5: Real Ollama Embeddings, UMAP/HDBSCAN & Regression Guards
+# ==============================================================================
+
+
+def _fake_ollama_embedding(text: str, dim: int = 384) -> list[float]:
+    base = deterministic_text_embedding(text, dim=64)
+    # Expand deterministically to 384 dims and normalize
+    vec = [base[i % 64] * (1.0 + (i // 64) * 0.15) for i in range(dim)]
+    norm = math.sqrt(sum(x * x for x in vec))
+    return [round(x / norm, 6) for x in vec] if norm > 1e-12 else [0.0] * dim
+
+
+@pytest.fixture
+def local_ollama_stub():
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    state = {"fail_embeddings": False, "calls": [], "reverse_order": False}
+
+    class _Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _send(self, code: int, payload: dict):
+            raw = json.dumps(payload).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            if self.path == "/api/tags":
+                self._send(200, {"models": [{"name": "all-minilm"}]})
+            else:
+                self._send(404, {"error": "not found"})
+
+        def do_POST(self):
+            if self.path != "/v1/embeddings":
+                self._send(404, {"error": "not found"})
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            inputs = body.get("input") or []
+            state["calls"].append({"model": body.get("model"), "count": len(inputs)})
+            if state["fail_embeddings"]:
+                self._send(500, {"error": "internal error"})
+                return
+            items = [
+                {"index": idx, "embedding": _fake_ollama_embedding(txt, dim=384)}
+                for idx, txt in enumerate(inputs)
+            ]
+            if state["reverse_order"]:
+                items.reverse()
+            self._send(200, {"object": "list", "data": items, "model": body.get("model")})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}", state
+    srv.shutdown()
+    srv.server_close()
+
+
+def _ingest_timed_traces(client: TestClient, auth: dict[str, str], *, ref_count: int, prod_count: int):
+    from datetime import UTC, datetime, timedelta
+
+    from opentelemetry.proto.trace.v1.trace_pb2 import Span as PbSpan
+    from otlp_payloads import export_request, kvs
+
+    now = datetime.now(UTC)
+    spans = []
+
+    ref_topics = [
+        "How do I rotate API keys in MATRIX?",
+        "Explain ClickHouse trace storage schema and retention.",
+        "Configure OTLP protobuf ingestion headers for Python SDK.",
+        "How are dataset commits merged without conflicts?",
+        "Describe virtual gateway keys and token budgets.",
+        "How do I launch a Docker sandbox for Inspect AI?",
+    ]
+    prod_topics = [
+        "Generate API key rotation policy for project admins.",
+        "ClickHouse query latency on trace spans dashboard.",
+        "Python SDK OpenInference trace batching configuration.",
+        "Gateway budget limits on virtual API keys.",
+        "Run sandbox evaluation with memory and CPU limits.",
+    ]
+
+    for i in range(ref_count):
+        ts = now - timedelta(days=3, hours=i)
+        ns = int(ts.timestamp()) * 1_000_000_000
+        tid = f"{0xAA00 + i:032x}"
+        sid = f"{0xBB00 + i:016x}"
+        spans.append(
+            PbSpan(
+                trace_id=bytes.fromhex(tid),
+                span_id=bytes.fromhex(sid),
+                name=f"ref-agent-{i}",
+                kind=PbSpan.SPAN_KIND_SERVER,
+                start_time_unix_nano=ns,
+                end_time_unix_nano=ns + 500_000_000,
+                attributes=kvs(
+                    {
+                        "openinference.span.kind": "AGENT",
+                        "input.value": f"{ref_topics[i % len(ref_topics)]} (#{i})",
+                        "output.value": "Reference response.",
+                        "retrieval.documents.0.document.id": f"rdoc-{i}",
+                        "retrieval.documents.0.document.content": (
+                            f"Documentation for {ref_topics[i % len(ref_topics)]}"
+                        ),
+                        "retrieval.documents.0.document.score": 0.9,
+                    }
+                ),
+            )
+        )
+
+    for j in range(prod_count):
+        ts = now - timedelta(hours=j + 1)
+        ns = int(ts.timestamp()) * 1_000_000_000
+        tid = f"{0xCC00 + j:032x}"
+        sid = f"{0xDD00 + j:016x}"
+        spans.append(
+            PbSpan(
+                trace_id=bytes.fromhex(tid),
+                span_id=bytes.fromhex(sid),
+                name=f"prod-agent-{j}",
+                kind=PbSpan.SPAN_KIND_SERVER,
+                start_time_unix_nano=ns,
+                end_time_unix_nano=ns + 400_000_000,
+                attributes=kvs(
+                    {
+                        "openinference.span.kind": "AGENT",
+                        "input.value": f"{prod_topics[j % len(prod_topics)]} (#{j})",
+                        "output.value": "Production response.",
+                    }
+                ),
+            )
+        )
+
+    req = export_request(spans)
+    resp = client.post(
+        "/v1/traces",
+        content=req.SerializeToString(),
+        headers={"Content-Type": "application/x-protobuf", **auth},
+    )
+    assert resp.status_code == 200
+
+
+def test_embeddings_module_never_imports_httpx():
+    import ast
+    from pathlib import Path
+
+    emb_path = (
+        Path(__file__).resolve().parents[1] / "src" / "matrix_server" / "vectors" / "embeddings.py"
+    )
+    tree = ast.parse(emb_path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            assert all(alias.name.split(".")[0] != "httpx" for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert (node.module or "").split(".")[0] != "httpx"
+
+
+def test_ollama_embeddings_via_local_model_client_and_audit(local_ollama_stub, tmp_path):
+    from sqlalchemy import select
+
+    from matrix_server.egress import LocalModelSettings
+    from matrix_server.storage import models  # noqa: F401
+    from matrix_server.storage.db import Base, make_engine, make_session_factory
+    from matrix_server.storage.models import AuditLog, Project
+    from matrix_server.vectors import EngineUnavailable, embed_texts, embed_texts_ollama
+
+    url, stub_state = local_ollama_stub
+    stub_state["reverse_order"] = True
+
+    engine = make_engine(f"sqlite:///{tmp_path}/emb_audit.db")
+    Base.metadata.create_all(engine)
+    factory = make_session_factory(engine)
+    with factory() as s:
+        s.add(Project(id="p-vec", name="p-vec"))
+        s.commit()
+
+    settings = LocalModelSettings(local_model_endpoints=url, local_llm_url=url, local_embed_model="all-minilm")
+    texts = [f"sample query {i}" for i in range(5)]
+    vecs = embed_texts_ollama(
+        texts,
+        batch_size=2,
+        project_id="p-vec",
+        session_factory=factory,
+        settings=settings,
+    )
+    assert len(vecs) == 5
+    assert all(len(v) == 384 for v in vecs)
+    # Order preserved despite reversed server indices
+    assert vecs[0] == _fake_ollama_embedding(texts[0], dim=384)
+    assert vecs[4] == _fake_ollama_embedding(texts[4], dim=384)
+    assert [c["count"] for c in stub_state["calls"]] == [2, 2, 1]
+
+    with factory() as s:
+        rows = s.scalars(select(AuditLog).where(AuditLog.action == "egress.request")).all()
+    assert len(rows) == 3
+    assert all(r.detail == {"purpose": "embedding", "local": True, "status": 200} for r in rows)
+
+    # Unlisted endpoint fails closed (SSRF guard)
+    unlisted = LocalModelSettings(local_model_endpoints="", local_llm_url=url)
+    with pytest.raises(EngineUnavailable, match="not configured"):
+        embed_texts_ollama(["blocked"], settings=unlisted)
+
+    # Fallback when endpoint errors or is unreachable
+    stub_state["fail_embeddings"] = True
+    fallback = embed_texts(["fallback test"], prefer_real=True, settings=settings)
+    assert fallback.simulated is True
+    assert fallback.embedding_label == "hash-3gram (demo)"
+    assert len(fallback.vectors[0]) == 64
+
+    engine.dispose()
+
+
+def test_vectors_api_with_stub_ollama_and_strict_simulated_gating(
+    client_env, local_ollama_stub, monkeypatch
+):
+    import contextlib
+    import importlib.util as il_util
+
+    from matrix_server.vectors import HDBSCANClusterEngine, UMAPProjectionEngine
+
+    url, _ = local_ollama_stub
+    monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", url)
+    monkeypatch.setenv("MATRIX_LOCAL_LLM_URL", url)
+    monkeypatch.setenv("MATRIX_LOCAL_EMBED_MODEL", "all-minilm")
+
+    client, auth = client_env
+
+    # Empty project uses synthetic baseline -> MUST stay simulated=True even when Ollama is configured
+    empty_proj = client.get("/api/v1/vectors/projection", headers=auth).json()
+    assert empty_proj["simulated"] is True
+    assert empty_proj["engine"] == "pca-lite"
+    assert empty_proj["embedding"] == "hash-3gram (demo)"
+
+    # Ingest real traces in reference & production windows -> real Ollama + UMAP/HDBSCAN runs
+    _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)
+
+    has_engines = il_util.find_spec("umap") is not None and il_util.find_spec("sklearn") is not None
+    with (monkeypatch.context() if not has_engines else contextlib.nullcontext()) as mp:
+        if mp is not None:
+            mp.setattr(
+                UMAPProjectionEngine,
+                "project",
+                lambda self, embeddings, n_components=3, seed=42: [
+                    [round(float(i), 6)] * n_components for i in range(len(embeddings))
+                ],
+            )
+            mp.setattr(
+                HDBSCANClusterEngine,
+                "cluster",
+                lambda self, embeddings, k=4, seed=42: (
+                    [i % 2 for i in range(len(embeddings))],
+                    [list(embeddings[0]), list(embeddings[1])]
+                    if len(embeddings) >= 2
+                    else [list(embeddings[0])],
+                ),
+            )
+
+        real_proj = client.get("/api/v1/vectors/projection", headers=auth).json()
+        assert real_proj["simulated"] is False
+        assert real_proj["engine"] == "umap+hdbscan"
+        assert real_proj["embedding"] == "ollama/all-minilm"
+        assert real_proj["metadata"]["simulated"] is False
+        assert real_proj["metadata"]["engine"] == "umap+hdbscan"
+        assert real_proj["metadata"]["embedding"] == "ollama/all-minilm"
+        assert len(real_proj["points"]) >= 11
+        assert all(pt["cluster_id"] >= 0 for pt in real_proj["points"])
+
+        real_drift = client.get(
+            "/api/v1/vectors/drift?reference_window_days=7&production_window_days=1",
+            headers=auth,
+        ).json()
+        assert real_drift["simulated"] is False
+        assert real_drift["engine"] == "hdbscan"
+        assert real_drift["embedding"] == "ollama/all-minilm"
+        assert real_drift["metadata"]["simulated"] is False
+        assert 0.0 <= real_drift["metrics"]["jsd"] <= 1.0
+
+    # If vectors-engines extra is absent, projection & drift MUST degrade to simulated=True
+    real_find_spec = il_util.find_spec
+    monkeypatch.setattr(
+        il_util,
+        "find_spec",
+        lambda name, package=None: None if name in ("umap", "sklearn") else real_find_spec(name, package),
+    )
+    fallback_proj = client.get("/api/v1/vectors/projection", headers=auth).json()
+    assert fallback_proj["simulated"] is True
+    assert fallback_proj["engine"] == "pca-lite"
+    assert fallback_proj["embedding"] == "ollama/all-minilm"
+
+    fallback_drift = client.get(
+        "/api/v1/vectors/drift?reference_window_days=7&production_window_days=1",
+        headers=auth,
+    ).json()
+    assert fallback_drift["simulated"] is True
+    assert fallback_drift["engine"] == "pca-lite"
+    assert fallback_drift["embedding"] == "ollama/all-minilm"
+
+
+def test_vectors_api_no_n_plus_1_and_no_qd_embedding_multiplication(client_env, monkeypatch):
+    import matrix_server.vectors.projection as proj_mod
+
+    monkeypatch.delenv("MATRIX_LOCAL_MODEL_ENDPOINTS", raising=False)
+    monkeypatch.delenv("MATRIX_LOCAL_LLM_URL", raising=False)
+
+    client, auth = client_env
+    _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)
+
+    store = client.app.state.span_store
+    counts = {"get_trace": 0, "get_traces_batch": 0}
+    orig_get_trace = store.get_trace
+    orig_get_traces_batch = store.get_traces_batch
+
+    def spy_get_trace(*args, **kwargs):
+        counts["get_trace"] += 1
+        return orig_get_trace(*args, **kwargs)
+
+    def spy_get_traces_batch(*args, **kwargs):
+        counts["get_traces_batch"] += 1
+        return orig_get_traces_batch(*args, **kwargs)
+
+    monkeypatch.setattr(store, "get_trace", spy_get_trace)
+    monkeypatch.setattr(store, "get_traces_batch", spy_get_traces_batch)
+
+    assert client.get("/api/v1/vectors/projection", headers=auth).status_code == 200
+    assert counts["get_trace"] == 0
+    assert counts["get_traces_batch"] == 1
+
+    assert (
+        client.get(
+            "/api/v1/vectors/drift?reference_window_days=7&production_window_days=1",
+            headers=auth,
+        ).status_code
+        == 200
+    )
+    assert counts["get_trace"] == 0
+    assert counts["get_traces_batch"] == 2
+
+    # O(Q + D) embedding calls, never O(Q * D)
+    embed_calls = 0
+    orig_embed = proj_mod.deterministic_text_embedding
+
+    def spy_embed(text: str, dim: int = 64):
+        nonlocal embed_calls
+        embed_calls += 1
+        return orig_embed(text, dim=dim)
+
+    monkeypatch.setattr(proj_mod, "deterministic_text_embedding", spy_embed)
+    qs = [QueryItem(id=f"q{i}", text=f"query {i}") for i in range(5)]
+    ds = [DocumentItem(id=f"d{j}", text=f"doc {j}") for j in range(4)]
+
+    identify_knowledge_gaps(qs, ds)
+    assert embed_calls == 9  # Q + D, not Q * D (20)
+
+    embed_calls = 0
+    build_vector_projection(qs, ds)
+    assert embed_calls == 9
+
+
+@pytest.mark.engines
+def test_umap_and_hdbscan_real_engines():
+    import importlib.util as il_util
+
+    if il_util.find_spec("umap") is None or il_util.find_spec("sklearn") is None:
+        pytest.skip("vectors-engines extra not installed")
+
+    from matrix_server.vectors import HDBSCANClusterEngine, UMAPProjectionEngine
+
+    texts = [
+        "python fastapi authentication middleware",
+        "python fastapi oauth bearer token",
+        "python fastapi dependency injection",
+        "python fastapi pydantic validation",
+        "clickhouse column store span ingestion",
+        "clickhouse materialized view query latency",
+        "clickhouse replacing merge tree deduplication",
+        "clickhouse batch insert compression",
+        "docker sandbox network isolation readonly",
+        "docker sandbox memory limit cgroup",
+        "docker sandbox seccomp capabilities drop",
+        "docker sandbox nonroot user containment",
+    ]
+    vecs = [_fake_ollama_embedding(t, dim=384) for t in texts]
+
+    umap_engine = UMAPProjectionEngine()
+    assert umap_engine.simulated is False
+    coords = umap_engine.project(vecs, n_components=3, seed=42)
+    assert len(coords) == len(vecs)
+    assert all(len(c) == 3 and all(math.isfinite(x) for x in c) for c in coords)
+
+    # Zero-norm vectors fall back cleanly from cosine to euclidean without NaNs
+    vecs_with_zero = vecs[:5] + [[0.0] * 384]
+    coords_zero = umap_engine.project(vecs_with_zero, n_components=3, seed=42)
+    assert len(coords_zero) == 6
+    assert all(math.isfinite(x) for row in coords_zero for x in row)
+
+    hdbscan_engine = HDBSCANClusterEngine()
+    assert hdbscan_engine.simulated is False
+    labels, centroids = hdbscan_engine.cluster(vecs)
+    assert len(labels) == len(vecs)
+    assert all(0 <= lbl < len(centroids) for lbl in labels)
+    assert len(centroids) >= 1
+    assert all(len(c) == 384 for c in centroids)
+
+
+@pytest.mark.engines
+def test_vectors_real_ollama_umap_hdbscan_e2e(tmp_path):
+    import importlib.util as il_util
+
+    from matrix_server.egress import local_llm_available
+    from matrix_server.vectors import embed_texts_ollama
+
+    if not local_llm_available():
+        pytest.skip("Ollama not available")
+    if il_util.find_spec("umap") is None or il_util.find_spec("sklearn") is None:
+        pytest.skip("vectors-engines extra not installed")
+
+    direct_vecs = embed_texts_ollama(["MATRIX vector embeddings smoke check"])
+    assert len(direct_vecs) == 1
+    assert len(direct_vecs[0]) == 384
+
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path}/vec_live.db", admin_token="adm"))
+    try:
+        with TestClient(app) as client:
+            auth = _create_project(client, "vector-live-ollama")
+            _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)
+
+            proj_resp = client.get("/api/v1/vectors/projection", headers=auth)
+            assert proj_resp.status_code == 200
+            proj = proj_resp.json()
+            assert proj["simulated"] is False
+            assert proj["engine"] == "umap+hdbscan"
+            assert proj["embedding"].startswith("ollama/")
+            assert proj["metadata"]["simulated"] is False
+            assert len(proj["points"]) >= 11
+
+            drift_resp = client.get(
+                "/api/v1/vectors/drift?reference_window_days=7&production_window_days=1",
+                headers=auth,
+            )
+            assert drift_resp.status_code == 200
+            drift = drift_resp.json()
+            assert drift["simulated"] is False
+            assert drift["engine"] == "hdbscan"
+            assert drift["embedding"].startswith("ollama/")
+            assert 0.0 <= drift["metrics"]["jsd"] <= 1.0
+    finally:
+        app.state.db_engine.dispose()
+
+
+def test_parse_embedding_batch_edge_cases():
+    from matrix_server.vectors import EngineUnavailable
+    from matrix_server.vectors.embeddings import _parse_embedding_batch
+
+    bad_payloads = [
+        [],  # non-dict
+        {"data": [{"index": 0, "embedding": [0.1, 0.2]}]},  # count mismatch when expected=2
+        {"data": [{"index": 0, "embedding": [0.1]}, {"index": 0, "embedding": [0.2]}]},  # duplicate idx
+        {"data": [{"index": 0, "embedding": [0.1]}, {"index": 2, "embedding": [0.2]}]},  # gap idx
+        {"data": [{"index": True, "embedding": [0.1]}, {"index": 1, "embedding": [0.2]}]},  # bool idx
+        {"data": [{"index": 0, "embedding": []}, {"index": 1, "embedding": [0.2]}]},  # empty vec
+        {"data": [{"index": 0, "embedding": ["x"]}, {"index": 1, "embedding": [0.2]}]},  # str val
+        {"data": [{"index": 0, "embedding": [True]}, {"index": 1, "embedding": [0.2]}]},  # bool val
+        {"data": [{"index": 0, "embedding": [float("nan")]}, {"index": 1, "embedding": [0.2]}]},
+        {"data": [{"index": 0, "embedding": [float("inf")]}, {"index": 1, "embedding": [0.2]}]},
+    ]
+    for payload in bad_payloads:
+        with pytest.raises(EngineUnavailable):
+            _parse_embedding_batch(payload, expected_count=2)
+
+
+def test_ollama_embeddings_v1_suffix_and_error_paths(local_ollama_stub):
+    from matrix_server.egress import LocalModelSettings
+    from matrix_server.vectors import EngineUnavailable, embed_texts_ollama
+
+    url, stub_state = local_ollama_stub
+    v1_url = f"{url}/v1"
+    settings = LocalModelSettings(
+        local_model_endpoints=v1_url,
+        local_llm_url=v1_url,
+        local_embed_model="all-minilm",
+    )
+
+    assert embed_texts_ollama([], settings=settings) == []
+    vecs = embed_texts_ollama(["   ", "hello"], settings=settings)
+    assert len(vecs) == 2
+    assert len(vecs[0]) == 384
+    assert len(stub_state["calls"]) == 1
+
+    stub_state["fail_embeddings"] = True
+    with pytest.raises(EngineUnavailable, match="HTTP 500"):
+        embed_texts_ollama(["error case"], settings=settings)
+
+
+def test_umap_and_hdbscan_ragged_and_zero_future_warnings():
+    import importlib.util as il_util
+    import warnings
+
+    from matrix_server.vectors import EngineUnavailable, HDBSCANClusterEngine, UMAPProjectionEngine
+
+    if il_util.find_spec("umap") is None or il_util.find_spec("sklearn") is None:
+        pytest.skip("vectors-engines extra not installed")
+
+    ragged = [[1.0, 2.0], [3.0], [4.0, 5.0], [6.0, 7.0]]
+    with pytest.raises(EngineUnavailable, match="ragged"):
+        UMAPProjectionEngine().project(ragged, n_components=2)
+    with pytest.raises(EngineUnavailable, match="ragged"):
+        HDBSCANClusterEngine().cluster(ragged)
+
+    vecs = [_fake_ollama_embedding(f"warning check topic {i}", dim=64) for i in range(10)]
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", FutureWarning)
+        UMAPProjectionEngine().project(vecs, n_components=3, seed=42)
+        HDBSCANClusterEngine().cluster(vecs)
+    future_warnings = [w for w in caught if issubclass(w.category, FutureWarning)]
+    assert future_warnings == []
+
+
+def test_run_vector_projection_prefer_real_false_and_mixed_dims(local_ollama_stub):
+    from matrix_server.egress import LocalModelSettings
+    from matrix_server.vectors import run_vector_projection
+
+    url, stub_state = local_ollama_stub
+    settings = LocalModelSettings(
+        local_model_endpoints=url,
+        local_llm_url=url,
+        local_embed_model="all-minilm",
+    )
+    qs = [QueryItem(id=f"q{i}", text=f"query text {i}") for i in range(4)]
+    ds = [DocumentItem(id=f"d{i}", text=f"doc text {i}") for i in range(4)]
+
+    no_real = run_vector_projection(qs, ds, prefer_real=False, settings=settings)
+    assert no_real.simulated is True
+    assert no_real.embedding == "hash-3gram (demo)"
+    assert stub_state["calls"] == []
+
+    # Mixed 8-dim precomputed + 384-dim Ollama embedding falls back cleanly to deterministic simulated=True
+    mixed_qs = [QueryItem(id="q-pre", text="precomputed", embedding=[0.1] * 8)] + qs[1:]
+    mixed_res = run_vector_projection(mixed_qs, ds, prefer_real=True, settings=settings)
+    assert mixed_res.simulated is True
+    assert mixed_res.embedding == "hash-3gram (demo)"
+
+
+def test_extract_items_from_spans_scores_and_max_items():
+    from datetime import UTC, datetime
+
+    from matrix_server.api.vectors import _extract_items_from_spans
+    from matrix_server.domain.spans import Document, Span, SpanKind, TraceSummary
+
+    now = datetime.now(UTC)
+
+    class _StubStore:
+        def list_traces(self, project_id: str, limit: int = 100):
+            return [
+                TraceSummary(
+                    trace_id="t1",
+                    name="root",
+                    start_time=now,
+                    end_time=now,
+                    duration_ms=10.0,
+                    status="ok",
+                    span_count=2,
+                    scores={"faithfulness": 0.4, "relevance": 0.8},
+                )
+            ], None
+
+        def get_traces_batch(self, project_id: str, trace_ids: list[str]):
+            summary, _ = self.list_traces(project_id)
+            spans = [
+                Span(
+                    trace_id="t1",
+                    span_id=f"s{i}",
+                    name=f"span-{i}",
+                    kind=SpanKind.LLM,
+                    start_time=now,
+                    end_time=now,
+                    input=f"question {i}",
+                    documents=[
+                        Document(id=f"d{i}-a", content=f"doc {i}a", score=0.9),
+                        Document(id=f"d{i}-b", content=f"doc {i}b", score=0.7),
+                    ],
+                )
+                for i in range(3)
+            ]
+            return {"t1": (summary[0], spans)}
+
+    qs, ds = _extract_items_from_spans(_StubStore(), "p1")
+    assert len(qs) == 3
+    assert len(ds) == 6
+    assert all(q.score == pytest.approx(0.6) for q in qs)
+
+    bounded_qs, bounded_ds = _extract_items_from_spans(_StubStore(), "p1", max_items=4)
+    assert len(bounded_qs) + len(bounded_ds) == 4

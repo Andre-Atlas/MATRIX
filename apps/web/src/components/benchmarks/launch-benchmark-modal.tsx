@@ -5,6 +5,7 @@ import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
 import { proxy } from "@/lib/proxy-client";
 import type {
   BenchmarkCatalogTask,
+  BenchmarkEnginesResponse,
   BenchmarkEvalMode,
   BenchmarkRun,
   BenchmarkSuite,
@@ -15,6 +16,7 @@ interface LaunchBenchmarkModalProps {
   isOpen: boolean;
   onClose: () => void;
   catalog: BenchmarkCatalogTask[];
+  engines?: BenchmarkEnginesResponse | null;
   onCreated: (run: BenchmarkRun) => void;
 }
 
@@ -31,6 +33,7 @@ export function LaunchBenchmarkModal({
   isOpen,
   onClose,
   catalog,
+  engines = null,
   onCreated,
 }: LaunchBenchmarkModalProps) {
   const titleId = useId();
@@ -42,10 +45,19 @@ export function LaunchBenchmarkModal({
   const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
   const [evalMode, setEvalMode] = useState<BenchmarkEvalMode>("generate_until");
   const [numFewshot, setNumFewshot] = useState<number>(5);
-  const [runnerBackend, setRunnerBackend] = useState<string>("vllm");
+  const [runnerBackend, setRunnerBackend] = useState<string>("local_sim");
   const [tensorParallel, setTensorParallel] = useState<number>(1);
+  const [sampleLimit, setSampleLimit] = useState<number>(8);
+  const [maxTokens, setMaxTokens] = useState<number>(64);
+  const [localApi, setLocalApi] = useState<"chat" | "completions">("chat");
+  const [seed, setSeed] = useState<number>(42);
+  const [requireReal, setRequireReal] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const realEngineKey = suite === "vlmevalkit" ? "vlmeval" : "lm_eval";
+  const realEngineInfo = engines?.engines?.[realEngineKey];
+  const isRealEngineSelected = runnerBackend === "lm_eval" || runnerBackend === "vlmeval";
 
   // Filter catalog tasks by active suite
   const suiteTasks = catalog.filter((t) => t.suite === suite);
@@ -54,6 +66,7 @@ export function LaunchBenchmarkModal({
   useEffect(() => {
     const defaultTasks = suiteTasks.map((t) => t.name);
     setSelectedTasks(defaultTasks);
+    setRunnerBackend("local_sim");
     if (suite === "vlmevalkit") {
       setEvalMode("multimodal");
       setNumFewshot(0);
@@ -65,14 +78,29 @@ export function LaunchBenchmarkModal({
     }
   }, [suite]);
 
-  // Focus trap and Escape key listener
+  // Focus trap, focus restoration, and Escape key listener
   useEffect(() => {
     if (!isOpen) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
+      } else if (e.key === "Tab" && modalRef.current) {
+        const focusables = modalRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     }
 
@@ -81,6 +109,7 @@ export function LaunchBenchmarkModal({
 
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      previousFocus?.focus();
     };
   }, [isOpen, onClose]);
 
@@ -116,19 +145,28 @@ export function LaunchBenchmarkModal({
     setSubmitting(true);
     setError(null);
 
+    const isReal = runnerBackend === "lm_eval" || runnerBackend === "vlmeval";
     const payload: CreateBenchmarkRunRequest = {
       name: `${model.split("/").pop() || model} ${suite === "lm_eval" ? "LM-Eval" : "VLMEvalKit"} Run`,
       suite,
       tasks: selectedTasks,
       runner_backend: runnerBackend,
-      runner_config: {
-        tensor_parallel_size: tensorParallel,
-        gpu_memory_utilization: 0.9,
-      },
+      runner_config: isReal
+        ? {
+            limit: sampleLimit,
+            max_tokens: maxTokens,
+            seed,
+            require_real: requireReal,
+            ...(suite === "lm_eval" ? { api: localApi } : {}),
+          }
+        : {
+            tensor_parallel_size: tensorParallel,
+            gpu_memory_utilization: 0.9,
+          },
       eval_mode: evalMode,
       num_fewshot: numFewshot,
       target_model: model.trim(),
-      sync_exec: true,
+      sync_exec: !isReal,
     };
 
     try {
@@ -359,35 +397,124 @@ export function LaunchBenchmarkModal({
               <select
                 id="bench-runner"
                 value={runnerBackend}
-                onChange={(e) => setRunnerBackend(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setRunnerBackend(val);
+                  if (val === "lm_eval") {
+                    setModel(realEngineInfo?.approved_models?.[0] ?? "qwen2.5:0.5b");
+                    setSampleLimit(engines?.limits?.default_text_limit ?? 8);
+                    setMaxTokens(64);
+                    setNumFewshot(0);
+                    setEvalMode("generate_until");
+                  } else if (val === "vlmeval") {
+                    setModel(realEngineInfo?.approved_models?.[0] ?? "moondream");
+                    setSampleLimit(engines?.limits?.default_vision_limit ?? 4);
+                    setMaxTokens(24);
+                    setNumFewshot(0);
+                    setEvalMode("multimodal");
+                  }
+                }}
                 className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               >
+                <option
+                  value={realEngineKey}
+                  disabled={realEngineInfo ? !realEngineInfo.available : false}
+                >
+                  {suite === "lm_eval" ? "Real LM-Eval (Local Ollama)" : "Real Vision (Local Ollama)"}
+                  {realEngineInfo && !realEngineInfo.available ? " — unavailable" : ""}
+                </option>
+                <option value="local_sim">Local Simulator (labeled simulated)</option>
                 <option value="vllm">vLLM (PagedAttention)</option>
-                <option value="sglang">SGLang (RadixAttention)</option>
-                <option value="tensorrt-llm">TensorRT-LLM</option>
-                <option value="accelerate">Hugging Face Accelerate</option>
-                <option value="local_sim">Local Simulator</option>
+                <option value="http">HTTP Endpoint</option>
               </select>
+              {realEngineInfo && !realEngineInfo.available && realEngineInfo.reason && (
+                <p className="mt-1 text-[11px] text-amber-300">
+                  Real engine unavailable: {realEngineInfo.reason}
+                </p>
+              )}
             </div>
-            <div>
-              <label
-                htmlFor="bench-tp"
-                className="block text-xs font-medium text-zinc-300"
-              >
-                Tensor Parallel (TP)
-              </label>
-              <select
-                id="bench-tp"
-                value={tensorParallel}
-                onChange={(e) => setTensorParallel(parseInt(e.target.value, 10) || 1)}
-                className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-              >
-                <option value={1}>TP = 1 (1 GPU)</option>
-                <option value={2}>TP = 2 (2 GPUs)</option>
-                <option value={4}>TP = 4 (4 GPUs)</option>
-                <option value={8}>TP = 8 (8 GPUs)</option>
-              </select>
-            </div>
+            {isRealEngineSelected ? (
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block text-xs">
+                    <span className="text-zinc-300 font-medium">Sample Limit</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={engines?.limits?.max_samples ?? 50}
+                      value={sampleLimit}
+                      onChange={(e) => setSampleLimit(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                      className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 font-mono text-xs text-zinc-200"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="text-zinc-300 font-medium">Max Tokens</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={engines?.limits?.max_tokens ?? 256}
+                      value={maxTokens}
+                      onChange={(e) => setMaxTokens(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                      className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 font-mono text-xs text-zinc-200"
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {suite === "lm_eval" && (
+                    <label className="block text-xs">
+                      <span className="text-zinc-300 font-medium">Local API</span>
+                      <select
+                        value={localApi}
+                        onChange={(e) => setLocalApi(e.target.value as "chat" | "completions")}
+                        className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 text-xs text-zinc-200"
+                      >
+                        <option value="chat">/v1/chat/completions</option>
+                        <option value="completions">/v1/completions</option>
+                      </select>
+                    </label>
+                  )}
+                  <label className="block text-xs">
+                    <span className="text-zinc-300 font-medium">Seed</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={seed}
+                      onChange={(e) => setSeed(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                      className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 font-mono text-xs text-zinc-200"
+                    />
+                  </label>
+                </div>
+                <label className="inline-flex items-center gap-2 text-[11px] text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={requireReal}
+                    onChange={(e) => setRequireReal(e.target.checked)}
+                    className="rounded border-zinc-700 bg-zinc-800 accent-emerald-500"
+                  />
+                  Require real engine (fail instead of falling back to simulator)
+                </label>
+              </div>
+            ) : (
+              <div>
+                <label
+                  htmlFor="bench-tp"
+                  className="block text-xs font-medium text-zinc-300"
+                >
+                  Tensor Parallel (TP)
+                </label>
+                <select
+                  id="bench-tp"
+                  value={tensorParallel}
+                  onChange={(e) => setTensorParallel(parseInt(e.target.value, 10) || 1)}
+                  className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                >
+                  <option value={1}>TP = 1 (1 GPU)</option>
+                  <option value={2}>TP = 2 (2 GPUs)</option>
+                  <option value={4}>TP = 4 (4 GPUs)</option>
+                  <option value={8}>TP = 8 (8 GPUs)</option>
+                </select>
+              </div>
+            )}
           </div>
 
           {/* Actions */}

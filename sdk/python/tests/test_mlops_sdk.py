@@ -557,3 +557,78 @@ def test_training_run_close_and_post_finish_log_guard(caplog: pytest.LogCaptureF
         run.log({"loss": 0.1}, step=1)
     assert any("finished run" in rec.message for rec in caplog.records)
     assert len(run._run._points) == 0
+
+
+def test_mlops_start_run_metadata_max_concurrent_and_single_pruning_sync() -> None:
+    reqs: list[tuple[str, str, dict[str, Any] | None]] = []
+    report_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal report_calls
+        body = json.loads(request.content.decode()) if request.content else None
+        reqs.append((request.method, request.url.path, body))
+        if request.method == "POST" and request.url.path == "/api/v1/runs":
+            return httpx.Response(201, json={"id": "run_meta", "name": "meta", "status": "running", "sweep_id": "sw_m"})
+        if request.method == "GET" and request.url.path == "/api/v1/sweeps/sw_m":
+            return httpx.Response(
+                200,
+                json={"sweep": {"id": "sw_m", "config": {"metric": {"key": "eval_loss", "goal": "minimize"}}}},
+            )
+        if request.method == "POST" and request.url.path == "/api/v1/sweeps/sw_m/runs/run_meta/report":
+            report_calls += 1
+            return httpx.Response(200, json={"action": "continue"})
+        if request.method == "POST" and request.url.path == "/api/v1/runs/run_meta/metrics":
+            return httpx.Response(202, json={"accepted": len(body["points"]), "rejected": []})
+        if request.method == "PATCH" and request.url.path == "/api/v1/runs/run_meta":
+            return httpx.Response(200, json={"id": "run_meta", "status": body["status"]})
+        if request.method == "POST" and request.url.path == "/api/v1/sweeps":
+            return httpx.Response(201, json={"id": "sw_mc", "name": body["name"], "config": body["config"]})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    client = _make_client(handler)
+    with pytest.warns(DeprecationWarning, match="start_run"):
+        run = client.mlops.start_run(
+            "meta",
+            run_type="sft",
+            framework="transformers",
+            base_model="Qwen/Qwen2.5-0.5B",
+            hardware_info={"gpus": 1},
+            git_commit="deadbeef",
+            sweep_id="sw_m",
+            hyperparameters={"lr": 1e-4},
+            flush_interval=60.0,
+        )
+    create_body = next(b for m, p, b in reqs if m == "POST" and p == "/api/v1/runs")
+    assert create_body["git"] == {"commit": "deadbeef"}
+    assert create_body["params"] == {
+        "lr": 1e-4,
+        "mlops.base_model": "Qwen/Qwen2.5-0.5B",
+        "mlops.hardware_info": {"gpus": 1},
+        "mlops.run_type": "sft",
+        "mlops.framework": "transformers",
+    }
+
+    with run:
+        cb = MatrixTrainerCallback(run)
+        cb.on_log(
+            SimpleNamespace(),
+            SimpleNamespace(global_step=3, epoch=0.5),
+            SimpleNamespace(should_training_stop=False),
+            logs={"loss": 0.4, "eval_loss": 0.3},
+        )
+        assert report_calls == 1
+
+    with (
+        pytest.warns(DeprecationWarning, match="create_sweep"),
+        pytest.warns(UserWarning, match="advisory"),
+    ):
+        client.mlops.create_sweep("mc", search_space={"lr": {"min": 1e-4, "max": 1e-2}}, max_concurrent=2)
+    sweep_body = next(b for m, p, b in reqs if m == "POST" and p == "/api/v1/sweeps")
+    assert sweep_body["config"]["max_concurrent"] == 2
+
+    with (
+        pytest.warns(DeprecationWarning, match="create_sweep"),
+        pytest.raises(ValueError, match="max_concurrent"),
+    ):
+        client.mlops.create_sweep("bad-mc", search_space={"lr": {"min": 1e-4, "max": 1e-2}}, max_concurrent=0)
+

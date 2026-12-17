@@ -66,11 +66,14 @@ SHARED_PROVIDER_DOMAINS = frozenset(
 )
 
 # Cloud metadata endpoints refused even with MATRIX_EGRESS_ALLOW_PRIVATE (they sit in ranges that
-# setting would otherwise open): AWS IMDS over IPv6, Alibaba Cloud, Oracle Cloud. The IPv4 link-local
-# endpoint (169.254.169.254) is in an always-forbidden range already.
+# setting would otherwise open): AWS IMDS over IPv6, Alibaba Cloud, Oracle Cloud, and Azure's
+# WireServer (168.63.129.16, a *public* address that serves VM goal state/extension config). The IPv4
+# link-local endpoint (169.254.169.254) is in an always-forbidden range already.
 ALWAYS_FORBIDDEN_IPS = frozenset(
     ipaddress.ip_address(a)
-    for a in ("fd00:ec2::254", "fd00:ec2::23", "100.100.100.200", "192.0.0.192", "169.254.169.254")
+    for a in (
+        "fd00:ec2::254", "fd00:ec2::23", "100.100.100.200", "192.0.0.192", "169.254.169.254", "168.63.129.16",
+    )
 )
 
 

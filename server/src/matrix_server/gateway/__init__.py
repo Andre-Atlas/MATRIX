@@ -8,23 +8,38 @@ Components:
 - GatewayRateWindow / GatewayRequest: SQLAlchemy models for shared worker state
 """
 
-from matrix_server.gateway.cache import GatewayCache, compute_cache_key
-from matrix_server.gateway.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError, CircuitState
-from matrix_server.gateway.models import GatewayRateWindow, GatewayRequest
-from matrix_server.gateway.rate_limiter import GatewayRateLimiter
-from matrix_server.gateway.router import (
-    AnthropicProvider,
-    BaseProvider,
-    GatewayRequestLog,
-    GatewayRouter,
-    MockProvider,
-    OpenAIProvider,
-    ProviderExecutionError,
-    ProviderNotConfiguredError,
-    filter_provider_params,
-    get_default_gateway_router,
-    sanitize_provider_error,
-)
+from importlib import import_module
+from typing import Any
+
+# Loaded on first use: `storage.models` imports `gateway.models`, and importing the router here would
+# close a cycle through `auth` and `egress` (audit T-1).
+_EXPORTS = {
+    "cache": ("GatewayCache", "compute_cache_key"),
+    "circuit_breaker": ("CircuitBreaker", "CircuitBreakerOpenError", "CircuitState"),
+    "models": ("GatewayRateWindow", "GatewayRequest"),
+    "rate_limiter": ("GatewayRateLimiter",),
+    "router": (
+        "AnthropicProvider",
+        "BaseProvider",
+        "GatewayRequestLog",
+        "GatewayRouter",
+        "MockProvider",
+        "OpenAIProvider",
+        "ProviderExecutionError",
+        "ProviderNotConfiguredError",
+        "filter_provider_params",
+        "get_default_gateway_router",
+        "sanitize_provider_error",
+    ),
+}
+_SOURCES = {name: module for module, names in _EXPORTS.items() for name in names}
+
+
+def __getattr__(name: str) -> Any:
+    if name not in _SOURCES:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(import_module(f"{__name__}.{_SOURCES[name]}"), name)
+
 
 __all__ = [
     "AnthropicProvider",

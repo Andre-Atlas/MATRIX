@@ -1,0 +1,217 @@
+# Rodar o MATRIX localmente (macOS e Linux)
+
+Guia para subir a plataforma completa sem gasto de deploy nem API paga: PostgreSQL, ClickHouse, API, worker, interface web, S3 opcional (RustFS) e modelos reais locais via **Ollama** em CPU ([ADR-016](adr/016-tudo-local-ollama.md)).
+
+## 1. Pré-requisitos
+
+### Hardware e portas
+
+- **RAM:** mínimo 8 GB (16 GB recomendado quando rodando a stack completa + Ollama + Docker sandboxes).
+- **Disco:** ~6 GB livres (imagens Docker base ~3,5 GB + 3 modelos Ollama ~2,2 GB).
+- **Portas em `127.0.0.1`:** `3000` (web), `8000` (API), `5432` (PostgreSQL, configurável via `POSTGRES_PORT`), `8123` (ClickHouse), `9000`/`9001` (RustFS, perfil `dev`), `11434` (Ollama, perfil `llm`).
+
+### Linux
+
+- Docker Engine + Docker Compose v2 (`docker compose version`)
+- `uv` (`curl -LsSf https://astral.sh/uv/install.sh | sh`), Python 3.12+ e `openssl` (usado nos testes de egress/HMAC)
+- Node.js 22+ e npm
+
+### macOS (Apple Silicon ou Intel)
+
+- **Docker:** [OrbStack](https://orbstack.dev/) (recomendado: mais leve, sobe em segundos) ou Docker Desktop (alocar pelo menos 6–8 GB de RAM nas configurações).
+- **OpenMP (`libomp`):** obrigatório no Mac para o extra `vectors-engines` (`umap-learn` / `numba`) e para os testes do SDK (`lightgbm` / `xgboost`):
+
+  ```bash
+  brew install libomp
+  ```
+
+- `uv` (`brew install uv`), Python 3.12+ e Node.js 22+ (`brew install node@22`).
+
+---
+
+## 2. Passo a passo do zero
+
+### 2.1 Configurar variáveis de ambiente
+
+Copie o arquivo de exemplo (ele já está no `.gitignore` e nunca vai para o git):
+
+```bash
+cp deploy/.env.example deploy/.env
+```
+
+Edite `deploy/.env` e substitua todos os valores `change-me`:
+
+- `POSTGRES_PASSWORD` e `CLICKHOUSE_PASSWORD`: senhas com caracteres seguros para URL (ex.: `openssl rand -hex 24`).
+- `MATRIX_WEB_ORIGIN=http://localhost:3000` e `MATRIX_INSECURE_COOKIES=1`: necessários para rodar localmente em HTTP puro (`http://localhost:3000` / `http://127.0.0.1:3000`).
+- `RUSTFS_ACCESS_KEY` e `RUSTFS_SECRET_KEY`: precisam estar preenchidas e diferentes de `change-me` no `deploy/.env` (o `deploy/compose.yaml` valida a presença delas na leitura, mesmo fora do perfil `dev` — ex.: gere com `openssl rand -hex 16`).
+- *(Opcional)* `POSTGRES_PORT=5432` (altere se outro Postgres já estiver usando a porta `5432`).
+
+### 2.2 Subir o Ollama e baixar os modelos locais
+
+Os três modelos padrão rodam em CPU e ocupam ~2,2 GB no volume nomeado `ollama-data`:
+
+| Papel | Variável | Modelo padrão | Uso |
+|---|---|---|---|
+| Chat / completions | `MATRIX_LOCAL_CHAT_MODEL` | `qwen2.5:0.5b` (~397 MB) | Gateway, Inspect AI, lm-eval, Safety |
+| Embeddings (384d) | `MATRIX_LOCAL_EMBED_MODEL` | `all-minilm` (~45 MB) | Vetores (projeção UMAP/HDBSCAN e drift) |
+| Visão | `MATRIX_LOCAL_VISION_MODEL` | `moondream` (~1,7 GB) | Benchmarks VLMEvalKit |
+
+```bash
+make llm-up
+make llm-pull
+```
+
+> **Nota:** `make llm-up` e `make llm-pull` também funcionam antes mesmo de copiar `deploy/.env`, usando placeholders temporários para os demais serviços. Quando `deploy/.env` existe, eles respeitam as variáveis configuradas nele.
+
+### 2.3 Subir a stack completa com Docker Compose
+
+Com a UI web, API, worker, PostgreSQL, ClickHouse e Ollama:
+
+```bash
+docker compose -f deploy/compose.yaml --profile llm up -d --build
+```
+
+(Ou `make up` para subir sem o serviço `ollama`.)
+
+**O que o compose executa de verdade:** gateway, safety e dados. **Benchmarks reais, sandboxes e vetores reais não rodam nos contêineres:** a imagem não instala `lm-eval`, `umap-learn` nem `scikit-learn`, não traz o CLI do Docker e o socket do Docker não é montado no worker, por decisão de segurança. No compose, um run desses volta `sandbox_unavailable` ou simulado.
+
+Para os motores reais, rode API e worker no host (com o Docker local ligado):
+
+```bash
+docker compose -f deploy/compose.yaml stop api worker
+```
+
+Pare os dois **antes**: a fila de jobs é única e qualquer worker pega qualquer job, então um worker do compose ligado pode levar um run real e devolvê-lo simulado. Com `postgres`, `clickhouse` e `ollama` no ar, rode em um terminal:
+
+```bash
+cd server && uv sync --frozen --extra engines --extra vectors-engines
+set -a && . ../deploy/.env && set +a
+export MATRIX_DATABASE_URL="postgresql+psycopg://matrix:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT:-5432}/matrix"
+export MATRIX_CLICKHOUSE_URL="http://default:${CLICKHOUSE_PASSWORD}@127.0.0.1:8123"
+export MATRIX_LOCAL_MODEL_ENDPOINTS=http://127.0.0.1:11434 MATRIX_LOCAL_LLM_URL=http://127.0.0.1:11434
+export MATRIX_SANDBOX_IMAGES=python:3.12-slim,matrix-sandbox-inspect:0.3.293
+uv run --no-sync matrix-api
+```
+
+E em outro terminal, com as mesmas variáveis, `uv run --no-sync matrix-worker`. A imagem do Inspect é construída com `make sandbox-image`.
+
+A API aplica as migrações Alembic automaticamente ao iniciar (`alembic upgrade head`). Crie o primeiro usuário e projeto via CLI:
+
+```bash
+docker compose -f deploy/compose.yaml exec api matrix-admin create-user voce@exemplo.com --name "Voce"
+docker compose -f deploy/compose.yaml exec api matrix-admin create-project demo --owner-email voce@exemplo.com
+```
+
+Abra `http://localhost:3000` e entre com o e-mail e a senha criados. Para verificar a saúde da API diretamente:
+
+```bash
+curl -sf http://127.0.0.1:8000/health
+```
+
+### 2.4 S3 local opcional com RustFS (perfil `dev`)
+
+Em produção o padrão é `MATRIX_ARTIFACT_BACKEND=local` (volume `artifacts-data`). Para validar o backend S3 localmente com RustFS:
+
+```bash
+docker compose -f deploy/compose.yaml --profile dev up -d rustfs
+```
+
+A API S3 fica em `http://127.0.0.1:9000` (console em `:9001`). Para rodar a suíte de artefatos contra o RustFS real:
+
+```bash
+cd server
+MATRIX_TEST_S3_ENDPOINT=http://127.0.0.1:9000 \
+MATRIX_TEST_S3_ACCESS_KEY=<seu_RUSTFS_ACCESS_KEY> \
+MATRIX_TEST_S3_SECRET_KEY=<seu_RUSTFS_SECRET_KEY> \
+uv run pytest -q -rxXs tests/test_artifacts.py
+```
+
+### 2.5 Verificação local completa (`make verify-local`)
+
+Para instalar os motores reais de projeção/agrupamento (`umap-learn` + `scikit-learn`) e validar toda a infra + suíte completa do servidor sem skips de S3, Docker ou Ollama:
+
+```bash
+make verify-local
+```
+
+Para rodar apenas um subconjunto de testes dentro do mesmo harness (útil para iteração rápida):
+
+```bash
+PYTEST_ARGS="tests/test_vectors_drift.py tests/test_artifacts.py" make verify-local
+```
+
+O comando `make verify-local` executa [`scripts/verify_local.py`](../scripts/verify_local.py):
+
+1. Valida `deploy/compose.yaml` (`scripts/check_compose.py`).
+2. Garante os extras `engines` e `vectors-engines` no ambiente do servidor.
+3. Sobe `postgres`, `clickhouse`, `rustfs` (`--profile dev`) e `ollama` (`--profile llm`), reaproveitando `deploy/.env` se existir ou um ambiente efêmero isolado (`-p matrix-verify`).
+4. Aguarda saúde de todos os serviços, garante os 3 modelos no Ollama e a imagem `python:3.12-slim` para os sandboxes Docker.
+5. Executa chamadas reais de chat (`qwen2.5:0.5b`) e embedding (`all-minilm`, 384 dimensões) no Ollama.
+6. Cria um banco isolado (`matrix_test_c`, ou `MATRIX_VERIFY_DB`) e roda toda a suíte `pytest -q -rxXs` do servidor contra Postgres, ClickHouse, RustFS, Docker e Ollama reais (repassando `PYTEST_ARGS` opcionais).
+7. Garante **zero skips inesperados** com `scripts/check_skips.py --strict-local` (aceita apenas o skip estrutural de performance em SQLite+ClickHouse).
+8. Roda `ruff check src tests` e imprime o resumo PASS/FAIL.
+
+### 2.6 Demo ponta a ponta (`make demo`)
+
+Com PostgreSQL e ClickHouse acessíveis em `localhost` (`POSTGRES_PASSWORD` compatível com `DEMO_DATABASE_URL`, padrão `postgresql+psycopg://matrix:matrix@localhost:5432/matrix`):
+
+```bash
+make demo
+```
+
+### 2.7 Sandbox real (worker fora do compose + OrbStack/LinuxKit no Mac)
+
+Por segurança, o serviço `worker` no `deploy/compose.yaml` **não** recebe o socket do Docker (montar `/var/run/docker.sock` equivaleria a acesso root ao host). Dentro do compose puro, o backend `inspect` responde `sandbox_unavailable` de propósito.
+
+Para executar sandboxes reais (`inspect` e `docker`) localmente:
+
+1. Construa a imagem endurecida do Inspect: `make sandbox-image` (atrás de proxy com CA própria: `make sandbox-image SANDBOX_BUILD_CA=/caminho/ca.crt`).
+2. Garanta o Ollama de pé (`make llm-up llm-pull`) e `MATRIX_LOCAL_MODEL_ENDPOINTS=http://127.0.0.1:11434`.
+3. Suba o worker diretamente no host: `make worker-host` (ou `cd server && MATRIX_SANDBOX_IMAGES=python:3.12-slim,matrix-sandbox-inspect:0.3.293 uv run matrix-worker`).
+
+**Nota sobre OrbStack / LinuxKit no macOS:** mesmo com `--network none`, o kernel do LinuxKit/OrbStack pode expor interfaces virtuais inativas (`operstate` diferente de `up`) em `/sys/class/net` além de `lo`. Os testes de isolamento verificam que nenhuma interface além de `lo` esteja ativa (`operstate != 'down'`).
+
+---
+
+## 3. Tempos esperados em CPU
+
+Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade da rede e número de núcleos):
+
+| Etapa | Linux (DevBox 4 vCPU x86_64) | macOS (Apple Silicon M1/M2/M3) |
+|---|---|---|
+| Pull de imagens Compose (`postgres`, `clickhouse`, `rustfs`, `ollama`) | ~1–2 min (1ª vez) | ~1–2 min (1ª vez) |
+| `make llm-pull` (`qwen2.5:0.5b`, `all-minilm`, `moondream`, ~2,2 GB) | ~1–2 min (1ª vez) | ~1–2 min (1ª vez) |
+| 1ª chamada UMAP/numba (compilação JIT inicial) | ~15–20 s (depois < 0,1 s) | ~8–15 s (depois < 0,1 s) |
+| Smoke test Ollama (`chat` + `embedding` em CPU) | ~0,5–6 s | ~0,5–4 s |
+| `docker compose --profile llm up -d --build` (build API + Web + saúde) | ~3–4 min (1ª vez) | ~1–3 min (1ª vez) |
+| `make verify-local` (suíte completa vs PG + CH + RustFS + Docker + Ollama) | ~15–25 min (~1–7 min por módulo via `PYTEST_ARGS`) | ~4–6 min (~1–2 min via `PYTEST_ARGS`) |
+
+---
+
+## 4. Problemas comuns e solução
+
+- **macOS: `Library not loaded: ... libomp.dylib` (ao rodar UMAP, numba, lightgbm ou xgboost)**
+  Instale o runtime OpenMP via Homebrew (`brew install libomp`). Se o Python não encontrar a biblioteca dinâmica automaticamente, exporte antes de rodar os testes:
+  ```bash
+  export DYLD_LIBRARY_PATH="$(brew --prefix libomp)/lib:${DYLD_LIBRARY_PATH:-}"
+  ```
+
+- **macOS (OrbStack / Docker Desktop) e sandboxes com `--network none`**
+  Em kernels LinuxKit / OrbStack, interfaces virtuais inativas podem aparecer em `/sys/class/net` além de `lo` mesmo com `--network none`. Os testes de isolamento (`server/tests/test_sandboxes_api.py`) filtram interfaces por `operstate != 'down'` para verificar que nenhuma interface de rede ativa existe além de `lo`. Se o daemon Docker não responder no Mac, confirme que o OrbStack ou Docker Desktop está aberto e com pelo menos 6 GB de RAM alocados.
+
+- **Porta `11434` já ocupada por um Ollama nativo rodando no host**
+  O `make verify-local` detecta e reaproveita o Ollama nativo em `http://127.0.0.1:11434` automaticamente após baixar os 3 modelos (`ollama pull qwen2.5:0.5b && ollama pull all-minilm && ollama pull moondream`). Se quiser testar especificamente o container do compose (`make llm-up` ou `--profile llm`), feche o app nativo antes (`osascript -e 'quit app "Ollama"'`).
+
+- **Porta `5432` já ocupada no host (Postgres local instalado)**
+  Defina `POSTGRES_PORT=5433` em `deploy/.env` (ou no ambiente antes de `make verify-local`).
+
+- **Motores respondem `simulated=true` ou `EngineUnavailable` mesmo com Ollama rodando**
+  Pela política de saída ([ADR-016](adr/016-tudo-local-ollama.md)), `MATRIX_LOCAL_LLM_URL` **precisa** constar exatamente (esquema, host e porta) em `MATRIX_LOCAL_MODEL_ENDPOINTS`:
+  - Dentro do Compose: `MATRIX_LOCAL_MODEL_ENDPOINTS=http://ollama:11434` e `MATRIX_LOCAL_LLM_URL=http://ollama:11434`.
+  - Rodando `matrix-api` ou `pytest` direto no host: use `http://127.0.0.1:11434` nas duas variáveis, além de instalar o extra opcional (`cd server && uv sync --extra engines --extra vectors-engines`).
+
+- **Falha de autenticação no Postgres / ClickHouse ao trocar senhas no `deploy/.env`**
+  Os volumes `postgres-data` e `clickhouse-data` só inicializam a senha na primeira criação do volume. Se alterar `POSTGRES_PASSWORD` ou `CLICKHOUSE_PASSWORD` depois da primeira subida, recrie os volumes de dados (`docker compose -f deploy/compose.yaml down -v`).
+
+- **Memória alta do Ollama após os testes**
+  `OLLAMA_KEEP_ALIVE=5m` descarrega o modelo da RAM após 5 minutos ocioso. Para descarregar mais rápido em máquinas com pouca RAM, reduza para `OLLAMA_KEEP_ALIVE=1m` em `deploy/.env`.

@@ -1,0 +1,218 @@
+"""Streaming POST to an operator-listed local model server (ADR-016) for the gateway SSE proxy (L2).
+
+`egress.local_model_client` reads whole responses, which is right for engines but not for SSE. This
+module streams with the same policy and without widening it:
+
+- the client is built by `local_model_client(purpose=...)` (never with `settings=`), so the endpoint
+  list is the operator's, read once and frozen, and the purpose is `model` or `embedding` only;
+- the URL is validated by `egress.local_models.check_local_url` against that frozen list: scheme,
+  host and port of a listed endpoint, inference paths only, resolved addresses private/loopback;
+- the TCP connection is pinned to the validated IP (the `Host` header and TLS use the name), so a
+  DNS answer that changes between the check and the connect cannot redirect the stream;
+- only POST, no redirects at all (a 3xx is refused, stricter than the buffered client), no proxy
+  (`trust_env=False`), `accept-encoding: identity`, a total byte cap, a per-line cap, an idle read
+  timeout and a total deadline;
+- every attempt writes the same `egress.request` audit row (`local: true`) through the client, in a
+  short session of its own: no DB connection is held while the stream is open.
+"""
+
+from __future__ import annotations
+
+import ssl
+import time
+from collections.abc import AsyncIterator, Callable
+from typing import Any
+
+import anyio
+import httpcore
+import httpx
+from sqlalchemy.orm import Session
+
+from matrix_server.egress.local_models import LocalModelClient, check_local_url, local_model_client
+from matrix_server.egress.policy import EgressError, EgressTarget
+
+MAX_LINE_BYTES = 1_000_000
+
+
+class _PinnedAsyncBackend(httpcore.AsyncNetworkBackend):
+    """Dials the validated IP for the validated host only."""
+
+    def __init__(self, host: str, ip: str) -> None:
+        self._host = host
+        self._ip = ip
+        self._inner = httpcore.AnyIOBackend()
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.AsyncNetworkStream:
+        if host.lower() != self._host:
+            raise httpcore.ConnectError("unexpected host for pinned connection")
+        return await self._inner.connect_tcp(
+            self._ip, port, timeout=timeout, local_address=local_address, socket_options=socket_options
+        )
+
+    async def connect_unix_socket(self, path: str, timeout: float | None = None, socket_options: Any = None):
+        raise httpcore.ConnectError("unix sockets are not allowed")
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+class _PinnedAsyncTransport(httpx.AsyncHTTPTransport):
+    def __init__(self, target: EgressTarget, ssl_context: ssl.SSLContext) -> None:
+        super().__init__(verify=ssl_context, trust_env=False)
+        self._pool = httpcore.AsyncConnectionPool(
+            ssl_context=ssl_context,
+            max_connections=1,
+            max_keepalive_connections=0,
+            network_backend=_PinnedAsyncBackend(target.host, target.ip),
+        )
+
+
+class LocalStreamError(Exception):
+    """The local server answered with a non-2xx status (body already read, capped)."""
+
+    def __init__(self, status_code: int, body: str) -> None:
+        super().__init__(f"HTTP {status_code}")
+        self.status_code = status_code
+        self.body = body
+
+
+class LocalStream:
+    """An open streamed response. Iterate `lines()` once, then `aclose()` (idempotent)."""
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        response: httpx.Response,
+        *,
+        max_bytes: int,
+        deadline: float,
+        host: str,
+    ) -> None:
+        self._client = client
+        self._response = response
+        self._max_bytes = max_bytes
+        self._deadline = deadline
+        self.deadline = deadline  # `time.monotonic()` instant the whole stream must end by
+        self.host = host
+        self.closed = False
+
+    async def lines(self) -> AsyncIterator[str]:
+        total = 0
+        buf = b""
+        try:
+            async for chunk in self._response.aiter_raw():
+                total += len(chunk)
+                if total > self._max_bytes:
+                    raise EgressError("response_too_large", "response exceeds the size limit", host=self.host)
+                if time.monotonic() > self._deadline:
+                    raise EgressError("timeout", "request timed out", host=self.host)
+                buf += chunk
+                while True:
+                    idx = buf.find(b"\n")
+                    if idx < 0:
+                        break
+                    line, buf = buf[:idx], buf[idx + 1 :]
+                    yield line.rstrip(b"\r").decode("utf-8", errors="replace")
+                if len(buf) > MAX_LINE_BYTES:
+                    raise EgressError("response_too_large", "stream line exceeds the size limit", host=self.host)
+        except httpx.TimeoutException as exc:  # idle timeout between two chunks (its text is empty)
+            raise EgressError("timeout", "no data from the model server before the idle timeout", host=self.host) from exc
+        except (httpx.HTTPError, ssl.SSLError, OSError) as exc:
+            raise EgressError("connection_error", "connection to the model server was lost", host=self.host) from exc
+        if buf:
+            yield buf.rstrip(b"\r").decode("utf-8", errors="replace")
+
+    async def aclose(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        with anyio.CancelScope(shield=True):
+            try:
+                await self._response.aclose()
+            finally:
+                await self._client.aclose()
+
+
+async def open_local_stream(
+    url: str,
+    payload: dict[str, Any],
+    *,
+    purpose: str,
+    project_id: str | None,
+    session_factory: Callable[[], Session] | None,
+    timeout: float = 600.0,
+    idle_timeout: float = 120.0,
+    max_bytes: int = 20_000_000,
+) -> LocalStream:
+    """POST `payload` to `url` on a listed local endpoint and return the open stream (status 2xx).
+
+    Raises `EgressError` (policy, connection, timeout) or `LocalStreamError` (non-2xx answer)."""
+    client: LocalModelClient = local_model_client(
+        purpose=purpose,
+        project_id=project_id,
+        session_factory=session_factory,
+        timeout=timeout,
+        max_response_bytes=max_bytes,
+        max_redirects=0,
+    )
+    audit = client._audit  # same `egress.request` row as the buffered client (local: true)
+    body = httpx.Request("POST", "http://x/", json=payload).read()
+    try:
+        if len(body) > client.settings.max_request_bytes:
+            raise EgressError("request_too_large", "request body exceeds the size limit")
+        # DNS resolution and the policy check are blocking: off the event loop.
+        target = await anyio.to_thread.run_sync(
+            lambda: check_local_url(url, endpoints=client.endpoints, purpose=client.purpose)
+        )
+    except EgressError as exc:
+        host, reason = exc.host, exc.reason
+        await anyio.to_thread.run_sync(lambda: audit(host, reason=reason))
+        raise
+
+    deadline = time.monotonic() + timeout
+    ssl_context = httpx.create_ssl_context(trust_env=False)
+    aclient = httpx.AsyncClient(
+        transport=_PinnedAsyncTransport(target, ssl_context),
+        trust_env=False,
+        follow_redirects=False,
+        timeout=httpx.Timeout(idle_timeout, connect=min(client.settings.connect_timeout, timeout), pool=1.0),
+    )
+    headers = {"content-type": "application/json", "accept": "text/event-stream", "accept-encoding": "identity"}
+    try:
+        request = aclient.build_request("POST", target.url, headers=headers, content=body)
+        response = await aclient.send(request, stream=True)
+    except httpx.TimeoutException as exc:
+        await aclient.aclose()
+        await anyio.to_thread.run_sync(lambda: audit(target.host, reason="timeout"))
+        raise EgressError("timeout", "request timed out", host=target.host) from exc
+    except (httpx.HTTPError, ssl.SSLError, OSError) as exc:
+        await aclient.aclose()
+        await anyio.to_thread.run_sync(lambda: audit(target.host, reason="connection_error"))
+        raise EgressError("connection_error", "connection failed", host=target.host) from exc
+
+    status = response.status_code
+    if 300 <= status < 400:
+        await response.aclose()
+        await aclient.aclose()
+        await anyio.to_thread.run_sync(lambda: audit(target.host, status=status, reason="redirect_not_allowed"))
+        raise EgressError("redirect_not_allowed", "redirects are not followed when streaming", host=target.host)
+    await anyio.to_thread.run_sync(lambda: audit(target.host, status=status))
+    if not 200 <= status < 300:
+        try:
+            raw = b""
+            async for chunk in response.aiter_raw():
+                raw += chunk
+                if len(raw) > 64_000:
+                    break
+        finally:
+            await response.aclose()
+            await aclient.aclose()
+        raise LocalStreamError(status, raw[:64_000].decode("utf-8", errors="replace"))
+    return LocalStream(aclient, response, max_bytes=max_bytes, deadline=deadline, host=target.host)

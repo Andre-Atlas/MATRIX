@@ -15,6 +15,8 @@ import {
   mockVectorProjection,
 } from "./mock-data";
 import { evalExportJsonl, evalGet, evalSend } from "./mock-evals";
+import { createMockGatewayKey, listMockGatewayKeys, revokeMockGatewayKey } from "./mock-gateway";
+import { dataSetFileDownload, dataSetsGet, dataSetsSend } from "./mock-data-sets";
 import { mlopsGet, mlopsSend } from "./mock-mlops";
 import { dpoExportJsonl, opsGet, opsSend } from "./mock-ops";
 import { runArtifactDownload, runsGet, runsSend } from "./mock-runs";
@@ -195,6 +197,10 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
     return resp as T;
   }
 
+  if (p === "/api/v1/gateway/keys") {
+    return listMockGatewayKeys() as T;
+  }
+
 
   if (p === "/api/v1/auth/me") {
     return {
@@ -222,6 +228,9 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
   const sotaResult = sotaGet(p, params);
   if (sotaResult !== undefined) return sotaResult as T;
 
+  const dataSetsResult = dataSetsGet(p, params);
+  if (dataSetsResult !== undefined) return dataSetsResult as T;
+
   const evalResult = evalGet(p);
   if (evalResult !== undefined) return evalResult as T;
 
@@ -237,7 +246,13 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
   throw new ApiError(404, `mock: no handler for GET ${path}`);
 }
 
-export async function mockSend<T>(method: string, path: string, body?: unknown, ctx?: MockCtx): Promise<T> {
+export async function mockSend<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  ctx?: MockCtx,
+  params: Params = {},
+): Promise<T> {
   const m = method.toUpperCase();
   const p = path.replace(/\/+$/, "");
   if (ctx) {
@@ -253,6 +268,7 @@ export async function mockSend<T>(method: string, path: string, body?: unknown, 
     opsSend(m, p, body) ??
     runsSend(m, p, body) ??
     sotaSend(m, p, body) ??
+    dataSetsSend(m, p, body, params) ??
     mlopsSend(m, p, body);
   if (out === undefined) throw new ApiError(404, `mock: no handler for ${method} ${path}`);
   return out as T;
@@ -269,7 +285,7 @@ export async function mockFetch(
   try {
     if (method === "GET") {
       if (ctx) mockGate("GET", path.replace(/\/+$/, ""), ctx);
-      const download = runArtifactDownload(path);
+      const download = runArtifactDownload(path) ?? dataSetFileDownload(path, params);
       if (download) return download;
       const text = evalExportJsonl(path) ?? dpoExportJsonl(path);
       if (text !== undefined) {
@@ -288,7 +304,51 @@ export async function mockFetch(
     } catch {
       return Response.json({ detail: "invalid JSON body" }, { status: 400 });
     }
-    const out = await mockSend(method, path, body, ctx);
+    const cleanPath = path.replace(/\/+$/, "");
+    if (method === "POST" && cleanPath === "/api/v1/gateway/chat/completions") {
+      const reqBody = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+      const headers = {
+        "x-matrix-provider": "mock",
+        "x-matrix-simulated": "true",
+        "x-matrix-cache": reqBody.stream ? "BYPASS" : "MISS",
+      };
+      if (reqBody.stream) {
+        const sse = [
+          'data: {"id":"chatcmpl-mock","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Mock gateway "}}]}\n\n',
+          'data: {"id":"chatcmpl-mock","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"streaming response."}}]}\n\n',
+          'data: {"id":"chatcmpl-mock","object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":8,"completion_tokens":4,"total_tokens":12},"x_matrix":{"simulated":true,"provider":"mock","cache":"BYPASS","usage_estimated":false}}\n\n',
+          "data: [DONE]\n\n",
+        ].join("");
+        return new Response(sse, {
+          status: 200,
+          headers: { ...headers, "content-type": "text/event-stream", "cache-control": "no-cache" },
+        });
+      }
+      return Response.json(
+        {
+          id: "chatcmpl-mock",
+          object: "chat.completion",
+          choices: [{ index: 0, message: { role: "assistant", content: "Mock gateway response." } }],
+          usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
+          x_matrix: { simulated: true, provider: "mock", cache: "MISS" },
+        },
+        { status: 200, headers },
+      );
+    }
+    if (method === "POST" && cleanPath === "/api/v1/gateway/keys") {
+      if (ctx) mockGate("POST", cleanPath, ctx);
+      return Response.json(
+        createMockGatewayKey((body && typeof body === "object" ? body : {}) as Record<string, unknown>),
+        { status: 201 },
+      );
+    }
+    if (method === "DELETE" && /^\/api\/v1\/gateway\/keys\/[^/]+$/.test(cleanPath)) {
+      if (ctx) mockGate("DELETE", cleanPath, ctx);
+      const id = cleanPath.split("/").pop() ?? "";
+      if (!revokeMockGatewayKey(id)) return Response.json({ detail: "not found" }, { status: 404 });
+      return new Response(null, { status: 204 });
+    }
+    const out = await mockSend(method, path, body, ctx, params);
     if (out === NO_CONTENT) return new Response(null, { status: 204 });
     const login = path.replace(/\/+$/, "") === "/api/v1/auth/login";
     if (out === MEMBER_ACCEPTED) return Response.json(out, { status: 202 });

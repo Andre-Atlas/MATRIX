@@ -42,6 +42,28 @@ from matrix_server.storage.db import Base, init_db, make_engine, make_session_fa
 
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 
+# Provider configuration read from the environment. The suite must not depend on the machine it runs
+# on (e.g. an ANTHROPIC_BASE_URL without `/v1` exported by the shell sent the Anthropic provider to
+# `/messages`): every test starts without them and sets what it needs explicitly.
+PROVIDER_ENV = (
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_BASE_URL",
+    "MATRIX_LOCAL_MODEL_ENDPOINTS",
+    "MATRIX_LOCAL_LLM_URL",
+    "MATRIX_LOCAL_CHAT_MODEL",
+    "MATRIX_LOCAL_EMBED_MODEL",
+    "MATRIX_LOCAL_VISION_MODEL",
+    "MATRIX_GATEWAY_LOCAL_MODELS",
+)
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_provider_env(monkeypatch):
+    for name in PROVIDER_ENV:
+        monkeypatch.delenv(name, raising=False)
+
 
 @pytest.fixture(params=["sqlite", "postgres"])
 def db_factory(request, tmp_path):
@@ -689,7 +711,9 @@ def test_gateway_no_silent_mock_returns_503_provider_not_configured(app, auth_se
     assert "provider_not_configured" in (logs_res.json()["logs"][0]["error_sanitized"] or "")
 
 
-def test_gateway_stream_true_returns_422(app, auth_setup):
+def test_gateway_stream_true_on_a_provider_without_streaming_returns_422(app, auth_setup):
+    """L2: streaming works for mock/ollama/openai (see test_gateway_l2.py); Anthropic has no SSE
+    translation yet, so an explicit `provider: anthropic` stream is refused before any call."""
     client = TestClient(app)
     headers_member = {
         "Authorization": f"Bearer {auth_setup['member_token']}",
@@ -699,8 +723,8 @@ def test_gateway_stream_true_returns_422(app, auth_setup):
         "/api/v1/gateway/chat/completions",
         headers=headers_member,
         json={
-            "model": "gpt-4o",
-            "provider": "mock",
+            "model": "claude-3-5-sonnet-20241022",
+            "provider": "anthropic",
             "stream": True,
             "messages": [{"role": "user", "content": "Stream me"}],
         },
@@ -1493,7 +1517,7 @@ def test_cross_tenant_circuit_breaker_isolation_and_4xx_non_tripping(app, auth_s
     stats_a_after_4xx = client.get("/api/v1/gateway/stats", headers=headers_a).json()
     assert prov_a_after_4xx["openai"]["circuit_breaker"] == "CLOSED"
     assert prov_a_after_4xx["openai"]["failure_count"] == 0
-    assert stats_a_after_4xx["healthy_providers"] == 3
+    assert stats_a_after_4xx["healthy_providers"] == 4  # openai, anthropic, ollama, mock
 
     # 2. Three 503 errors on Project A trip ONLY Project A's openai circuit breaker
     for idx in range(3):
@@ -1512,7 +1536,7 @@ def test_cross_tenant_circuit_breaker_isolation_and_4xx_non_tripping(app, auth_s
     stats_a = client.get("/api/v1/gateway/stats", headers=headers_a).json()
     assert prov_a["openai"]["circuit_breaker"] == "OPEN"
     assert prov_a["openai"]["failure_count"] == 3
-    assert stats_a["healthy_providers"] == 2
+    assert stats_a["healthy_providers"] == 3
 
     # Next request for Project A bypasses OPEN openai and falls back to anthropic
     calls_before_bypass = len(openai_calls)
@@ -1530,7 +1554,7 @@ def test_cross_tenant_circuit_breaker_isolation_and_4xx_non_tripping(app, auth_s
     stats_b = client.get("/api/v1/gateway/stats", headers=headers_b).json()
     assert prov_b["openai"]["circuit_breaker"] == "CLOSED"
     assert prov_b["openai"]["failure_count"] == 0
-    assert stats_b["healthy_providers"] == 3
+    assert stats_b["healthy_providers"] == 4
 
     r_b = client.post(
         "/api/v1/gateway/chat/completions",

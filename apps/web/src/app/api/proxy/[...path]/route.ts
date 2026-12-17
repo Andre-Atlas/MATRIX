@@ -20,6 +20,10 @@ const RESPONSE_HEADERS = [
   "content-security-policy",
   "cache-control",
   "retry-after",
+  "x-matrix-cache",
+  "x-matrix-provider",
+  "x-matrix-simulated",
+  "x-matrix-warnings",
 ];
 const BAD_SEGMENT = /[/\\%\u0000-\u001f\u007f]/;
 

@@ -743,7 +743,7 @@ export const MOCK_DRIFT_METRICS: DriftMetrics = {
     threshold_warning: 0.1,
     threshold_critical: 0.2,
     status: "warning",
-    description: "Mede a dissimilaridade simétrica entre a distribuição de embeddings da baseline e da produção recente.",
+    description: "Measures symmetric dissimilarity between baseline and recent production embedding distributions.",
   },
   psi: {
     name: "Population Stability Index (PSI)",
@@ -751,7 +751,7 @@ export const MOCK_DRIFT_METRICS: DriftMetrics = {
     threshold_warning: 0.1,
     threshold_critical: 0.25,
     status: "warning",
-    description: "Deslocamento de densidade populacional entre os clusters de queries nas últimas 24h vs baseline histórica.",
+    description: "Population density shift across query clusters over the last 24h vs historical baseline.",
   },
   centroid_cosine: {
     name: "Centroid Cosine Drift",
@@ -759,7 +759,7 @@ export const MOCK_DRIFT_METRICS: DriftMetrics = {
     threshold_warning: 0.08,
     threshold_critical: 0.15,
     status: "warning",
-    description: "Distância cosseno (1 - cos_sim) entre o centróide da base documental e o centróide das queries recebidas.",
+    description: "Cosine distance (1 - cos_sim) between document base and incoming query centroids.",
   },
   wasserstein: {
     name: "Wasserstein Distance (EMD)",
@@ -767,11 +767,11 @@ export const MOCK_DRIFT_METRICS: DriftMetrics = {
     threshold_warning: 0.07,
     threshold_critical: 0.14,
     status: "warning",
-    description: "Earth Mover's Distance calculada sobre as projeções latentes de queries.",
+    description: "Earth Mover's Distance computed over latent query projections.",
   },
   overall_status: "warning",
-  baseline_period: "2026-11-01 a 2026-11-07",
-  target_period: "2026-11-08 a 2026-11-10 (últimas 48h)",
+  baseline_period: "2026-11-01 to 2026-11-07",
+  target_period: "2026-11-08 to 2026-11-10 (last 48h)",
   last_calculated: "2026-11-10T13:30:00Z",
   total_queries_analyzed: 4280,
 };

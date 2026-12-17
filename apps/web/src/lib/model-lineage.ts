@@ -2,11 +2,17 @@ import type { ArtifactRecord, LineageEdge, LineageNode, ModelVersion } from "./t
 
 const NODE_TYPE_COLUMN: Record<string, number> = {
   dataset: 0,
+  data_set_version: 0,
+  dataset_version: 0,
   run: 1,
+  sweep: 1,
   artifact: 2,
   model_version: 3,
+  model: 3,
   experiment: 4,
   safety_scan: 4,
+  benchmark_run: 4,
+  sandbox_run: 4,
 };
 
 export type PositionedLineageNode = LineageNode & {
@@ -29,18 +35,39 @@ export function layoutLineageNodes(
     colMap.set(n.id, NODE_TYPE_COLUMN[n.node_type] ?? 2);
   }
 
-  // Ensure edges always flow left-to-right even for custom node types
-  for (let pass = 0; pass < nodes.length; pass++) {
-    let changed = false;
-    for (const e of edges) {
-      const srcCol = colMap.get(e.source);
-      const tgtCol = colMap.get(e.target);
-      if (srcCol !== undefined && tgtCol !== undefined && tgtCol <= srcCol) {
-        colMap.set(e.target, srcCol + 1);
-        changed = true;
+  const outgoing = new Map<string, string[]>();
+  for (const e of edges) {
+    if (colMap.has(e.source) && colMap.has(e.target)) {
+      const list = outgoing.get(e.source);
+      if (list) list.push(e.target);
+      else outgoing.set(e.source, [e.target]);
+    }
+  }
+
+  // Ensure edges always flow left-to-right using O(V + E) queue propagation with cycle guard
+  const queue: string[] = nodes.map((n) => n.id);
+  const inQueue = new Set<string>(queue);
+  const relaxCount = new Map<string, number>();
+  let head = 0;
+  while (head < queue.length) {
+    const u = queue[head++];
+    inQueue.delete(u);
+    const uCol = colMap.get(u) ?? 0;
+    const targets = outgoing.get(u);
+    if (!targets) continue;
+    for (const v of targets) {
+      const vCol = colMap.get(v);
+      if (vCol !== undefined && vCol <= uCol) {
+        const count = (relaxCount.get(v) ?? 0) + 1;
+        if (count >= nodes.length) continue;
+        relaxCount.set(v, count);
+        colMap.set(v, uCol + 1);
+        if (!inQueue.has(v)) {
+          queue.push(v);
+          inQueue.add(v);
+        }
       }
     }
-    if (!changed) break;
   }
 
   const byCol = new Map<number, LineageNode[]>();
@@ -83,7 +110,7 @@ export function layoutLineageNodes(
 
 /**
  * Computes all upstream ancestor and downstream descendant node IDs and edge IDs
- * connected to `selectedNodeId` for path highlighting.
+ * connected to `selectedNodeId` for path highlighting in O(V + E).
  */
 export function computeConnectedPath(
   edges: LineageEdge[],
@@ -93,21 +120,32 @@ export function computeConnectedPath(
   const edgeIds = new Set<string>();
   if (!selectedNodeId) return { nodeIds, edgeIds };
 
+  const incoming = new Map<string, LineageEdge[]>();
+  const outgoing = new Map<string, LineageEdge[]>();
+  for (const e of edges) {
+    const inList = incoming.get(e.target);
+    if (inList) inList.push(e);
+    else incoming.set(e.target, [e]);
+
+    const outList = outgoing.get(e.source);
+    if (outList) outList.push(e);
+    else outgoing.set(e.source, [e]);
+  }
+
   nodeIds.add(selectedNodeId);
 
   // Upstream BFS
   const upQueue = [selectedNodeId];
   const upVisited = new Set<string>([selectedNodeId]);
-  while (upQueue.length > 0) {
-    const curr = upQueue.shift()!;
-    for (const e of edges) {
-      if (e.target === curr) {
-        edgeIds.add(e.id);
-        nodeIds.add(e.source);
-        if (!upVisited.has(e.source)) {
-          upVisited.add(e.source);
-          upQueue.push(e.source);
-        }
+  let upHead = 0;
+  while (upHead < upQueue.length) {
+    const curr = upQueue[upHead++];
+    for (const e of incoming.get(curr) ?? []) {
+      edgeIds.add(e.id);
+      nodeIds.add(e.source);
+      if (!upVisited.has(e.source)) {
+        upVisited.add(e.source);
+        upQueue.push(e.source);
       }
     }
   }
@@ -115,16 +153,15 @@ export function computeConnectedPath(
   // Downstream BFS
   const downQueue = [selectedNodeId];
   const downVisited = new Set<string>([selectedNodeId]);
-  while (downQueue.length > 0) {
-    const curr = downQueue.shift()!;
-    for (const e of edges) {
-      if (e.source === curr) {
-        edgeIds.add(e.id);
-        nodeIds.add(e.target);
-        if (!downVisited.has(e.target)) {
-          downVisited.add(e.target);
-          downQueue.push(e.target);
-        }
+  let downHead = 0;
+  while (downHead < downQueue.length) {
+    const curr = downQueue[downHead++];
+    for (const e of outgoing.get(curr) ?? []) {
+      edgeIds.add(e.id);
+      nodeIds.add(e.target);
+      if (!downVisited.has(e.target)) {
+        downVisited.add(e.target);
+        downQueue.push(e.target);
       }
     }
   }

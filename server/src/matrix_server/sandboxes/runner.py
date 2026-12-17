@@ -1,9 +1,14 @@
-"""Inspect AI Sandboxes Runner (ADR-010, T7).
+"""Inspect AI Sandboxes Runner (ADR-010, ADR-016, T7, L4).
 
-Implements the Dataset -> Solver -> Scorer evaluation pipeline with:
-- `SandboxEngine` interface (`docker` and `fake`; Inspect AI is the planned real engine per ADR-010).
-- `DockerSandbox`: hardened, fail-closed container execution (never falls back to host execution).
-- `FakeSandbox`: deterministic simulated execution allowed ONLY when `MATRIX_ENV` is `test` or `dev`.
+Implements the Dataset -> Solver -> Scorer evaluation pipeline with three backends:
+- `inspect`: a real Inspect AI evaluation inside one hardened container per run, with the model
+  served by the operator's local model server through a stdio relay (`sandboxes/inspect_engine.py`).
+- `docker`: hardened per-step container execution of scripted steps (never falls back to the host).
+- `fake`: deterministic simulated execution allowed ONLY when `MATRIX_ENV` is `test` or `dev`.
+
+Policy limits are validated by `SandboxPolicy` (Pydantic): explicit `null`, zero, negative and
+oversized values are refused; omitted keys take the server defaults below. User regexes run on the
+`regex` engine with a timeout (ReDoS guard).
 """
 
 from __future__ import annotations
@@ -22,8 +27,10 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+import regex as safe_regex
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -45,11 +52,22 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 COST_PER_TOKEN_USD = 0.000003  # $3.00 per 1M tokens estimate
 DEFAULT_SANDBOX_IMAGE = "python:3.12-slim"
 MAX_CPUS = 4.0
+DEFAULT_MAX_STEPS = 30
+MAX_MEMORY_BYTES = 8 * 1024**3
+MIN_MEMORY_BYTES = 16 * 1024**2
+# Regex scorer (ReDoS guard): bounded pattern size and a per-search timeout on the `regex` engine.
+MAX_REGEX_PATTERN_CHARS = 512
+MAX_REGEX_EXPANSION = 20_000  # compiled size bound, see `_regex_expansion`
+REGEX_TIMEOUT_SECONDS = 1.0
+SANDBOX_BACKENDS = ("docker", "fake", "inspect")
 
 NETWORK_UNSUPPORTED_MSG = "network access for sandboxes is not supported until an egress proxy exists"
 RESERVED_POLICY_KEYS = frozenset({"network_approved_by", "is_admin"})
 VALID_SCORERS = frozenset({"unit_test", "file_exists", "regex", "artifact_hash", "llm_judge"})
-_MEMORY_RE = re.compile(r"^[1-9][0-9]*[kmgKMG]$")
+# Scorers of the `inspect` backend (Inspect AI built-ins plus a timeout-guarded regex scorer).
+INSPECT_SCORERS = frozenset({"includes", "match", "exact", "regex", "llm_judge"})
+_MEMORY_RE = re.compile(r"([1-9][0-9]{0,9})([kmgKMG])")  # used with fullmatch: `$` would accept a trailing newline
+_MEMORY_UNITS = {"k": 1024, "m": 1024**2, "g": 1024**3}
 _SAFE_NAME_RE = re.compile(r"[^a-zA-Z0-9_.-]+")
 _DAEMON_ERROR_MARKERS = (
     "cannot connect to the docker daemon",
@@ -140,6 +158,61 @@ def validate_sandbox_path(path: str, label: str = "path") -> str:
     return "/".join(parts)
 
 
+class SandboxPolicy(BaseModel):
+    """User-supplied execution limits (`sandbox_policy`). Strict types, bounded ranges, no unknown
+    keys. Omitted keys take the server defaults; an explicit `null` is refused (it used to reach the
+    worker and crash it with a `TypeError`)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    network_mode: Literal["none"] = "none"
+    image: str | None = Field(default=None, min_length=1, max_length=256)
+    pids_limit: int | None = Field(default=None, ge=1, le=4096)
+    memory: str | None = Field(default=None, max_length=16)
+    memory_mb: int | None = Field(default=None, ge=16, le=MAX_MEMORY_BYTES // 1024**2)
+    cpus: float | None = Field(default=None, gt=0, le=MAX_CPUS)
+    timeout_seconds: float | None = Field(default=None, ge=1, le=3600)
+    task_timeout_seconds: float | None = Field(default=None, ge=1, le=600)
+    max_steps: int | None = Field(default=None, ge=1, le=100)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_explicit_null(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            nulls = sorted(str(k) for k, v in data.items() if v is None)
+            if nulls:
+                raise ValueError(
+                    f"{', '.join(nulls)} must not be null (omit the key to use the server default)"
+                )
+        return data
+
+
+def _memory_bytes(memory: str) -> int:
+    m = _MEMORY_RE.fullmatch(memory)
+    if not m:
+        raise SandboxPolicyError("memory must be a valid size string such as '512m' or '1g'")
+    size = int(m.group(1)) * _MEMORY_UNITS[m.group(2).lower()]
+    if not (MIN_MEMORY_BYTES <= size <= MAX_MEMORY_BYTES):
+        raise SandboxPolicyError("memory must be between 16m and 8g")
+    return size
+
+
+def _policy_error(exc: ValidationError) -> SandboxPolicyError:
+    parts = []
+    for err in exc.errors(include_url=False, include_input=False, include_context=False)[:3]:
+        loc = ".".join(str(x) for x in err.get("loc", ()) if x != "__root__")
+        msg = str(err.get("msg", "invalid value")).removeprefix("Value error, ")
+        parts.append(f"{loc}: {msg}" if loc else msg)
+    return SandboxPolicyError("invalid sandbox_policy: " + "; ".join(parts))
+
+
+def policy_value(policy: dict[str, Any] | None, key: str, default: Any) -> Any:
+    """Read a limit from a stored policy, treating a missing or legacy `null` value as the default
+    (rows written before L4 may hold explicit nulls; the API refuses them now)."""
+    value = (policy or {}).get(key)
+    return default if value is None else value
+
+
 def validate_sandbox_policy(
     policy: dict[str, Any],
     *,
@@ -147,6 +220,8 @@ def validate_sandbox_policy(
     allowed_images: list[str] | None = None,
 ) -> dict[str, Any]:
     """Validate sandbox execution policy and return normalized container limits."""
+    if not isinstance(policy, dict):
+        raise SandboxPolicyError("sandbox_policy must be a JSON object")
     reserved = sorted(k for k in policy if k in RESERVED_POLICY_KEYS)
     if reserved:
         raise SandboxPolicyError(f"sandbox_policy keys are server-owned: {', '.join(reserved)}")
@@ -158,9 +233,14 @@ def validate_sandbox_policy(
     if "mounts" in policy or "volumes" in policy:
         raise SandboxPolicyError("User-specified mounts/volumes are not allowed in sandbox_policy")
 
+    try:
+        parsed = SandboxPolicy.model_validate(policy)
+    except ValidationError as exc:
+        raise _policy_error(exc) from exc
+
     settings = get_settings()
     allowlist = allowed_images if allowed_images is not None else allowed_sandbox_images()
-    effective_image = image if image is not None else policy.get("image") or (
+    effective_image = image if image is not None else parsed.image or (
         allowlist[0] if allowlist else DEFAULT_SANDBOX_IMAGE
     )
     if not isinstance(effective_image, str) or not effective_image or effective_image not in allowlist:
@@ -168,59 +248,131 @@ def validate_sandbox_policy(
             f"Sandbox image '{effective_image}' is not in the operator allowlist"
         )
 
-    pids_limit = policy.get("pids_limit", settings.sandbox_pids_limit)
+    pids_limit = parsed.pids_limit if parsed.pids_limit is not None else settings.sandbox_pids_limit
     if isinstance(pids_limit, bool) or not isinstance(pids_limit, int) or not (1 <= pids_limit <= 4096):
         raise SandboxPolicyError("pids_limit must be an integer between 1 and 4096")
 
-    memory = policy.get("memory", settings.sandbox_memory)
-    if not isinstance(memory, str) or not _MEMORY_RE.match(memory):
+    if parsed.memory is not None and parsed.memory_mb is not None:
+        raise SandboxPolicyError("give either memory or memory_mb, not both")
+    if parsed.memory_mb is not None:
+        memory = f"{parsed.memory_mb}m"
+    else:
+        memory = parsed.memory if parsed.memory is not None else settings.sandbox_memory
+    if not isinstance(memory, str):
         raise SandboxPolicyError("memory must be a valid size string such as '512m' or '1g'")
+    _memory_bytes(memory)
 
-    cpus = policy.get("cpus", settings.sandbox_cpus)
+    cpus = parsed.cpus if parsed.cpus is not None else settings.sandbox_cpus
     if isinstance(cpus, bool) or not isinstance(cpus, (int, float)) or not (0 < float(cpus) <= MAX_CPUS):
         raise SandboxPolicyError(f"cpus must be greater than 0 and at most {int(MAX_CPUS)}")
-
-    timeout = policy.get("timeout_seconds")
-    if timeout is not None and (
-        isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not (1 <= timeout <= 3600)
-    ):
-        raise SandboxPolicyError("timeout_seconds must be between 1 and 3600")
-
-    task_timeout = policy.get("task_timeout_seconds")
-    if task_timeout is not None and (
-        isinstance(task_timeout, bool)
-        or not isinstance(task_timeout, (int, float))
-        or not (1 <= task_timeout <= 600)
-    ):
-        raise SandboxPolicyError("task_timeout_seconds must be between 1 and 600")
-
-    max_steps = policy.get("max_steps")
-    if max_steps is not None and (
-        isinstance(max_steps, bool) or not isinstance(max_steps, int) or not (1 <= max_steps <= 100)
-    ):
-        raise SandboxPolicyError("max_steps must be between 1 and 100")
 
     return {
         "image": effective_image,
         "pids_limit": pids_limit,
-        "memory": memory,
+        "memory": memory.lower(),
         "cpus": float(cpus),
+        "timeout_seconds": parsed.timeout_seconds,
+        "task_timeout_seconds": parsed.task_timeout_seconds,
+        "max_steps": parsed.max_steps,
     }
 
 
-def validate_scorer_config(scorer_config: Any) -> str:
-    """Validate scorer_config against the known scorer allowlist (fail-closed)."""
+_COUNTED_REPEAT_RE = re.compile(r"\{(\d*)(?:,(\d*))?\}")
+
+
+def _regex_expansion(pattern: str) -> int:
+    """Upper bound of the compiled size of `pattern`, where each counted repeat `{m,n}` multiplies the
+    size of what it repeats. Compiling a 30-character `(?:(?:a{500}){500}){500}` takes gigabytes in
+    the `regex` engine, so the check must happen before any compile, on the text (this is not a
+    parser: it only needs to over-estimate, and unknown syntax counts as one unit per character)."""
+    stack: list[int] = [0]  # cost of the open sequences, innermost last
+    last = 1  # cost of the element a following quantifier applies to
+    i, n = 0, len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            stack[-1] += 1
+            last = 1
+            i += 2
+            continue
+        if ch == "[":  # a character class is one unit; `]` first or after `^` is literal
+            j = i + 1
+            if j < n and pattern[j] == "^":
+                j += 1
+            if j < n and pattern[j] == "]":
+                j += 1
+            while j < n and pattern[j] != "]":
+                j += 2 if pattern[j] == "\\" else 1
+            stack[-1] += 1
+            last = 1
+            i = j + 1
+            continue
+        if ch == "(":
+            stack.append(0)
+            i += 1
+            continue
+        if ch == ")":
+            inner = stack.pop() if len(stack) > 1 else 0
+            if not stack:
+                stack = [0]
+            inner = max(inner, 1)
+            stack[-1] += inner
+            last = inner
+            i += 1
+            continue
+        if ch == "{":
+            m = _COUNTED_REPEAT_RE.match(pattern, i)
+            if m and (m.group(1) or m.group(2)):
+                high = m.group(2) if m.group(2) is not None else m.group(1)
+                count = int(m.group(1) or 0) if high == "" else int(high)
+                count = max(count, int(m.group(1) or 0))
+                stack[-1] += last * max(count - 1, 0)
+                last *= max(count, 1)
+                i = m.end()
+                if last > 10**12:  # saturate: the caller only compares with a small limit
+                    return 10**12
+                continue
+        stack[-1] += 1
+        last = 1
+        i += 1
+    return sum(stack)
+
+
+def validate_regex_pattern(pattern: Any) -> str:
+    """A scorer regex: a non-empty string of bounded size that compiles on the `regex` engine."""
+    if not isinstance(pattern, str) or not pattern:
+        raise SandboxPolicyError("regex scorer requires a non-empty string 'pattern'")
+    if len(pattern) > MAX_REGEX_PATTERN_CHARS:
+        raise SandboxPolicyError(f"regex pattern must be at most {MAX_REGEX_PATTERN_CHARS} characters")
+    if _regex_expansion(pattern) > MAX_REGEX_EXPANSION:
+        raise SandboxPolicyError("regex pattern is too large once its repetitions are expanded")
+    try:
+        safe_regex.compile(pattern)
+    except (safe_regex.error, ValueError, OverflowError, MemoryError) as exc:
+        raise SandboxPolicyError(f"invalid regex pattern: {exc}") from exc
+    return pattern
+
+
+def safe_regex_search(pattern: str, text: str, timeout: float = REGEX_TIMEOUT_SECONDS) -> bool:
+    """`regex.search` with a hard timeout (raises `TimeoutError` on catastrophic backtracking)."""
+    return safe_regex.search(pattern, text, timeout=timeout) is not None
+
+
+def validate_scorer_config(scorer_config: Any, backend: str = "docker") -> str:
+    """Validate scorer_config against the scorer allowlist of the backend (fail-closed)."""
+    allowed = INSPECT_SCORERS if backend == "inspect" else VALID_SCORERS
+    default = "includes" if backend == "inspect" else "unit_test"
     if scorer_config is None:
-        return "unit_test"
+        return default
     if not isinstance(scorer_config, dict):
         raise SandboxPolicyError("scorer_config must be a JSON object")
-    if "name" not in scorer_config:
-        return "unit_test"
-    scorer_name = scorer_config["name"]
-    if not isinstance(scorer_name, str) or scorer_name not in VALID_SCORERS:
+    scorer_name = scorer_config.get("name", default)
+    if not isinstance(scorer_name, str) or scorer_name not in allowed:
         raise SandboxPolicyError(
-            f"Unsupported scorer '{scorer_name}'. Must be one of: {sorted(VALID_SCORERS)}"
+            f"Unsupported scorer '{scorer_name}'. Must be one of: {sorted(allowed)}"
         )
+    if scorer_name == "regex":
+        validate_regex_pattern(scorer_config.get("pattern"))
     return scorer_name
 
 
@@ -237,7 +389,7 @@ def build_docker_run_args(
     """Single source of truth for hardened `docker run` arguments (ADR-010, T7).
 
     Enforces:
-    - `--rm --name matrix-sbx-<run>-<sample>-<rand> --init`
+    - `--rm --name matrix-sbx-<run>-<sample>-<rand> --init --pull never`
     - `--network none`
     - `--read-only`
     - `--user 65534:65534`
@@ -257,17 +409,34 @@ def build_docker_run_args(
     cname = container_name or (
         f"matrix-sbx-{_safe_name(run_id)}-{_safe_name(sample_id)}-{secrets.token_hex(4)}"
     )
-    cpus = resolved["cpus"]
-    cpus_str = str(int(cpus)) if cpus == int(cpus) else f"{cpus:g}"
-    memory = resolved["memory"]
-
     return [
         "docker",
         "run",
         "--rm",
         "--name",
         cname,
+        *hardened_container_flags(resolved),
+        "-v",
+        f"{workdir_host}:/workspace:rw",
+        "-w",
+        "/workspace",
+        resolved["image"],
+    ]
+
+
+def hardened_container_flags(resolved: dict[str, Any]) -> list[str]:
+    """The containment flags shared by every sandbox container (`docker` and `inspect` backends).
+
+    `resolved` is the output of `validate_sandbox_policy`. No network, read-only rootfs, uid 65534,
+    no capabilities, no privilege escalation, bounded pids/memory/cpus/tmpfs/files, no image pull.
+    """
+    cpus = resolved["cpus"]
+    cpus_str = str(int(cpus)) if cpus == int(cpus) else f"{cpus:g}"
+    memory = resolved["memory"]
+    return [
         "--init",
+        "--pull",
+        "never",
         "--network",
         "none",
         "--read-only",
@@ -293,11 +462,10 @@ def build_docker_run_args(
         "nofile=256:256",
         "--ulimit",
         "fsize=67108864:67108864",
-        "-v",
-        f"{workdir_host}:/workspace:rw",
-        "-w",
-        "/workspace",
-        resolved["image"],
+        # The daemon would copy everything the container prints into a json log on the host disk,
+        # outside every limit above. The attached `docker run` client still gets stdout/stderr.
+        "--log-driver",
+        "none",
     ]
 
 
@@ -446,7 +614,7 @@ class FakeSandbox(SandboxEngine):
                 "runner_backend='fake' is only allowed when MATRIX_ENV is 'test' or 'dev'"
             )
         policy = sandbox_policy or {}
-        timeout = float(policy.get("task_timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
+        timeout = float(policy_value(policy, "task_timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
         super().__init__(workdir=workdir, timeout_seconds=timeout)
         self.sandbox_policy = policy
 
@@ -477,7 +645,7 @@ class DockerSandbox(SandboxEngine):
     ) -> None:
         policy = sandbox_policy or {}
         resolved = validate_sandbox_policy(policy, image=image, allowed_images=allowed_images)
-        timeout = float(policy.get("task_timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
+        timeout = float(policy_value(policy, "task_timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
         super().__init__(workdir=workdir, timeout_seconds=timeout)
         self.image: str = resolved["image"]
         self.sandbox_policy = policy
@@ -779,11 +947,17 @@ def evaluate_scorer(
             elif scorer_config.get("test_script"):
                 sandbox.write_file("_test_suite.py", scorer_config["test_script"])
                 test_cmd = "python _test_suite.py"
-            else:
-                test_cmd = "python -c 'import sys; sys.exit(0)'"
 
-        exit_code, stdout, stderr = sandbox.execute_bash(test_cmd, timeout=task_timeout)
-        if exit_code == 137:
+        if not test_cmd:
+            # Nothing to run is not a pass (audit F-3).
+            status = "error"
+            error = "unit_test scorer needs test_cmd or test_script"
+            exit_code = None
+        else:
+            exit_code, stdout, stderr = sandbox.execute_bash(test_cmd, timeout=task_timeout)
+        if exit_code is None:
+            pass
+        elif exit_code == 137:
             status = "oom"
             score = 0.0
             error = "Container killed by OOM (exit code 137)"
@@ -827,17 +1001,29 @@ def evaluate_scorer(
             error = f"Missing expected files: {', '.join(missing)}"
 
     elif scorer_name == "regex":
-        pattern = scorer_config.get("pattern", ".*")
+        pattern = scorer_config.get("pattern")
         target_file = scorer_config.get("target_file")
         if target_file and sandbox.file_exists(target_file):
             content = sandbox.read_file(target_file)
         else:
             content = steps[-1].get("stdout", "") if steps else ""
-        matched = bool(re.search(pattern, content))
+        content = _truncate_output(content)
+        matched = False
+        timed_out = False
+        try:
+            validate_regex_pattern(pattern)
+            matched = safe_regex_search(pattern, content)
+        except SandboxPolicyError as exc:
+            error = str(exc)
+        except TimeoutError:
+            timed_out = True
+            error = f"Regex pattern timed out after {REGEX_TIMEOUT_SECONDS}s (possible ReDoS)"
         status = "passed" if matched else "failed"
         score = 1.0 if matched else 0.0
-        scorer_details.update({"pattern": pattern, "matched": matched, "target_file": target_file})
-        if not matched:
+        scorer_details.update({
+            "pattern": pattern, "matched": matched, "target_file": target_file, "timed_out": timed_out,
+        })
+        if not matched and error is None:
             error = f"Regex pattern '{pattern}' did not match output/file"
 
     elif scorer_name == "artifact_hash":
@@ -1122,9 +1308,35 @@ def run_sandbox_job(
                 )
             )
 
-    # 3. Execution limits
-    task_timeout = float(sandbox_policy.get("task_timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
-    max_steps = int(sandbox_policy.get("max_steps", 30))
+    # 3. Execution limits (legacy rows may hold explicit nulls: they take the server default)
+    task_timeout = float(policy_value(sandbox_policy, "task_timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
+    max_steps = int(policy_value(sandbox_policy, "max_steps", DEFAULT_MAX_STEPS))
+
+    if runner_backend == "inspect":
+        from matrix_server.sandboxes.inspect_engine import execute_inspect_run
+        from matrix_server.workers.context import JobLost
+
+        try:
+            execute_inspect_run(
+                session_factory,
+                sandbox_run_id,
+                project_id=project_id,
+                tasks=tasks,
+                solver_config=solver_config,
+                scorer_config=scorer_config,
+                sandbox_policy=sandbox_policy,
+            )
+        except JobLost:
+            raise
+        except Exception as exc:  # the container is already removed (finally in the engine)
+            log.exception("Fatal error during inspect sandbox run %s", sandbox_run_id)
+            with session_factory() as session, session.begin():
+                run = session.get(SandboxRun, sandbox_run_id)
+                if run is not None and run.status != "cancelled":
+                    run.status = "failed"
+                    run.error = f"internal error: {type(exc).__name__}"
+                    run.finished_at = utcnow()
+        return
 
     transcripts_created: list[SandboxTaskTranscript] = []
     total_tokens_accum = 0

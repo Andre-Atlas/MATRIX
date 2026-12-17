@@ -18,6 +18,12 @@ class BenchmarkTaskDef:
     sample_count: int = 100
     description: str = ""
 
+    @property
+    def real_fixture(self) -> str | None:
+        """Fixture the real engine (lm-eval / vision adapter on the local model server) runs for this
+        task, or None: the task then runs only as a labelled simulation."""
+        return REAL_ENGINE_FIXTURES.get(self.name)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
@@ -29,8 +35,15 @@ class BenchmarkTaskDef:
             "default_num_fewshot": self.default_num_fewshot,
             "sample_count": self.sample_count,
             "description": self.description,
+            "real_engine": self.real_fixture is not None,
+            "real_fixture": self.real_fixture,
         }
 
+
+# Catalog tasks the real engines can run, with their local fixture (ADR-016, L3): small original data
+# on disk under `benchmarks/fixtures/`, so a run never downloads a dataset. Other tasks run only as a
+# labelled simulation.
+REAL_ENGINE_FIXTURES: dict[str, str] = {"gsm8k": "gsm8k_mini", "pope": "pope_mini"}
 
 # --- LM-Eval Tasks (Foundational Text Benchmarks) ---------------------------
 

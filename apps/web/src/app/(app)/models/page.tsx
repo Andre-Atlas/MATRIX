@@ -24,12 +24,16 @@ export default async function ModelsPage({
   let initialModels: RegisteredModel[] = [];
   let initialArtifacts: ArtifactRecord[] = [];
   let initialError: string | null = null;
+  const initialWarnings: string[] = [];
 
   try {
     const [modelsResp, artifactsResp] = await Promise.all([
       apiGet<{ items: RegisteredModel[] }>("/api/v1/mlops/models"),
       apiGet<{ items: ArtifactRecord[] }>("/api/v1/artifacts").catch((err) => {
         unstable_rethrow(err);
+        initialWarnings.push(
+          `Artifacts unavailable (${err instanceof Error ? err.message : "unknown error"})`,
+        );
         return {
           items: [] as ArtifactRecord[],
         };
@@ -60,6 +64,9 @@ export default async function ModelsPage({
         `/api/v1/mlops/models/${encodeURIComponent(initialSelectedId)}`,
       ).catch((err) => {
         unstable_rethrow(err);
+        initialWarnings.push(
+          `Model details unavailable (${err instanceof Error ? err.message : "unknown error"})`,
+        );
         return null;
       }),
       apiGet<{ items: ModelStageHistoryItem[] }>(
@@ -68,6 +75,9 @@ export default async function ModelsPage({
         .then((r) => r.items ?? [])
         .catch((err) => {
           unstable_rethrow(err);
+          initialWarnings.push(
+            `Stage history unavailable (${err instanceof Error ? err.message : "unknown error"})`,
+          );
           return [] as ModelStageHistoryItem[];
         }),
     ]);
@@ -116,6 +126,7 @@ export default async function ModelsPage({
       initialArtifacts={initialArtifacts}
       initialSelectedId={initialSelectedId}
       initialError={initialError}
+      initialWarnings={initialWarnings}
       initialTab={sp.tab}
     />
   );

@@ -176,3 +176,58 @@ def test_deprecated_mlops_sweep_wrappers_emit_deprecation_warning() -> None:
         assert any("run_sweep_agent" in m for m in dep_msgs)
     finally:
         client._http.close()
+
+
+def test_agent_paused_wait_limit_and_4xx_patch_warning(monkeypatch, caplog) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr("matrix_sdk.sweeps.time.sleep", lambda s: slept.append(s))
+
+    def paused_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/api/v1/sweeps/sw_paused":
+            return httpx.Response(200, json={"sweep": {"id": "sw_paused", "config": {"metric": {"key": "loss"}}}})
+        if request.method == "POST" and request.url.path == "/api/v1/sweeps/sw_paused/next":
+            return httpx.Response(204, headers={"Retry-After": "5"})
+        return httpx.Response(404)
+
+    paused_client = mx.MatrixClient("mx_test", "http://sweep.test", transport=httpx.MockTransport(paused_handler))
+    try:
+        with caplog.at_level("WARNING", logger="matrix_sdk.sweeps"):
+            executed = mx.agent(
+                "sw_paused",
+                function=lambda: None,
+                client=paused_client,
+                poll_paused=True,
+                max_pause_wait=5.0,
+                max_total_pause_wait=8.0,
+            )
+        assert executed == 0
+        assert slept == [5.0, 3.0]
+        assert any("paused wait limit" in r.message for r in caplog.records)
+    finally:
+        paused_client._http.close()
+
+    caplog.clear()
+    trial_calls = 0
+
+    def patch_err_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal trial_calls
+        if request.method == "GET" and request.url.path == "/api/v1/sweeps/sw_err":
+            return httpx.Response(200, json={"sweep": {"id": "sw_err", "config": {"metric": {"key": "loss"}}}})
+        if request.method == "POST" and request.url.path == "/api/v1/sweeps/sw_err/next":
+            trial_calls += 1
+            if trial_calls == 1:
+                return httpx.Response(200, json={"run": {"id": "r_patch"}, "params": {"lr": 0.1}})
+            return httpx.Response(204)
+        if request.method == "PATCH" and request.url.path == "/api/v1/runs/r_patch":
+            return httpx.Response(409, json={"detail": "conflict"})
+        return httpx.Response(404)
+
+    err_client = mx.MatrixClient("mx_test", "http://sweep.test", transport=httpx.MockTransport(patch_err_handler))
+    try:
+        with caplog.at_level("WARNING", logger="matrix_sdk.sweeps"):
+            executed = mx.agent("sw_err", function=lambda: None, client=err_client)
+        assert executed == 1
+        assert any("HTTP 409" in r.message for r in caplog.records)
+    finally:
+        err_client._http.close()
+

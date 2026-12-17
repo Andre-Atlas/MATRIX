@@ -23,7 +23,7 @@ export function NewScanModal({
   onScanCreated,
 }: NewScanModalProps) {
   const [name, setName] = useState("Target Agent Security Audit");
-  const [targetModel, setTargetModel] = useState("gpt-4o-mini");
+  const [targetModel, setTargetModel] = useState("local");
   const [targetPrompt, setTargetPrompt] = useState(
     "Customer Support Agent Prompt (Production)",
   );
@@ -183,6 +183,7 @@ export function NewScanModal({
                 onChange={(e) => setTargetModel(e.target.value)}
                 className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
+                <option value="local">local (Ollama qwen2.5:0.5b)</option>
                 <option value="gpt-4o">gpt-4o</option>
                 <option value="gpt-4o-mini">gpt-4o-mini</option>
                 <option value="claude-3-5-sonnet">claude-3-5-sonnet</option>

@@ -90,3 +90,55 @@ Formato: `T<n> · [tag] · C<n> → modelo/esforço (papel)`.
 - Ruling: 3 testes do SDK que dependem de `libomp.dylib` (xgboost/lightgbm) ficam como falha de ambiente macOS, não de código.
 - Cota dos subagentes esgotou durante as correções; Workers 1/3/4/5 foram concluídos pelo orquestrador (testes quebrados corrigidos, verificação completa refeita).
 - Auditoria T12: 5 CRITICAL + 17 HIGH confirmados e corrigidos; 23 MEDIUM + 4 LOW adiados (docs/atlas/2026-11-17-reconciliacao/audit-final.md).
+
+## Ciclo 3 — tudo local (2026-11-27)
+
+- Estado de partida: `main` `82643fe` (PR #1 e #2 mesclados, T1–T13 do Antigravity); `ff98b61` (commit da sessão antes dos cabeçalhos HTTP), que ficou só em `feat/reconciliacao-t5-t13`, foi trazido por cherry-pick.
+- Pedido do usuário: pendências da auditoria + motores reais + validação de infra + recursos adiados, com a restrição **tudo local, sem gasto com deploy ou sistemas**, prioritária sobre as demais desde que a qualidade não caia demais, mantendo o propósito de unificar os frameworks.
+- Gate 1 aprovado: `docs/atlas/2026-11-27-ciclo-local/plan.md` (L1–L12).
+- Ruling: Ollama local como servidor de modelo único (qwen2.5:0.5b, all-minilm, moondream, CPU) para gateway, lm-eval, VLMEvalKit, Inspect AI, embeddings e safety; exceção de egress só para `MATRIX_LOCAL_MODEL_ENDPOINTS` fixados pelo operador — custo: números de benchmark em CPU/0,5B só provam o motor, não comparam modelos.
+
+## Ciclo 3 — pausa a pedido do usuário (2026-11-27)
+
+- Agentes interrompidos e trabalho salvo (`wip` rotulados), branch `ccr-9443eae6-fk5867` no remoto.
+- **L1 concluída**: egress `local_model_client` (fins `model`/`embedding`, só hosts de `MATRIX_LOCAL_MODEL_ENDPOINTS`), ADR-016, serviço `ollama` (perfil `llm`), `make llm-up`/`llm-pull`; 380 testes focados verdes. Pendente: revisão de segurança da exceção de egress; `make llm-*` não executados de fato.
+- **L8 quase concluída**: posse por projeto de `sweep_id`/`dataset_commit_id`, webhooks inativos cancelados, `sandbox_unavailable` preservado, paginação de `sweep_detail` + importância via job, paginação de modelos, `diff_commits`/`find_lca` em SQL limitado, teto agregado em `_fetch_hop_edges`. Faltou só a verificação final por módulo (banco `matrix_test_b`) e o item de cobertura MEDIUM #21.
+- **L7 concluída** (C2, AND-44): `/data-sets` por manifesto, SDK `matrix_sdk.data_sets`, fragmento `l7_data_sets.py`; verificação ampla feita (RBAC por papel e escopo de chave, isolamento por projeto, limites, linhagem, SDK contra o servidor real em PostgreSQL, fragmento em upgrade/downgrade num PostgreSQL real). Bugs achados e corrigidos na verificação: NUL em cursor, prefixo, nome e texto virava 500 no PostgreSQL; inteiros fora do INTEGER viravam 500; tag `v1` escondida por versão 1; manifestos acima de ~15 mil arquivos davam 413 (teto JSON de 2 MB contra 100 mil arquivos do contrato); linhagem de versão apagada com `force`; `X-Filename` não ASCII no SDK; `diff(kind=)` ausente no helper do SDK.
+- **L2 iniciada** (`wip`): só `net.async_client_kwargs`; provedor ollama, SSE, chaves virtuais e fragmento ainda por fazer.
+- **L3 iniciada** (`wip`): só o extra `engines` (lm-eval 0.4.13) no `pyproject`/`uv.lock`; motor por fazer.
+- Não iniciadas: L4, L5, L6, L9, L10, L11, L12.
+- Retomada: religar Postgres/ClickHouse/Docker (HANDOFF §5; `rm -f /var/run/docker.pid` se o PID estiver reaproveitado), Ollama de dev `matrix-ollama-dev` com os 3 modelos no volume `matrix-ollama` (neste ambiente com a CA do proxy montada); um banco por agente (`matrix_test_a..d`) — compartilhar `matrix_test` corrompe as suítes paralelas. `test_anthropic_provider_complete_translation_and_errors` falha neste container por `ANTHROPIC_BASE_URL` exportado (corrigir na L2).
+
+## Ciclo 3 — divisão Claude × Antigravity e limpeza do Linear (2026-12-16)
+
+- Ruling: usuário aprovou limpar o Linear do PANDORA (27 issues e 3 projetos cancelados; a exclusão definitiva na lixeira é passo manual na interface, o conector não exclui) e dividir o restante "por risco e máquina".
+- Projeto "MATRIX · Ciclo 3 — tudo local" criado com 13 issues: C1–C9 (Claude) = AND-43, 44, 45, 48, 49, 50, 51, 52, 55; A1–A4 (Antigravity) = AND-46, 47, 53, 54.
+- Documentos: `docs/atlas/2026-11-27-ciclo-local/divisao.md` e `tasks/A1…A4`. Branch do Antigravity: `feat/ciclo3-antigravity`.
+
+## Ciclo 3 — A1 (`AND-46`) e A2 (`AND-47`) no Antigravity (2026-12-16)
+
+- **Dispatch (`atlas-dispatch` no Antigravity; esforço ignorado):**
+  - `A1` (`AND-46`, `[core]/[arch] · C3`): modelo `pro`.
+  - `A2` (`AND-47`, `[arch] · C2`): modelo `pro`.
+  - Fase 5 (revisões paralelas): `code-reviewer`, `python-reviewer`, `security-reviewer` e `architect`, todos em `pro` (`inherit` workspace).
+- **A1 entregue (`Done`):** extra `vectors-engines` (`umap-learn>=0.5.7`, `scikit-learn>=1.5`), `vectors/embeddings.py` via `local_model_client` (sem `httpx`, validando índices `0..N-1`), `UMAPProjectionEngine` e `HDBSCANClusterEngine` em `vectors/projection.py`, `simulated=false` estrito para dados reais + Ollama + UMAP + HDBSCAN, correção de `summary.scores` (`float`, não `.value`) + limite `max_items=400` + `get_traces_batch` + embeddings `O(Q+D)` em `api/vectors.py`. Offline: `88 passed, 1 skipped` (`Ollama not available`); com Ollama real via `make verify-local`: `89 passed, 0 skipped` (`check_skips --strict-local`: `0/0`).
+- **Ruling (`test_artifacts.py` × RustFS S10):** `rustfs/rustfs:latest` valida `x-amz-checksum-sha256` assinado por `artifacts/s3.py` já no `PUT` pré-assinado e responde `400 BadDigest`/`InvalidDigest` antes do `/complete`. `test_artifacts.py::test_presigned_mismatch_removes_object` passa a aceitar `400` (`BadDigest`/`InvalidDigest` + `/complete` → `409`) além de `200` (`422` + `404`), preservando `artifacts/s3.py` intacto. Toda a suíte `tests/test_artifacts.py` passou contra Postgres + RustFS reais (`176 passed, 0 skipped`).
+- **Ruling (`A2` / `AND-47` → `In Review`):** infra local verificada em Linux (`make verify-local` nos passes A `108 passed`, B `176 passed`, C `91 passed, 2 skipped` perf estrutural; revalidação pós-revisão `89 passed, 0 skipped`; `docker compose --profile llm up -d --build --wait` subindo os 6 serviços em `200s` com `/health` `200` e web `:3000`; `check_skips.py` endurecido contra ANSI e `-rN`). Permanece em `In Review` aguardando execução nativa no macOS (OrbStack + `libomp`).
+- **Ruling do usuário (`AND-47` → `Done`):** usuário aprovou aceitar a verificação em Linux (`01f7807`) e encerrar `AND-47` em `Done` no Linear (validação nativa no macOS fica opcional para depois).
+- **Validação nativa no macOS concluída (`AND-47`):** usuário executou no Apple Silicon + OrbStack + `libomp` + Ollama local (`POSTGRES_PORT=5433`): passe direcionado (`290 passed` em `87.57s`, `10/10` etapas, `0` skips) e suíte completa com `--deselect=tests/test_0009_migration.py::test_0009_alembic_roundtrip_postgres` (`1602 passed, 2 skipped, 1 deselected` em `278.25s`, `10/10` etapas, `check_skips --strict-local`: `2/0` apenas perf estrutural `test_runs_api.py:611`, `ruff check .` limpo).
+- **Observações fora do escopo A1/A2 (deixadas intactas pela `divisao.md`):**
+  - `tests/test_0009_migration.py::test_0009_alembic_roundtrip_postgres` falha quando `MATRIX_TEST_DATABASE_URL` está ativo porque o commit base `93ef3ce` já adicionou as tabelas `data_sets*` ao `Base.metadata` aguardando a migração `0010` (`C8` / `AND-52`).
+  - `egress/local_models.py:local_llm_available()` concatena `/api/tags` e `/v1/models` sem normalizar `/v1` final na URL (pertence a `L1`/`C3`).
+
+## Ciclo 3 — decisão sobre o worker e o sandbox (2026-12-17)
+
+- Ruling: o usuário decidiu rodar o worker **fora do compose** quando quiser sandbox real (Inspect AI em Docker). O socket do Docker não é montado no worker do compose. Registrado no briefing A4 (`tasks/A4-testes-ci.md`, item 3).
+
+## Ciclo 3 — C8 (`AND-52`): integração do Antigravity e migração 0010 (2026-12-17)
+
+- **Merge** de `origin/feat/ciclo3-antigravity` (`2b09b6e`, A1 + A2) em `48d0377`, sem reescrever histórico. Conflitos: `check_skips.py` (estrutura `STRICT_LOCAL_ALLOWED` do A2; entradas Docker/Ollama do Claude em `ALLOWED`), `pyproject.toml` (extras `engines` + `vectors-engines`, marcador `engines` único), `Makefile` (`sandbox-image` + `verify-local`), este ledger. `uv lock` sem mudança. Nenhum fragmento novo do Antigravity.
+- **0010** (`b123219`, `20261217_0010_ciclo3_tudo_local.py`): L7, L2, L4, L6, nessa ordem (aditivas primeiro). Fragmentos ficam em `migrations/fragments/` como fonte (convenção da 0009). Downgrade registra em WARNING o que descarta, com contagens; apaga as arestas de linhagem de `data_set_version`. Filtros `PENDING_FRAGMENT_*` e `L6_COLUMNS` removidos; testes de fragmento usam a 0010 real. Provado no Postgres (`upgrade head` do zero, 0009 com dados → 0010, `downgrade 0009` e volta, `alembic check` limpo) e em SQLite.
+- **Ruling (ida e volta da L6):** depois de `0010 → 0009 → 0010`, uma varredura L6 perde o `config` e passa a ser tratada como antiga (`simulated = true`, mensagem legada em veredito). Aceito por ser a direção conservadora; documentado.
+- **Achado da C2 corrigido** (`3454fb6`): `sweeps.next_trial` valida `dataset_version_id` pelo projeto com a mesma regra de `POST /runs` (agora `runs.service.dataset_ref_kind`).
+- Números: suíte do servidor `2052 passed, 160 skipped` (ClickHouse ausente, S3, perf estrutural, 1 Ollama do A1 sem `MATRIX_LOCAL_LLM_URL`); `test_vectors_drift.py` com Ollama real: `35 passed`.
+- Fora do escopo, registrado: `test_vectors_drift.py::test_vectors_real_ollama_umap_hdbscan_e2e` só roda com `MATRIX_LOCAL_LLM_URL`/`MATRIX_LOCAL_MODEL_ENDPOINTS` no ambiente (os testes do Claude fazem `monkeypatch`); `local_llm_available()` e o `/v1` final (L1/C3) seguem em aberto.

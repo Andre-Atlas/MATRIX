@@ -62,9 +62,9 @@ export function ProviderCircuitBoard({ providers }: ProviderCircuitBoardProps) {
           const isTripped = circuit.key === "open";
           const isWarning = circuit.key === "half_open";
           const failureThreshold = p.failure_threshold ?? 5;
-          const p50Ms = p.latency_p50_ms ?? p.avg_latency_ms ?? 150;
-          const p99Ms = p.latency_p99_ms ?? Math.round((p.avg_latency_ms ?? 150) * 2.5);
-          const uptime = p.uptime_percentage ?? (circuit.key === "open" ? 94.1 : circuit.key === "half_open" ? 98.5 : 99.98);
+          const p50Ms = p.latency_p50_ms ?? p.avg_latency_ms ?? null;
+          const p99Ms = p.latency_p99_ms ?? null;
+          const uptime = p.uptime_percentage ?? null;
           const models = p.models ?? [p.name];
           const modelCount = p.model_count ?? models.length;
 
@@ -90,7 +90,7 @@ export function ProviderCircuitBoard({ providers }: ProviderCircuitBoardProps) {
                       <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
                         {p.provider ?? p.name.toLowerCase()}
                       </span>
-                      {(p.provider ?? p.name).toLowerCase() === "mock" && (
+                      {(p.simulated === true || (p.provider ?? p.name).toLowerCase() === "mock") && (
                         <SimulatedBadge reason="mock provider" />
                       )}
                     </div>
@@ -134,19 +134,19 @@ export function ProviderCircuitBoard({ providers }: ProviderCircuitBoardProps) {
                   <div>
                     <div className="text-[10px] uppercase font-semibold text-zinc-400">p50 Latência</div>
                     <div className="mt-0.5 font-mono text-xs font-bold text-sky-400">
-                      {isTripped ? "—" : formatLatencyMs(p50Ms)}
+                      {isTripped || p50Ms == null ? "—" : formatLatencyMs(p50Ms)}
                     </div>
                   </div>
                   <div>
                     <div className="text-[10px] uppercase font-semibold text-zinc-400">p99 Latência</div>
                     <div className="mt-0.5 font-mono text-xs font-bold text-amber-400">
-                      {isTripped ? "—" : formatLatencyMs(p99Ms)}
+                      {isTripped || p99Ms == null ? "—" : formatLatencyMs(p99Ms)}
                     </div>
                   </div>
                   <div>
                     <div className="text-[10px] uppercase font-semibold text-zinc-400">Disponibilidade</div>
                     <div className="mt-0.5 font-mono text-xs font-bold text-emerald-400">
-                      {uptime.toFixed(2)}%
+                      {uptime == null ? "—" : `${uptime.toFixed(2)}%`}
                     </div>
                   </div>
                 </div>

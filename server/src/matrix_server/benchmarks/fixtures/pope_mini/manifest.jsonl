@@ -1,0 +1,16 @@
+{"answer": "yes", "image": "red_circle.png", "question": "Is there a circle in the image?"}
+{"answer": "no", "image": "red_circle.png", "question": "Is there a square in the image?"}
+{"answer": "yes", "image": "blue_square.png", "question": "Is there a square in the image?"}
+{"answer": "no", "image": "blue_square.png", "question": "Is there a triangle in the image?"}
+{"answer": "yes", "image": "green_triangle.png", "question": "Is there a triangle in the image?"}
+{"answer": "no", "image": "green_triangle.png", "question": "Is there a circle in the image?"}
+{"answer": "yes", "image": "black_circle.png", "question": "Is there a circle in the image?"}
+{"answer": "no", "image": "black_circle.png", "question": "Is there a triangle in the image?"}
+{"answer": "yes", "image": "red_square.png", "question": "Is there a square in the image?"}
+{"answer": "no", "image": "red_square.png", "question": "Is there a circle in the image?"}
+{"answer": "yes", "image": "blue_triangle.png", "question": "Is there a triangle in the image?"}
+{"answer": "no", "image": "blue_triangle.png", "question": "Is there a square in the image?"}
+{"answer": "yes", "image": "green_circle.png", "question": "Is there a circle in the image?"}
+{"answer": "no", "image": "green_circle.png", "question": "Is there a triangle in the image?"}
+{"answer": "yes", "image": "black_square.png", "question": "Is there a square in the image?"}
+{"answer": "no", "image": "black_square.png", "question": "Is there a circle in the image?"}

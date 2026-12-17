@@ -7,6 +7,7 @@ from matrix_server.api import (
     artifacts,
     auth,
     benchmarks,
+    data_sets,
     datasets,
     egress,
     experiments,
@@ -29,7 +30,12 @@ from matrix_server.gateway.router import GatewayRouter
 from matrix_server.hooks import install_api_hooks
 from matrix_server.limits import BodyLimitMiddleware
 from matrix_server.runs.store import build_metric_store
-from matrix_server.storage.db import init_db, make_engine, make_session_factory
+from matrix_server.storage.db import (
+    CommitBeforeResponseMiddleware,
+    init_db,
+    make_engine,
+    make_session_factory,
+)
 from matrix_server.storage.spans import build_span_store
 
 
@@ -38,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     app.state.settings = settings
     users.configure_hash_concurrency(settings.password_hash_concurrency)
+    app.add_middleware(CommitBeforeResponseMiddleware)
     app.add_middleware(
         BodyLimitMiddleware,
         max_body_bytes=settings.max_body_bytes,
@@ -56,7 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_api_hooks(app.state.session_factory, app.state.span_store)
 
     @app.get("/health")
-    def health() -> dict[str, str]:
+    async def health() -> dict[str, str]:
         return {"status": "ok"}
 
     for module in (
@@ -71,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         online_evals,
         egress,
         artifacts,
+        data_sets,
         auth,
         projects,
         runs,
