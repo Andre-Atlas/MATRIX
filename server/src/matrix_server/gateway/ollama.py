@@ -1,0 +1,205 @@
+"""Local model provider for the gateway: Ollama, or any OpenAI-compatible local server (ADR-016, L2).
+
+The server is reached only through the operator's configuration: `resolve_local_model_base_url()`
+gives the base URL (`MATRIX_LOCAL_LLM_URL`, honoured only when listed in
+`MATRIX_LOCAL_MODEL_ENDPOINTS`); buffered calls go through `egress.local_model_client(purpose=...)`
+and streams through `gateway.local_stream` (same policy). Neither ever receives `settings=`, and no
+request field can change the URL. Paths are the OpenAI-compatible `/v1/chat/completions` and
+`/v1/embeddings`, both in `egress.LOCAL_MODEL_PATHS`. Model names are checked by
+`gateway.local_catalog` before the provider is called.
+
+Answers are real model output: `is_simulated` is False and the gateway labels them `simulated=false`.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from matrix_server.egress.local_models import local_model_client, resolve_local_model_base_url
+from matrix_server.egress.policy import EgressError
+from matrix_server.gateway.local_catalog import (
+    LOCAL_ENDPOINTS_ENV,
+    GatewayLocalSettings,
+    current_project_id,
+    local_model_names,
+)
+from matrix_server.gateway.local_stream import LocalStream, LocalStreamError, open_local_stream
+from matrix_server.gateway.router import (
+    OPENAI_ALLOWED_PARAMS,
+    BaseProvider,
+    ProviderExecutionError,
+    ProviderNotConfiguredError,
+    filter_provider_params,
+)
+from matrix_server.gateway.streaming import UpstreamStream, iter_sse_json
+from matrix_server.gateway.tokens import estimate_input_tokens
+
+_UPSTREAM_ONLY = ("model", "messages", "temperature", "max_tokens", "stream", "stream_options")
+
+
+class _LocalUpstream(UpstreamStream):
+    def __init__(self, stream: LocalStream) -> None:
+        self._stream = stream
+
+    def chunks(self):
+        return iter_sse_json(self._stream.lines())
+
+    async def aclose(self) -> None:
+        await self._stream.aclose()
+
+
+@dataclass
+class OllamaProvider(BaseProvider):
+    name: str = "ollama"
+    is_simulated: bool = False
+    allowed_params: frozenset[str] = OPENAI_ALLOWED_PARAMS
+    supports_stream: bool = True
+    supports_embeddings: bool = True
+    session_factory: Callable[[], Session] | None = field(default=None, repr=False)
+    timeout: float | None = None  # None: MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS
+    stream_idle_timeout: float | None = None  # None: MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS
+    max_response_bytes: int = 20_000_000
+
+    def model_names(self) -> list[str]:
+        return local_model_names()
+
+    def _timeouts(self) -> tuple[float, float]:
+        s = GatewayLocalSettings()
+        total = self.timeout if self.timeout is not None else s.local_timeout_seconds
+        idle = self.stream_idle_timeout if self.stream_idle_timeout is not None else s.local_stream_idle_seconds
+        return float(total), float(idle)
+
+    def _base_url(self) -> str:
+        base = resolve_local_model_base_url()
+        if base is None:
+            raise ProviderNotConfiguredError(self.name, LOCAL_ENDPOINTS_ENV)
+        return base
+
+    def _post_sync(self, url: str, payload: dict[str, Any], purpose: str, project_id: str | None) -> dict[str, Any]:
+        timeout, _ = self._timeouts()
+        client = local_model_client(
+            purpose=purpose,
+            project_id=project_id,
+            session_factory=self.session_factory,
+            timeout=timeout,
+            max_response_bytes=self.max_response_bytes,
+        )
+        try:
+            resp = client.post(url, json=payload)
+        except EgressError as exc:
+            raise ProviderExecutionError(f"{self.name} error: {exc.reason}") from exc
+        if not resp.is_success:
+            raise ProviderExecutionError(
+                f"{self.name} error: HTTP {resp.status_code}: {resp.text[:200]}", status_code=resp.status_code
+            )
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise ProviderExecutionError(f"{self.name} error: invalid JSON response") from exc
+        if not isinstance(data, dict):
+            raise ProviderExecutionError(f"{self.name} error: invalid response")
+        return data
+
+    def _chat_payload(
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float,
+        max_tokens: int | None,
+        kwargs: dict[str, Any],
+    ) -> dict[str, Any]:
+        filtered, _ = filter_provider_params(self.allowed_params, kwargs)
+        payload: dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature}
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
+        for k, v in filtered.items():
+            if k not in _UPSTREAM_ONLY:
+                payload[k] = v
+        return payload
+
+    async def complete(
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        self._total_requests += 1
+        try:
+            url = self._base_url() + "/v1/chat/completions"
+            payload = self._chat_payload(messages, model, temperature, max_tokens, kwargs)
+            payload["stream"] = False
+            data = await run_in_threadpool(self._post_sync, url, payload, "model", current_project_id.get())
+        except Exception:
+            self._failed_requests += 1
+            raise
+        self._successful_requests += 1
+        data.setdefault("id", f"chatcmpl-local-{uuid.uuid4().hex[:12]}")
+        data.setdefault("object", "chat.completion")
+        data.setdefault("created", int(time.time()))
+        return data
+
+    async def open_stream(
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int | None = None,
+        **kwargs: Any,
+    ) -> UpstreamStream:
+        self._total_requests += 1
+        try:
+            url = self._base_url() + "/v1/chat/completions"
+        except ProviderNotConfiguredError:
+            self._failed_requests += 1
+            raise
+        payload = self._chat_payload(messages, model, temperature, max_tokens, kwargs)
+        payload["stream"] = True
+        payload["stream_options"] = {"include_usage": True}
+        timeout, idle = self._timeouts()
+        try:
+            stream = await open_local_stream(
+                url,
+                payload,
+                purpose="model",
+                project_id=current_project_id.get(),
+                session_factory=self.session_factory,
+                timeout=timeout,
+                idle_timeout=idle,
+                max_bytes=self.max_response_bytes,
+            )
+        except LocalStreamError as exc:
+            self._failed_requests += 1
+            raise ProviderExecutionError(
+                f"{self.name} error: HTTP {exc.status_code}: {exc.body[:200]}", status_code=exc.status_code
+            ) from exc
+        except EgressError as exc:
+            self._failed_requests += 1
+            raise ProviderExecutionError(f"{self.name} error: {exc.reason}") from exc
+        self._successful_requests += 1
+        return _LocalUpstream(stream)
+
+    async def embed(self, model: str, inputs: list[str], **kwargs: Any) -> dict[str, Any]:
+        self._total_requests += 1
+        try:
+            url = self._base_url() + "/v1/embeddings"
+            payload: dict[str, Any] = {"model": model, "input": inputs}
+            if kwargs.get("dimensions") is not None:
+                payload["dimensions"] = kwargs["dimensions"]
+            data = await run_in_threadpool(self._post_sync, url, payload, "embedding", current_project_id.get())
+        except Exception:
+            self._failed_requests += 1
+            raise
+        self._successful_requests += 1
+        if not (data.get("usage") or {}).get("prompt_tokens"):
+            est = estimate_input_tokens(inputs)
+            data["usage"] = {"prompt_tokens": est, "total_tokens": est}
+        return data

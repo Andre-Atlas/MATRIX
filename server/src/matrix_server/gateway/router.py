@@ -9,6 +9,9 @@ Manages:
 - Per-provider parameter allowlist with `x-matrix-warnings` and configurable caps for `n` & `max_tokens`
 - Provider cascading fallback and per-provider circuit breaker protection
 - Sanitized error reporting (no secrets, no full URLs, max 200 chars of provider body)
+- L2: local provider `ollama` (ADR-016), SSE streaming end to end, embeddings, virtual keys `mxv_`
+  (per-key RPM/TPM, budget and model allowlist), one shared httpx pool for remote providers
+  (`net.async_client_kwargs`), character-based token estimation when usage is missing
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ import time
 import uuid
 from collections import OrderedDict, deque
 from collections.abc import Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -31,10 +35,31 @@ from sqlalchemy import and_, case, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 
+from matrix_server.egress.local_models import get_local_model_settings
+from matrix_server.gateway import virtual_keys
 from matrix_server.gateway.cache import GatewayCache
 from matrix_server.gateway.circuit_breaker import CircuitBreaker, CircuitState
+from matrix_server.gateway.http_pool import AsyncClientPool, shared_pool
+from matrix_server.gateway.local_catalog import (
+    current_project_id,
+    is_local_model_request,
+    resolve_local_model,
+)
 from matrix_server.gateway.models import GatewayRequest
 from matrix_server.gateway.rate_limiter import GatewayRateLimiter
+from matrix_server.gateway.streaming import (
+    GatewayStream,
+    HttpxSSEStream,
+    StreamOutcome,
+    UpstreamStream,
+)
+from matrix_server.gateway.tokens import (
+    completion_text,
+    estimate_input_tokens,
+    estimate_messages_tokens,
+    usage_or_estimate,
+)
+from matrix_server.gateway.virtual_keys import VirtualKeyContext
 from matrix_server.pricing import compute_cost
 from matrix_server.storage.db import as_utc
 
@@ -71,6 +96,20 @@ ANTHROPIC_ALLOWED_PARAMS: frozenset[str] = frozenset(
 )
 
 MOCK_ALLOWED_PARAMS: frozenset[str] = OPENAI_ALLOWED_PARAMS
+
+EMBEDDING_ALLOWED_PARAMS: frozenset[str] = frozenset({"dimensions", "encoding_format", "user"})
+MAX_EMBEDDING_INPUTS = 256
+DEFAULT_COMPLETION_RESERVE = 256  # tokens reserved for the answer when `max_tokens` is not given
+
+LogStatus = Literal["CACHE_HIT", "DIRECT", "FALLBACK", "ERROR", "CANCELLED"]
+
+
+def _status_code(status: str) -> int:
+    if status == "ERROR":
+        return 503
+    if status == "CANCELLED":
+        return 499  # client closed the stream before the end
+    return 200
 
 _URL_RE = re.compile(r"https?://[^\s'\"<>]+", re.IGNORECASE)
 _BEARER_RE = re.compile(r"(Bearer\s+)[^\s'\"]+", re.IGNORECASE)
@@ -200,6 +239,8 @@ class BaseProvider:
     cooldown_seconds: float = 30.0
     is_simulated: bool = False
     allowed_params: frozenset[str] = OPENAI_ALLOWED_PARAMS
+    supports_stream: bool = False
+    supports_embeddings: bool = False
 
     _latencies: deque[float] = field(default_factory=lambda: deque(maxlen=200))
     _total_requests: int = 0
@@ -226,6 +267,13 @@ class BaseProvider:
     def record_latency(self, latency_ms: float) -> None:
         self._latencies.append(latency_ms)
 
+    def model_names(self) -> list[str]:
+        if self.name == "openai":
+            return ["gpt-4o", "gpt-4o-mini", "o3-mini"]
+        if self.name == "anthropic":
+            return ["claude-3-5-sonnet-20241022", "claude-3-5-haiku-20241022"]
+        return ["mock-gpt-4o", "mock-fast"]
+
     def to_dict(
         self,
         *,
@@ -234,12 +282,7 @@ class BaseProvider:
         circuit_breaker: CircuitBreaker | None = None,
         scoped: bool = False,
     ) -> dict[str, Any]:
-        if self.name == "openai":
-            models = ["gpt-4o", "gpt-4o-mini", "o3-mini"]
-        elif self.name == "anthropic":
-            models = ["claude-3-5-sonnet-20241022", "claude-3-5-haiku-20241022"]
-        else:
-            models = ["mock-gpt-4o", "mock-fast"]
+        models = self.model_names()
 
         if circuit_breaker is not None:
             cb_state = circuit_breaker.state
@@ -259,7 +302,23 @@ class BaseProvider:
             "avg_latency_ms": self.avg_latency_ms if avg_latency_ms is None else round(avg_latency_ms, 2),
             "total_requests": self._total_requests if total_requests is None else total_requests,
             "models": models,
+            "simulated": self.is_simulated,
+            "supports_stream": self.supports_stream,
+            "supports_embeddings": self.supports_embeddings,
         }
+
+    async def open_stream(
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int | None = None,
+        **kwargs: Any,
+    ) -> UpstreamStream:
+        raise ProviderExecutionError(f"{self.name}: streaming is not supported", status_code=422)
+
+    async def embed(self, model: str, inputs: list[str], **kwargs: Any) -> dict[str, Any]:
+        raise ProviderExecutionError(f"{self.name}: embeddings are not supported", status_code=422)
 
     async def complete(
         self,
@@ -281,6 +340,11 @@ class MockProvider(BaseProvider):
     mock_content: str | None = None
     is_simulated: bool = True
     allowed_params: frozenset[str] = MOCK_ALLOWED_PARAMS
+    supports_stream: bool = True
+    supports_embeddings: bool = True
+    stream_chunk_delay_ms: float = 0.0
+    stream_fail_after_chunks: int | None = None  # tests: raise after N chunks (mid-stream failure)
+    stream_closed: int = 0  # tests: how many upstream streams were closed
 
     async def complete(
         self,
@@ -330,6 +394,90 @@ class MockProvider(BaseProvider):
         }
 
 
+    async def open_stream(
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int | None = None,
+        **kwargs: Any,
+    ) -> UpstreamStream:
+        self._total_requests += 1
+        if self.should_fail:
+            self._failed_requests += 1
+            raise ProviderExecutionError(f"{self.name}: {self.fail_error_message}")
+        self._successful_requests += 1
+        content = self.mock_content or f"Mock gateway completion for {model}"
+        return _MockUpstream(self, model, content.split(" "))
+
+    async def embed(self, model: str, inputs: list[str], **kwargs: Any) -> dict[str, Any]:
+        self._total_requests += 1
+        if self.should_fail:
+            self._failed_requests += 1
+            raise ProviderExecutionError(f"{self.name}: {self.fail_error_message}")
+        self._successful_requests += 1
+        data = [{"object": "embedding", "index": i, "embedding": _mock_vector(text)} for i, text in enumerate(inputs)]
+        tokens = estimate_input_tokens(inputs)
+        return {
+            "object": "list",
+            "model": model,
+            "data": data,
+            "usage": {"prompt_tokens": tokens, "total_tokens": tokens},
+        }
+
+
+def _mock_vector(text: str, dims: int = 16) -> list[float]:
+    """Deterministic unit vector from the text's SHA-256 (simulated embeddings, never real)."""
+    import hashlib
+    import math
+
+    digest = hashlib.sha256(text.encode("utf-8")).digest()
+    raw = [(digest[i % len(digest)] / 255.0) * 2.0 - 1.0 for i in range(dims)]
+    norm = math.sqrt(sum(v * v for v in raw)) or 1.0
+    return [round(v / norm, 6) for v in raw]
+
+
+class _MockUpstream(UpstreamStream):
+    def __init__(self, provider: MockProvider, model: str, words: list[str]) -> None:
+        self._provider = provider
+        self._model = model
+        self._words = words
+        self._closed = False
+
+    async def chunks(self):
+        cid = f"chatcmpl-mock-{uuid.uuid4().hex[:12]}"
+        for i, word in enumerate(self._words):
+            if self._provider.stream_fail_after_chunks is not None and i >= self._provider.stream_fail_after_chunks:
+                raise ProviderExecutionError(f"{self._provider.name}: {self._provider.fail_error_message}")
+            if self._provider.stream_chunk_delay_ms > 0:
+                await asyncio.sleep(self._provider.stream_chunk_delay_ms / 1000.0)
+            yield {
+                "id": cid,
+                "object": "chat.completion.chunk",
+                "created": int(time.time()),
+                "model": self._model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {"role": "assistant", "content": word if i == 0 else " " + word},
+                        "finish_reason": None,
+                    }
+                ],
+            }
+        yield {
+            "id": cid,
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": self._model,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        }
+
+    async def aclose(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._provider.stream_closed += 1
+
+
 @dataclass
 class OpenAIProvider(BaseProvider):
     name: str = "openai"
@@ -339,15 +487,118 @@ class OpenAIProvider(BaseProvider):
     api_key: str | None = None
     base_url: str | None = None
     timeout: float = 30.0
+    stream_timeout: float = 600.0
     is_simulated: bool = False
     allowed_params: frozenset[str] = OPENAI_ALLOWED_PARAMS
+    supports_stream: bool = True
+    supports_embeddings: bool = True
     transport: httpx.AsyncBaseTransport | None = field(default=None, repr=False)
+    _pool: AsyncClientPool | None = field(default=None, init=False, repr=False)
 
     def _resolve_api_key(self) -> str | None:
         return self.api_key or os.environ.get(self.api_key_env)
 
     def _resolve_base_url(self) -> str:
         return (self.base_url or os.environ.get(self.base_url_env) or self.default_base_url).rstrip("/")
+
+    def _client(self) -> httpx.AsyncClient:
+        """Pooled client: the process-wide pool, or this provider's own when a transport is injected."""
+        if self.transport is None:
+            return shared_pool().get()
+        if self._pool is None:
+            self._pool = AsyncClientPool(transport=self.transport)
+        return self._pool.get()
+
+    def _payload(
+        self, messages: list[dict[str, Any]], model: str, temperature: float, max_tokens: int | None, kwargs: dict
+    ) -> dict[str, Any]:
+        filtered_kwargs, _ = filter_provider_params(self.allowed_params, kwargs)
+        payload: dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature}
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
+        for k, v in filtered_kwargs.items():
+            if k not in ("model", "messages", "temperature", "max_tokens", "stream", "stream_options"):
+                payload[k] = v
+        return payload
+
+    def _headers(self, key: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+
+    async def open_stream(
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int | None = None,
+        **kwargs: Any,
+    ) -> UpstreamStream:
+        self._total_requests += 1
+        resolved_key = self._resolve_api_key()
+        if not resolved_key:
+            self._failed_requests += 1
+            raise ProviderNotConfiguredError(self.name, self.api_key_env)
+        payload = self._payload(messages, model, temperature, max_tokens, kwargs)
+        payload["stream"] = True
+        payload["stream_options"] = {"include_usage": True}
+        client = self._client()
+        try:
+            req = client.build_request(
+                "POST",
+                f"{self._resolve_base_url()}/chat/completions",
+                json=payload,
+                headers=self._headers(resolved_key),
+                timeout=httpx.Timeout(self.timeout, connect=min(10.0, self.timeout)),
+            )
+            resp = await client.send(req, stream=True)
+        except Exception as exc:
+            self._failed_requests += 1
+            raise ProviderExecutionError(
+                f"{self.name} error: {sanitize_provider_error(exc, secret_values=[resolved_key])}"
+            ) from exc
+        if resp.status_code >= 400:
+            try:
+                await resp.aread()
+            finally:
+                await resp.aclose()
+            self._failed_requests += 1
+            err = httpx.HTTPStatusError("upstream error", request=req, response=resp)
+            raise ProviderExecutionError(
+                f"{self.name} error: {sanitize_provider_error(err, secret_values=[resolved_key])}",
+                status_code=resp.status_code,
+            )
+        self._successful_requests += 1
+        return HttpxSSEStream(resp, deadline=time.monotonic() + self.stream_timeout)
+
+    async def embed(self, model: str, inputs: list[str], **kwargs: Any) -> dict[str, Any]:
+        self._total_requests += 1
+        resolved_key = self._resolve_api_key()
+        if not resolved_key:
+            self._failed_requests += 1
+            raise ProviderNotConfiguredError(self.name, self.api_key_env)
+        filtered, _ = filter_provider_params(EMBEDDING_ALLOWED_PARAMS, kwargs)
+        payload: dict[str, Any] = {"model": model, "input": inputs, **filtered}
+        try:
+            resp = await self._client().post(
+                f"{self._resolve_base_url()}/embeddings",
+                json=payload,
+                headers=self._headers(resolved_key),
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            self._failed_requests += 1
+            raise ProviderExecutionError(
+                f"{self.name} error: {sanitize_provider_error(exc, secret_values=[resolved_key])}",
+                status_code=exc.response.status_code if exc.response is not None else None,
+            ) from exc
+        except Exception as exc:
+            self._failed_requests += 1
+            raise ProviderExecutionError(
+                f"{self.name} error: {sanitize_provider_error(exc, secret_values=[resolved_key])}"
+            ) from exc
+        self._successful_requests += 1
+        return data
 
     async def complete(
         self,
@@ -381,17 +632,12 @@ class OpenAIProvider(BaseProvider):
         }
         url = f"{self._resolve_base_url()}/chat/completions"
 
-        client_kwargs: dict[str, Any] = {"timeout": self.timeout}
-        if self.transport is not None:
-            client_kwargs["transport"] = self.transport
-
         try:
-            async with httpx.AsyncClient(**client_kwargs) as client:
-                resp = await client.post(url, json=payload, headers=headers)
-                resp.raise_for_status()
-                data = resp.json()
-                self._successful_requests += 1
-                return data
+            resp = await self._client().post(url, json=payload, headers=headers, timeout=self.timeout)
+            resp.raise_for_status()
+            data = resp.json()
+            self._successful_requests += 1
+            return data
         except httpx.HTTPStatusError as exc:
             self._failed_requests += 1
             status_code = exc.response.status_code if exc.response is not None else None
@@ -417,12 +663,20 @@ class AnthropicProvider(BaseProvider):
     is_simulated: bool = False
     allowed_params: frozenset[str] = ANTHROPIC_ALLOWED_PARAMS
     transport: httpx.AsyncBaseTransport | None = field(default=None, repr=False)
+    _pool: AsyncClientPool | None = field(default=None, init=False, repr=False)
 
     def _resolve_api_key(self) -> str | None:
         return self.api_key or os.environ.get(self.api_key_env)
 
     def _resolve_base_url(self) -> str:
         return (self.base_url or os.environ.get(self.base_url_env) or self.default_base_url).rstrip("/")
+
+    def _client(self) -> httpx.AsyncClient:
+        if self.transport is None:
+            return shared_pool().get()
+        if self._pool is None:
+            self._pool = AsyncClientPool(transport=self.transport)
+        return self._pool.get()
 
     async def complete(
         self,
@@ -479,47 +733,44 @@ class AnthropicProvider(BaseProvider):
         }
         url = f"{self._resolve_base_url()}/messages"
 
-        client_kwargs: dict[str, Any] = {"timeout": self.timeout}
-        if self.transport is not None:
-            client_kwargs["transport"] = self.transport
-
         try:
-            async with httpx.AsyncClient(**client_kwargs) as client:
-                resp = await client.post(url, json=payload, headers=headers)
-                resp.raise_for_status()
-                data = resp.json()
+            resp = await self._client().post(url, json=payload, headers=headers, timeout=self.timeout)
+            resp.raise_for_status()
+            data = resp.json()
 
-                # Adapt to OpenAI ChatCompletion format
-                extracted_text = ""
-                for part in data.get("content", []):
-                    if part.get("type") == "text":
-                        extracted_text += part.get("text", "")
+            # Adapt to OpenAI ChatCompletion format
+            extracted_text = ""
+            for part in data.get("content", []):
+                if part.get("type") == "text":
+                    extracted_text += part.get("text", "")
 
-                input_tokens = data.get("usage", {}).get("input_tokens", 0)
-                output_tokens = data.get("usage", {}).get("output_tokens", 0)
-
-                self._successful_requests += 1
-                return {
-                    "id": f"chatcmpl-claude-{uuid.uuid4().hex[:12]}",
-                    "object": "chat.completion",
-                    "created": int(time.time()),
-                    "model": model,
-                    "choices": [
-                        {
-                            "index": 0,
-                            "message": {
-                                "role": "assistant",
-                                "content": extracted_text,
-                            },
-                            "finish_reason": "stop",
-                        }
-                    ],
-                    "usage": {
-                        "prompt_tokens": input_tokens,
-                        "completion_tokens": output_tokens,
-                        "total_tokens": input_tokens + output_tokens,
-                    },
+            usage_in = data.get("usage") or {}
+            result: dict[str, Any] = {
+                "id": f"chatcmpl-claude-{uuid.uuid4().hex[:12]}",
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": extracted_text,
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+            }
+            if usage_in:  # no usage at all -> the router estimates it
+                input_tokens = int(usage_in.get("input_tokens", 0) or 0)
+                output_tokens = int(usage_in.get("output_tokens", 0) or 0)
+                result["usage"] = {
+                    "prompt_tokens": input_tokens,
+                    "completion_tokens": output_tokens,
+                    "total_tokens": input_tokens + output_tokens,
                 }
+            self._successful_requests += 1
+            return result
         except httpx.HTTPStatusError as exc:
             self._failed_requests += 1
             status_code = exc.response.status_code if exc.response is not None else None
@@ -540,7 +791,7 @@ class GatewayRequestLog:
     project_id: str
     model: str
     provider: str
-    status: Literal["CACHE_HIT", "DIRECT", "FALLBACK", "ERROR"]
+    status: LogStatus
     latency_ms: float
     prompt_tokens: int
     completion_tokens: int
@@ -560,7 +811,7 @@ class GatewayRequestLog:
             "model": self.model,
             "provider": self.provider,
             "status": self.status,
-            "status_code": 503 if self.status == "ERROR" else 200,
+            "status_code": _status_code(self.status),
             "latency_ms": round(self.latency_ms, 2),
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
@@ -595,7 +846,7 @@ def _row_to_log_dict(row: GatewayRequest) -> dict[str, Any]:
         "model": row.model,
         "provider": row.provider,
         "status": row.status,
-        "status_code": 503 if row.status == "ERROR" else 200,
+        "status_code": _status_code(row.status),
         "latency_ms": round(row.latency_ms, 2),
         "prompt_tokens": row.input_tokens,
         "completion_tokens": row.output_tokens,
@@ -644,18 +895,31 @@ class GatewayRouter:
 
     def __post_init__(self) -> None:
         if not self.providers:
+            from matrix_server.gateway.ollama import OllamaProvider  # ollama.py imports this module
+
             self.providers = {
                 "openai": OpenAIProvider(name="openai"),
                 "anthropic": AnthropicProvider(name="anthropic"),
+                "ollama": OllamaProvider(name="ollama"),
                 "mock": MockProvider(name="mock"),
             }
         if self.session_factory is not None and self.rate_limiter.session_factory is None:
             self.rate_limiter.session_factory = self.session_factory
+        if self.session_factory is not None:
+            for prov in self.providers.values():
+                self._bind_provider(prov)
+
+    def _bind_provider(self, provider: BaseProvider) -> None:
+        # Providers that audit their own calls (local model client) need the session factory.
+        if hasattr(provider, "session_factory") and provider.session_factory is None:
+            provider.session_factory = self.session_factory  # type: ignore[attr-defined]
 
     def bind_session_factory(self, session_factory: sessionmaker[Session]) -> None:
         """Attaches a SQLAlchemy session factory for shared DB persistence."""
         self.session_factory = session_factory
         self.rate_limiter.session_factory = session_factory
+        for prov in self.providers.values():
+            self._bind_provider(prov)
 
     def get_circuit_breaker(self, project_id: str, provider_name: str) -> CircuitBreaker:
         """Returns the project-isolated circuit breaker for `(project_id, provider_name)` with LRU eviction."""
@@ -685,44 +949,24 @@ class GatewayRouter:
     def register_provider(self, provider: BaseProvider) -> None:
         """Registers or replaces a provider in the gateway."""
         self.providers[provider.name] = provider
+        if self.session_factory is not None:
+            self._bind_provider(provider)
         with self._cb_lock:
             stale_keys = [k for k in self._circuit_breakers if k[1] == provider.name]
             for k in stale_keys:
                 self._circuit_breakers.pop(k, None)
-        if provider.name not in self.routing_order and provider.name != "mock":
+        # mock runs only when asked; ollama is chosen by model name (local models), never as a
+        # silent fallback for a remote model.
+        if provider.name not in self.routing_order and provider.name not in ("mock", "ollama"):
             self.routing_order.append(provider.name)
 
     def set_routing_order(self, order: list[str]) -> None:
         """Sets the cascading fallback order of provider names."""
         self.routing_order = list(order)
 
-    async def route_chat_completion(
-        self,
-        project_id: str,
-        model: str,
-        messages: list[dict[str, Any]],
-        temperature: float = 0.7,
-        max_tokens: int | None = None,
-        provider: str | None = None,
-        stream: bool = False,
-        route: str = "/api/v1/gateway/chat/completions",
-        **kwargs: Any,
-    ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
-        """Routes a chat completion request through validation, rate limiter, cache, and providers.
+    # --- request admission ------------------------------------------------------------------------
 
-        Returns: `(completion_response, cache_status, provider_used)`.
-        `completion_response["x_matrix"]` includes `simulated`, `provider`, `cache`, and optional `warnings`.
-        """
-        # 0. Streaming & Caps validation
-        if stream:
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "code": "stream_not_supported",
-                    "message": "Streaming (SSE) is not supported yet.",
-                },
-            )
-
+    def _validate_caps(self, max_tokens: int | None, kwargs: dict[str, Any]) -> None:
         if max_tokens is not None and max_tokens > self.max_tokens_cap:
             raise HTTPException(
                 status_code=422,
@@ -746,17 +990,72 @@ class GatewayRouter:
                     },
                 )
 
-        if provider is not None and provider not in self.providers:
+    def _candidates(
+        self, model: str, provider: str | None, *, kind: Literal["chat", "embedding"] = "chat"
+    ) -> list[tuple[str, str]]:
+        """`(provider_name, upstream_model)` in the order to try.
+
+        Explicit `provider` wins. Otherwise a local model (`ollama/<name>`, `local`, or a name the
+        operator allows locally) goes to `ollama` only; anything else follows `routing_order`."""
+        if provider is not None:
+            if provider not in self.providers:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "unknown_provider", "message": f"Unknown provider '{provider}'."},
+                )
+            if provider == "ollama":
+                return [("ollama", resolve_local_model(model, kind))]
+            return [(provider, model)]
+        if "ollama" in self.providers and is_local_model_request(model):
+            return [("ollama", resolve_local_model(model, kind))]
+        return [(name, model) for name in self.routing_order]
+
+    @staticmethod
+    def _check_key_model(vkey: VirtualKeyContext | None, model: str, candidates: list[tuple[str, str]]) -> None:
+        if vkey is None:
+            return
+        names = [model, *(m for _p, m in candidates), *(f"{p}/{m}" for p, m in candidates)]
+        if not vkey.allows_model(*names):
             raise HTTPException(
-                status_code=400,
-                detail={
-                    "code": "unknown_provider",
-                    "message": f"Unknown provider '{provider}'.",
-                },
+                status_code=403,
+                detail={"code": "model_not_allowed_for_key", "message": f"Model '{model}' is not allowed for this key."},
             )
 
-        # 1. Atomic Rate Limit Check & Reserve BEFORE calling provider (off event loop)
-        est_tokens = sum(len(str(m.get("content", "")).split()) * 2 for m in messages)
+    async def _admit(
+        self, project_id: str, est_tokens: int, vkey: VirtualKeyContext | None
+    ) -> tuple[int, int | None]:
+        """Budget and rate limits before calling a provider: the key's (if any), then the project's.
+        Returns `(project_window, key_window)` for `_settle`."""
+        key_window: int | None = None
+        if vkey is not None:
+            exhausted = vkey.budget_exhausted()
+            if exhausted is not None:
+                raise HTTPException(
+                    status_code=429,
+                    detail={
+                        "code": "budget_exceeded",
+                        "message": f"The virtual key's {exhausted} budget is exhausted.",
+                        "budget": exhausted,
+                    },
+                )
+            if vkey.rpm_limit is not None or vkey.tpm_limit is not None:
+                limits = (
+                    vkey.rpm_limit if vkey.rpm_limit is not None else 2**31 - 1,
+                    vkey.tpm_limit if vkey.tpm_limit is not None else 2**62,
+                )
+                allowed, reason, key_window = await run_in_threadpool(
+                    self.rate_limiter.acquire,
+                    project_id,
+                    estimated_tokens=est_tokens,
+                    scope=vkey.rate_scope,
+                    limits=limits,
+                )
+                if not allowed:
+                    kind = "TPM" if reason and reason.startswith("TPM") else "RPM"
+                    raise HTTPException(
+                        status_code=429,
+                        detail={"code": "key_rate_limited", "message": f"{kind} limit of the virtual key exceeded."},
+                    )
         allowed, reason, window_start = await run_in_threadpool(
             self.rate_limiter.acquire,
             project_id,
@@ -764,9 +1063,103 @@ class GatewayRouter:
         )
         if not allowed:
             raise HTTPException(status_code=429, detail=reason or "Rate limit exceeded")
+        return window_start, key_window
+
+    async def _settle(
+        self,
+        project_id: str,
+        windows: tuple[int, int | None],
+        est_tokens: int,
+        actual_tokens: int,
+        vkey: VirtualKeyContext | None,
+        *,
+        cost_usd: float = 0.0,
+        charge: bool = True,
+    ) -> None:
+        """Reconcile reserved tokens with actual usage and add the spend to the virtual key."""
+        window_start, key_window = windows
+        await run_in_threadpool(
+            self.rate_limiter.reconcile_tokens,
+            project_id=project_id,
+            window_start=window_start,
+            estimated_tokens=est_tokens,
+            actual_tokens=actual_tokens,
+        )
+        if vkey is not None:
+            if key_window is not None:
+                await run_in_threadpool(
+                    self.rate_limiter.reconcile_tokens,
+                    project_id=project_id,
+                    window_start=key_window,
+                    estimated_tokens=est_tokens,
+                    actual_tokens=actual_tokens,
+                    scope=vkey.rate_scope,
+                )
+            if charge:
+                await run_in_threadpool(
+                    virtual_keys.record_usage,
+                    self.session_factory,
+                    vkey.id,
+                    cost_usd=cost_usd,
+                    tokens=actual_tokens,
+                )
+
+    @staticmethod
+    @contextmanager
+    def _project_context(project_id: str):
+        token = current_project_id.set(project_id)
+        try:
+            yield
+        finally:
+            current_project_id.reset(token)
+
+    # --- chat completions --------------------------------------------------------------------------
+
+    async def route_chat_completion(
+        self,
+        project_id: str,
+        model: str,
+        messages: list[dict[str, Any]],
+        temperature: float = 0.7,
+        max_tokens: int | None = None,
+        provider: str | None = None,
+        stream: bool = False,
+        route: str = "/api/v1/gateway/chat/completions",
+        virtual_key: VirtualKeyContext | None = None,
+        **kwargs: Any,
+    ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
+        """Routes a chat completion request through validation, rate limiter, cache, and providers.
+
+        Returns: `(completion_response, cache_status, provider_used)`.
+        `completion_response["x_matrix"]` includes `simulated`, `provider`, `cache`, and optional
+        `warnings` / `usage_estimated`. Streaming requests go through `open_chat_stream`.
+        """
+        # 0. Streaming & Caps validation
+        if stream:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "stream_not_supported",
+                    "message": "Use open_chat_stream for streaming (SSE) requests.",
+                },
+            )
+        self._validate_caps(max_tokens, kwargs)
+        candidates = self._candidates(model, provider)
+        self._check_key_model(virtual_key, model, candidates)
+        log_model = candidates[0][1] if len(candidates) == 1 else model
+
+        # 1. Atomic Rate Limit Check & Reserve BEFORE calling provider (off event loop)
+        prompt_est = estimate_messages_tokens(messages)
+        est_tokens = prompt_est + (max_tokens or DEFAULT_COMPLETION_RESERVE)
+        windows = await self._admit(project_id, est_tokens, virtual_key)
 
         req_start = time.monotonic()
-        cache_model_key = f"{provider}:{model}" if provider else model
+        if provider:
+            cache_model_key = f"{provider}:{log_model}"
+        elif len(candidates) == 1 and candidates[0][0] == "ollama":
+            cache_model_key = f"ollama:{log_model}"
+        else:
+            cache_model_key = model
 
         # 2. Per-project Cache Lookup
         cached = self.cache.get(
@@ -783,16 +1176,10 @@ class GatewayRouter:
             p_tokens = usage.get("prompt_tokens", 0)
             c_tokens = usage.get("completion_tokens", 0)
             tot_tokens = usage.get("total_tokens", p_tokens + c_tokens)
-            cost = compute_cost(model, input_tokens=p_tokens, output_tokens=c_tokens)
+            cost = compute_cost(log_model, input_tokens=p_tokens, output_tokens=c_tokens)
 
-            # Reconcile tokens to 0 for cache hit (counts against RPM, zero new tokens)
-            await run_in_threadpool(
-                self.rate_limiter.reconcile_tokens,
-                project_id=project_id,
-                window_start=window_start,
-                estimated_tokens=est_tokens,
-                actual_tokens=0,
-            )
+            # Reconcile tokens to 0 for cache hit (counts against RPM, zero new tokens, no spend)
+            await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
 
             was_simulated = bool((cached.get("x_matrix") or {}).get("simulated", False))
             cached["x_matrix"] = {
@@ -805,7 +1192,7 @@ class GatewayRouter:
                 self._record_log,
                 project_id=project_id,
                 route=route,
-                model=model,
+                model=log_model,
                 provider="cache",
                 status="CACHE_HIT",
                 latency_ms=latency_ms,
@@ -818,12 +1205,11 @@ class GatewayRouter:
             return cached, "HIT", "cache"
 
         # 3. Provider Dispatch with Cascading Fallback (or explicit provider)
-        candidate_order = [provider] if provider is not None else list(self.routing_order)
         not_configured_errors: list[ProviderNotConfiguredError] = []
         other_errors: list[str] = []
         attempt = 0
 
-        for provider_name in candidate_order:
+        for provider_name, upstream_model in candidates:
             prov = self.providers.get(provider_name)
             if prov is None:
                 continue
@@ -839,13 +1225,14 @@ class GatewayRouter:
             filtered_kwargs, warnings = filter_provider_params(prov.allowed_params, kwargs)
             provider_start = time.monotonic()
             try:
-                response = await prov.complete(
-                    messages=messages,
-                    model=model,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    **filtered_kwargs,
-                )
+                with self._project_context(project_id):
+                    response = await prov.complete(
+                        messages=messages,
+                        model=upstream_model,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        **filtered_kwargs,
+                    )
 
                 call_latency_ms = (time.monotonic() - provider_start) * 1000.0
                 total_latency_ms = (time.monotonic() - req_start) * 1000.0
@@ -854,11 +1241,18 @@ class GatewayRouter:
                 cb.record_success()
                 self._latencies.append(total_latency_ms)
 
-                usage = response.get("usage", {})
-                p_tokens = int(usage.get("prompt_tokens", 0))
-                c_tokens = int(usage.get("completion_tokens", 0))
-                tot_tokens = int(usage.get("total_tokens", p_tokens + c_tokens))
-                cost = compute_cost(model, input_tokens=p_tokens, output_tokens=c_tokens)
+                p_tokens, c_tokens, tot_tokens, usage_estimated = usage_or_estimate(
+                    response.get("usage"), prompt_tokens=prompt_est, completion=completion_text(response)
+                )
+                if usage_estimated:
+                    response["usage"] = {
+                        "prompt_tokens": p_tokens,
+                        "completion_tokens": c_tokens,
+                        "total_tokens": tot_tokens,
+                    }
+                else:
+                    tot_tokens = int((response.get("usage") or {}).get("total_tokens", p_tokens + c_tokens))
+                cost = compute_cost(upstream_model, input_tokens=p_tokens, output_tokens=c_tokens)
 
                 is_simulated = bool(prov.is_simulated or provider_name == "mock")
                 x_matrix: dict[str, Any] = {
@@ -866,6 +1260,8 @@ class GatewayRouter:
                     "provider": provider_name,
                     "cache": "MISS",
                 }
+                if usage_estimated:
+                    x_matrix["usage_estimated"] = True
                 if warnings:
                     x_matrix["warnings"] = warnings
                 response["x_matrix"] = x_matrix
@@ -881,21 +1277,15 @@ class GatewayRouter:
                     project_id=project_id,
                 )
 
-                # Reconcile actual tokens in shared rate-limit window (off event loop)
-                await run_in_threadpool(
-                    self.rate_limiter.reconcile_tokens,
-                    project_id=project_id,
-                    window_start=window_start,
-                    estimated_tokens=est_tokens,
-                    actual_tokens=tot_tokens,
-                )
+                # Reconcile actual tokens in shared rate-limit windows, charge the key (off event loop)
+                await self._settle(project_id, windows, est_tokens, tot_tokens, virtual_key, cost_usd=cost)
 
                 status: Literal["DIRECT", "FALLBACK"] = "DIRECT" if attempt == 0 else "FALLBACK"
                 await run_in_threadpool(
                     self._record_log,
                     project_id=project_id,
                     route=route,
-                    model=model,
+                    model=upstream_model,
                     provider=provider_name,
                     status=status,
                     latency_ms=total_latency_ms,
@@ -927,15 +1317,31 @@ class GatewayRouter:
                 continue
 
         # All providers failed — release reserved estimated tokens (keep RPM count)
-        await run_in_threadpool(
-            self.rate_limiter.reconcile_tokens,
-            project_id=project_id,
-            window_start=window_start,
-            estimated_tokens=est_tokens,
-            actual_tokens=0,
-        )
+        await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
         total_latency_ms = (time.monotonic() - req_start) * 1000.0
+        await self._raise_all_failed(
+            project_id=project_id,
+            route=route,
+            model=log_model,
+            provider=provider,
+            not_configured_errors=not_configured_errors,
+            other_errors=other_errors,
+            latency_ms=total_latency_ms,
+        )
+        raise AssertionError("unreachable")  # pragma: no cover
 
+    async def _raise_all_failed(
+        self,
+        *,
+        project_id: str,
+        route: str,
+        model: str,
+        provider: str | None,
+        not_configured_errors: list[ProviderNotConfiguredError],
+        other_errors: list[str],
+        latency_ms: float,
+    ) -> None:
+        """Log the failure and raise 503 (`provider_not_configured` when nothing is configured)."""
         if not_configured_errors and not other_errors:
             missing_vars = [e.env_var for e in not_configured_errors]
             err_msg = "; ".join(str(e) for e in not_configured_errors)
@@ -946,7 +1352,7 @@ class GatewayRouter:
                 model=model,
                 provider=provider or "none",
                 status="ERROR",
-                latency_ms=total_latency_ms,
+                latency_ms=latency_ms,
                 prompt_tokens=0,
                 completion_tokens=0,
                 total_tokens=0,
@@ -975,7 +1381,7 @@ class GatewayRouter:
             model=model,
             provider=provider or "none",
             status="ERROR",
-            latency_ms=total_latency_ms,
+            latency_ms=latency_ms,
             prompt_tokens=0,
             completion_tokens=0,
             total_tokens=0,
@@ -985,6 +1391,271 @@ class GatewayRouter:
         )
         raise HTTPException(status_code=503, detail=err_msg)
 
+    # --- streaming -------------------------------------------------------------------------------
+
+    async def open_chat_stream(
+        self,
+        project_id: str,
+        model: str,
+        messages: list[dict[str, Any]],
+        temperature: float = 0.7,
+        max_tokens: int | None = None,
+        provider: str | None = None,
+        route: str = "/api/v1/gateway/chat/completions",
+        virtual_key: VirtualKeyContext | None = None,
+        **kwargs: Any,
+    ) -> GatewayStream:
+        """Admit the request and open the upstream stream of the first provider that answers 2xx.
+
+        Fallback happens only before the first byte. The cache is bypassed (`x-matrix-cache: BYPASS`).
+        The returned stream finalizes (rate-limit reconciliation, request log, key spend, circuit
+        breaker) once, after it ends, without holding a DB connection while it is open."""
+        self._validate_caps(max_tokens, kwargs)
+        candidates = self._candidates(model, provider)
+        self._check_key_model(virtual_key, model, candidates)
+        log_model = candidates[0][1] if len(candidates) == 1 else model
+        streamable = [(p, m) for p, m in candidates if p in self.providers and self.providers[p].supports_stream]
+        if not streamable:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "stream_not_supported",
+                    "message": f"Streaming (SSE) is not supported by provider '{candidates[0][0] if candidates else provider}'.",
+                },
+            )
+
+        prompt_est = estimate_messages_tokens(messages)
+        est_tokens = prompt_est + (max_tokens or DEFAULT_COMPLETION_RESERVE)
+        windows = await self._admit(project_id, est_tokens, virtual_key)
+        req_start = time.monotonic()
+
+        not_configured_errors: list[ProviderNotConfiguredError] = []
+        other_errors: list[str] = []
+        attempt = 0
+        for provider_name, upstream_model in streamable:
+            prov = self.providers[provider_name]
+            cb = self.get_circuit_breaker(project_id, provider_name)
+            if not cb.can_execute():
+                other_errors.append(f"{provider_name}: Circuit breaker is {cb.state} (blocked)")
+                continue
+            filtered_kwargs, warnings = filter_provider_params(prov.allowed_params, kwargs)
+            try:
+                with self._project_context(project_id):
+                    upstream = await prov.open_stream(
+                        messages=messages,
+                        model=upstream_model,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        **filtered_kwargs,
+                    )
+            except ProviderNotConfiguredError as exc:
+                not_configured_errors.append(exc)
+                attempt += 1
+                continue
+            except ProviderExecutionError as exc:
+                if exc.trips_circuit_breaker:
+                    cb.record_failure()
+                other_errors.append(f"{provider_name}: {sanitize_provider_error(exc)}")
+                attempt += 1
+                continue
+            except Exception as exc:  # noqa: BLE001 - fallback to the next provider
+                cb.record_failure()
+                other_errors.append(f"{provider_name}: {sanitize_provider_error(exc)}")
+                attempt += 1
+                continue
+
+            is_simulated = bool(prov.is_simulated or provider_name == "mock")
+            fallback = attempt > 0
+            finalize = self._stream_finalizer(
+                project_id=project_id,
+                route=route,
+                model=upstream_model,
+                provider_name=provider_name,
+                simulated=is_simulated,
+                fallback=fallback,
+                windows=windows,
+                est_tokens=est_tokens,
+                virtual_key=virtual_key,
+                circuit_breaker=cb,
+                provider=prov,
+            )
+            return GatewayStream(
+                upstream,
+                provider_name=provider_name,
+                model=upstream_model,
+                simulated=is_simulated,
+                prompt_tokens_estimate=prompt_est,
+                finalize=finalize,
+                sanitize=lambda exc: sanitize_provider_error(exc),
+                warnings=warnings,
+                fallback=fallback,
+                started_at=req_start,
+            )
+
+        await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
+        await self._raise_all_failed(
+            project_id=project_id,
+            route=route,
+            model=log_model,
+            provider=provider,
+            not_configured_errors=not_configured_errors,
+            other_errors=other_errors,
+            latency_ms=(time.monotonic() - req_start) * 1000.0,
+        )
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    def _stream_finalizer(
+        self,
+        *,
+        project_id: str,
+        route: str,
+        model: str,
+        provider_name: str,
+        simulated: bool,
+        fallback: bool,
+        windows: tuple[int, int | None],
+        est_tokens: int,
+        virtual_key: VirtualKeyContext | None,
+        circuit_breaker: CircuitBreaker,
+        provider: BaseProvider,
+    ):
+        async def finalize(out: StreamOutcome) -> None:
+            if out.outcome == "ok":
+                circuit_breaker.record_success()
+                provider.record_latency(out.latency_ms)
+                status: LogStatus = "FALLBACK" if fallback else "DIRECT"
+            elif out.outcome == "error":
+                if out.trips_circuit_breaker:
+                    circuit_breaker.record_failure()
+                status = "ERROR"
+            else:
+                status = "CANCELLED"
+            self._latencies.append(out.latency_ms)
+            cost = compute_cost(model, input_tokens=out.prompt_tokens, output_tokens=out.completion_tokens)
+            # Tokens produced before an error or a disconnect still count (and are charged).
+            await self._settle(project_id, windows, est_tokens, out.total_tokens, virtual_key, cost_usd=cost)
+            await run_in_threadpool(
+                self._record_log,
+                project_id=project_id,
+                route=route,
+                model=model,
+                provider=provider_name,
+                status=status,
+                latency_ms=out.latency_ms,
+                prompt_tokens=out.prompt_tokens,
+                completion_tokens=out.completion_tokens,
+                total_tokens=out.total_tokens,
+                cost_usd=cost,
+                simulated=simulated,
+                error_sanitized=(out.error or "")[:500] or None,
+            )
+
+        return finalize
+
+    # --- embeddings ------------------------------------------------------------------------------
+
+    async def route_embeddings(
+        self,
+        project_id: str,
+        model: str,
+        inputs: list[str],
+        provider: str | None = None,
+        route: str = "/api/v1/gateway/embeddings",
+        virtual_key: VirtualKeyContext | None = None,
+        **kwargs: Any,
+    ) -> tuple[dict[str, Any], str]:
+        """OpenAI-compatible embeddings: local models go to `ollama`, others to `openai`
+        (explicit `provider` wins). No cache and no cross-provider fallback (vectors of different
+        models are not interchangeable)."""
+        if not inputs or len(inputs) > MAX_EMBEDDING_INPUTS:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_input", "message": f"input must have 1 to {MAX_EMBEDDING_INPUTS} items."},
+            )
+        if provider is None and not ("ollama" in self.providers and is_local_model_request(model)):
+            provider = "openai"
+        candidates = self._candidates(model, provider, kind="embedding")
+        provider_name, upstream_model = candidates[0]
+        prov = self.providers[provider_name]
+        if not prov.supports_embeddings:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "embeddings_not_supported",
+                    "message": f"Provider '{provider_name}' does not serve embeddings.",
+                },
+            )
+        self._check_key_model(virtual_key, model, candidates)
+        est_tokens = estimate_input_tokens(inputs)
+        windows = await self._admit(project_id, est_tokens, virtual_key)
+        req_start = time.monotonic()
+        cb = self.get_circuit_breaker(project_id, provider_name)
+        errors: list[ProviderNotConfiguredError] = []
+        other: list[str] = []
+        if not cb.can_execute():
+            other.append(f"{provider_name}: Circuit breaker is {cb.state} (blocked)")
+        else:
+            filtered, warnings = filter_provider_params(EMBEDDING_ALLOWED_PARAMS, kwargs)
+            try:
+                with self._project_context(project_id):
+                    data = await prov.embed(upstream_model, inputs, **filtered)
+                cb.record_success()
+                latency_ms = (time.monotonic() - req_start) * 1000.0
+                prov.record_latency(latency_ms)
+                usage = data.get("usage") or {}
+                p_tokens = int(usage.get("prompt_tokens") or 0)
+                estimated = False
+                if p_tokens <= 0:
+                    p_tokens = est_tokens
+                    estimated = True
+                data["usage"] = {"prompt_tokens": p_tokens, "total_tokens": p_tokens}
+                cost = compute_cost(upstream_model, input_tokens=p_tokens, output_tokens=0)
+                is_simulated = bool(prov.is_simulated or provider_name == "mock")
+                x_matrix: dict[str, Any] = {"simulated": is_simulated, "provider": provider_name, "cache": "BYPASS"}
+                if estimated:
+                    x_matrix["usage_estimated"] = True
+                if warnings:
+                    x_matrix["warnings"] = warnings
+                data["x_matrix"] = x_matrix
+                data.setdefault("object", "list")
+                data["model"] = upstream_model
+                await self._settle(project_id, windows, est_tokens, p_tokens, virtual_key, cost_usd=cost)
+                await run_in_threadpool(
+                    self._record_log,
+                    project_id=project_id,
+                    route=route,
+                    model=upstream_model,
+                    provider=provider_name,
+                    status="DIRECT",
+                    latency_ms=latency_ms,
+                    prompt_tokens=p_tokens,
+                    completion_tokens=0,
+                    total_tokens=p_tokens,
+                    cost_usd=cost,
+                    simulated=is_simulated,
+                )
+                return data, provider_name
+            except ProviderNotConfiguredError as exc:
+                errors.append(exc)
+            except ProviderExecutionError as exc:
+                if exc.trips_circuit_breaker:
+                    cb.record_failure()
+                other.append(f"{provider_name}: {sanitize_provider_error(exc)}")
+            except Exception as exc:  # noqa: BLE001
+                cb.record_failure()
+                other.append(f"{provider_name}: {sanitize_provider_error(exc)}")
+        await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
+        await self._raise_all_failed(
+            project_id=project_id,
+            route=route,
+            model=upstream_model,
+            provider=provider_name,
+            not_configured_errors=errors,
+            other_errors=other,
+            latency_ms=(time.monotonic() - req_start) * 1000.0,
+        )
+        raise AssertionError("unreachable")  # pragma: no cover
+
     def _record_log(
         self,
         *,
@@ -992,7 +1663,7 @@ class GatewayRouter:
         route: str,
         model: str,
         provider: str,
-        status: Literal["CACHE_HIT", "DIRECT", "FALLBACK", "ERROR"],
+        status: LogStatus,
         latency_ms: float,
         prompt_tokens: int,
         completion_tokens: int,
@@ -1329,6 +2000,24 @@ class GatewayRouter:
                 "retry_count": 2,
                 "timeout_ms": 30000,
                 "is_active": True,
+            },
+            {
+                "id": "rule-local-ollama",
+                "name": "Local models (Ollama)",
+                "description": (
+                    "Local model names (ollama/<name>, 'local', or a model the operator allows locally) "
+                    "go to the local server only, never to a paid API; no cross-provider fallback."
+                ),
+                "match_pattern": "ollama/*",
+                "primary_provider": "ollama",
+                "primary_model": get_local_model_settings().local_chat_model,
+                "fallback_chain": [],
+                "semantic_cache_enabled": self.cache.enable_semantic_cache,
+                "cache_similarity_threshold": 0.95,
+                "rate_limit_rpm": rpm_limit,
+                "retry_count": 0,
+                "timeout_ms": 300000,
+                "is_active": "ollama" in self.providers,
             },
         ]
 
