@@ -184,15 +184,17 @@ export function InspectView({
           <span className="font-mono text-xs font-semibold text-emerald-400">
             {run.id}
           </span>
-          <h2 className="text-sm font-semibold text-zinc-100">{run.name}</h2>
+          <h2 className="text-sm font-semibold text-zinc-100 text-balance">{run.name}</h2>
           <span className="inline-flex items-center rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-300">
-            {run.runner_backend === "docker"
-              ? "Docker"
-              : run.runner_backend === "k8s"
-                ? "K8s"
-                : "Local"}
+            {run.runner_backend === "inspect"
+              ? "Inspect AI"
+              : run.runner_backend === "docker"
+                ? "Docker"
+                : run.runner_backend === "k8s"
+                  ? "K8s"
+                  : run.runner_backend || "Local"}
           </span>
-          {typeof run.pass_rate === "number" && (
+          {typeof run.pass_rate === "number" ? (
             <span
               className={`font-mono text-xs tabular-nums font-semibold ${scoreTone(
                 run.pass_rate,
@@ -200,6 +202,8 @@ export function InspectView({
             >
               {formatPercent(run.pass_rate, 1)} Pass Rate
             </span>
+          ) : (
+            <span className="font-mono text-xs text-zinc-400">Not evaluated</span>
           )}
           <span className="text-xs text-zinc-400 font-mono tabular-nums">
             {formatTokens(run.total_tokens || 0)} tokens
@@ -481,7 +485,10 @@ export function InspectView({
                   >
                     <span>stdout / stderr</span>
                     {(activeStep.stdout || activeStep.stderr) && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      <>
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        <span className="sr-only">(has output)</span>
+                      </>
                     )}
                   </button>
 
@@ -538,14 +545,45 @@ export function InspectView({
                             : "text-red-400"
                         }`}
                       >
-                        {activeTranscript.status === "passed" ? "✓" : "✕"}
+                        <span aria-hidden="true">
+                          {activeTranscript.status === "passed" ? "✓" : "✕"}
+                        </span>
+                        <span className="sr-only">
+                          {activeTranscript.status === "passed" ? "passed" : "failed"}
+                        </span>
                       </span>
                     )}
                   </button>
                 </div>
 
-                {/* Tab Panel 1: stdout / stderr */}
-                {activeTab === "stdout_stderr" && (
+                {/* Tab Panel 1: stdout / stderr (or Inspect message bubble when kind === "message") */}
+                {activeTab === "stdout_stderr" && activeStep.kind === "message" ? (
+                  <div
+                    id="panel-stdout-stderr"
+                    role="tabpanel"
+                    aria-labelledby="tab-stdout-stderr"
+                    tabIndex={0}
+                    className="pt-3"
+                  >
+                    <div
+                      className={`rounded-lg border p-3.5 text-xs ${
+                        activeStep.role === "assistant"
+                          ? "border-emerald-800/60 bg-emerald-950/30 text-emerald-100"
+                          : activeStep.role === "user"
+                            ? "border-sky-800/60 bg-sky-950/30 text-sky-100"
+                            : "border-zinc-700 bg-zinc-950 text-zinc-200"
+                      }`}
+                    >
+                      <div className="mb-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        {activeStep.role ?? "message"}
+                      </div>
+                      <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed">
+                        {activeStep.content ?? ""}
+                      </pre>
+                    </div>
+                  </div>
+                ) : (
+                  activeTab === "stdout_stderr" && (
                   <div
                     id="panel-stdout-stderr"
                     role="tabpanel"
@@ -569,10 +607,13 @@ export function InspectView({
                       <button
                         type="button"
                         onClick={handleCopyOutput}
-                        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="min-h-10 rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
                         {copied ? "✓ Copied" : "Copy Output"}
                       </button>
+                      <span aria-live="polite" className="sr-only">
+                        {copied ? "Output copied to clipboard." : ""}
+                      </span>
                     </div>
 
                     <div className="space-y-3">
@@ -617,6 +658,7 @@ export function InspectView({
                       )}
                     </div>
                   </div>
+                  )
                 )}
 
                 {/* Tab Panel 2: Modified Files Diff */}
@@ -671,6 +713,9 @@ export function InspectView({
                                       >
                                         {isAdd ? "+" : isDel ? "-" : " "}
                                       </span>
+                                      <span className="sr-only">
+                                        {isAdd ? "Added: " : isDel ? "Removed: " : ""}
+                                      </span>
                                       <span className="whitespace-pre-wrap break-all">
                                         {l.text.replace(/^[+-]/, "")}
                                       </span>
@@ -701,6 +746,9 @@ export function InspectView({
                                     className="mr-2 inline-block w-3 select-none font-bold"
                                   >
                                     {isAdd ? "+" : isDel ? "-" : " "}
+                                  </span>
+                                  <span className="sr-only">
+                                    {isAdd ? "Added: " : isDel ? "Removed: " : ""}
                                   </span>
                                   <span className="whitespace-pre-wrap break-all">
                                     {row.text.replace(/^[+-]\s?/, "")}

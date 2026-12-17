@@ -47,6 +47,7 @@ export function SafetyDashboard({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(initialError);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  const [cancellingScan, setCancellingScan] = useState(false);
   const fetchedScanIdsRef = useRef<Set<string>>((() => {
     const ids = new Set<string>(allFindings.map((f) => f.scan_id));
     if (initialReport?.scan?.id) {
@@ -73,6 +74,10 @@ export function SafetyDashboard({
         if (isCancelled?.()) return;
         fetchedScanIdsRef.current.add(scanId);
         if (!data) return;
+        const adaptedScan = adaptSafetyScan(data.scan ?? data);
+        setScans((prev) =>
+          prev.map((s) => (s.id === scanId ? { ...s, ...adaptedScan } : s)),
+        );
         const rawFindings = Array.isArray(data.findings) ? data.findings : [];
         if (rawFindings.length > 0) {
           const adaptedFindings = adaptSafetyFindings(
@@ -82,12 +87,11 @@ export function SafetyDashboard({
             data.created_at ?? data.scan?.created_at,
           );
           setFindings((prev) => {
-            const existingIds = new Set(prev.map((f) => f.id));
-            const merged = [...prev];
+            const byId = new Map(prev.map((f) => [f.id, f]));
             for (const f of adaptedFindings) {
-              if (!existingIds.has(f.id)) merged.push(f);
+              byId.set(f.id, f);
             }
-            return merged;
+            return Array.from(byId.values());
           });
         }
       } catch (err) {
@@ -125,6 +129,38 @@ export function SafetyDashboard({
     return scans.find((s) => s.id === selectedScanId) ?? scans[0];
   }, [scans, selectedScanId]);
 
+  const isScanActive = activeScan?.status === "queued" || activeScan?.status === "running";
+
+  // Poll active scan every 2s while queued or running
+  useEffect(() => {
+    if (!activeScan || !isScanActive) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      void loadScanDetails(activeScan.id, () => cancelled);
+    }, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeScan?.id, isScanActive, loadScanDetails]);
+
+  async function handleCancelScan() {
+    if (!activeScan) return;
+    setCancellingScan(true);
+    try {
+      const updated = await proxy<SafetyScan>(
+        "POST",
+        `safety/scans/${encodeURIComponent(activeScan.id)}/cancel`,
+      );
+      const adapted = adaptSafetyScan(updated);
+      setScans((prev) => prev.map((s) => (s.id === activeScan.id ? { ...s, ...adapted } : s)));
+    } catch (err) {
+      setFetchError(err instanceof Error ? err.message : "Failed to cancel safety scan.");
+    } finally {
+      setCancellingScan(false);
+    }
+  }
+
   // Generate or use current scan report
   const activeReport = useMemo(() => {
     if (!activeScan) return null;
@@ -155,12 +191,12 @@ export function SafetyDashboard({
     return (
       <div className="space-y-4">
         {fetchError && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-800/80 bg-red-950/40 px-3.5 py-2.5 text-xs text-red-200"
-          >
-            <span>{fetchError}</span>
-          </div>
+          <InlineErrorAlert
+            title="Safety scans error"
+            message={fetchError}
+            retrying={loadingDetails}
+            onRetry={() => selectedScanId && void loadScanDetails(selectedScanId)}
+          />
         )}
         <div className="space-y-4 rounded-lg border border-zinc-800 bg-zinc-900/50 p-8 text-center">
           <p className="text-sm text-zinc-300">
@@ -207,7 +243,7 @@ export function SafetyDashboard({
               setSelectedScanId(e.target.value);
               setSelectedCategoryCode("all");
             }}
-            className="rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             {scans.map((s) => {
               const scoreLabel =
@@ -221,15 +257,61 @@ export function SafetyDashboard({
               );
             })}
           </select>
-          {activeScan.status !== "not_evaluated" &&
+          {["passed", "warning", "failed"].includes(activeScan.status) &&
             (activeScan.simulated === true || activeScan.simulated === false) && (
               <EngineProvenanceBadge
                 simulated={activeScan.simulated === true}
                 engine={activeScan.simulated === true ? undefined : "live_probes"}
-                reason={activeScan.simulated === true ? "simulated_outputs" : undefined}
+                embedding={activeScan.target_model}
+                reason={
+                  activeScan.simulated === true
+                    ? activeScan.simulated_reason ?? activeScan.message ?? "simulated_outputs"
+                    : undefined
+                }
               />
             )}
-          {activeScan.status === "not_evaluated" && <NotEvaluatedBadge />}
+          {activeScan.simulated === true && !["passed", "warning", "failed"].includes(activeScan.status) && (
+            <EngineProvenanceBadge
+              simulated={true}
+              embedding={activeScan.target_model}
+              reason={activeScan.simulated_reason ?? activeScan.message ?? activeScan.status}
+            />
+          )}
+          {(activeScan.status === "not_evaluated" ||
+            activeScan.status === "cancelled" ||
+            activeScan.status === "error") && (
+            <NotEvaluatedBadge
+              label={
+                activeScan.status === "cancelled"
+                  ? "Cancelled"
+                  : activeScan.status === "error"
+                    ? "Error"
+                    : "Not evaluated"
+              }
+            />
+          )}
+          {isScanActive && (
+            <div className="inline-flex items-center gap-2">
+              <span aria-live="polite" className="inline-flex items-center gap-2 text-xs text-sky-300 font-mono">
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-sky-400 animate-pulse motion-reduce:animate-none" />
+                <span>
+                  {activeScan.status}
+                  {activeScan.progress
+                    ? ` (${activeScan.progress.done}/${activeScan.progress.planned} probes)`
+                    : ""}
+                </span>
+              </span>
+              <button
+                type="button"
+                disabled={cancellingScan}
+                aria-label={`Cancel safety scan ${activeScan.name || activeScan.id}`}
+                onClick={() => void handleCancelScan()}
+                className="min-h-10 min-w-10 rounded border border-amber-700/70 bg-amber-950/60 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/60 disabled:opacity-50"
+              >
+                {cancellingScan ? "Cancelling..." : "Cancel"}
+              </button>
+            </div>
+          )}
           <span className="text-xs text-zinc-400 font-mono">
             {new Date(activeScan.created_at).toLocaleDateString()}
           </span>

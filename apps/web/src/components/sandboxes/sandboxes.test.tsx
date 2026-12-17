@@ -36,7 +36,7 @@ describe("SandboxesClient", () => {
     expect(within(kpiSection).getByText("Active Containers")).toBeTruthy();
 
     // Table Headers
-    const table = screen.getByRole("grid", { name: "Sandbox Runs" });
+    const table = screen.getByRole("table", { name: "Sandbox Runs" });
     expect(within(table).getByText("Run ID")).toBeTruthy();
     expect(within(table).getByText("Dataset / Task")).toBeTruthy();
     expect(within(table).getByText("Solver")).toBeTruthy();
@@ -59,7 +59,7 @@ describe("SandboxesClient", () => {
     const runs = [...MOCK_SANDBOX_RUNS];
     render(<SandboxesClient initialRuns={runs} initialSelectedRunId={null} />);
 
-    const table = screen.getByRole("grid", { name: "Sandbox Runs" });
+    const table = screen.getByRole("table", { name: "Sandbox Runs" });
 
     // Search filter
     const searchInput = screen.getByPlaceholderText(/Filter by Run ID/i);

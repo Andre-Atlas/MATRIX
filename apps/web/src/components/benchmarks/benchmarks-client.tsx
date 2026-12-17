@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useId, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   computeBenchmarkKpis,
   extractTaskBreakdown,
@@ -19,6 +19,7 @@ import {
 import type {
   BenchmarkCatalogResponse,
   BenchmarkCatalogTask,
+  BenchmarkEnginesResponse,
   BenchmarkRun,
   BenchmarkSuite,
 } from "@/lib/types";
@@ -38,6 +39,7 @@ import { BenchmarkVisualComparison } from "./radar-chart";
 interface BenchmarksClientProps {
   initialRuns: BenchmarkRun[];
   initialCatalog: BenchmarkCatalogTask[];
+  initialEngines?: BenchmarkEnginesResponse | null;
   initialError?: string | null;
   initialCatalogError?: string | null;
 }
@@ -45,11 +47,14 @@ interface BenchmarksClientProps {
 export function BenchmarksClient({
   initialRuns,
   initialCatalog,
+  initialEngines = null,
   initialError = null,
   initialCatalogError = null,
 }: BenchmarksClientProps) {
   const [runs, setRuns] = useState<BenchmarkRun[]>(initialRuns);
   const [catalog, setCatalog] = useState<BenchmarkCatalogTask[]>(initialCatalog);
+  const [engines] = useState<BenchmarkEnginesResponse | null>(initialEngines);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(initialError);
   const [catalogError, setCatalogError] = useState<string | null>(initialCatalogError);
   const [catalogRetrying, setCatalogRetrying] = useState(false);
@@ -207,6 +212,54 @@ export function BenchmarksClient({
       );
     }
   }
+
+  async function handleCancelRun(runId: string) {
+    setCancellingId(runId);
+    try {
+      const updated = await proxy<BenchmarkRun>("POST", `benchmarks/runs/${runId}/cancel`);
+      setRuns((prev) => prev.map((r) => (r.id === runId ? { ...r, ...updated } : r)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to cancel benchmark run.");
+    } finally {
+      setCancellingId(null);
+    }
+  }
+
+  const activeRunIds = useMemo(
+    () =>
+      runs
+        .filter((r) => r.status === "queued" || r.status === "running")
+        .map((r) => r.id),
+    [runs],
+  );
+
+  useEffect(() => {
+    if (activeRunIds.length === 0) return;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      try {
+        const updates = await Promise.all(
+          activeRunIds.map((id) =>
+            proxy<BenchmarkRun>("GET", `benchmarks/runs/${id}`).catch(() => null),
+          ),
+        );
+        if (cancelled) return;
+        const byId = new Map<string, BenchmarkRun>();
+        for (const u of updates) {
+          if (u) byId.set(u.id, u);
+        }
+        if (byId.size > 0) {
+          setRuns((prev) => prev.map((r) => byId.get(r.id) ?? r));
+        }
+      } catch {
+        // Polling failure is non-fatal; next interval retries
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeRunIds]);
 
   const hasActiveFilters =
     search.trim() !== "" ||
@@ -424,7 +477,7 @@ export function BenchmarksClient({
                   placeholder="Search model, run, or task..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full rounded border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="w-full rounded border border-zinc-600 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 />
               </div>
 
@@ -437,7 +490,7 @@ export function BenchmarksClient({
                   id="bench-filter-mode"
                   value={evalModeFilter}
                   onChange={(e) => setEvalModeFilter(e.target.value)}
-                  className="rounded border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus:border-emerald-500 focus:outline-none"
+                  className="rounded border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <option value="all">All Modes</option>
                   <option value="generate_until">generate_until (GEN)</option>
@@ -455,14 +508,14 @@ export function BenchmarksClient({
                   id="bench-filter-runner"
                   value={runnerFilter}
                   onChange={(e) => setRunnerFilter(e.target.value)}
-                  className="rounded border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus:border-emerald-500 focus:outline-none"
+                  className="rounded border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <option value="all">All Runners</option>
-                  <option value="vllm">vLLM</option>
-                  <option value="sglang">SGLang</option>
-                  <option value="tensorrt-llm">TensorRT-LLM</option>
-                  <option value="accelerate">Accelerate</option>
+                  <option value="lm_eval">LM-Eval (Local)</option>
+                  <option value="vlmeval">VLMEval (Local)</option>
                   <option value="local_sim">Simulator</option>
+                  <option value="vllm">vLLM</option>
+                  <option value="http">HTTP</option>
                 </select>
               </div>
 
@@ -475,13 +528,14 @@ export function BenchmarksClient({
                   id="bench-filter-status"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="rounded border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus:border-emerald-500 focus:outline-none"
+                  className="rounded border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <option value="all">All Statuses</option>
                   <option value="completed">Completed</option>
                   <option value="running">Running</option>
-                  <option value="failed">Failed</option>
                   <option value="queued">Queued</option>
+                  <option value="failed">Failed</option>
+                  <option value="cancelled">Cancelled</option>
                 </select>
               </div>
 
@@ -676,6 +730,7 @@ export function BenchmarksClient({
                                 <EngineProvenanceBadge
                                   simulated={false}
                                   engine={run.runner_backend || "lm_eval"}
+                                  embedding={run.target_model}
                                 />
                               ) : (
                                 <span className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 text-[10px] uppercase">
@@ -686,15 +741,43 @@ export function BenchmarksClient({
 
                             {/* Status Column */}
                             <td className="px-3 py-2">
-                              <span
-                                className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] uppercase tracking-wider ${statusStyle.badge}`}
-                              >
-                                <span
-                                  aria-hidden="true"
-                                  className={`h-1.5 w-1.5 rounded-full ${statusStyle.dot}`}
-                                />
-                                {statusStyle.label}
-                              </span>
+                              <div className="flex flex-col gap-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] uppercase tracking-wider ${statusStyle.badge}`}
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      className={`h-1.5 w-1.5 rounded-full ${statusStyle.dot}`}
+                                    />
+                                    {statusStyle.label}
+                                  </span>
+                                  {(run.status === "queued" || run.status === "running") && (
+                                    <button
+                                      type="button"
+                                      disabled={cancellingId === run.id}
+                                      aria-label={`Cancel benchmark run ${run.name}`}
+                                      onClick={() => void handleCancelRun(run.id)}
+                                      className="min-h-10 min-w-10 rounded border border-amber-700/70 bg-amber-950/60 px-2.5 py-1 text-[10px] font-medium text-amber-200 hover:bg-amber-900/60 disabled:opacity-50"
+                                    >
+                                      {cancellingId === run.id ? "Cancelling..." : "Cancel"}
+                                    </button>
+                                  )}
+                                </div>
+                                {run.status === "failed" && run.error && (
+                                  <span className="text-[10px] text-red-300 max-w-[200px] truncate" title={run.error}>
+                                    {run.error}
+                                  </span>
+                                )}
+                                {run.progress && (run.status === "queued" || run.status === "running") && (
+                                  <span className="text-[10px] text-sky-300 font-mono">
+                                    {run.progress.tasks_done}/{run.progress.tasks_total} tasks
+                                    {run.progress.current_task
+                                      ? ` · ${run.progress.current_task} (${run.progress.task_samples_done ?? 0}/${run.progress.task_samples_total ?? "?"})`
+                                      : ""}
+                                  </span>
+                                )}
+                              </div>
                             </td>
 
                             {/* Benchmark Task Score Cells */}
@@ -711,7 +794,8 @@ export function BenchmarksClient({
                                     <button
                                       type="button"
                                       onClick={() => handleOpenBreakdown(run, t.key)}
-                                      className="inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                                      aria-label={`${formatPercent(score)} ${isLL ? "LL" : isMM ? "MM" : "GEN"} — ${t.label} for ${run.target_model} (${run.name})`}
+                                      className="inline-flex min-h-7 items-center gap-1.5 rounded px-2 py-1 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                                       title={`Inspect ${t.label} breakdown`}
                                     >
                                       <span
@@ -734,7 +818,7 @@ export function BenchmarksClient({
                                       </span>
                                     </button>
                                   ) : (
-                                    <span className="text-zinc-600">—</span>
+                                    <span className="text-zinc-400" aria-label="Not evaluated">—</span>
                                   )}
                                 </td>
                               );
@@ -751,6 +835,15 @@ export function BenchmarksClient({
         </>
       )}
 
+      {/* Local Sample Disclaimer */}
+      {(catalog.some((t) => t.real_engine) ||
+        runs.some((r) => r.runner_backend === "lm_eval" || r.runner_backend === "vlmeval")) && (
+        <p className="text-[11px] text-zinc-400">
+          Local sample — numbers from local CPU fixtures (<span className="font-mono">gsm8k</span>,{" "}
+          <span className="font-mono">pope</span>) prove real engine execution and are not comparable to public leaderboards.
+        </p>
+      )}
+
       {/* Breakdown Drawer */}
       <BreakdownDrawer
         isOpen={Boolean(breakdownDetail)}
@@ -763,6 +856,7 @@ export function BenchmarksClient({
         isOpen={isLaunchModalOpen}
         onClose={() => setIsLaunchModalOpen(false)}
         catalog={catalog}
+        engines={engines}
         onCreated={handleRunCreated}
       />
     </div>

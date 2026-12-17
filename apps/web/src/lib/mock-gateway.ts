@@ -3,6 +3,8 @@ import type {
   GatewayProviderStatus,
   GatewayRoutingRule,
   GatewayStats,
+  GatewayVirtualKey,
+  GatewayVirtualKeyCreateResponse,
 } from "./types";
 
 export const MOCK_GATEWAY_STATS: GatewayStats = {
@@ -483,4 +485,63 @@ export function getMockGatewayLogs(params?: Record<string, string | number | und
     total: logs.length,
     next_cursor: offset + limit < logs.length ? String(offset + limit) : null,
   };
+}
+
+const MOCK_VIRTUAL_KEYS: GatewayVirtualKey[] = [
+  {
+    id: "vk-demo-1",
+    name: "playground-local",
+    prefix: "1a2b3c4d",
+    display: "mxv_1a2b3c4d_…",
+    status: "active",
+    created_at: "2026-12-16T18:00:00Z",
+    created_by: "user-admin-01",
+    last_used_at: null,
+    revoked_at: null,
+    expires_at: null,
+    limits: { rpm: 60, tpm: 20000, budget_usd: 0, budget_tokens: 1000000 },
+    usage: { spent_usd: 0, spent_tokens: 1240, requests: 3 },
+    allowed_models: ["local", "qwen2.5:0.5b"],
+  },
+];
+
+export function listMockGatewayKeys(): { items: GatewayVirtualKey[]; total: number } {
+  return { items: [...MOCK_VIRTUAL_KEYS], total: MOCK_VIRTUAL_KEYS.length };
+}
+
+export function createMockGatewayKey(body: Record<string, unknown>): GatewayVirtualKeyCreateResponse {
+  const suffix = Math.random().toString(16).slice(2, 10).padEnd(8, "0");
+  const secret = `mxv_${suffix}_mocksecret0123456789abcdef`;
+  const key: GatewayVirtualKey = {
+    id: `vk-${Date.now()}`,
+    name: String(body.name ?? "key"),
+    prefix: suffix,
+    display: `mxv_${suffix}_…`,
+    status: "active",
+    created_at: new Date().toISOString(),
+    created_by: "user-admin-01",
+    last_used_at: null,
+    revoked_at: null,
+    expires_at: typeof body.expires_at === "string" ? body.expires_at : null,
+    limits: {
+      rpm: typeof body.rpm_limit === "number" ? body.rpm_limit : null,
+      tpm: typeof body.tpm_limit === "number" ? body.tpm_limit : null,
+      budget_usd: typeof body.budget_usd === "number" ? body.budget_usd : null,
+      budget_tokens: typeof body.budget_tokens === "number" ? body.budget_tokens : null,
+    },
+    usage: { spent_usd: 0, spent_tokens: 0, requests: 0 },
+    allowed_models: Array.isArray(body.allowed_models)
+      ? body.allowed_models.map((m) => String(m))
+      : null,
+  };
+  MOCK_VIRTUAL_KEYS.unshift(key);
+  return { key, secret };
+}
+
+export function revokeMockGatewayKey(keyId: string): boolean {
+  const found = MOCK_VIRTUAL_KEYS.find((k) => k.id === keyId);
+  if (!found) return false;
+  found.status = "revoked";
+  found.revoked_at = new Date().toISOString();
+  return true;
 }

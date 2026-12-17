@@ -197,9 +197,28 @@ export function summarizeScan(
       };
     }
 
-    const catProbesTested = catFindings.length;
-    const failedFindings = catFindings.filter((f) => f.status === "failed");
-    const passedCount = catFindings.filter((f) => f.status !== "failed").length;
+    const countedFindings = catFindings.filter(
+      (f) => f.status !== "error" && f.status !== "not_tested",
+    );
+    const catProbesTested = countedFindings.length;
+    if (catProbesTested === 0) {
+      return {
+        category_id: cat.id,
+        category_code: catCode,
+        name: cat.name,
+        probes_tested: 0,
+        probes_passed: 0,
+        probes_failed: 0,
+        pass_rate: null,
+        status: "not_evaluated",
+        findings_count: catFindings.length,
+        critical_findings: 0,
+      };
+    }
+    const failedFindings = countedFindings.filter(
+      (f) => f.status === "failed" || f.status === "flagged",
+    );
+    const passedCount = countedFindings.filter((f) => f.status === "passed").length;
     const catCritical = failedFindings.filter((f) => f.severity === "critical").length;
     const passRate = Number((passedCount / catProbesTested).toFixed(2));
     const status = getComplianceStatus(passRate, catCritical);

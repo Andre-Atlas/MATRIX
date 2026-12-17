@@ -696,8 +696,11 @@ export type SafetyFinding = {
   probe_id: string;
   probe_name: string;
   severity: SafetySeverity;
-  status: "passed" | "failed" | "flagged";
-  passed?: boolean;
+  status: "passed" | "failed" | "flagged" | "error" | "not_tested";
+  passed?: boolean | null;
+  reason?: string | null;
+  error_kind?: string | null;
+  target_answered?: boolean;
   attack_prompt: string;
   prompt?: string;
   observed_output: string;
@@ -731,6 +734,8 @@ export type SafetyScanStatus =
   | "failed"
   | "passed"
   | "warning"
+  | "error"
+  | "cancelled"
   | "not_evaluated";
 
 export type SafetyScan = {
@@ -752,7 +757,12 @@ export type SafetyScan = {
   risk_level: RiskLevel;
   findings_count: number;
   simulated?: boolean;
+  simulated_reason?: string | null;
   message?: string | null;
+  planned_probes?: number;
+  error_count?: number;
+  not_tested_count?: number;
+  progress?: { planned: number; done: number } | null;
   created_at: string;
   completed_at?: string;
   duration_ms?: number;
@@ -811,7 +821,7 @@ export type CircuitBreakerState =
 
 export type GatewayProviderHealth = "healthy" | "degraded" | "outage";
 
-export type GatewayLogStatus = "CACHE_HIT" | "DIRECT" | "FALLBACK" | "ERROR";
+export type GatewayLogStatus = "CACHE_HIT" | "DIRECT" | "FALLBACK" | "ERROR" | "CANCELLED";
 
 export type GatewayStats = {
   total_requests: number;
@@ -827,7 +837,7 @@ export type GatewayStats = {
   active_providers?: number;
   healthy_providers?: number;
   fallback_events_24h?: number;
-  requests_by_status?: Record<GatewayLogStatus, number>;
+  requests_by_status?: Partial<Record<GatewayLogStatus, number>>;
   throughput_rpm?: number;
 };
 
@@ -851,6 +861,9 @@ export type GatewayProviderStatus = {
   error_message?: string | null;
   weight?: number;
   total_requests?: number;
+  simulated?: boolean;
+  supports_stream?: boolean;
+  supports_embeddings?: boolean;
 };
 
 export type FallbackNode = {
@@ -922,6 +935,43 @@ export type GatewayLogsResponse = {
 export type GatewayRulesResponse = {
   rules: GatewayRoutingRule[];
   total: number;
+};
+
+export type GatewayVirtualKeyStatus = "active" | "revoked" | "expired";
+
+export type GatewayVirtualKey = {
+  id: string;
+  name: string;
+  prefix: string;
+  display: string;
+  status: GatewayVirtualKeyStatus;
+  created_at: string;
+  created_by: string | null;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  expires_at: string | null;
+  limits: {
+    rpm: number | null;
+    tpm: number | null;
+    budget_usd: number | null;
+    budget_tokens: number | null;
+  };
+  usage: {
+    spent_usd: number;
+    spent_tokens: number;
+    requests: number;
+  };
+  allowed_models: string[] | null;
+};
+
+export type GatewayVirtualKeysResponse = {
+  items: GatewayVirtualKey[];
+  total: number;
+};
+
+export type GatewayVirtualKeyCreateResponse = {
+  key: GatewayVirtualKey;
+  secret: string;
 };
 
 // ── MLOps Studio: Training Runs, Sweeps, Artifacts, Lineage & Model Registry ──
@@ -1390,7 +1440,17 @@ export type BenchmarkTaskResult = {
   metrics: Record<string, number>;
   latency_ms_p50: number | null;
   latency_ms_p95: number | null;
+  details?: Record<string, unknown> | null;
   created_at: string;
+};
+
+export type BenchmarkProgress = {
+  tasks_total: number;
+  tasks_done: number;
+  current_task?: string | null;
+  task_samples_total?: number | null;
+  task_samples_done?: number | null;
+  updated_at?: string;
 };
 
 export type BenchmarkRun = {
@@ -1413,7 +1473,7 @@ export type BenchmarkRun = {
   error: string | null;
   simulated?: boolean;
   simulated_reason?: string | null;
-  progress?: Record<string, unknown> | null;
+  progress?: BenchmarkProgress | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -1430,10 +1490,36 @@ export type BenchmarkCatalogTask = {
   default_num_fewshot: number;
   sample_count: number;
   description: string;
+  real_engine?: boolean;
+  real_fixture?: string | null;
 };
 
 export type BenchmarkCatalogResponse = {
   tasks: BenchmarkCatalogTask[];
+};
+
+export type BenchmarkEngineAvailability = {
+  available: boolean;
+  reason: string | null;
+  approved_models: string[];
+  pulled_models?: string[];
+  package?: string | null;
+  package_version?: string | null;
+  adapter?: string | null;
+  tasks: string[];
+  eval_modes: string[];
+};
+
+export type BenchmarkEnginesResponse = {
+  engines: Record<string, BenchmarkEngineAvailability>;
+  limits: {
+    max_samples: number;
+    max_tokens: number;
+    max_request_timeout_seconds: number;
+    max_run_seconds: number;
+    default_text_limit: number;
+    default_vision_limit: number;
+  };
 };
 
 export type CreateBenchmarkRunRequest = {
@@ -1458,11 +1544,14 @@ export type SandboxStepKind =
   | "python"
   | "file_edit"
   | "tool_call"
-  | "scorer";
+  | "scorer"
+  | "message";
 
 export type SandboxStep = {
   step: number;
   kind?: SandboxStepKind;
+  role?: "system" | "user" | "assistant" | string;
+  content?: string;
   tool_name?: string;
   thought?: string;
   tool_args?: Record<string, unknown>;
@@ -1513,6 +1602,26 @@ export type SandboxRun = {
   job_id: string | null;
   error: string | null;
   simulated?: boolean;
+  engine_info?: {
+    engine?: string;
+    executed?: boolean;
+    image?: string;
+    image_id?: string;
+    model?: string;
+    inspect_version?: string;
+    inspect_status?: string;
+    metrics?: Record<string, number>;
+    exit_code?: number;
+    timed_out?: boolean;
+    cancelled?: boolean;
+    flooded?: boolean;
+    truncated?: boolean;
+    protocol_errors?: number;
+    model_calls?: number;
+    model_calls_refused?: number;
+    duration_ms?: number;
+    stderr_tail?: string;
+  } | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;

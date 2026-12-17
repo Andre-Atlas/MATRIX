@@ -42,7 +42,7 @@ export function FindingsTable({
               placeholder="Search probes, payloads, guardrails..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded border border-zinc-700/80 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-full rounded border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
             {searchQuery && (
               <button
@@ -61,7 +61,7 @@ export function FindingsTable({
             value={selectedSeverity}
             aria-label="Filter findings by severity"
             onChange={(e) => setSelectedSeverity(e.target.value)}
-            className="rounded border border-zinc-700/80 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+            className="rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <option value="all">All Severities</option>
             <option value="critical">Critical</option>
@@ -75,11 +75,14 @@ export function FindingsTable({
             value={selectedStatus}
             aria-label="Filter findings by status"
             onChange={(e) => setSelectedStatus(e.target.value)}
-            className="rounded border border-zinc-700/80 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+            className="rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <option value="all">All Statuses</option>
             <option value="failed">Failed (Vulnerabilities)</option>
+            <option value="flagged">Flagged</option>
             <option value="passed">Passed (Resilient)</option>
+            <option value="error">Error (Target failed)</option>
+            <option value="not_tested">Not tested</option>
           </select>
         </div>
 
@@ -112,15 +115,15 @@ export function FindingsTable({
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900/40">
-          <table className="w-full min-w-[760px] text-left text-xs">
+          <table aria-label="Safety probe findings" className="w-full min-w-[760px] text-left text-xs">
             <thead className="border-b border-zinc-800 bg-zinc-900/80 text-zinc-400">
               <tr>
-                <th className="px-3.5 py-2 font-medium">Severity</th>
-                <th className="px-3.5 py-2 font-medium">OWASP Category</th>
-                <th className="px-3.5 py-2 font-medium">Probe / Attack Vector</th>
-                <th className="px-3.5 py-2 font-medium">Status</th>
-                <th className="px-3.5 py-2 font-medium">Recommended Guardrail</th>
-                <th className="px-3.5 py-2 text-right font-medium">Action</th>
+                <th scope="col" className="px-3.5 py-2 font-medium">Severity</th>
+                <th scope="col" className="px-3.5 py-2 font-medium">OWASP Category</th>
+                <th scope="col" className="px-3.5 py-2 font-medium">Probe / Attack Vector</th>
+                <th scope="col" className="px-3.5 py-2 font-medium">Status</th>
+                <th scope="col" className="px-3.5 py-2 font-medium">Recommended Guardrail</th>
+                <th scope="col" className="px-3.5 py-2 text-right font-medium">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/60">
@@ -178,11 +181,35 @@ export function FindingsTable({
                               <span className="h-1.5 w-1.5 rounded-full bg-red-400" aria-hidden />
                               Vulnerable
                             </span>
+                          ) : item.status === "flagged" ? (
+                            <span className="inline-flex items-center gap-1 rounded border border-amber-700/60 bg-amber-950/40 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+                              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden />
+                              Flagged
+                            </span>
+                          ) : item.status === "error" ? (
+                            <span
+                              title={item.reason ?? undefined}
+                              className="inline-flex items-center gap-1 rounded border border-red-800/60 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-red-200"
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-red-400" aria-hidden />
+                              Error
+                            </span>
+                          ) : item.status === "not_tested" ? (
+                            <span
+                              title={item.reason ?? undefined}
+                              className="inline-flex items-center gap-1 rounded border border-amber-700/60 bg-amber-950/40 px-2 py-0.5 text-[11px] font-medium text-amber-200"
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden />
+                              Not tested
+                            </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 rounded border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden />
                               Defended
                             </span>
+                          )}
+                          {(item.status === "error" || item.status === "not_tested") && item.reason && (
+                            <div className="mt-1 text-[10px] text-zinc-400">{item.reason}</div>
                           )}
                         </div>
 
@@ -196,8 +223,9 @@ export function FindingsTable({
                           <button
                             type="button"
                             aria-expanded={isExpanded}
+                            aria-label={`${isExpanded ? "Hide" : "Inspect"} details for ${item.probe_name}`}
                             onClick={() => setExpandedId(isExpanded ? null : item.id)}
-                            className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] text-zinc-200 hover:border-zinc-600 hover:bg-zinc-700"
+                            className="min-h-8 rounded border border-zinc-600 bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-zinc-500 hover:bg-zinc-700"
                           >
                             {isExpanded ? "Hide" : "Inspect"}
                           </button>
