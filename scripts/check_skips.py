@@ -59,6 +59,9 @@ ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
         # E2: an experiment judged end to end by the real local model.
         ("tests/test_e2_ollama_live.py", "Ollama not available"),
         ("tests/test_e2_ollama_live.py", "Ollama model not available"),
+        # `require_ollama` calls `pytest.skip` itself, so pytest reports the helper, not the test file.
+        ("tests/ollama_helpers.py", "Ollama not available"),
+        ("tests/ollama_helpers.py", "Ollama model not available"),
     }
 )
 # Bugs conhecidos da auditoria, marcados `xfail(strict=True)` até a tarefa que os corrige (ciclo 4: R1,
