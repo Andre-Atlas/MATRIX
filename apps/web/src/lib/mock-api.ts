@@ -15,6 +15,7 @@ import {
   mockVectorProjection,
 } from "./mock-data";
 import { evalExportJsonl, evalGet, evalSend } from "./mock-evals";
+import { dataSetFileDownload, dataSetsGet, dataSetsSend } from "./mock-data-sets";
 import { mlopsGet, mlopsSend } from "./mock-mlops";
 import { dpoExportJsonl, opsGet, opsSend } from "./mock-ops";
 import { runArtifactDownload, runsGet, runsSend } from "./mock-runs";
@@ -222,6 +223,9 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
   const sotaResult = sotaGet(p, params);
   if (sotaResult !== undefined) return sotaResult as T;
 
+  const dataSetsResult = dataSetsGet(p, params);
+  if (dataSetsResult !== undefined) return dataSetsResult as T;
+
   const evalResult = evalGet(p);
   if (evalResult !== undefined) return evalResult as T;
 
@@ -237,7 +241,13 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
   throw new ApiError(404, `mock: no handler for GET ${path}`);
 }
 
-export async function mockSend<T>(method: string, path: string, body?: unknown, ctx?: MockCtx): Promise<T> {
+export async function mockSend<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  ctx?: MockCtx,
+  params: Params = {},
+): Promise<T> {
   const m = method.toUpperCase();
   const p = path.replace(/\/+$/, "");
   if (ctx) {
@@ -253,6 +263,7 @@ export async function mockSend<T>(method: string, path: string, body?: unknown, 
     opsSend(m, p, body) ??
     runsSend(m, p, body) ??
     sotaSend(m, p, body) ??
+    dataSetsSend(m, p, body, params) ??
     mlopsSend(m, p, body);
   if (out === undefined) throw new ApiError(404, `mock: no handler for ${method} ${path}`);
   return out as T;
@@ -269,7 +280,7 @@ export async function mockFetch(
   try {
     if (method === "GET") {
       if (ctx) mockGate("GET", path.replace(/\/+$/, ""), ctx);
-      const download = runArtifactDownload(path);
+      const download = runArtifactDownload(path) ?? dataSetFileDownload(path, params);
       if (download) return download;
       const text = evalExportJsonl(path) ?? dpoExportJsonl(path);
       if (text !== undefined) {
@@ -288,7 +299,7 @@ export async function mockFetch(
     } catch {
       return Response.json({ detail: "invalid JSON body" }, { status: 400 });
     }
-    const out = await mockSend(method, path, body, ctx);
+    const out = await mockSend(method, path, body, ctx, params);
     if (out === NO_CONTENT) return new Response(null, { status: 204 });
     const login = path.replace(/\/+$/, "") === "/api/v1/auth/login";
     if (out === MEMBER_ACCEPTED) return Response.json(out, { status: 202 });

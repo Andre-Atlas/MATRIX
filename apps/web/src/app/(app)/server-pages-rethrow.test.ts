@@ -72,6 +72,20 @@ vi.mock("@/components/datasets/dataset-studio-client", () => ({
   }),
 }));
 
+vi.mock("@/components/data-sets/data-sets-list-client", () => ({
+  DataSetsListClient: (props: Record<string, unknown>) => ({
+    type: "DataSetsListClient",
+    props,
+  }),
+}));
+
+vi.mock("@/components/data-sets/data-set-detail-client", () => ({
+  DataSetDetailClient: (props: Record<string, unknown>) => ({
+    type: "DataSetDetailClient",
+    props,
+  }),
+}));
+
 import ModelsPage from "./models/page";
 import TrainingPage from "./training/page";
 import SweepsPage from "./sweeps/page";
@@ -81,6 +95,8 @@ import BenchmarksPage from "./benchmarks/page";
 import SandboxesPage from "./sandboxes/page";
 import SafetyPage from "./safety/page";
 import DatasetPage from "./datasets/[datasetId]/page";
+import DataSetsPage from "./data-sets/page";
+import DataSetDetailPage from "./data-sets/[name]/page";
 
 function throwRedirect(): never {
   redirect("/api/auth/expired?next=%2F");
@@ -270,6 +286,59 @@ describe("(app) Server Component unstable_rethrow & error surfacing", () => {
     });
     await expect(
       DatasetPage({ params: Promise.resolve({ datasetId: "ds-1" }) }),
+    ).rejects.toThrow("NEXT_REDIRECT");
+  });
+
+  it("DataSetsPage and DataSetDetailPage rethrow NEXT_REDIRECT across catches", async () => {
+    apiGetMock.mockImplementation(() => throwRedirect());
+    await expect(DataSetsPage()).rejects.toThrow("NEXT_REDIRECT");
+    await expect(
+      DataSetDetailPage({ params: Promise.resolve({ name: "support-corpus" }) }),
+    ).rejects.toThrow("NEXT_REDIRECT");
+
+    apiGetMock.mockImplementation((path: string) => {
+      if (path === "/api/v1/data-sets/support-corpus") {
+        return Promise.resolve({
+          id: "dsf-1",
+          name: "support-corpus",
+          kind: "files",
+          description: null,
+          version_count: 1,
+          latest_version: { version: 1, file_count: 1, total_bytes: 10, created_at: "2026-11-01T00:00:00Z" },
+          created_at: "2026-11-01T00:00:00Z",
+          created_by: null,
+          tags: {},
+        });
+      }
+      if (path === "/api/v1/data-sets/support-corpus/versions") return throwRedirect();
+      return Promise.resolve({ items: [] });
+    });
+    await expect(
+      DataSetDetailPage({ params: Promise.resolve({ name: "support-corpus" }) }),
+    ).rejects.toThrow("NEXT_REDIRECT");
+
+    apiGetMock.mockImplementation((path: string) => {
+      if (path === "/api/v1/data-sets/support-corpus") {
+        return Promise.resolve({
+          id: "dsf-1",
+          name: "support-corpus",
+          kind: "files",
+          description: null,
+          version_count: 1,
+          latest_version: { version: 1, file_count: 1, total_bytes: 10, created_at: "2026-11-01T00:00:00Z" },
+          created_at: "2026-11-01T00:00:00Z",
+          created_by: null,
+          tags: {},
+        });
+      }
+      if (path === "/api/v1/data-sets/support-corpus/versions") {
+        return Promise.resolve({ items: [{ version: 1 }], next_cursor: null });
+      }
+      if (path === "/api/v1/data-sets/support-corpus/versions/1") return throwRedirect();
+      return Promise.resolve({ items: [] });
+    });
+    await expect(
+      DataSetDetailPage({ params: Promise.resolve({ name: "support-corpus" }) }),
     ).rejects.toThrow("NEXT_REDIRECT");
   });
 });
