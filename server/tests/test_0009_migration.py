@@ -31,11 +31,15 @@ PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 PENDING_FRAGMENT_TABLES = frozenset(
     {"data_sets", "data_set_versions", "data_set_files", "data_set_tags", "gateway_virtual_keys"}
 )
+# Columns added by fragments not assembled yet (L4 sandboxes -> 0010, task C8). Drop once 0010 exists.
+PENDING_FRAGMENT_COLUMNS = frozenset({("sandbox_runs", "engine_info")})
 
 
 def _models_diff(conn, **opts):
     def include(obj, name, type_, reflected, compare_to):
         table = name if type_ == "table" else getattr(getattr(obj, "table", None), "name", None)
+        if type_ == "column" and (table, name) in PENDING_FRAGMENT_COLUMNS:
+            return False
         return table not in PENDING_FRAGMENT_TABLES
 
     return compare_metadata(MigrationContext.configure(conn, opts={**opts, "include_object": include}), Base.metadata)
