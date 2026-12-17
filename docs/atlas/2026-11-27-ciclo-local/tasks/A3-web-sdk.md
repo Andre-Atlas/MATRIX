@@ -11,4 +11,4 @@ Linear: AND-53 · nível **C3** · `[design]` · Antigravity: `pro` + design-dir
 4. Estados de loading/vazio/erro; WCAG 2.2 AA; sem `loading.tsx` e sem `<Suspense>` sem `key` com `searchParams`.
 
 ## Pronto quando
-`cd apps/web && npx tsc --noEmit && npx vitest run && npx next build` verdes; `cd sdk/python && uv run pytest -q` verde; axe nas telas novas; capturas em `docs/atlas/2026-11-27-ciclo-local/screenshots/` (claro e escuro); commits por caminho e push.
+`cd apps/web && npx tsc --noEmit && npx vitest run && npx next build` verdes; `cd sdk/python && uv run pytest -q` verde; axe nas telas novas; capturas em `docs/atlas/2026-11-27-ciclo-local/screenshots/` (claro e escuro); commits por caminho, sem push.

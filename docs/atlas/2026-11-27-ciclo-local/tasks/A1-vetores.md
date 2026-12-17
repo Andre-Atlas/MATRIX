@@ -13,4 +13,4 @@ Linear: AND-46 · nível **C3** · Antigravity: `pro` · Sem dependências. Leia
 Migração direta (só fragmento em `server/migrations/fragments/`), mudanças fora de `vectors/` e `api/vectors.py`, PR ou `main`.
 
 ## Pronto quando
-`cd server && uv run pytest tests -k vectors -q` verde em banco próprio (`matrix_test_c`); `uv run ruff check src tests` limpo; teste com o Ollama real marcado para pular só com motivo explícito quando `local_llm_available()` for falso; commit `feat(vectors): ...` por caminho e push.
+`cd server && uv run pytest tests -k vectors -q` verde em banco próprio (`matrix_test_c`); `uv run ruff check src tests` limpo; teste com o Ollama real marcado para pular só com motivo explícito quando `local_llm_available()` for falso; commit `feat(vectors): ...` por caminho, sem push.
