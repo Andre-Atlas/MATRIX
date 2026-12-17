@@ -1,0 +1,33 @@
+# Ledger do ciclo 4
+
+## Despachos
+| Data | Tarefa | Issue | Papel | Modelo | Esforço |
+|---|---|---|---|---|---|
+| 2026-12-17 | E1 juiz e embeddings pelo Ollama | AND-56 | implementador `[arch]` | opus | medium |
+| 2026-12-17 | V3 segfault do SDK no macOS | AND-66 | implementador `[core]` | sonnet | medium |
+| 2026-12-17 | R5 testes que faltam (T-5 a T-14, sem T-8) | AND-63 | implementador `[core]` | sonnet | medium |
+
+## Decisões
+- Ruling: `feat/ciclo4` sai de `origin/main` (`57eb130`, merge do PR #3) sem upstream em `main`; o primeiro push usa `-u origin feat/ciclo4` — evita que um `git push` simples mire o `main` — nenhum.
+- Ruling: os três implementadores trabalham na mesma árvore, em arquivos disjuntos, e não commitam; o coordenador revisa e commita por caminho — evita commits cruzados na árvore compartilhada — conflito de edição se um agente sair do escopo.
+- Ruling: o `qwen2.5:1.5b` entra no `make llm-pull`, mas o download (~1 GB) só acontece com o OK do usuário — download é ação que pede permissão — o teste live do juiz pula até lá.
+
+## V3 (AND-66) — concluída em `d716999`
+- Causa: duas runtimes OpenMP no macOS (libomp do Homebrew no xgboost/lightgbm, libomp embutido no sklearn/torch).
+- Ruling: `OMP_NUM_THREADS=1` só no darwin, por `setdefault` no `conftest.py` dos testes do SDK — o SDK não usa OpenMP, e o conflito aparece só quando as três bibliotecas dividem o processo — testes de integração single-thread no Mac.
+- Residual LOW: processo de produção no Mac com as três bibliotecas juntas segue sujeito ao conflito.
+
+## E1 (AND-56) — commit local; push junto com a R5
+- Ruling: "há endpoint local" = `MATRIX_LOCAL_LLM_URL` listada em `MATRIX_LOCAL_MODEL_ENDPOINTS`; o servidor não é sondado e não há queda silenciosa para a heurística — misturar nota real e simulada é pior — com o Ollama fora do ar, as métricas dão erro.
+- Ruling: modelos do juiz precisam ser aprovados pelo operador e `*-cloud` é recusado — `model` vem de requisição e os prompts não podem sair da máquina — o usuário não escolhe outro modelo baixado sem configurar.
+- Ruling: o juiz local tem teto de 768 tokens; toda chamada Ollama tem teto de 2048 e opções validadas (revisão de segurança, MEDIUM 1) — servidor de modelo é compartilhado — respostas muito longas são cortadas.
+- Revisão de segurança (sonnet/medium): 0 CRITICAL, 0 HIGH. MEDIUM 1 corrigido; LOW 3 (erro que listava modelos) corrigido.
+- Vai para a E2 (MEDIUM 2): saída hostil pode forçar `not_evaluated` e a avaliação online não grava `Score`, então um alerta nunca vê o caso. Precisa de registro visível e contagem.
+- Backlog LOW: trecho da saída do juiz no `reason` (4); chamadas do juiz sem linha de auditoria (5); modelo do `OllamaEmbedder` sem allowlist, hoje só alcançável pelo operador (6).
+
+## R5 (AND-63) — concluída
+- 15 `xfail(strict=True)` marcam bugs reais que os testes novos expuseram: F-5, F-7, F-8, F-9, F-10, F-12, F-14 (R2), S-2 (R1), S-1 (R3) e o stream truncado do T-5 (R2).
+- Ruling: `check_skips.py` passa a aceitar xfail só por (arquivo, ID do achado) em `KNOWN_XFAILS`, em todos os modos; XPASS e xfail desconhecido continuam reprovando — sem isso o CI ficaria vermelho até R1–R3, e apagar os testes perderia a prova do bug — um xfail esquecido na lista esconde pouco: `strict=True` falha quando o bug é corrigido.
+- Não coberto: S-3 (não existe cota de manifesto para testar; entra na R3) e a avaliação dentro de `inspect_entry.py` (`inspect_ai` não instalado).
+- Variantes `[postgres]` dos testes novos não rodaram localmente (sem PostgreSQL); o CI as cobre.
+- R1, R2 e R3 precisam remover o xfail e a entrada de `KNOWN_XFAILS` ao corrigir cada bug.
