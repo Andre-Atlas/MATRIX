@@ -22,6 +22,14 @@ def test_inspect_sandbox_skips_are_allowed():
     assert check_skips.unexpected(out) == []
 
 
+def test_safety_real_ollama_skip_is_allowed_only_there_and_only_with_that_reason():
+    ok = "SKIPPED [3] tests/test_safety_real_ollama.py:81: Ollama not available"
+    assert check_skips.unexpected(ok) == []
+    wrong_file = "SKIPPED [1] tests/test_safety_real_target.py:81: Ollama not available"
+    wrong_reason = "SKIPPED [1] tests/test_safety_real_ollama.py:81: Ollama not available at all"
+    assert check_skips.unexpected(f"{wrong_file}\n{wrong_reason}") == [wrong_file, wrong_reason]
+
+
 def test_other_skip_fails_even_next_to_s3():
     out = f"{S3}\nSKIPPED [1] tests/test_x.py:5: needs postgres\nSKIPPED tests/test_y.py:9: unconditional skip"
     assert check_skips.unexpected(out) == [
