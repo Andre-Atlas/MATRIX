@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import threading
@@ -467,6 +468,14 @@ def test_real_engines_are_simulated_until_real_numbers_exist(env, backend: str):
     assert engine.simulated is True  # a queued run is not real until the engine produced numbers
 
 
+# The lm_eval engine names the missing extra before it looks for a server (the plain CI job has neither).
+_NO_SERVER = "no local model server configured"
+_UNAVAILABLE = {
+    "lm_eval": _NO_SERVER if importlib.util.find_spec("lm_eval") else "lm-eval is not installed",
+    "vlmeval": _NO_SERVER,
+}
+
+
 @pytest.mark.parametrize(
     ("backend", "suite", "task"), [("lm_eval", "lm_eval", "gsm8k"), ("vlmeval", "vlmevalkit", "pope")]
 )
@@ -479,7 +488,7 @@ def test_real_engine_require_real_without_server_raises_engine_unavailable(env, 
     )
     from matrix_server.benchmarks.catalog import TASK_CATALOG
 
-    with pytest.raises(EngineUnavailable, match="no local model server configured"):
+    with pytest.raises(EngineUnavailable, match=_UNAVAILABLE[backend]):
         engine.run(run, [TASK_CATALOG[task]], session_factory=env["app"].state.session_factory)
 
 
@@ -824,7 +833,7 @@ def test_sync_exec_engine_unavailable_and_egress_error_do_not_500(env):
     assert resp_eng.status_code == 201, resp_eng.text
     eng_data = resp_eng.json()
     assert eng_data["status"] == "failed"
-    assert "no local model server configured" in (eng_data["error"] or "")
+    assert _UNAVAILABLE["lm_eval"] in (eng_data["error"] or "")
 
     # 2. Async run_benchmark_job sets non_retryable=True on EngineUnavailable
     resp_async = client.post(
