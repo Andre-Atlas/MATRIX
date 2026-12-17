@@ -957,14 +957,14 @@ def test_umap_and_hdbscan_real_engines():
 
 
 @pytest.mark.engines
-def test_vectors_real_ollama_umap_hdbscan_e2e(tmp_path):
+def test_vectors_real_ollama_umap_hdbscan_e2e(tmp_path, monkeypatch):
     import importlib.util as il_util
 
-    from matrix_server.egress import local_llm_available
+    from ollama_helpers import require_ollama
+
     from matrix_server.vectors import embed_texts_ollama
 
-    if not local_llm_available():
-        pytest.skip("Ollama not available")
+    require_ollama(monkeypatch, models=("all-minilm",))
     if il_util.find_spec("umap") is None or il_util.find_spec("sklearn") is None:
         pytest.skip("vectors-engines extra not installed")
 
@@ -1092,6 +1092,46 @@ def test_run_vector_projection_prefer_real_false_and_mixed_dims(local_ollama_stu
     mixed_res = run_vector_projection(mixed_qs, ds, prefer_real=True, settings=settings)
     assert mixed_res.simulated is True
     assert mixed_res.embedding == "hash-3gram (demo)"
+
+
+def _require_vectors_engines() -> None:
+    import importlib.util as il_util
+
+    if il_util.find_spec("umap") is None or il_util.find_spec("sklearn") is None:
+        pytest.skip("vectors-engines extra not installed")
+
+
+def _stub_settings(url: str):
+    from matrix_server.egress import LocalModelSettings
+
+    return LocalModelSettings(local_model_endpoints=url, local_llm_url=url, local_embed_model="all-minilm")
+
+
+def test_projection_with_all_vectors_from_the_local_model_is_real(local_ollama_stub):
+    """Control for the mixed-vector test below: the same stub, nothing precomputed, is `simulated=False`."""
+    _require_vectors_engines()
+    from matrix_server.vectors import run_vector_projection
+
+    url, _state = local_ollama_stub
+    qs = [QueryItem(id=f"q{i}", text=f"query text {i}") for i in range(6)]
+    ds = [DocumentItem(id=f"d{i}", text=f"doc text {i}") for i in range(6)]
+    res = run_vector_projection(qs, ds, prefer_real=True, settings=_stub_settings(url))
+    assert res.simulated is False and res.embedding.startswith("ollama/")
+
+
+@pytest.mark.xfail(strict=True, reason="F-10: a precomputed same-size vector from another space is mixed with real ones and labelled simulated=False")
+def test_a_precomputed_vector_of_the_same_dimension_does_not_make_the_projection_real(local_ollama_stub):
+    _require_vectors_engines()
+    from matrix_server.vectors import run_vector_projection
+
+    url, _state = local_ollama_stub
+    qs = [QueryItem(id="q-pre", text="precomputed", embedding=[0.1] * 384)] + [
+        QueryItem(id=f"q{i}", text=f"query text {i}") for i in range(1, 6)
+    ]
+    ds = [DocumentItem(id=f"d{i}", text=f"doc text {i}") for i in range(6)]
+    res = run_vector_projection(qs, ds, prefer_real=True, settings=_stub_settings(url))
+    # fixed behaviour: simulated=True (or an error), never real with vectors of an unknown origin
+    assert res.simulated is True
 
 
 def test_extract_items_from_spans_scores_and_max_items():

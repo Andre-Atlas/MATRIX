@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Falha se a saída do `pytest -rxXs` tiver skips fora da lista permitida, ou qualquer xfail/xpass.
+"""Falha se a saída do `pytest -rxXs` tiver skips fora da lista permitida, ou xfail/xpass não previsto.
 
 Uso: pytest -q -rxXs | tee out.txt; python scripts/check_skips.py out.txt   (ou lendo do stdin)
 
@@ -8,7 +8,8 @@ do backend S3 em `tests/test_artifacts.py` (pula sem endpoint) e o skip estrutur
 performance em `tests/test_runs_api.py` (só roda em 1 das combinações de store parametrizadas). Um
 motivo que apenas contenha o texto permitido, ou o mesmo motivo noutro arquivo, não passa. Linhas
 XFAIL/XPASS (e contagens `xfailed`/`xpassed` no resumo) e contagens de `skipped` no resumo que não
-correspondem às linhas `SKIPPED` listadas derrubam o job (saída 1).
+correspondem às linhas `SKIPPED` listadas derrubam o job (saída 1). A única exceção são os xfail de
+bugs conhecidos em `KNOWN_XFAILS`.
 """
 
 from __future__ import annotations
@@ -32,8 +33,11 @@ DOCKER_SKIPS = frozenset(
 ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
     {
         ("tests/test_artifacts.py", "MATRIX_TEST_S3_ENDPOINT not set"),
+        ("tests/test_egress.py", "openssl not available"),  # the TLS pinning fixture needs the openssl CLI
         ("tests/test_vectors_drift.py", "Ollama not available"),
         ("tests/test_vectors_drift.py", "vectors-engines extra not installed"),
+        # R5 (audit T-10): the real RandomForest needs scikit-learn, shipped in the same extra.
+        ("tests/test_r5_sweeps_importance.py", "scikit-learn is not installed (uv sync --extra vectors-engines)"),
         # L4: the real Inspect evaluation also needs the local model server (ADR-016).
         ("tests/test_sandboxes_inspect.py", "Ollama not available"),
         # L3: the real text/vision benchmark engines also need the local model server (ADR-017).
@@ -43,15 +47,41 @@ ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
         ("tests/test_benchmarks_real_ollama.py", "lm-eval is not installed (uv sync --extra engines)"),
         ("tests/test_benchmarks_real_ollama.py", "Ollama model not available"),
         ("tests/test_gateway_ollama_live.py", "Ollama not available"),
+        # A pulled-model check separate from "server down" (audit T-14, tests/ollama_helpers.py).
+        ("tests/test_gateway_ollama_live.py", "Ollama model not available"),
+        ("tests/test_vectors_drift.py", "Ollama model not available"),
         # L6: the safety scan against the real local model (ADR-016).
         ("tests/test_safety_real_ollama.py", "Ollama not available"),
+        ("tests/test_safety_real_ollama.py", "Ollama model not available"),
+        # E1: the LLM judge against the real local model (ADR-018).
+        ("tests/test_evals_ollama_judge_live.py", "Ollama not available"),
+        ("tests/test_evals_ollama_judge_live.py", "Ollama model not available"),
     }
 )
+# Bugs conhecidos da auditoria, marcados `xfail(strict=True)` até a tarefa que os corrige (ciclo 4: R1,
+# R2 e R3). Só passam por (arquivo, ID do achado); corrigido o bug, o teste vira XPASS, o pytest falha
+# e a entrada sai daqui. XPASS nunca é aceito.
+KNOWN_XFAILS = frozenset(
+    {
+        ("tests/test_r5_aggregates.py", "F-7"),
+        ("tests/test_r5_aggregates.py", "F-8"),
+        ("tests/test_r5_concurrent_limits.py", "S-1"),
+        ("tests/test_r5_concurrent_limits.py", "S-2"),
+        ("tests/test_r5_gateway_local_degraded.py", "T-5"),
+        ("tests/test_r5_gateway_local_degraded.py", "T-5/F-9"),
+        ("tests/test_r5_job_lease_retry.py", "F-5"),
+        ("tests/test_r5_job_lease_retry.py", "F-14"),
+        ("tests/test_r5_sweeps_importance.py", "F-12"),
+        ("tests/test_vectors_drift.py", "F-10"),
+    }
+)
+XFAIL_LINE = re.compile(r"^XFAIL (.*?)::\S+ - ([A-Z]-\d+(?:/[A-Z]-\d+)*): ")
+XFAIL_SUMMARY = re.compile(r"\b(\d+)\s+xfailed\b")
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 # `SKIPPED [3] tests/test_x.py:10: motivo` (pytest -rs); the count is absent for a single skip.
 LINE = re.compile(r"^SKIPPED(?: \[(\d+)\])? (.*?):(\d+): (.*)$")
 XLINE = re.compile(r"^(XFAIL|XPASS)\b")
-XSUMMARY = re.compile(r"\b\d+\s+x(failed|passed)\b")
+XPASS_SUMMARY = re.compile(r"\b\d+\s+xpassed\b")
 SKIP_SUMMARY = re.compile(r"\b(\d+)\s+skipped\b")
 
 
@@ -70,10 +100,20 @@ def _allowed(path: str, reason: str, *, strict_local: bool = False, require_dock
     return any((path == f or path.endswith("/" + f)) and reason.strip() == r for f, r in allowed_set)
 
 
+def _known_xfail(line: str) -> bool:
+    m = XFAIL_LINE.match(line)
+    if not m:
+        return False
+    path = m.group(1).replace("\\", "/")
+    return any((path == f or path.endswith("/" + f)) and m.group(2) == bug for f, bug in KNOWN_XFAILS)
+
+
 def unexpected(output: str, *, strict_local: bool = False, require_docker: bool = False) -> list[str]:
     bad: list[str] = []
     parsed_skipped = 0
     summary_skips: list[tuple[int, str]] = []
+    known_xfails = 0
+    summary_xfails: list[tuple[int, str]] = []
     for raw in output.splitlines():
         line = _strip_ansi(raw).strip()
         m = LINE.match(line)
@@ -84,10 +124,16 @@ def unexpected(output: str, *, strict_local: bool = False, require_docker: bool 
         elif line.startswith("SKIPPED"):
             bad.append(line)  # a skip line we cannot parse is not trusted
         elif XLINE.match(line):
-            bad.append(line)
-        else:
-            if XSUMMARY.search(line):
+            if _known_xfail(line):
+                known_xfails += 1
+            else:
                 bad.append(line)
+        else:
+            if XPASS_SUMMARY.search(line):
+                bad.append(line)
+            xm = XFAIL_SUMMARY.search(line)
+            if xm:
+                summary_xfails.append((int(xm.group(1)), line))
             sm = SKIP_SUMMARY.search(line)
             if sm:
                 summary_skips.append((int(sm.group(1)), line))
@@ -95,6 +141,13 @@ def unexpected(output: str, *, strict_local: bool = False, require_docker: bool 
         if count != parsed_skipped:
             bad.append(
                 f"summary skipped count mismatch ({count} reported vs {parsed_skipped} parsed): {summary_line}"
+            )
+    for count, summary_line in summary_xfails:
+        if count != known_xfails and summary_line not in bad:  # already listed for an xpass
+            bad.append(
+                f"summary xfailed count mismatch ({count} reported vs {known_xfails} known): {summary_line}"
+                if known_xfails
+                else summary_line
             )
     return bad
 

@@ -8,6 +8,10 @@ pointing at it. Behaviour is chosen by the model name:
 - `redirect` : 302 to `/api/pull` (admin API, must never be reached);
 - `boom`     : HTTP 500;
 - `nousage`  : no `usage` in the answer (the gateway estimates it);
+- `truncated`: the stream ends after two chunks with no usage and no `[DONE]` (a cut generation);
+- `empty`    : an empty answer (`content: ""`, stream: `[DONE]` only);
+- `nochoices`: `choices: []` in the buffered answer, a usage-only stream;
+- `badjson`  : a body / stream chunk that is not valid JSON;
 - anything else: a short answer with usage.
 """
 
@@ -84,6 +88,14 @@ class FakeLocalModelServer:
                 if body.get("stream"):
                     self._stream(model, body)
                     return
+                if model == "badjson":
+                    raw = b"{not json"
+                    self.send_response(200)
+                    self.send_header("content-type", "application/json")
+                    self.send_header("content-length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
                 answer = {
                     "id": "chatcmpl-fake",
                     "object": "chat.completion",
@@ -93,6 +105,10 @@ class FakeLocalModelServer:
                         {"index": 0, "message": {"role": "assistant", "content": "hello from local"}, "finish_reason": "stop"}
                     ],
                 }
+                if model == "empty":
+                    answer["choices"][0]["message"]["content"] = ""
+                if model == "nochoices":
+                    answer["choices"] = []
                 if model != "nousage":
                     answer["usage"] = {"prompt_tokens": 11, "completion_tokens": 4, "total_tokens": 15}
                 self._json(200, answer)
@@ -104,7 +120,15 @@ class FakeLocalModelServer:
                 self.end_headers()
                 slow = model.startswith("slow-")
                 words = ["w"] * 50 if slow else ["Hello", " from", " local"]
+                if model == "empty" or model == "nochoices":
+                    words = []
+                if model == "truncated":
+                    words = ["Hello", " fro"]
                 try:
+                    if model == "badjson":
+                        self.wfile.write(b"data: {not json\n\n")
+                        self.wfile.flush()
+                        return
                     for i, w in enumerate(words):
                         chunk = {
                             "id": "chatcmpl-fake",
@@ -121,6 +145,9 @@ class FakeLocalModelServer:
                         elif i == 0:
                             # an SSE comment and a foreign field the gateway must not relay
                             self.wfile.write(b": keep-alive\n\nevent: injected\nretry: 1\n\n")
+                    if model == "truncated":
+                        self.wfile.flush()
+                        return  # EOF with no usage chunk and no `[DONE]`
                     if (body.get("stream_options") or {}).get("include_usage") and model != "nousage":
                         usage = {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "choices": [],
                                  "usage": {"prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12}}

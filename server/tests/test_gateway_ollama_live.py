@@ -14,13 +14,13 @@ import httpx
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from ollama_helpers import require_ollama
 from rbac_helpers import add_membership, make_user, session_token
 from sqlalchemy import select
 
 from matrix_server.app import create_app
 from matrix_server.auth import Role, create_project
 from matrix_server.config import Settings
-from matrix_server.egress.local_models import local_llm_available
 from matrix_server.gateway.models import GatewayRequest
 
 OLLAMA_URL = os.environ.get("MATRIX_TEST_OLLAMA_URL", "http://127.0.0.1:11434")
@@ -33,10 +33,10 @@ def _local_endpoints(monkeypatch):
     for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MATRIX_GATEWAY_LOCAL_MODELS",
                  "MATRIX_LOCAL_CHAT_MODEL", "MATRIX_LOCAL_EMBED_MODEL"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MATRIX_TEST_OLLAMA_URL", OLLAMA_URL)
     monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", OLLAMA_URL)
     monkeypatch.setenv("MATRIX_LOCAL_LLM_URL", OLLAMA_URL)
-    if not local_llm_available(timeout=3.0):
-        pytest.skip("Ollama not available")
+    require_ollama(monkeypatch, models=("qwen2.5:0.5b", "all-minilm"))
 
 
 def _app(tmp_path):
