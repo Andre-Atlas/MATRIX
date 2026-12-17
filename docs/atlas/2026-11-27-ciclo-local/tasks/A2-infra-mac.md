@@ -13,4 +13,4 @@ Linear: AND-47 · nível **C2** · Antigravity: `flash`/`pro` · Sem dependênci
 Segredos no compose ou no `.env.example`, serviços pagos ou de nuvem, mudar código de produto do servidor.
 
 ## Pronto quando
-`make verify-local` passa no Mac; `check_compose.py` ok; guia seguido do zero sem erro; commit `chore(local): ...` por caminho, sem push.
+`make verify-local` passa no Mac; `check_compose.py` ok; guia seguido do zero sem erro; commit `chore(local): ...` por caminho e push.

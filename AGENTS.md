@@ -21,12 +21,13 @@ skill `atlas-maestro`. Os dois gates continuam valendo: pare e peça aprovação
 Este bloco é gerado pelo instalador do ATLAS. Edite fora dos marcadores.
 <!-- ATLAS:END -->
 
-## Versionamento local
+## Git local e GitHub
 
-O versionamento deste projeto é feito no git desta pasta (`~/MATRIX`), não na nuvem.
+O git desta pasta (`~/MATRIX`) é a conexão entre os agentes: o log e os commits locais mostram o que cada um fez. O trabalho continua indo para o GitHub.
 
-- Claude e Antigravity trabalham nesta mesma pasta, no branch `feat/ciclo3-antigravity`. Commit local é a entrega: o outro lado já o enxerga.
-- Sem `git push`, sem `git pull` e sem PR. O push do `origin` está desativado neste clone; só o usuário religa.
+- Claude e Antigravity trabalham nesta mesma pasta, no branch `feat/ciclo3-antigravity`.
+- Passagem entre agentes é por commit local. Antes de começar uma tarefa, leia o `git log`; não é preciso `push` nem `pull` para o outro lado enxergar.
+- Depois de commitar, envie o branch ao GitHub com `git push`. Se o push for rejeitado, avise o usuário: nunca use `--force`.
 - Não troque de branch nem use `stash`, `reset` ou `checkout` de arquivos sem combinar: a árvore de trabalho é compartilhada.
 - Commit por caminho (nunca `git add -A`) e deixe no índice só o que é seu.
 

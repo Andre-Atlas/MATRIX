@@ -9,7 +9,7 @@ Linear: AND-54 · nível **C3** · Antigravity: `pro` · Depende de AND-53 (A3).
 4. No Mac, confira OrbStack/LinuxKit (sandboxes Docker endurecidos) e anote diferenças no `docs/local.md`.
 
 ## Pronto quando
-CI verde no branch (`gh api repos/Andre-Atlas/matrix/commits/<sha>/check-runs`); `python3 scripts/check_compose.py` ok; e2e verde localmente; nenhum teste pulado sem motivo; commits por caminho, sem push.
+CI verde no branch (`gh api repos/Andre-Atlas/matrix/commits/<sha>/check-runs`); `python3 scripts/check_compose.py` ok; e2e verde localmente; nenhum teste pulado sem motivo; commits por caminho e push.
 
 ## Acréscimos das revisões C5 e C6 (2026-12-17)
 1. **CI e motores reais:** os testes de `tests/test_benchmarks_real_engines.py` pulam inteiros sem o extra. Crie um job `engines` só por `workflow_dispatch` com `uv sync --frozen --extra engines` e o Ollama (`docker compose --profile llm`), e nele rode `tests/test_benchmarks_real_*.py` e `tests/test_sandboxes_inspect.py`. O job comum continua sem o extra; `scripts/check_skips.py` já aceita "Ollama not available" para esses arquivos.
