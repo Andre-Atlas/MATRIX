@@ -152,7 +152,7 @@ def test_t7_fragment_upgrade_wipes_api_key_and_downgrade(tmp_path):
             assert "sk-secret-123" not in str(http_row[0])
             assert "api_key" not in str(http_row[0])
             assert "https://api.example.com/v1" in str(http_row[0])
-            assert bool(http_row[1]) is False
+            assert bool(http_row[1]) is True  # F-11: http/vllm scores come from the response hash
 
             sim_row = conn.execute(
                 sa.text("SELECT simulated FROM benchmark_runs WHERE id = 'br-sim'")

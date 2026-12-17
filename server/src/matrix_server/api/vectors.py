@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import logging
 import random
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from matrix_server.auth import Principal, Role, require
 from matrix_server.domain.spans import SpanKind
+from matrix_server.egress.local_models import resolve_local_model_base_url
+from matrix_server.gateway.local_gate import local_model_gate
+from matrix_server.gateway.router import ProviderBusyError
 from matrix_server.storage.spans import SpanStore
 from matrix_server.vectors.drift import (
     HEALTHY_THRESHOLD,
@@ -40,6 +45,7 @@ from matrix_server.vectors.projection import (
 logger = logging.getLogger("matrix_server.api.vectors")
 
 router = APIRouter(prefix="/api/v1/vectors", tags=["vectors"])
+
 
 
 class VectorProjectionMetadata(BaseModel):
@@ -90,7 +96,9 @@ def _extract_items_from_spans(
         # Average trace score if present (TraceSummary.scores maps metric name -> float)
         avg_score: float | None = None
         if summary.scores:
-            vals = [float(v) for v in summary.scores.values()]
+            # Real and simulated (heuristic judge) scores are never averaged together (E2).
+            real = [float(v) for k, v in summary.scores.items() if k not in summary.simulated_scores]
+            vals = real or [float(v) for v in summary.scores.values()]
             if vals:
                 avg_score = sum(vals) / len(vals)
 
@@ -190,8 +198,29 @@ def _generate_synthetic_baseline(
 # --- Endpoints ---
 
 
+# The vector routes hold their gate slot for the whole body (span reads, projection, every embedding
+# batch), so a project runs at most this many of them at once (review M2).
+VECTOR_ROUTES_PER_PROJECT = 1
+
+
+async def _off_loop[T](project_id: str, fn: Callable[..., T], *args: Any) -> T:
+    """Run a vector route's body off the event loop. When a local model server is configured the
+    body may embed with it, so it goes through the same gate as the gateway (audit R-1 gap c):
+    global and per-project caps, bounded wait, 429 when saturated. Otherwise the shared pool."""
+    if resolve_local_model_base_url() is None:
+        return await run_in_threadpool(fn, *args)
+    try:
+        return await local_model_gate().call(project_id, fn, *args, lane="vectors", lane_cap=VECTOR_ROUTES_PER_PROJECT)
+    except ProviderBusyError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail={"code": "local_model_busy", "message": str(exc), "retry_after": exc.retry_after},
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+
+
 @router.get("/projection", response_model=VectorProjectionResponse)
-def get_vector_projection(
+async def get_vector_projection(
     request: Request,
     principal: Annotated[Principal, Depends(require(Role.VIEWER))],
     limit: int = Query(default=100, ge=1, le=1000),
@@ -199,6 +228,16 @@ def get_vector_projection(
     kind: Literal["query", "document", "gap"] | None = Query(default=None),
 ) -> VectorProjectionResponse:
     """Returns 2D and 3D vector coordinates, cluster assignments, and knowledge gaps."""
+    return await _off_loop(principal.project_id, _vector_projection, request, principal, limit, cluster, kind)
+
+
+def _vector_projection(
+    request: Request,
+    principal: Principal,
+    limit: int,
+    cluster: int | None,
+    kind: str | None,
+) -> VectorProjectionResponse:
     store: SpanStore = request.app.state.span_store
     queries, documents = _extract_items_from_spans(store, principal.project_id)
 
@@ -258,13 +297,24 @@ def get_vector_projection(
 
 
 @router.get("/drift", response_model=DriftReport)
-def get_vector_drift(
+async def get_vector_drift(
     request: Request,
     principal: Annotated[Principal, Depends(require(Role.VIEWER))],
     reference_window_days: int = Query(default=7, ge=1, le=90),
     production_window_days: int = Query(default=1, ge=1, le=30),
 ) -> DriftReport:
     """Returns statistical (PSI) and semantic (JSD, Centroid Drift) monitoring metrics and temporal history."""
+    return await _off_loop(
+        principal.project_id, _vector_drift, request, principal, reference_window_days, production_window_days
+    )
+
+
+def _vector_drift(
+    request: Request,
+    principal: Principal,
+    reference_window_days: int,
+    production_window_days: int,
+) -> DriftReport:
     store: SpanStore = request.app.state.span_store
     now = datetime.now(UTC)
 

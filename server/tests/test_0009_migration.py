@@ -1,6 +1,6 @@
 """Tests for Alembic revision 0009 (`20261119_0009_reconciliacao_t5_t8.py`).
 
-Exercises `0008 -> 0009 -> 0008 -> 0009` (through head 0010, which sits on top) on both SQLite and
+Exercises `0008 -> 0009 -> 0008 -> 0009` (through head 0011, which sits on top) on both SQLite and
 PostgreSQL (when `MATRIX_TEST_DATABASE_URL` is set), including `'sandbox_unavailable'` status rows
 in `sandbox_runs` and `alembic.autogenerate.compare_metadata` checks at head.
 """
@@ -27,10 +27,11 @@ REV_0009_PATH = SERVER_DIR / "migrations" / "versions" / "20261119_0009_reconcil
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 
 REV_0010_PATH = SERVER_DIR / "migrations" / "versions" / "20261217_0010_ciclo3_tudo_local.py"
+REV_0011_PATH = SERVER_DIR / "migrations" / "versions" / "20261217_0011_ciclo4.py"
 
 
 def _models_diff(conn, **opts):
-    """The schema against the models. Only meaningful at head (0010): the models include its tables."""
+    """The schema against the models. Only meaningful at head (0011): the models include its tables."""
     return compare_metadata(MigrationContext.configure(conn, opts=opts), Base.metadata)
 
 
@@ -48,6 +49,10 @@ def _load_rev_0009():
 
 def _load_rev_0010():
     return _load_rev(REV_0010_PATH, "rev_0010_ciclo3_tudo_local")
+
+
+def _load_rev_0011():
+    return _load_rev(REV_0011_PATH, "rev_0011_ciclo4")
 
 
 def _run(eng: sa.Engine, fn) -> None:
@@ -178,7 +183,8 @@ def _assert_0009_data_and_schema(engine: sa.Engine) -> None:
         ).one()
         assert "sk-plaintext" not in str(cfg)
         assert "api_key" not in str(cfg)
-        assert bool(sim_http) is False
+        # F-11: the http/vllm engine scores from the response hash, so its old rows are simulated too
+        assert bool(sim_http) is True
 
         sim_bench = conn.execute(
             sa.text("SELECT simulated FROM benchmark_runs WHERE id = 'br2'")
@@ -199,13 +205,14 @@ def _assert_0009_data_and_schema(engine: sa.Engine) -> None:
 
 
 def test_0009_roundtrip_sqlite(tmp_path):
-    """0008 -> 0009 -> 0010 -> 0009 -> 0008 -> 0009 -> 0010 on SQLite, including the `sandbox_unavailable`
-    downgrade; the schema matches the models at head (0010)."""
-    rev_0009, rev_0010 = _load_rev_0009(), _load_rev_0010()
+    """0008 -> 0009 -> head -> 0009 -> 0008 -> 0009 -> head on SQLite, including the `sandbox_unavailable`
+    downgrade; the schema matches the models at head (0011)."""
+    rev_0009, rev_0010, rev_0011 = _load_rev_0009(), _load_rev_0010(), _load_rev_0011()
     eng = make_engine(f"sqlite:///{tmp_path / 'mig_0009.db'}")
     try:
-        # Start from Base.metadata (head) and downgrade 0010 and 0009 to construct the exact 0008 SQLite schema
+        # Start from Base.metadata (head) and downgrade 0011, 0010 and 0009 to construct the exact 0008 SQLite schema
         Base.metadata.create_all(eng)
+        _run(eng, rev_0011.downgrade)
         _run(eng, rev_0010.downgrade)
         _run(eng, rev_0009.downgrade)
 
@@ -214,12 +221,14 @@ def test_0009_roundtrip_sqlite(tmp_path):
 
         _run(eng, rev_0009.upgrade)  # 0008 -> 0009
         _assert_0009_data_and_schema(eng)
-        _run(eng, rev_0010.upgrade)  # 0009 -> 0010 (head)
+        _run(eng, rev_0010.upgrade)  # 0009 -> 0010
+        _run(eng, rev_0011.upgrade)  # 0010 -> 0011 (head)
         _assert_0009_data_and_schema(eng)
         with eng.connect() as conn:
             diff = _models_diff(conn, compare_type=False)
         assert diff == [], diff
 
+        _run(eng, rev_0011.downgrade)
         _run(eng, rev_0010.downgrade)  # back to 0009
         with eng.begin() as conn:
             _insert_0009_edge_rows(conn)
@@ -241,10 +250,11 @@ def test_0009_roundtrip_sqlite(tmp_path):
         assert "simulated" not in {c["name"] for c in insp.get_columns("sandbox_runs")}
         assert "sweeps" not in set(insp.get_table_names())
 
-        # 0008 -> 0009 -> 0010 again
+        # 0008 -> 0009 -> head again
         _run(eng, rev_0009.upgrade)
         _assert_0009_data_and_schema(eng)
         _run(eng, rev_0010.upgrade)
+        _run(eng, rev_0011.upgrade)
         with eng.connect() as conn:
             diff2 = _models_diff(conn, compare_type=False)
         assert diff2 == [], diff2
@@ -267,7 +277,7 @@ def test_0009_alembic_roundtrip_postgres():
         with eng.begin() as conn:
             _seed_0008_rows(conn)
 
-        # 0008 -> 0009 -> head (0010)
+        # 0008 -> 0009 -> head
         command.upgrade(cfg, "0009")
         _assert_0009_data_and_schema(eng)
         command.upgrade(cfg, "head")

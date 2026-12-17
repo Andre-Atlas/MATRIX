@@ -26,6 +26,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         render_as_batch=True,
+        transaction_per_migration=True,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -39,6 +40,9 @@ def run_migrations_online() -> None:
                 connection=connection,
                 target_metadata=target_metadata,
                 render_as_batch=connection.dialect.name == "sqlite",
+                # One transaction per revision: a data backfill in its own revision (0012) runs after the
+                # previous one committed and released the ACCESS EXCLUSIVE locks of its DDL.
+                transaction_per_migration=True,
             )
             with context.begin_transaction():
                 context.run_migrations()

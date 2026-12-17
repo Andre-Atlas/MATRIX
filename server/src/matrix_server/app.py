@@ -1,4 +1,5 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from matrix_server import users
 from matrix_server.api import (
@@ -36,6 +37,7 @@ from matrix_server.storage.db import (
     make_engine,
     make_session_factory,
 )
+from matrix_server.storage.jobs import JobQuotaExceeded
 from matrix_server.storage.spans import build_span_store
 
 
@@ -65,6 +67,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.exception_handler(JobQuotaExceeded)
+    async def job_quota_exceeded(_request: Request, exc: JobQuotaExceeded) -> JSONResponse:
+        # Audit S-2: a project cannot fill the shared job queue; it waits for its own jobs to finish.
+        return JSONResponse(
+            status_code=429,
+            content={"detail": {"code": "job_quota_exceeded", "message": str(exc), "limit": exc.limit}},
+            headers={"Retry-After": "30"},
+        )
 
     for module in (
         ingest,

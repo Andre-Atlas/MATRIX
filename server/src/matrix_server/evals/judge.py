@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
+from matrix_server.evals.budget import check_budget
 from matrix_server.evals.providers import LLMProvider, OpenAICompatibleProvider
 
 __all__ = [
@@ -223,6 +224,7 @@ class LLMJudge:
         msgs = [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": prompt}]
         attempt = 0
         while True:
+            check_budget()
             comp = self.provider.complete(msgs, self.model, {**self.params, **(extra or {})})
             try:
                 return parse(extract_json(comp.text), comp)

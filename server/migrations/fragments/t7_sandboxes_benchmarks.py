@@ -3,8 +3,8 @@
 Adds `simulated` boolean columns to `benchmark_runs`, `benchmark_task_results`, `sandbox_runs`,
 and `sandbox_task_transcripts`; widens `sandbox_runs.status` to 24 chars (for
 `sandbox_unavailable`); updates `sandbox_runs.runner_backend` default to `'docker'`; backfills
-`simulated=true` for simulated backends; and wipes any plaintext `api_key` from
-`benchmark_runs.runner_config`.
+`simulated=true` for simulated backends (`local_sim`, and `http`/`vllm`, whose scores come from the
+response hash: audit F-11); and wipes any plaintext `api_key` from `benchmark_runs.runner_config`.
 
 Requires revision 0008 (tables created in 0007).
 """
@@ -16,6 +16,9 @@ from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
+
+# Benchmark backends whose numbers are not model evaluations (F-11: `http`/`vllm` score the response hash).
+SIMULATED_BENCHMARK_BACKENDS = "('local_sim', 'http', 'vllm')"
 
 TABLES = (
     "benchmark_runs",
@@ -74,13 +77,14 @@ def upgrade() -> None:
 
     # Backfill `simulated = true` for simulated backends
     bind.execute(
-        sa.text("UPDATE benchmark_runs SET simulated = :t WHERE runner_backend = 'local_sim'"),
+        sa.text(f"UPDATE benchmark_runs SET simulated = :t WHERE runner_backend IN {SIMULATED_BENCHMARK_BACKENDS}"),
         {"t": True},
     )
     bind.execute(
         sa.text(
             "UPDATE benchmark_task_results SET simulated = :t "
-            "WHERE benchmark_run_id IN (SELECT id FROM benchmark_runs WHERE runner_backend = 'local_sim')"
+            "WHERE benchmark_run_id IN "
+            f"(SELECT id FROM benchmark_runs WHERE runner_backend IN {SIMULATED_BENCHMARK_BACKENDS})"
         ),
         {"t": True},
     )

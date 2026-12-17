@@ -219,121 +219,117 @@ def next_trial(
     """Atomically allocate the next configuration and create a canonical `Run` linked to the sweep.
 
     Returns None if the sweep does not exist in `project_id`. Raises `runs_service.DatasetRefError` when
-    `dataset_version_id` is not the project's (the same check as `POST /runs`), before anything is
-    allocated.
+    `dataset_version_id` is not the project's (the same check as `POST /runs`), and
+    `runs_service.CapacityError` when the project cannot take another run, before anything is allocated.
+
+    The index is taken first, with one `UPDATE ... SET next_index = next_index + 1 ... RETURNING` (R-2):
+    concurrent callers queue on the sweep row instead of each reading the history, suggesting a
+    configuration and losing a compare-and-swap. The history (TPE) is read and the configuration
+    suggested once, for the index this caller holds. An index past `max_runs` or the end of a grid is
+    given back and the sweep marked finished, so no index is burned.
     """
-    is_pg = db.get_bind().dialect.name == "postgresql"
     if dataset_version_id is not None:
         runs_service.dataset_ref_kind(db, project_id, dataset_version_id)
+    sweep = get_sweep(db, project_id, sweep_id, populate_existing=True)
+    if sweep is None:
+        return None
+    if sweep.status == "paused":
+        return NextTrialResult(outcome="paused", retry_after=PAUSED_RETRY_AFTER)
+    if sweep.status in ("finished", "stopped"):
+        return NextTrialResult(outcome="exhausted")
+    runs_service.check_capacity(db, settings, project_id)
 
-    for attempt in range(MAX_NEXT_RETRIES):
-        # Unlocked read + history fetch + hyperparameter suggestion + capacity check before any FOR UPDATE lock.
-        sweep = get_sweep(db, project_id, sweep_id, for_update=False, populate_existing=True)
-        if sweep is None:
-            return None
-        if sweep.status == "paused":
-            return NextTrialResult(outcome="paused", retry_after=PAUSED_RETRY_AFTER)
-        if sweep.status in ("finished", "stopped"):
-            return NextTrialResult(outcome="exhausted")
-
-        trial_index = int(sweep.next_index or 0)
-        max_runs = sweep.config.get("max_runs")
-        if max_runs is not None and trial_index >= int(max_runs):
-            locked = get_sweep(db, project_id, sweep_id, for_update=is_pg, populate_existing=True)
-            if locked is None:
-                return None
-            if locked.status == "paused":
-                return NextTrialResult(outcome="paused", retry_after=PAUSED_RETRY_AFTER)
-            if locked.status in ("finished", "stopped"):
-                return NextTrialResult(outcome="exhausted")
-            if int(locked.next_index or 0) >= int(max_runs):
-                locked.status = "finished"
-                db.flush()
-                return NextTrialResult(outcome="exhausted")
-            db.rollback()
-            continue
-
-        method = str(sweep.config.get("method", "random")).lower()
-        scored = _scored_trials_for_tpe(db, store, sweep) if method in ("tpe", "bayes") else []
-
+    for attempt in range(MAX_NEXT_RETRIES):  # only transient database errors (SQLite busy, PG serialization)
         try:
-            params = suggest_next(sweep.config, trial_index, scored)
-        except SweepExhaustedError:
-            locked = get_sweep(db, project_id, sweep_id, for_update=is_pg, populate_existing=True)
-            if locked is None:
-                return None
-            if locked.status == "paused":
-                return NextTrialResult(outcome="paused", retry_after=PAUSED_RETRY_AFTER)
-            if locked.status in ("finished", "stopped"):
-                return NextTrialResult(outcome="exhausted")
-            if int(locked.next_index or 0) == trial_index:
-                locked.status = "finished"
-                db.flush()
-                return NextTrialResult(outcome="exhausted")
-            db.rollback()
-            continue
-
-        runs_service.check_capacity(db, settings, project_id)
-
-        try:
-            conflict = False
             with db.begin_nested():
-                locked = get_sweep(db, project_id, sweep_id, for_update=is_pg, populate_existing=True)
-                if locked is None:
-                    return None
-                if locked.status == "paused":
-                    return NextTrialResult(outcome="paused", retry_after=PAUSED_RETRY_AFTER)
-                if locked.status in ("finished", "stopped"):
-                    return NextTrialResult(outcome="exhausted")
-                current_index = int(locked.next_index or 0)
-                if current_index != trial_index:
-                    conflict = True
-                else:
-                    # Compare-and-swap on next_index ensures no two concurrent callers allocate the same index.
-                    res = db.execute(
-                        update(Sweep)
-                        .where(Sweep.id == locked.id, Sweep.next_index == trial_index)
-                        .values(next_index=trial_index + 1)
-                    )
-                    if res.rowcount != 1:
-                        conflict = True
-                    else:
-                        name = run_name.strip() if run_name else f"{locked.name}-{trial_index + 1}"
-                        run = runs_service.new_run(
-                            db,
-                            project_id,
-                            name=name[:200],
-                            tags=tags,
-                            params=params,
-                            sweep_id=locked.id,
-                            run_type=run_type,
-                            base_model=base_model,
-                            dataset_version_id=dataset_version_id,
-                            created_by=created_by,
-                        )
-                        bracket = assign_bracket(locked.config.get("early_stop"), trial_index)
-                        sr = SweepRun(
-                            sweep_id=locked.id,
-                            project_id=project_id,
-                            run_id=run.id,
-                            trial_index=trial_index,
-                            bracket=bracket,
-                            agent_id=agent_id,
-                        )
-                        db.add(sr)
-                        db.flush()
-                        db.refresh(locked)
-                        return NextTrialResult(outcome="ok", run=run, sweep_run=sr, params=params)
-            if conflict:
-                db.rollback()
-                continue
+                return _allocate_trial(
+                    db, store, project_id, sweep_id,
+                    agent_id=agent_id, created_by=created_by, run_name=run_name, run_type=run_type,
+                    base_model=base_model, dataset_version_id=dataset_version_id, tags=tags,
+                )
         except (IntegrityError, OperationalError):
-            db.rollback()
             if attempt == MAX_NEXT_RETRIES - 1:
                 raise
             time.sleep(0.005 * (attempt + 1))
-
     raise SweepConflictError("concurrent sweep allocation failed after retries")
+
+
+def _closed_outcome(sweep: Sweep | None) -> NextTrialResult | None:
+    if sweep is None:
+        return None
+    if sweep.status == "paused":
+        return NextTrialResult(outcome="paused", retry_after=PAUSED_RETRY_AFTER)
+    return NextTrialResult(outcome="exhausted")
+
+
+def _allocate_trial(
+    db: Session,
+    store: MetricStore,
+    project_id: str,
+    sweep_id: str,
+    *,
+    agent_id: str | None,
+    created_by: str | None,
+    run_name: str | None,
+    run_type: str | None,
+    base_model: str | None,
+    dataset_version_id: str | None,
+    tags: Sequence[str],
+) -> NextTrialResult | None:
+    """Inside the caller's savepoint: take the index (the UPDATE holds the sweep row until the commit),
+    then suggest and create the run for it."""
+    allocated = db.execute(
+        update(Sweep)
+        .where(Sweep.id == sweep_id, Sweep.project_id == project_id, Sweep.status == "running")
+        .values(next_index=Sweep.next_index + 1)
+        .returning(Sweep.next_index)
+        .execution_options(synchronize_session=False)
+    ).first()
+    locked = get_sweep(db, project_id, sweep_id, populate_existing=True)
+    if allocated is None or locked is None:  # gone, paused, finished or stopped meanwhile
+        return _closed_outcome(locked)
+    trial_index = int(allocated[0]) - 1
+
+    def give_back_and_finish() -> NextTrialResult:
+        locked.next_index = trial_index
+        locked.status = "finished"
+        db.flush()
+        return NextTrialResult(outcome="exhausted")
+
+    max_runs = locked.config.get("max_runs")
+    if max_runs is not None and trial_index >= int(max_runs):
+        return give_back_and_finish()
+    method = str(locked.config.get("method", "random")).lower()
+    scored = _scored_trials_for_tpe(db, store, locked) if method in ("tpe", "bayes") else []
+    try:
+        params = suggest_next(locked.config, trial_index, scored)
+    except SweepExhaustedError:
+        return give_back_and_finish()
+
+    name = run_name.strip() if run_name else f"{locked.name}-{trial_index + 1}"
+    run = runs_service.new_run(
+        db,
+        project_id,
+        name=name[:200],
+        tags=tags,
+        params=params,
+        sweep_id=locked.id,
+        run_type=run_type,
+        base_model=base_model,
+        dataset_version_id=dataset_version_id,
+        created_by=created_by,
+    )
+    sr = SweepRun(
+        sweep_id=locked.id,
+        project_id=project_id,
+        run_id=run.id,
+        trial_index=trial_index,
+        bracket=assign_bracket(locked.config.get("early_stop"), trial_index),
+        agent_id=agent_id,
+    )
+    db.add(sr)
+    db.flush()
+    return NextTrialResult(outcome="ok", run=run, sweep_run=sr, params=params)
 
 
 def _get_or_create_sweep_run(
@@ -345,9 +341,19 @@ def _get_or_create_sweep_run(
     sr = db.scalars(stmt).first()
     if sr is not None:
         return sr
-    # Fallback for runs created directly via POST /runs with sweep_id
-    max_idx = db.scalar(select(func.max(SweepRun.trial_index)).where(SweepRun.sweep_id == sweep.id))
-    next_idx = (int(max_idx) + 1) if max_idx is not None else int(sweep.next_index or 0)
+    # A run created directly by `POST /runs {sweep_id}`: it takes its trial index on its first report, the
+    # same atomic way `next_trial` does (it used to take `max(trial_index) + 1` without advancing
+    # `next_index`, so the next `next_trial` collided on `uq_sweep_runs_sweep_index` forever). Lock order
+    # is the run (taken by the caller), then the sweep row, as in the rest of `report_metric`.
+    allocated = db.execute(
+        update(Sweep)
+        .where(Sweep.id == sweep.id)
+        .values(next_index=Sweep.next_index + 1)
+        .returning(Sweep.next_index)
+        .execution_options(synchronize_session=False)
+    ).scalar_one()
+    db.expire(sweep, ["next_index"])
+    next_idx = int(allocated) - 1
     sr = SweepRun(
         sweep_id=sweep.id,
         project_id=sweep.project_id,

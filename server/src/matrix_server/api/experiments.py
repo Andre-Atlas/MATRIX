@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -18,7 +18,13 @@ from matrix_server.api.datasets import get_dataset_or_404, iso_utc, parse_body
 from matrix_server.auth import Role, project_of
 from matrix_server.evals.metrics import build_metric
 from matrix_server.evals.providers import get_provider
-from matrix_server.evals.runner import find_regressions, max_cells
+from matrix_server.evals.runner import (
+    SUMMARY_META_KEY,
+    find_incomparable,
+    find_regressions,
+    max_cells,
+    with_provenance,
+)
 from matrix_server.prompts import PROMPT_TYPES, PromptValidationError, validate_template
 from matrix_server.storage import jobs
 from matrix_server.storage.db import get_db
@@ -148,6 +154,18 @@ def _validate_metrics(metrics: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return metrics
 
 
+def _provenance(summary: dict[str, Any] | None) -> dict[str, Any]:
+    """Experiment-level `{judge_kind, judge_model, simulated}`; None until it ran. Experiments run
+    before E2 only stored `_meta.judge`."""
+    meta = (summary or {}).get(SUMMARY_META_KEY)
+    if not meta:
+        return {"judge_kind": None, "judge_model": None, "simulated": None}
+    if "judge_kind" not in meta:
+        kind = meta.get("judge")
+        return {"judge_kind": kind, "judge_model": None, "simulated": kind == "heuristic"}
+    return {key: meta.get(key) for key in ("judge_kind", "judge_model", "simulated")}
+
+
 def _experiment_out(exp: Experiment) -> dict[str, Any]:
     return {
         "id": exp.id,
@@ -159,6 +177,7 @@ def _experiment_out(exp: Experiment) -> dict[str, Any]:
         "status": exp.status,
         "error": exp.error,
         "summary": exp.summary,
+        **_provenance(exp.summary),
         "created_at": iso_utc(exp.created_at),
         "started_at": iso_utc(exp.started_at),
         "finished_at": iso_utc(exp.finished_at),
@@ -175,7 +194,7 @@ def _result_out(r: ExperimentResult) -> dict[str, Any]:
         "input_tokens": r.input_tokens,
         "output_tokens": r.output_tokens,
         "error": r.error,
-        "scores": r.scores or {},
+        "scores": with_provenance(r.scores),
     }
 
 
@@ -191,7 +210,7 @@ def _results(db: Session, experiment_id: str) -> list[ExperimentResult]:
 
 @router.post("/experiments", status_code=201)
 def create_experiment(
-    db: DbSession, project_id: MemberProjectId, payload: Annotated[dict[str, Any], Body()]
+    request: Request, db: DbSession, project_id: MemberProjectId, payload: Annotated[dict[str, Any], Body()]
 ) -> dict[str, Any]:
     body = parse_body(ExperimentCreate, payload)
     dataset = get_dataset_or_404(db, project_id, body.dataset_id)
@@ -226,7 +245,13 @@ def create_experiment(
     )
     db.add(exp)
     db.flush()
-    jobs.enqueue(db, project_id, "experiment.run", {"experiment_id": exp.id})
+    jobs.enqueue(
+        db,
+        project_id,
+        "experiment.run",
+        {"experiment_id": exp.id},
+        quota=request.app.state.settings.max_open_jobs_per_project,
+    )
     return {"id": exp.id, "status": exp.status}
 
 
@@ -247,6 +272,7 @@ def list_experiments(db: DbSession, project_id: ProjectId) -> dict[str, Any]:
                 "created_at": iso_utc(e.created_at),
                 "finished_at": iso_utc(e.finished_at),
                 "summary": e.summary,
+                **_provenance(e.summary),
             }
             for e in rows
         ]
@@ -262,11 +288,15 @@ def get_experiment(experiment_id: str, db: DbSession, project_id: ProjectId) -> 
         raise HTTPException(status_code=404, detail="experiment not found")
     results = _results(db, exp.id)
     regressions: list[dict[str, Any]] = []
+    incomparable: list[dict[str, Any]] = []
     if exp.baseline_experiment_id and exp.status == "done":
-        regressions = find_regressions(_results(db, exp.baseline_experiment_id), results)
+        baseline = _results(db, exp.baseline_experiment_id)
+        regressions = find_regressions(baseline, results)
+        incomparable = find_incomparable(baseline, results)
     return {
         "experiment": _experiment_out(exp),
         "results": [_result_out(r) for r in results],
         "summary": exp.summary or {},
         "regressions": regressions,
+        "regressions_incomparable": incomparable,
     }

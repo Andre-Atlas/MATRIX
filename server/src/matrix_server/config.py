@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +29,20 @@ class Settings(BaseSettings):
     # `running` state per project (429 beyond it, until some finish or the reaper fails them).
     max_runs_per_project: int = 100_000
     max_active_runs_per_project: int = 1000
+
+    # Job queue (ADR-003, audit S-2 and P-7). Open (`queued` or `running`) jobs a project may have from
+    # the routes that start work (`jobs.QUOTA_KINDS`: benchmarks, sandboxes, experiments, model
+    # evaluations, safety scans); 429 beyond it.
+    max_open_jobs_per_project: int = Field(default=200, ge=1)
+    # Worker process (`matrix-worker`): job slots run at once, each in its own thread and lease. The
+    # worker sizes its database pool from them (3 connections per slot); for more, `--scale worker=N`.
+    worker_slots: int = Field(default=2, ge=1, le=16)
+    # One extra slot that only takes the short system jobs (`runs.reaper`, `artifacts.gc`,
+    # `webhooks.deliver`), so long jobs never hold them back. Turn off on dedicated workers.
+    worker_system_slot: bool = True
+    # Comma-separated job kinds the general slots take (empty: all), e.g. to run benchmarks on their
+    # own `--scale`d worker service.
+    worker_kinds: str = ""
 
     # Users and web sessions (ADR-006, contract G0 section 1).
     session_idle_ttl_seconds: int = 7 * 24 * 3600

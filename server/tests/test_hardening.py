@@ -368,7 +368,7 @@ def test_run_worker_installs_span_store_and_score_hook(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(signal, "signal", lambda *a: None)  # keep pytest's own handlers
 
-    def fake_run_forever(session_factory, stop_event=None, worker_id=""):
+    def fake_run_forever(session_factory, stop_event=None, worker_id="", **_slots):
         seen["hooks"] = [getattr(h, "__qualname__", "") for h in query.on_score_created]
         seen["store"] = online_handlers.get_span_store()
 

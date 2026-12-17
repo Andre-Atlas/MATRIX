@@ -197,6 +197,21 @@ class ProviderExecutionError(GatewayError):
         return not self.is_client_error
 
 
+class ProviderBusyError(ProviderExecutionError):
+    """The local model's own admission queue is full or its wait deadline passed (audit R-1).
+
+    The model is healthy, only saturated: this never trips the circuit breaker, and when it is the
+    only failure the gateway answers 429 with `Retry-After` instead of 503."""
+
+    def __init__(self, message: str, *, retry_after: int = 1) -> None:
+        super().__init__(message, status_code=429)
+        self.retry_after = max(1, int(retry_after))
+
+    @property
+    def trips_circuit_breaker(self) -> bool:
+        return False
+
+
 def _parse_iso_utc(value: str) -> datetime:
     parsed = datetime.fromisoformat(value)
     return as_utc(parsed) or datetime.min.replace(tzinfo=UTC)
@@ -1320,6 +1335,7 @@ class GatewayRouter:
         # 3. Provider Dispatch with Cascading Fallback (or explicit provider)
         not_configured_errors: list[ProviderNotConfiguredError] = []
         other_errors: list[str] = []
+        busy_errors: list[ProviderBusyError] = []
         attempt = 0
 
         for provider_name, upstream_model in candidates:
@@ -1420,6 +1436,8 @@ class GatewayRouter:
             except ProviderExecutionError as exc:
                 if exc.trips_circuit_breaker:
                     cb.record_failure()
+                if isinstance(exc, ProviderBusyError):
+                    busy_errors.append(exc)
                 sanitized = sanitize_provider_error(exc)
                 other_errors.append(f"{provider_name}: {sanitized}")
                 attempt += 1
@@ -1442,6 +1460,7 @@ class GatewayRouter:
             not_configured_errors=not_configured_errors,
             other_errors=other_errors,
             latency_ms=total_latency_ms,
+            busy_errors=busy_errors,
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -1455,8 +1474,10 @@ class GatewayRouter:
         not_configured_errors: list[ProviderNotConfiguredError],
         other_errors: list[str],
         latency_ms: float,
+        busy_errors: list[ProviderBusyError] | None = None,
     ) -> None:
-        """Log the failure and raise 503 (`provider_not_configured` when nothing is configured)."""
+        """Log the failure and raise 503 (`provider_not_configured` when nothing is configured), or
+        429 with `Retry-After` when every provider that was tried only said it is saturated (R-1)."""
         if not_configured_errors and not other_errors:
             missing_vars = [e.env_var for e in not_configured_errors]
             err_msg = "; ".join(str(e) for e in not_configured_errors)
@@ -1489,6 +1510,29 @@ class GatewayRouter:
 
         all_errs = [str(e) for e in not_configured_errors] + other_errors
         err_msg = "All LLM providers unavailable: " + "; ".join(all_errs)
+        busy = busy_errors or []
+        if busy and len(busy) == len(other_errors):
+            await run_in_threadpool(
+                self._record_log,
+                project_id=project_id,
+                route=route,
+                model=model,
+                provider=provider or "none",
+                status="ERROR",
+                latency_ms=latency_ms,
+                prompt_tokens=0,
+                completion_tokens=0,
+                total_tokens=0,
+                cost_usd=0.0,
+                simulated=False,
+                error_sanitized=sanitize_provider_error(err_msg)[:500],
+            )
+            retry_after = max(e.retry_after for e in busy)
+            raise HTTPException(
+                status_code=429,
+                detail={"code": "local_model_busy", "message": str(busy[0]), "retry_after": retry_after},
+                headers={"Retry-After": str(retry_after)},
+            )
         await run_in_threadpool(
             self._record_log,
             project_id=project_id,
@@ -1715,6 +1759,7 @@ class GatewayRouter:
         cb = self.get_circuit_breaker(project_id, provider_name)
         errors: list[ProviderNotConfiguredError] = []
         other: list[str] = []
+        busy: list[ProviderBusyError] = []
         if not cb.can_execute():
             other.append(f"{provider_name}: Circuit breaker is {cb.state} (blocked)")
         else:
@@ -1763,6 +1808,8 @@ class GatewayRouter:
             except ProviderExecutionError as exc:
                 if exc.trips_circuit_breaker:
                     cb.record_failure()
+                if isinstance(exc, ProviderBusyError):
+                    busy.append(exc)
                 other.append(f"{provider_name}: {sanitize_provider_error(exc)}")
             except Exception as exc:  # noqa: BLE001
                 cb.record_failure()
@@ -1776,6 +1823,7 @@ class GatewayRouter:
             not_configured_errors=errors,
             other_errors=other,
             latency_ms=(time.monotonic() - req_start) * 1000.0,
+            busy_errors=busy,
         )
         raise AssertionError("unreachable")  # pragma: no cover
 

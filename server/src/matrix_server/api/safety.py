@@ -351,7 +351,13 @@ def create_safety_scan(
             db.expire_all()
             scan = db.get(SafetyScan, scan.id)  # type: ignore[assignment]
         else:
-            job = jobs.enqueue(db, principal.project_id, scan_service.JOB_KIND, {"scan_id": scan.id})
+            job = jobs.enqueue(
+                db,
+                principal.project_id,
+                scan_service.JOB_KIND,
+                {"scan_id": scan.id},
+                quota=request.app.state.settings.max_open_jobs_per_project,
+            )
             scan.job_id = job.id
             db.flush()
 

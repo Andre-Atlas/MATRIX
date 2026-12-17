@@ -156,6 +156,66 @@ def test_upgrade_removes_only_null_limit_keys(engine):
 
 
 @pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
+def test_postgres_cleanup_is_one_statement_not_a_loop():
+    """P-10: on PostgreSQL the clean-up is a set-based UPDATE, so the statement count does not grow with
+    the rows (the loop took ~20 s per 100k rows under `ADD COLUMN`'s exclusive lock). A policy stored as a
+    JSON string holding the JSON text is still cleaned (the Python fallback, on those rows only)."""
+    with private_pg_schema("l4p") as url:
+        eng = make_engine(url)
+        try:
+            _check_set_based_cleanup(eng, url)
+        finally:
+            eng.dispose()
+
+
+def _check_set_based_cleanup(eng: sa.Engine, url: str) -> None:
+    fragment = _fragment()
+    _schema_0009(eng, url)
+    with eng.begin() as conn:
+        for i in range(40):
+            _insert_run(conn, f"n{i}", {"max_steps": None, "cpus": i, "note": None})
+        conn.execute(
+            sa.text("UPDATE sandbox_runs SET sandbox_policy = to_json(CAST(:t AS text)) WHERE id = 'n0'"),
+            {"t": json.dumps({"memory": None, "cpus": 0})},
+        )
+        # `\u0000` in a `json` value cannot be cast to `jsonb`: that row takes the Python fallback.
+        _insert_run(conn, "nul", {"note": "a\u0000b", "max_steps": None, "cpus": 3})
+    statements: list[str] = []
+
+    def _count(_conn, _cursor, statement, *_args) -> None:
+        statements.append(statement)
+
+    sa.event.listen(eng, "before_cursor_execute", _count)
+    try:
+        with eng.begin() as conn:
+            assert fragment._drop_null_limits(conn) == 41
+    finally:
+        sa.event.remove(eng, "before_cursor_execute", _count)
+    assert sum(s.lstrip().upper().startswith("UPDATE") for s in statements) <= 3, statements
+    with eng.connect() as conn:
+        assert _policy(conn, "n1") == {"cpus": 1, "note": None}  # only limit keys go
+        assert _policy(conn, "n0") == {"cpus": 0}
+        assert _policy(conn, "nul") == {"note": "a\u0000b", "cpus": 3}
+    with eng.begin() as conn:
+        assert fragment._drop_null_limits(conn) == 0
+
+
+def test_offline_sql_of_the_fragment_is_one_update():
+    """`alembic upgrade --sql` cannot run the Python loop; the PostgreSQL statement is emitted instead."""
+    import io
+
+    from sqlalchemy.dialects import postgresql
+
+    buf = io.StringIO()
+    ctx = MigrationContext.configure(dialect=postgresql.dialect(), opts={"as_sql": True, "output_buffer": buf})
+    with Operations.context(ctx):
+        _fragment().upgrade()
+    sql = buf.getvalue()
+    assert "ADD COLUMN engine_info JSON" in sql
+    assert "json_each(r.sandbox_policy)" in sql and "::jsonb - ARRAY(" in sql
+
+
+@pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
 def test_revision_0010_in_the_real_alembic_chain():
     """The real revision 0010 on PostgreSQL: `upgrade head` from an empty schema; and from 0009 with an old
     run whose policy holds null limits: `upgrade head` cleans it, `downgrade 0009` drops `engine_info` and

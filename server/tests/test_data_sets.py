@@ -158,6 +158,30 @@ def test_path_and_manifest_validation(env):
     assert client.get("/api/v1/data-sets/corpus/versions/1/files/nope", headers=m).status_code == 404
 
 
+def test_multibyte_path_is_bounded_in_bytes(env):
+    """P-6: a path of 1000 CJK characters passes the character limit but is ~3 KB of UTF-8, beyond
+    PostgreSQL's btree entry limit (2704 bytes) on the `(version_id, path)` key: 422, never a 500."""
+    client, _app, _pid, heads, _ = env
+    m = heads["member"]
+    _mk(client, m)
+    a = _upload(client, m, b"x")
+
+    def cjk(chars: int) -> str:
+        segs = ["漢" * 200] * (chars // 201) + ["漢" * (chars - 201 * (chars // 201))]
+        return "/".join(s for s in segs if s)[:chars]
+
+    too_long = cjk(1000)
+    assert len(too_long) <= service.MAX_PATH_CHARS and len(too_long.encode()) > service.MAX_PATH_BYTES
+    resp = _version(client, m, [{"path": too_long, "artifact_id": a["id"]}])
+    assert resp.status_code == 422 and "bytes" in resp.text
+    fits = cjk(service.MAX_PATH_BYTES // 3)
+    assert len(fits.encode()) <= service.MAX_PATH_BYTES
+    assert _version(client, m, [{"path": fits, "artifact_id": a["id"]}]).status_code == 201
+    ascii_max = "/".join(["s" * 200] * 5 + ["t" * 19])  # 1024 ASCII characters still fit
+    assert len(ascii_max) == service.MAX_PATH_CHARS
+    assert _version(client, m, [{"path": ascii_max, "artifact_id": a["id"]}]).status_code == 201
+
+
 def test_file_limit_is_configurable(env):
     client, app, _pid, heads, _ = env
     m = heads["member"]
@@ -219,6 +243,53 @@ def test_diff_added_removed_modified_paginated(env):
     same = client.get("/api/v1/data-sets/corpus/versions/2/diff/2", headers=heads["viewer"]).json()
     assert same["added"] == same["removed"] == same["modified"] == [] and same["unchanged_count"] == 5
     assert client.get("/api/v1/data-sets/corpus/versions/1/diff/9", headers=heads["viewer"]).status_code == 404
+
+
+def test_diff_counts_are_one_query_and_later_pages_can_skip_them(env, monkeypatch):
+    """R-6: the whole-diff counts are one aggregate query (they were four: three for the kinds, one for
+    the unchanged files), and a client that already has them (later pages) sends `with_counts=false`:
+    then they are not computed and come back null."""
+    client, app, _pid, heads, _ = env
+    m, v = heads["member"], heads["viewer"]
+    _mk(client, m)
+    arts = {f"f{i}": _upload(client, m, f"a{i}".encode()) for i in range(4)}
+    _version(client, m, [_entry(a, p) for p, a in arts.items()])
+    changed = {**{p: a for p, a in arts.items() if p != "f0"}, "f1": _upload(client, m, b"b1"), "g": _upload(client, m, b"g")}
+    _version(client, m, [_entry(a, p) for p, a in changed.items()])
+
+    engine = app.state.db_engine
+    statements: list[str] = []
+
+    def _record(_conn, _cursor, statement, *_args) -> None:
+        statements.append(statement)
+
+    from sqlalchemy import event
+
+    with app.state.session_factory() as db:
+        va = service.resolve_version(db, service.get_data_set(db, _pid, "corpus"), "1")
+        vb = service.resolve_version(db, service.get_data_set(db, _pid, "corpus"), "2")
+        event.listen(engine, "before_cursor_execute", _record)
+        try:
+            counts = service.diff_counts(db, va.id, vb.id)
+        finally:
+            event.remove(engine, "before_cursor_execute", _record)
+    assert counts == {"added": 1, "removed": 1, "modified": 1, "unchanged": 2}
+    assert len(statements) == 1, statements
+
+    first = client.get("/api/v1/data-sets/corpus/versions/1/diff/2?limit=1", headers=v).json()
+    assert first["counts"] == {"added": 1, "removed": 1, "modified": 1} and first["unchanged_count"] == 2
+
+    def _boom(*_a, **_k):
+        raise AssertionError("counts computed although the client asked not to")
+
+    monkeypatch.setattr(service, "diff_counts", _boom)
+    nxt = client.get(
+        f"/api/v1/data-sets/corpus/versions/1/diff/2?limit=1&with_counts=false&cursor={first['next_cursor']}", headers=v
+    )
+    assert nxt.status_code == 200, nxt.text
+    body = nxt.json()
+    assert body["counts"] is None and body["unchanged_count"] is None
+    assert [x["path"] for k in ("added", "removed", "modified") for x in body[k]] == ["f1"]
 
 
 def test_file_listing_pagination_and_prefix(env):

@@ -72,6 +72,12 @@ class DataSetFile(Base):
         PrimaryKeyConstraint("version_id", "path", name="pk_data_set_files"),
         Index("ix_data_set_files_project_sha", "project_id", "sha256"),
         Index("ix_data_set_files_artifact", "artifact_id"),
+        # R-6 (revision 0011): the `prefix` filter of a version's listing is a `LIKE 'p%'`, which the
+        # primary key cannot range-scan under a non-C collation. Same columns as the key on SQLite.
+        Index(
+            "ix_data_set_files_version_path_pattern", "version_id", "path",
+            postgresql_ops={"path": "varchar_pattern_ops"},
+        ),
     )
 
     version_id: Mapped[str] = mapped_column(

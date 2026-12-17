@@ -19,7 +19,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-import anyio
 from sqlalchemy.orm import Session
 
 from matrix_server.egress.local_models import local_model_client, resolve_local_model_base_url
@@ -30,6 +29,7 @@ from matrix_server.gateway.local_catalog import (
     current_project_id,
     local_model_names,
 )
+from matrix_server.gateway.local_gate import DEFAULT_CONCURRENCY, local_model_gate
 from matrix_server.gateway.local_stream import LocalStream, LocalStreamError, open_local_stream
 from matrix_server.gateway.router import (
     OPENAI_ALLOWED_PARAMS,
@@ -56,8 +56,9 @@ class _LocalUpstream(UpstreamStream):
         await self._stream.aclose()
 
 
-# Non-streaming calls to the local model running at once; the others wait without holding a thread.
-MAX_BLOCKING_MODEL_CALLS = 8
+# Default cap on non-streaming calls to the local model running at once (`MATRIX_LOCAL_MODEL_CONCURRENCY`);
+# the others wait in `gateway.local_gate` without holding a thread, for a bounded time.
+MAX_BLOCKING_MODEL_CALLS = DEFAULT_CONCURRENCY
 
 
 @dataclass
@@ -71,7 +72,6 @@ class OllamaProvider(BaseProvider):
     timeout: float | None = None  # None: MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS
     stream_idle_timeout: float | None = None  # None: MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS
     max_response_bytes: int = 20_000_000
-    _model_calls: anyio.CapacityLimiter | None = field(default=None, init=False, repr=False)
 
     def model_names(self) -> list[str]:
         return local_model_names()
@@ -114,13 +114,11 @@ class OllamaProvider(BaseProvider):
         return data
 
     async def _post_blocking(self, url: str, payload: dict[str, Any], purpose: str) -> dict[str, Any]:
-        """Run the call in a thread counted apart from the shared pool: a slow model then queues its
-        own callers instead of starving `/health` and every sync route (audit R-1)."""
-        if self._model_calls is None:
-            self._model_calls = anyio.CapacityLimiter(MAX_BLOCKING_MODEL_CALLS)
-        return await anyio.to_thread.run_sync(
-            self._post_sync, url, payload, purpose, current_project_id.get(), limiter=self._model_calls
-        )
+        """Run the call through the local model gate: a thread counted apart from the shared pool, a
+        per-project cap and a bounded wait that ends in `ProviderBusyError` (429), so a slow model
+        queues its own callers instead of starving `/health` and every sync route (audit R-1)."""
+        project_id = current_project_id.get()
+        return await local_model_gate().call(project_id, self._post_sync, url, payload, purpose, project_id)
 
     def _chat_payload(
         self,

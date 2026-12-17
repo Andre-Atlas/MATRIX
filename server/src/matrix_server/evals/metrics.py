@@ -19,6 +19,7 @@ from typing import Any, ClassVar
 import jsonschema
 import regex
 
+from matrix_server.evals.budget import JudgeCancelled, JudgeTimeout, check_budget, expired
 from matrix_server.evals.judge import Judge, JudgeParseError
 from matrix_server.evals.providers import Embedder
 
@@ -223,20 +224,32 @@ def evaluate_case(metrics: list[Metric], case: EvalCase, deps: EvalDeps | None =
     for m in metrics:
         try:
             out[m.name] = m.evaluate(case, deps)
+        except JudgeCancelled:
+            raise  # the caller lost interest (job lease): nothing is recorded
+        except JudgeTimeout:
+            out[m.name] = _timed_out()
         except JudgeParseError as exc:
             msg = str(exc)[:200]
             out[m.name] = Metric._na(f"not evaluated: judge output could not be parsed ({msg})",
                                      {"not_evaluated": True})
         except Exception as exc:  # noqa: BLE001 - one bad metric must not sink the run
+            if expired():  # the call was cut by the shortened timeout
+                out[m.name] = _timed_out()
+                continue
             msg = str(exc)[:200]
             out[m.name] = MetricResult(None, False, f"error: {type(exc).__name__}: {msg}", {"error": True})
     return out
+
+
+def _timed_out() -> MetricResult:
+    return Metric._na("not evaluated: judge time budget exceeded", {"not_evaluated": True})
 
 
 # --------------------------------------------------------------------------- LLM-judged metrics
 
 
 def _need_judge(deps: EvalDeps | None) -> Judge | None:
+    check_budget()
     return deps.judge if deps is not None else None
 
 
@@ -255,7 +268,11 @@ class Faithfulness(Metric):
             return self._na("no contexts to verify against")
         statements = judge.extract_statements(case_question(case) or "", case.output or "")
         if not statements:
-            return self._na("no statements extracted from the output", {"statements": []})
+            # A non-empty answer with no statements may be output crafted to dodge the judge: visible.
+            details: dict = {"statements": []}
+            if (case.output or "").strip():
+                details["not_evaluated"] = True
+            return self._na("no statements extracted from the output", details)
         rows = []
         for st in statements:
             ok, why = judge.verify(st, case.contexts)
@@ -300,6 +317,7 @@ class AnswerRelevancy(Metric):
         generated = judge.generate_questions(case.output or "", n)
         if not generated:
             return self._score(0.0, "no questions could be generated from the output", {"questions": []})
+        check_budget()
         vecs = deps.embedder.embed([question, *generated])
         sims = [_cosine(vecs[0], v) for v in vecs[1:]]
         value = max(sum(sims) / len(sims), 0.0)

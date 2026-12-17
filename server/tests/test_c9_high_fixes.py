@@ -11,6 +11,7 @@ import time
 import anyio
 import pytest
 
+from matrix_server.gateway.local_catalog import current_project_id
 from matrix_server.gateway.ollama import MAX_BLOCKING_MODEL_CALLS, OllamaProvider
 from matrix_server.gateway.virtual_keys import generate_virtual_key
 from matrix_server.safety.evaluator import detect_pii_leak, redact_sensitive
@@ -61,7 +62,11 @@ def test_slow_local_model_calls_leave_the_shared_thread_pool_free(monkeypatch, c
     async def scenario():
         provider = OllamaProvider()
         args = ([{"role": "user", "content": "q"}], "m") if call == "complete" else ("m", ["q"])
-        tasks = [asyncio.create_task(getattr(provider, call)(*args)) for _ in range(60)]
+        tasks = []
+        for i in range(60):  # four projects, so the per-project cap (R1) does not hide the global one
+            token = current_project_id.set(f"p{i % 4}")
+            tasks.append(asyncio.create_task(getattr(provider, call)(*args)))
+            current_project_id.reset(token)
         deadline = time.monotonic() + 5
         while running[0] < MAX_BLOCKING_MODEL_CALLS and time.monotonic() < deadline:
             await asyncio.sleep(0.01)

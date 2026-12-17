@@ -165,7 +165,6 @@ def job_factory(request, tmp_path):
     eng.dispose()
 
 
-@pytest.mark.xfail(strict=True, reason="S-2: global FIFO claim; one project's 20 queued jobs delay another project's single job")
 def test_a_project_with_many_queued_jobs_does_not_starve_another_one(job_factory):
     with job_factory() as s, s.begin():
         for _ in range(20):

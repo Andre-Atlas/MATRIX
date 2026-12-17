@@ -56,6 +56,9 @@ ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
         # E1: the LLM judge against the real local model (ADR-018).
         ("tests/test_evals_ollama_judge_live.py", "Ollama not available"),
         ("tests/test_evals_ollama_judge_live.py", "Ollama model not available"),
+        # E2: an experiment judged end to end by the real local model.
+        ("tests/test_e2_ollama_live.py", "Ollama not available"),
+        ("tests/test_e2_ollama_live.py", "Ollama model not available"),
     }
 )
 # Bugs conhecidos da auditoria, marcados `xfail(strict=True)` até a tarefa que os corrige (ciclo 4: R1,
@@ -66,7 +69,6 @@ KNOWN_XFAILS = frozenset(
         ("tests/test_r5_aggregates.py", "F-7"),
         ("tests/test_r5_aggregates.py", "F-8"),
         ("tests/test_r5_concurrent_limits.py", "S-1"),
-        ("tests/test_r5_concurrent_limits.py", "S-2"),
         ("tests/test_r5_gateway_local_degraded.py", "T-5"),
         ("tests/test_r5_gateway_local_degraded.py", "T-5/F-9"),
         ("tests/test_r5_job_lease_retry.py", "F-5"),

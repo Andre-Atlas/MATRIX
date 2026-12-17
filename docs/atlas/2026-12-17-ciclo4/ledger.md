@@ -36,3 +36,20 @@
 - `test_evals_ollama_judge_live.py`: 2 passed.
 - Sonda com um caso certo e um inventado: faithfulness 1.0 / 0.25, answer_relevancy 0.971 / 0.696, context_precision 1.0 / 1.0, g_eval 1.0 / 0.0; 1 a 2 s por caso, nenhum `not_evaluated`. É um exemplo, não uma avaliação de qualidade do juiz.
 - Achado (LOW, para a R3): endpoint local escrito como `localhost` é sempre recusado quando o nome resolve para `::1` (macOS). `classify_ip("::1")` cai em `is_reserved` antes de `is_loopback` e devolve `forbidden_address`. Falha fechada; a documentação usa `127.0.0.1`.
+
+## Segunda leva (2026-12-17)
+| Tarefa | Issue | Modelo | Esforço |
+|---|---|---|---|
+| E2 juiz real de ponta a ponta | AND-57 | sonnet | medium |
+| R1 filas e justiça | AND-59 | opus | medium |
+| R4 dados e migração 0011 | AND-62 | opus | medium |
+
+- Ruling: árvore compartilhada com donos por módulo (R4 é o único que escreve migrações; E2 e R1 entregam fragmentos) — funcionou na primeira leva — se a R4 terminar antes dos fragmentos, o coordenador os acrescenta à 0011.
+
+## Resultado da segunda leva
+- E2, R1 e R4 entregues; revisão de banco (sem CRITICAL/HIGH) e de segurança (2 HIGH na cota de jobs, corrigidos) e os MEDIUM apontados corrigidos.
+- Verificação local: servidor 1694 passed, 762 skipped, 14 xfailed, 0 failed; ruff e check_compose limpos. PostgreSQL só roda no CI.
+- Ruling: um commit para a leva — as três tarefas editam os mesmos arquivos (models, APIs, check_skips) — bisseção mais grossa.
+- Ruling: o backfill de proveniência fica na 0012 com `transaction_per_migration` — não trava `scores` — um upgrade que falhe para na última revisão concluída.
+- Ruling: cota de jobs conta só tipos iniciados pelo usuário (200 por projeto); 2 vagas de worker por padrão; limitador local por processo da API.
+- Ficou: alerta sobre taxa de `not_evaluated`; índice `jobs(project_id, locked_at)`; `with_counts=false` na web/SDK (E3/M2); streams fora do limitador.

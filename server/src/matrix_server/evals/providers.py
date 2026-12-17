@@ -22,6 +22,7 @@ import httpx
 
 from matrix_server.egress.local_models import local_model_client, resolve_local_model_base_url
 from matrix_server.egress.policy import EgressError
+from matrix_server.evals.budget import call_timeout
 from matrix_server.net import client_kwargs
 from matrix_server.pricing import compute_cost
 
@@ -514,7 +515,7 @@ class OllamaProvider:
         if options:
             payload["options"] = options
         client = local_model_client(
-            purpose="model", timeout=self.timeout, max_response_bytes=self.max_response_bytes
+            purpose="model", timeout=call_timeout(self.timeout), max_response_bytes=self.max_response_bytes
         )
         t0 = time.perf_counter()
         try:
@@ -644,7 +645,7 @@ class OllamaEmbedder:
         from matrix_server.vectors.projection import EngineUnavailable
 
         try:
-            return embed_texts_ollama(list(texts), model=self.model, timeout=self.timeout)
+            return embed_texts_ollama(list(texts), model=self.model, timeout=call_timeout(self.timeout))
         except EngineUnavailable as exc:
             raise ProviderError(None, self.provider_name, _sanitize(str(exc), None)) from None
 

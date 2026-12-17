@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from matrix_server.egress.local_models import resolve_local_model_base_url
+from matrix_server.evals.budget import JudgeCancelled, judge_budget
 from matrix_server.evals.judge import HeuristicJudge, LLMJudge
 from matrix_server.evals.metrics import EvalCase, EvalDeps, Metric, build_metric, evaluate_case
 from matrix_server.evals.providers import (
@@ -36,6 +37,7 @@ from matrix_server.evals.providers import (
 from matrix_server.prompts import VARIABLE_RE
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import DatasetItem, Experiment, ExperimentResult, PromptVersion
+from matrix_server.storage.text import storable_text
 from matrix_server.workers.context import JobLost, lost_event
 
 log = logging.getLogger(__name__)
@@ -60,6 +62,9 @@ OLLAMA_JUDGE_PARSE_RETRIES = 1
 # Cap on the local judge's answer: small models in JSON mode can emit whitespace until the deadline.
 # A truncated answer does not parse, so it is retried and then not_evaluated, never scored.
 OLLAMA_JUDGE_MAX_TOKENS = 768
+# Time budgets for judge work (seconds): per cell (or online-eval job) and per experiment run.
+DEFAULT_JUDGE_CELL_TIMEOUT_S = 300.0
+DEFAULT_JUDGE_JOB_TIMEOUT_S = 7200.0
 
 _heuristic_warned = False
 _heuristic_warned_lock = threading.Lock()
@@ -81,6 +86,49 @@ def judge_kind(deps: EvalDeps | None) -> str | None:
     if judge is None:
         return None
     return "heuristic" if isinstance(judge, HeuristicJudge) else "llm"
+
+
+def judge_model(deps: EvalDeps | None) -> str | None:
+    """The LLM judge's model; None for the heuristic or without a judge."""
+    if judge_kind(deps) != "llm":
+        return None
+    return getattr(deps.judge, "model", None)
+
+
+def judge_provenance(deps: EvalDeps | None) -> dict[str, Any]:
+    """`{judge_kind, judge_model, simulated}`: who judged, on every judged result."""
+    kind = judge_kind(deps)
+    return {"judge_kind": kind, "judge_model": judge_model(deps), "simulated": kind == "heuristic"}
+
+
+def with_provenance(scores: dict[str, Any] | None) -> dict[str, Any]:
+    """Stored cell scores with the provenance fields; cells written before E2 only carry
+    `details.judge`, from which they are derived (their model was never stored)."""
+    out: dict[str, Any] = {}
+    for name, score in (scores or {}).items():
+        kind = (score.get("details") or {}).get("judge") if "judge_kind" not in score else None
+        if kind:
+            score = {**score, "judge_kind": kind, "judge_model": None, "simulated": kind == "heuristic"}
+        out[name] = score
+    return out
+
+
+def _env_seconds(name: str, default: float) -> float:
+    try:
+        value = float((os.environ.get(name) or "").strip() or default)
+    except ValueError:
+        return default
+    return value if math.isfinite(value) and value > 0 else default
+
+
+def judge_cell_timeout() -> float:
+    """`MATRIX_JUDGE_CELL_TIMEOUT_S`: judge time per experiment cell or online-eval job."""
+    return _env_seconds("MATRIX_JUDGE_CELL_TIMEOUT_S", DEFAULT_JUDGE_CELL_TIMEOUT_S)
+
+
+def judge_job_timeout() -> float:
+    """`MATRIX_JUDGE_JOB_TIMEOUT_S`: after this long in one experiment run, no more judge calls."""
+    return _env_seconds("MATRIX_JUDGE_JOB_TIMEOUT_S", DEFAULT_JUDGE_JOB_TIMEOUT_S)
 
 
 class ExperimentConfigError(ValueError):
@@ -283,6 +331,7 @@ class CellResult:
 
 
 def _na_scores(metrics: list[Metric], reason: str) -> dict[str, Any]:
+    reason = storable_text(reason) or ""
     return {m.name: {"value": None, "passed": None, "reason": reason} for m in metrics}
 
 
@@ -291,7 +340,7 @@ def _clean_number(value: float | None) -> float | None:
 
 
 def _score_dict(result: Any) -> dict[str, Any]:
-    return {"value": _clean_number(result.value), "passed": result.passed, "reason": result.reason}
+    return {"value": _clean_number(result.value), "passed": result.passed, "reason": storable_text(result.reason)}
 
 
 def run_cell(item: dict[str, Any], variant: ResolvedVariant, metrics: list[Metric], deps: EvalDeps) -> CellResult:
@@ -328,12 +377,15 @@ def run_cell(item: dict[str, Any], variant: ResolvedVariant, metrics: list[Metri
         latency_ms=cell.latency_ms,
         cost_usd=cell.cost_usd,
     )
-    cell.scores = {name: _score_dict(r) for name, r in evaluate_case(metrics, case, deps).items()}
-    kind = judge_kind(deps)
-    if kind is not None:
+    results = evaluate_case(metrics, case, deps)
+    cell.scores = {name: _score_dict(r) for name, r in results.items()}
+    provenance = judge_provenance(deps)
+    if provenance["judge_kind"] is not None:
         for m in metrics:
             if m.type in JUDGE_METRIC_TYPES and m.name in cell.scores:
-                cell.scores[m.name]["details"] = {"judge": kind}
+                cell.scores[m.name].update(provenance, details={"judge": provenance["judge_kind"]})
+                if results[m.name].details.get("not_evaluated"):
+                    cell.scores[m.name]["not_evaluated"] = True
     return cell
 
 
@@ -367,29 +419,53 @@ def resolve_variants(session: Session, exp: Experiment) -> list[ResolvedVariant]
     return out
 
 
-def summarize(results: list[Any], metric_names: list[str]) -> dict[str, dict[str, dict[str, float | None]]]:
-    """`{variant: {metric: {mean, pass_rate}}}`; mean over non-null values, pass_rate over non-null passed.
+def _is_simulated(score: dict[str, Any]) -> bool:
+    if "simulated" in score:
+        return bool(score["simulated"])
+    return (score.get("details") or {}).get("judge") == "heuristic"
+
+
+def _aggregate(scores: list[dict[str, Any]]) -> dict[str, Any]:
+    """One metric of one variant. Real and simulated values are never averaged together: with both
+    present, mean and pass_rate cover the real ones and `simulated_excluded` counts the rest."""
+    judged = [with_provenance({"s": s})["s"] for s in scores]
+    judged = [s for s in judged if s.get("judge_kind")]
+    pool, excluded = scores, 0
+    real = [s for s in scores if not _is_simulated(s)]
+    fake = [s for s in scores if _is_simulated(s)]
+    if fake and any(s.get("value") is not None or s.get("passed") is not None for s in real):
+        pool, excluded = real, len(fake)
+    values = [float(s["value"]) for s in pool if s.get("value") is not None]
+    passes = [bool(s["passed"]) for s in pool if s.get("passed") is not None]
+    out: dict[str, Any] = {
+        "mean": sum(values) / len(values) if values else None,
+        "pass_rate": sum(passes) / len(passes) if passes else None,
+    }
+    if judged:
+        used = [s for s in judged if excluded == 0 or not _is_simulated(s)]
+        kinds = {s["judge_kind"] for s in used}
+        models = {s.get("judge_model") for s in used}
+        out["judge_kind"] = kinds.pop() if len(kinds) == 1 else None
+        out["judge_model"] = models.pop() if len(models) == 1 else None
+        out["simulated"] = all(_is_simulated(s) for s in used)
+        out["not_evaluated"] = sum(bool(s.get("not_evaluated")) for s in scores)
+        if excluded:
+            out["simulated_excluded"] = excluded
+    return out
+
+
+def summarize(results: list[Any], metric_names: list[str]) -> dict[str, dict[str, dict[str, Any]]]:
+    """`{variant: {metric: {mean, pass_rate}}}`; mean over non-null values, pass_rate over non-null
+    passed (a `not_evaluated` cell has neither). Judged metrics add their provenance and a
+    `not_evaluated` count (see `_aggregate`).
 
     `run_experiment` adds the reserved `_meta` key (see `SUMMARY_META_KEY`)."""
-    acc: dict[str, dict[str, tuple[list[float], list[bool]]]] = {}
+    acc: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for r in results:
-        per = acc.setdefault(r.variant, {name: ([], []) for name in metric_names})
+        per = acc.setdefault(r.variant, {name: [] for name in metric_names})
         for name, score in (r.scores or {}).items():
-            values, passes = per.setdefault(name, ([], []))
-            if score.get("value") is not None:
-                values.append(float(score["value"]))
-            if score.get("passed") is not None:
-                passes.append(bool(score["passed"]))
-    return {
-        variant: {
-            name: {
-                "mean": sum(values) / len(values) if values else None,
-                "pass_rate": sum(passes) / len(passes) if passes else None,
-            }
-            for name, (values, passes) in per.items()
-        }
-        for variant, per in acc.items()
-    }
+            per.setdefault(name, []).append(score)
+    return {variant: {name: _aggregate(scores) for name, scores in per.items()} for variant, per in acc.items()}
 
 
 def cell_errored(r: Any) -> bool:
@@ -412,6 +488,12 @@ def find_regressions(baseline: list[Any], current: list[Any]) -> list[dict[str, 
             if prev is None:
                 continue
             pv, cv = prev.get("value"), now.get("value")
+            if not errored and _is_simulated(prev) != _is_simulated(now):
+                continue  # real vs simulated values do not compare (see `find_incomparable`)
+            if not errored and now.get("not_evaluated") and pv is not None:
+                out.append({"item_id": r.item_id, "variant": r.variant, "metric": metric,
+                            "baseline": pv, "current": None, "errored": False, "not_evaluated": True})
+                continue
             if errored:
                 if prev.get("passed") is True or pv is not None:
                     out.append({"item_id": r.item_id, "variant": r.variant, "metric": metric,
@@ -422,6 +504,22 @@ def find_regressions(baseline: list[Any], current: list[Any]) -> list[dict[str, 
             if failed or dropped:
                 out.append({"item_id": r.item_id, "variant": r.variant, "metric": metric,
                             "baseline": pv, "current": cv, "errored": False})
+    return out
+
+
+def find_incomparable(baseline: list[Any], current: list[Any]) -> list[dict[str, Any]]:
+    """Cells where one side was judged by the heuristic and the other by a model: no regression is
+    computed for them, and they are listed so that is not read as "no regression"."""
+    base = {(r.item_id, r.variant): r.scores or {} for r in baseline}
+    out = []
+    for r in current:
+        if cell_errored(r):
+            continue
+        before = base.get((r.item_id, r.variant)) or {}
+        for metric, now in sorted((r.scores or {}).items()):
+            prev = before.get(metric)
+            if prev is not None and _is_simulated(prev) != _is_simulated(now):
+                out.append({"item_id": r.item_id, "variant": r.variant, "metric": metric})
     return out
 
 
@@ -458,11 +556,18 @@ def run_experiment(session: Session, exp: Experiment) -> None:
     tasks = [(item, variant) for item in snapshots for variant in variants]
     # Inside a worker: once the job lease is lost, pending cells are skipped and the run stops.
     lost = lost_event()
+    job_deadline = time.monotonic() + judge_job_timeout()
+    cell_timeout = judge_cell_timeout()
 
     def run(task: tuple[dict[str, Any], ResolvedVariant]) -> CellResult | None:
         if lost is not None and lost.is_set():
             return None
-        return run_cell(task[0], task[1], metrics, deps)
+        try:
+            # Set here: pool threads do not inherit the caller's context.
+            with judge_budget(cell_timeout, deadline=job_deadline, cancel=lost):
+                return run_cell(task[0], task[1], metrics, deps)
+        except JudgeCancelled:
+            return None
 
     with ThreadPoolExecutor(max_workers=min(concurrency(), len(tasks))) as pool:
         maybe_cells = list(pool.map(run, tasks))
@@ -494,6 +599,8 @@ def run_experiment(session: Session, exp: Experiment) -> None:
         if key not in computed:
             session.delete(stale)
     summary: dict[str, Any] = summarize(rows, [m.name for m in metrics])
+    judged = any(m.type in JUDGE_METRIC_TYPES for m in metrics)
+    provenance = judge_provenance(deps if judged else None)
     failed = [c for c in cells if c.failed]
     total = len(cells)
     summary[SUMMARY_META_KEY] = {
@@ -501,6 +608,8 @@ def run_experiment(session: Session, exp: Experiment) -> None:
         "cells_failed": len(failed),
         "partial": 0 < len(failed) < total,
         "judge": judge_kind(deps),
+        **provenance,
+        "not_evaluated": sum(bool(s.get("not_evaluated")) for c in cells for s in c.scores.values()),
     }
     exp.summary = summary
     if total and len(failed) == total:

@@ -123,8 +123,13 @@ class _Heartbeat:
                 return
 
 
-def run_once(session_factory: sessionmaker[Session], worker_id: str, lease_seconds: float = 300) -> bool:
-    """Process at most one job. Returns True if a job was claimed.
+def run_once(
+    session_factory: sessionmaker[Session],
+    worker_id: str,
+    lease_seconds: float = 300,
+    kinds: list[str] | None = None,
+) -> bool:
+    """Process at most one job (of `kinds`, if given). Returns True if a job was claimed.
 
     The handler runs in its own transaction, which also marks the job done, so its writes and the
     status change commit together. Handler errors roll back and schedule a retry; unknown kinds fail
@@ -135,6 +140,7 @@ def run_once(session_factory: sessionmaker[Session], worker_id: str, lease_secon
     job = jobs.claim(
         session_factory,
         worker_id,
+        kinds=kinds,
         lease_seconds=lease_seconds,
         on_expired=lambda expired: run_final_failure_hooks(session_factory, expired),
     )
@@ -183,21 +189,87 @@ def run_once(session_factory: sessionmaker[Session], worker_id: str, lease_secon
     return True
 
 
+# Short housekeeping jobs the system slot takes, so a long benchmark or sandbox never holds them
+# back (audit P-7): the stale-run reaper, the artifact GC and webhook deliveries.
+SYSTEM_JOB_KINDS: tuple[str, ...] = ("runs.reaper", "artifacts.gc", "webhooks.deliver")
+
+
+def _slot_loop(
+    session_factory: sessionmaker[Session],
+    worker_id: str,
+    kinds: list[str] | None,
+    poll_interval: float,
+    stop_event: threading.Event,
+    lease_seconds: float,
+    died: list[BaseException] | None = None,
+) -> None:
+    try:
+        while not stop_event.is_set():
+            try:
+                worked = run_once(session_factory, worker_id, lease_seconds=lease_seconds, kinds=kinds)
+            except Exception:
+                log.exception("worker %s: error while polling the job queue", worker_id)
+                worked = False
+            if not worked:
+                stop_event.wait(poll_interval)
+    except BaseException as exc:
+        # Not an ordinary job error (those are caught above): a slot that dies must not leave the
+        # worker running with fewer slots in silence. Stop them all; the process exits non-zero.
+        log.critical("worker %s: slot died (%s); stopping the worker", worker_id, type(exc).__name__, exc_info=True)
+        stop_event.set()
+        if died is None:
+            raise
+        died.append(exc)
+
+
 def run_forever(
     session_factory: sessionmaker[Session],
     poll_interval: float = 1.0,
     stop_event: threading.Event | None = None,
     worker_id: str = "worker",
+    slots: int = 1,
+    system_slot: bool = False,
+    kinds: list[str] | None = None,
+    lease_seconds: float = 300,
 ) -> None:
-    """Loop until `stop_event` is set; sleeps `poll_interval` when the queue is empty."""
+    """Loop until `stop_event` is set; each slot sleeps `poll_interval` when it finds no job.
+
+    `slots` general slots run jobs at once (of `kinds`, if given), each in its own thread with its own
+    worker id (`<worker_id>/<n>`), so every claim, heartbeat and completion is checked against the
+    slot that holds the lease: a job is never run by two slots, here or in another process.
+    `system_slot` adds one slot that only takes `SYSTEM_JOB_KINDS` (audit P-7). On stop, each slot
+    finishes its current job and the call returns once all have. A slot that dies on a
+    `BaseException` stops the others, and the call raises."""
     stop_event = stop_event or threading.Event()
-    log.info("worker %s started (kinds: %s)", worker_id, ", ".join(sorted(HANDLERS)) or "none")
-    while not stop_event.is_set():
-        try:
-            worked = run_once(session_factory, worker_id)
-        except Exception:
-            log.exception("worker %s: error while polling the job queue", worker_id)
-            worked = False
-        if not worked:
-            stop_event.wait(poll_interval)
+    lanes: list[tuple[str, list[str] | None]] = [
+        (worker_id if slots == 1 and not system_slot else f"{worker_id}/{i}", kinds) for i in range(slots)
+    ]
+    if system_slot:
+        lanes.append((f"{worker_id}/system", list(SYSTEM_JOB_KINDS)))
+    log.info(
+        "worker %s started: %d slot(s)%s, kinds: %s",
+        worker_id,
+        slots,
+        " + system slot" if system_slot else "",
+        ", ".join(kinds or sorted(HANDLERS)) or "none",
+    )
+    died: list[BaseException] = []
+    if len(lanes) == 1:
+        _slot_loop(session_factory, lanes[0][0], lanes[0][1], poll_interval, stop_event, lease_seconds)
+    else:
+        threads = [
+            threading.Thread(
+                target=_slot_loop,
+                args=(session_factory, wid, lane_kinds, poll_interval, stop_event, lease_seconds, died),
+                name=f"worker-slot-{wid}",
+                daemon=True,
+            )
+            for wid, lane_kinds in lanes
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    if died:
+        raise RuntimeError(f"worker {worker_id}: {len(died)} slot(s) died") from died[0]
     log.info("worker %s stopped", worker_id)

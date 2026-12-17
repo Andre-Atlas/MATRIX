@@ -672,3 +672,51 @@ def test_openapi_documents_every_route(env):  # noqa: F811
     spec = client.get("/openapi.json").json()
     paths = {p for p in spec["paths"] if p.startswith("/api/v1/data-sets")}
     assert "/api/v1/data-sets/{name}/versions/{version}/files/{file_path}" in paths and len(paths) == 9
+
+
+def test_manifest_is_resolved_before_the_quota_lock_is_taken(env, monkeypatch):  # noqa: F811
+    """R-3: validating a large manifest and looking up its artifacts took ~7 s under the project's quota
+    lock, stalling every upload of the project. The lookup now runs first; the lock only covers a cheap
+    re-check of the artifact ids and the insert."""
+    client, _app, _pid, heads, _ = env
+    m = heads["member"]
+    _mk(client, m)
+    arts = [_upload(client, m, f"r3-{i}".encode()) for i in range(3)]
+    events: list[str] = []
+    real_resolve, real_lock = service.resolve_manifest, service.lock_for_new_version
+
+    def resolve(*args, **kwargs):
+        events.append("resolve")
+        return real_resolve(*args, **kwargs)
+
+    def lock(*args, **kwargs):
+        events.append("lock")
+        return real_lock(*args, **kwargs)
+
+    monkeypatch.setattr(service, "resolve_manifest", resolve)
+    monkeypatch.setattr(service, "lock_for_new_version", lock)
+    assert _version(client, m, [_entry(a, f"f{i}") for i, a in enumerate(arts)]).status_code == 201
+    assert events == ["resolve", "lock"]
+
+
+def test_artifact_deleted_between_resolution_and_lock_fails_the_version(env, monkeypatch):  # noqa: F811
+    """The other side of R-3: an artifact deleted after the unlocked lookup but before the lock (the DELETE
+    saw no version using its content, so it removed the blob) must not end up in a version: 409, nothing
+    written."""
+    client, app, _pid, heads, _ = env
+    m = heads["member"]
+    _mk(client, m)
+    keep, gone = _upload(client, m, b"keep"), _upload(client, m, b"gone")
+    real_lock = service.lock_for_new_version
+
+    def lock_after_a_concurrent_delete(*args, **kwargs):
+        assert client.delete(f"/api/v1/artifacts/{gone['id']}", headers=heads["admin"]).status_code == 204
+        return real_lock(*args, **kwargs)
+
+    monkeypatch.setattr(service, "lock_for_new_version", lock_after_a_concurrent_delete)
+    resp = _version(client, m, [_entry(keep, "k"), _entry(gone, "g")])
+    assert resp.status_code == 409, resp.text
+    assert "retry" in resp.json()["detail"]
+    with app.state.session_factory() as db:
+        assert db.scalar(select(DataSetVersion.id)) is None
+        assert db.scalar(select(DataSetFile.path)) is None

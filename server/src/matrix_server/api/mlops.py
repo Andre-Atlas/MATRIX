@@ -1440,6 +1440,7 @@ def get_model_lineage(
 
 @router.post("/models/{model_id}/versions/{version}/evaluate", status_code=202)
 def evaluate_model_version(
+    request: Request,
     model_id: str,
     version: int,
     db: DbSession,
@@ -1487,6 +1488,7 @@ def evaluate_model_version(
             "name": eval_name,
             "metrics": body.metrics,
         },
+        quota=request.app.state.settings.max_open_jobs_per_project,
     )
     benchmark_run.job_id = job.id
     db.flush()

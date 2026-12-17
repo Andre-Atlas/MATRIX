@@ -7,13 +7,10 @@ is in `test_evals_ollama_judge_live.py`.
 
 from __future__ import annotations
 
-import json
-import os
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
+from fake_ollama import DEFAULT_JUDGE_MODEL, clear_local_env, serve_fake_ollama
 
 from matrix_server import egress
 from matrix_server.evals import (
@@ -32,104 +29,16 @@ from matrix_server.evals import runner as eval_runner
 from matrix_server.evals.providers import OllamaEmbedder, OllamaProvider
 from matrix_server.workers import online_handlers
 
-DEFAULT_JUDGE_MODEL = "qwen2.5:1.5b"
-
-
-# --- a fake Ollama ---------------------------------------------------------------------------------
-
-
-class FakeOllama:
-    """`replies` is a queue of chat contents (str); when empty, `default_reply` is used."""
-
-    def __init__(self) -> None:
-        self.requests: list[dict[str, Any]] = []
-        self.replies: list[str] = []
-        self.default_reply = '{"statements": ["Paris is the capital of France."]}'
-        self.redirect_to: str | None = None
-        self.dim = 4
-
-    def chats(self) -> list[dict[str, Any]]:
-        return [r["body"] for r in self.requests if r["path"] == "/api/chat"]
-
-
-def _handler(fake: FakeOllama):
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def _reply(self, code: int, payload: Any, headers: dict[str, str] | None = None) -> None:
-            body = json.dumps(payload).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            for k, v in (headers or {}).items():
-                self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_GET(self):
-            fake.requests.append({"method": "GET", "path": self.path, "body": None})
-            if self.path == "/api/tags":
-                self._reply(200, {"models": [{"name": DEFAULT_JUDGE_MODEL}, {"name": "all-minilm:latest"}]})
-            else:
-                self._reply(404, {"error": "nope"})
-
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
-            fake.requests.append({"method": "POST", "path": self.path, "body": body})
-            if fake.redirect_to is not None:
-                self._reply(307, {}, {"Location": fake.redirect_to})
-                return
-            if self.path == "/api/chat":
-                content = fake.replies.pop(0) if fake.replies else fake.default_reply
-                self._reply(200, {
-                    "model": body.get("model"),
-                    "message": {"role": "assistant", "content": content},
-                    "done": True,
-                    "prompt_eval_count": 11,
-                    "eval_count": 7,
-                })
-            elif self.path == "/v1/embeddings":
-                inputs = body.get("input") or []
-                data = [
-                    {"index": i, "embedding": [float(len(t) % 7 + 1), 1.0, float(i), 0.5][: fake.dim]}
-                    for i, t in enumerate(inputs)
-                ]
-                self._reply(200, {"data": data, "model": body.get("model")})
-            else:
-                self._reply(404, {"error": "nope"})
-
-    return Handler
-
-
-def _clear_env(monkeypatch) -> None:
-    for name in list(os.environ):
-        if name.startswith(("MATRIX_EGRESS_", "MATRIX_LOCAL_", "MATRIX_JUDGE_", "MATRIX_GATEWAY_")):
-            monkeypatch.delenv(name)
-    for name in ("MATRIX_OPENAI_BASE_URL", "MATRIX_EMBEDDING_MODEL"):
-        monkeypatch.delenv(name, raising=False)
-
 
 @pytest.fixture
 def fake(monkeypatch):
-    _clear_env(monkeypatch)
-    state = FakeOllama()
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), _handler(state))
-    srv.daemon_threads = True
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    state.url = f"http://127.0.0.1:{srv.server_address[1]}"
-    monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", state.url)
-    monkeypatch.setenv("MATRIX_LOCAL_LLM_URL", state.url)
-    yield state
-    srv.shutdown()
-    srv.server_close()
-    egress.set_resolver_for_tests(None)
-    egress.set_dialer_for_tests(None)
+    with serve_fake_ollama(monkeypatch) as state:
+        yield state
 
 
 @pytest.fixture
 def no_local(monkeypatch):
-    _clear_env(monkeypatch)
+    clear_local_env(monkeypatch)
 
 
 # --- registry ---------------------------------------------------------------------------------------
