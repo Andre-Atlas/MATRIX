@@ -35,6 +35,7 @@ from sqlalchemy import and_, case, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 
+from matrix_server.auth import UNAUTHORIZED_DETAIL
 from matrix_server.egress.local_models import get_local_model_settings
 from matrix_server.gateway import virtual_keys
 from matrix_server.gateway.cache import GatewayCache
@@ -60,7 +61,7 @@ from matrix_server.gateway.tokens import (
     usage_or_estimate,
 )
 from matrix_server.gateway.virtual_keys import VirtualKeyContext
-from matrix_server.pricing import compute_cost
+from matrix_server.pricing import compute_cost, get_price
 from matrix_server.storage.db import as_utc
 
 OPENAI_ALLOWED_PARAMS: frozenset[str] = frozenset(
@@ -100,6 +101,16 @@ MOCK_ALLOWED_PARAMS: frozenset[str] = OPENAI_ALLOWED_PARAMS
 EMBEDDING_ALLOWED_PARAMS: frozenset[str] = frozenset({"dimensions", "encoding_format", "user"})
 MAX_EMBEDDING_INPUTS = 256
 DEFAULT_COMPLETION_RESERVE = 256  # tokens reserved for the answer when `max_tokens` is not given
+ANTHROPIC_FALLBACK_MODEL = "claude-3-5-sonnet-20241022"
+UNPRICED_FREE_PROVIDERS = frozenset({"ollama", "mock"})  # local and simulated answers cost nothing
+
+
+def billing_model(provider_name: str, model: str) -> str:
+    """The model that is really billed: `AnthropicProvider` answers any non-Claude name with Sonnet,
+    so a request for a cheap OpenAI model that falls back to it must be priced as Sonnet."""
+    if provider_name == "anthropic" and "claude" not in model.lower():
+        return ANTHROPIC_FALLBACK_MODEL
+    return model
 
 LogStatus = Literal["CACHE_HIT", "DIRECT", "FALLBACK", "ERROR", "CANCELLED"]
 
@@ -710,7 +721,7 @@ class AnthropicProvider(BaseProvider):
         if not anthropic_msgs:
             anthropic_msgs.append({"role": "user", "content": "Hello"})
 
-        anthropic_model = model if "claude" in model.lower() else "claude-3-5-sonnet-20241022"
+        anthropic_model = billing_model("anthropic", model)
         payload: dict[str, Any] = {
             "model": anthropic_model,
             "messages": anthropic_msgs,
@@ -868,6 +879,17 @@ def _row_to_log_dict(row: GatewayRequest) -> dict[str, Any]:
     }
 
 
+def _budget_exceeded(kind: str) -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail={
+            "code": "budget_exceeded",
+            "message": f"The virtual key's {kind} budget is exhausted.",
+            "budget": kind,
+        },
+    )
+
+
 @dataclass
 class GatewayRouter:
     cache: GatewayCache = field(default_factory=GatewayCache)
@@ -977,10 +999,10 @@ class GatewayRouter:
             )
 
         if "n" in kwargs and kwargs["n"] is not None:
-            try:
-                n_val = int(kwargs["n"])
-            except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=422, detail="Parameter 'n' must be an integer.") from exc
+            # a JSON integer only: `Infinity` overflowed int(), `true`/`2.9`/`"2"` reached the provider as is
+            n_val = kwargs["n"]
+            if isinstance(n_val, bool) or not isinstance(n_val, int):
+                raise HTTPException(status_code=422, detail="Parameter 'n' must be an integer.")
             if n_val < 1 or n_val > self.max_n_cap:
                 raise HTTPException(
                     status_code=422,
@@ -1010,34 +1032,84 @@ class GatewayRouter:
             return [("ollama", resolve_local_model(model, kind))]
         return [(name, model) for name in self.routing_order]
 
-    @staticmethod
-    def _check_key_model(vkey: VirtualKeyContext | None, model: str, candidates: list[tuple[str, str]]) -> None:
-        if vkey is None:
-            return
-        names = [model, *(m for _p, m in candidates), *(f"{p}/{m}" for p, m in candidates)]
-        if not vkey.allows_model(*names):
+    def _check_key_model(
+        self, vkey: VirtualKeyContext | None, model: str, candidates: list[tuple[str, str]]
+    ) -> list[tuple[str, str]]:
+        """The candidates a virtual key may use, or 403 when none (all of them without `allowed_models`).
+
+        Each `(provider, model)` pair is checked on its own: the name the provider will really bill
+        (a fallback to Anthropic runs Sonnet, whatever name was asked) and `provider/model`. The
+        requested alias (`local`, `ollama/x`) and local model names only authorize the local
+        provider, so a key limited to local models cannot send the prompt to a paid API by naming a
+        local model with `provider: "openai"`. Fallback never leaves the allowed set."""
+        if vkey is None or vkey.allowed_models is None:
+            return candidates
+        allowed: list[tuple[str, str]] = []
+        for p, m in candidates:
+            billed = billing_model(p, m)
+            names = [f"{p}/{m}", f"{p}/{billed}"]
+            if p == "ollama":
+                names += [model, m]
+            elif not is_local_model_request(m):
+                names.append(billed)
+            if vkey.allows_model(*names):
+                allowed.append((p, m))
+        if not allowed:
             raise HTTPException(
                 status_code=403,
-                detail={"code": "model_not_allowed_for_key", "message": f"Model '{model}' is not allowed for this key."},
+                detail={"code": "model_not_allowed_for_key", "message": f"Model '{model[:100]}' is not allowed for this key."},
             )
+        return allowed
+
+    def _check_key_pricing(self, vkey: VirtualKeyContext | None, candidates: list[tuple[str, str]]) -> None:
+        """A key with a USD budget needs priced models: an unlisted remote model would cost 0 and
+        never use the budget. Local and simulated providers are free by definition."""
+        if vkey is None or vkey.budget_usd is None:
+            return
+        for p, m in candidates:
+            prov = self.providers.get(p)
+            if p in UNPRICED_FREE_PROVIDERS or (prov is not None and prov.is_simulated):
+                continue
+            if get_price(billing_model(p, m)) is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "model_unpriced_for_budget",
+                        "message": "This key has a USD budget and the model has no known price; use a priced model "
+                        "or a key with a token budget.",
+                    },
+                )
+
+    def _reserve_estimate(
+        self,
+        vkey: VirtualKeyContext | None,
+        candidates: list[tuple[str, str]],
+        prompt_tokens: int,
+        completion_tokens: int,
+    ) -> float:
+        """Worst-case USD of a call over the candidates (what a USD-budget key reserves up front)."""
+        if vkey is None or vkey.budget_usd is None:
+            return 0.0
+        return max(
+            (
+                compute_cost(billing_model(p, m), input_tokens=prompt_tokens, output_tokens=completion_tokens)
+                for p, m in candidates
+                if p not in UNPRICED_FREE_PROVIDERS
+            ),
+            default=0.0,
+        )
 
     async def _admit(
-        self, project_id: str, est_tokens: int, vkey: VirtualKeyContext | None
-    ) -> tuple[int, int | None]:
+        self, project_id: str, est_tokens: int, vkey: VirtualKeyContext | None, est_usd: float = 0.0
+    ) -> tuple[int, int | None, tuple[int, float]]:
         """Budget and rate limits before calling a provider: the key's (if any), then the project's.
-        Returns `(project_window, key_window)` for `_settle`."""
+        Returns `(project_window, key_window, reserved)` for `_settle`; `reserved` is the estimated
+        spend taken from the key's budget (`(tokens, usd)`, zero for a key without a budget)."""
         key_window: int | None = None
         if vkey is not None:
             exhausted = vkey.budget_exhausted()
             if exhausted is not None:
-                raise HTTPException(
-                    status_code=429,
-                    detail={
-                        "code": "budget_exceeded",
-                        "message": f"The virtual key's {exhausted} budget is exhausted.",
-                        "budget": exhausted,
-                    },
-                )
+                raise _budget_exceeded(exhausted)
             if vkey.rpm_limit is not None or vkey.tpm_limit is not None:
                 limits = (
                     vkey.rpm_limit if vkey.rpm_limit is not None else 2**31 - 1,
@@ -1056,19 +1128,51 @@ class GatewayRouter:
                         status_code=429,
                         detail={"code": "key_rate_limited", "message": f"{kind} limit of the virtual key exceeded."},
                     )
+
+        async def release_key_window() -> None:
+            if vkey is not None and key_window is not None:
+                await run_in_threadpool(
+                    self.rate_limiter.reconcile_tokens,
+                    project_id=project_id,
+                    window_start=key_window,
+                    estimated_tokens=est_tokens,
+                    actual_tokens=0,
+                    scope=vkey.rate_scope,
+                )
+
         allowed, reason, window_start = await run_in_threadpool(
             self.rate_limiter.acquire,
             project_id,
             estimated_tokens=est_tokens,
         )
         if not allowed:
+            await release_key_window()
             raise HTTPException(status_code=429, detail=reason or "Rate limit exceeded")
-        return window_start, key_window
+        reserved: tuple[int, float] = (0, 0.0)
+        if vkey is not None and (vkey.budget_tokens is not None or vkey.budget_usd is not None):
+            # one conditional UPDATE: concurrent calls cannot all pass a check made before any is paid
+            taken = await run_in_threadpool(
+                virtual_keys.reserve_budget, self.session_factory, vkey.id, tokens=est_tokens, usd=est_usd
+            )
+            if taken is not None:
+                await run_in_threadpool(
+                    self.rate_limiter.reconcile_tokens,
+                    project_id=project_id,
+                    window_start=window_start,
+                    estimated_tokens=est_tokens,
+                    actual_tokens=0,
+                )
+                await release_key_window()
+                if taken == "gone":
+                    raise HTTPException(status_code=401, detail=UNAUTHORIZED_DETAIL)
+                raise _budget_exceeded(taken)
+            reserved = (est_tokens, est_usd)
+        return window_start, key_window, reserved
 
     async def _settle(
         self,
         project_id: str,
-        windows: tuple[int, int | None],
+        windows: tuple[int, int | None, tuple[int, float]],
         est_tokens: int,
         actual_tokens: int,
         vkey: VirtualKeyContext | None,
@@ -1076,8 +1180,9 @@ class GatewayRouter:
         cost_usd: float = 0.0,
         charge: bool = True,
     ) -> None:
-        """Reconcile reserved tokens with actual usage and add the spend to the virtual key."""
-        window_start, key_window = windows
+        """Reconcile reserved tokens with actual usage and settle the key's spend: the real cost
+        replaces what `_admit` reserved (`charge`), or the reservation is given back."""
+        window_start, key_window, (reserved_tokens, reserved_usd) = windows
         await run_in_threadpool(
             self.rate_limiter.reconcile_tokens,
             project_id=project_id,
@@ -1097,12 +1202,17 @@ class GatewayRouter:
                 )
             if charge:
                 await run_in_threadpool(
-                    virtual_keys.record_usage,
-                    self.session_factory,
+                    self._record_key_usage,
                     vkey.id,
-                    cost_usd=cost_usd,
-                    tokens=actual_tokens,
+                    actual_tokens - reserved_tokens,
+                    cost_usd - reserved_usd,
+                    1,
                 )
+            elif reserved_tokens or reserved_usd:
+                await run_in_threadpool(self._record_key_usage, vkey.id, -reserved_tokens, -reserved_usd, 0)
+
+    def _record_key_usage(self, key_id: str, tokens: int, cost_usd: float, requests: int) -> None:
+        virtual_keys.record_usage(self.session_factory, key_id, cost_usd=cost_usd, tokens=tokens, requests=requests)
 
     @staticmethod
     @contextmanager
@@ -1144,14 +1254,17 @@ class GatewayRouter:
                 },
             )
         self._validate_caps(max_tokens, kwargs)
-        candidates = self._candidates(model, provider)
-        self._check_key_model(virtual_key, model, candidates)
+        candidates = self._check_key_model(virtual_key, model, self._candidates(model, provider))
+        self._check_key_pricing(virtual_key, candidates)
         log_model = candidates[0][1] if len(candidates) == 1 else model
 
         # 1. Atomic Rate Limit Check & Reserve BEFORE calling provider (off event loop)
         prompt_est = estimate_messages_tokens(messages)
-        est_tokens = prompt_est + (max_tokens or DEFAULT_COMPLETION_RESERVE)
-        windows = await self._admit(project_id, est_tokens, virtual_key)
+        completion_reserve = max_tokens or DEFAULT_COMPLETION_RESERVE
+        est_tokens = prompt_est + completion_reserve
+        windows = await self._admit(
+            project_id, est_tokens, virtual_key, self._reserve_estimate(virtual_key, candidates, prompt_est, completion_reserve)
+        )
 
         req_start = time.monotonic()
         if provider:
@@ -1252,7 +1365,9 @@ class GatewayRouter:
                     }
                 else:
                     tot_tokens = int((response.get("usage") or {}).get("total_tokens", p_tokens + c_tokens))
-                cost = compute_cost(upstream_model, input_tokens=p_tokens, output_tokens=c_tokens)
+                cost = compute_cost(
+                    billing_model(provider_name, upstream_model), input_tokens=p_tokens, output_tokens=c_tokens
+                )
 
                 is_simulated = bool(prov.is_simulated or provider_name == "mock")
                 x_matrix: dict[str, Any] = {
@@ -1411,8 +1526,7 @@ class GatewayRouter:
         The returned stream finalizes (rate-limit reconciliation, request log, key spend, circuit
         breaker) once, after it ends, without holding a DB connection while it is open."""
         self._validate_caps(max_tokens, kwargs)
-        candidates = self._candidates(model, provider)
-        self._check_key_model(virtual_key, model, candidates)
+        candidates = self._check_key_model(virtual_key, model, self._candidates(model, provider))
         log_model = candidates[0][1] if len(candidates) == 1 else model
         streamable = [(p, m) for p, m in candidates if p in self.providers and self.providers[p].supports_stream]
         if not streamable:
@@ -1424,9 +1538,13 @@ class GatewayRouter:
                 },
             )
 
+        self._check_key_pricing(virtual_key, streamable)
         prompt_est = estimate_messages_tokens(messages)
-        est_tokens = prompt_est + (max_tokens or DEFAULT_COMPLETION_RESERVE)
-        windows = await self._admit(project_id, est_tokens, virtual_key)
+        completion_reserve = max_tokens or DEFAULT_COMPLETION_RESERVE
+        est_tokens = prompt_est + completion_reserve
+        windows = await self._admit(
+            project_id, est_tokens, virtual_key, self._reserve_estimate(virtual_key, streamable, prompt_est, completion_reserve)
+        )
         req_start = time.monotonic()
 
         not_configured_errors: list[ProviderNotConfiguredError] = []
@@ -1513,7 +1631,7 @@ class GatewayRouter:
         provider_name: str,
         simulated: bool,
         fallback: bool,
-        windows: tuple[int, int | None],
+        windows: tuple[int, int | None, tuple[int, float]],
         est_tokens: int,
         virtual_key: VirtualKeyContext | None,
         circuit_breaker: CircuitBreaker,
@@ -1531,7 +1649,9 @@ class GatewayRouter:
             else:
                 status = "CANCELLED"
             self._latencies.append(out.latency_ms)
-            cost = compute_cost(model, input_tokens=out.prompt_tokens, output_tokens=out.completion_tokens)
+            cost = compute_cost(
+                billing_model(provider_name, model), input_tokens=out.prompt_tokens, output_tokens=out.completion_tokens
+            )
             # Tokens produced before an error or a disconnect still count (and are charged).
             await self._settle(project_id, windows, est_tokens, out.total_tokens, virtual_key, cost_usd=cost)
             await run_in_threadpool(
@@ -1575,6 +1695,7 @@ class GatewayRouter:
         if provider is None and not ("ollama" in self.providers and is_local_model_request(model)):
             provider = "openai"
         candidates = self._candidates(model, provider, kind="embedding")
+        candidates = self._check_key_model(virtual_key, model, candidates)
         provider_name, upstream_model = candidates[0]
         prov = self.providers[provider_name]
         if not prov.supports_embeddings:
@@ -1585,9 +1706,11 @@ class GatewayRouter:
                     "message": f"Provider '{provider_name}' does not serve embeddings.",
                 },
             )
-        self._check_key_model(virtual_key, model, candidates)
+        self._check_key_pricing(virtual_key, candidates)
         est_tokens = estimate_input_tokens(inputs)
-        windows = await self._admit(project_id, est_tokens, virtual_key)
+        windows = await self._admit(
+            project_id, est_tokens, virtual_key, self._reserve_estimate(virtual_key, candidates, est_tokens, 0)
+        )
         req_start = time.monotonic()
         cb = self.get_circuit_breaker(project_id, provider_name)
         errors: list[ProviderNotConfiguredError] = []

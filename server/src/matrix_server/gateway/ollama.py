@@ -47,6 +47,7 @@ _UPSTREAM_ONLY = ("model", "messages", "temperature", "max_tokens", "stream", "s
 class _LocalUpstream(UpstreamStream):
     def __init__(self, stream: LocalStream) -> None:
         self._stream = stream
+        self.deadline = stream.deadline
 
     def chunks(self):
         return iter_sse_json(self._stream.lines())

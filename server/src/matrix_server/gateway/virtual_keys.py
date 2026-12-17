@@ -7,9 +7,10 @@ inference routes (`/api/v1/gateway/chat/completions`, `/api/v1/gateway/embedding
 else `auth.parse_prefix` rejects the `mxv` scheme, so it never reaches the data API.
 
 Limits: `rpm_limit`/`tpm_limit` (own fixed-window counters, scope `vk:<id>`, on top of the
-project's), `budget_usd`/`budget_tokens` (lifetime caps; the check happens before the call, the
-spend is added atomically after it, so concurrent in-flight calls can overshoot by their own cost)
-and `allowed_models`. `expires_at` and `revoked_at` end the key.
+project's), `budget_usd`/`budget_tokens` (lifetime caps; each call reserves its estimated cost in
+one conditional UPDATE before it runs, so concurrent calls cannot overshoot by more than the one
+that crosses the line, and the reservation is settled to the real spend afterwards) and
+`allowed_models`. `expires_at` and `revoked_at` end the key.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import case, or_, select, update
 from sqlalchemy.orm import Session
 
 from matrix_server.gateway.models import GatewayVirtualKey
@@ -203,20 +204,64 @@ def authenticate_virtual_key(session: Session, raw: str) -> VirtualKeyContext | 
     return _context(row)
 
 
+def reserve_budget(
+    session_factory: Callable[[], Session] | None, key_id: str, *, tokens: int, usd: float = 0.0
+) -> str | None:
+    """Atomically reserve the estimated spend of an admitted call, only while no budget is exhausted.
+
+    One conditional `UPDATE` (`spent < budget`), so concurrent calls cannot all pass a check made
+    before any of them is paid: once the reservations reach the budget the next call is refused.
+    The reservation is replaced by the real spend (`record_usage` with the difference) or given
+    back (`record_usage` with the negative amount) when the call ends. Returns None when reserved,
+    else the exhausted budget (`usd` or `tokens`), or `gone` if the key no longer exists."""
+    if session_factory is None:
+        return None
+    tokens = max(0, int(tokens))
+    usd = max(0.0, float(usd))
+    with session_factory() as db:
+        res = db.execute(
+            update(GatewayVirtualKey)
+            .where(
+                GatewayVirtualKey.id == key_id,
+                or_(GatewayVirtualKey.budget_tokens.is_(None), GatewayVirtualKey.spent_tokens < GatewayVirtualKey.budget_tokens),
+                or_(GatewayVirtualKey.budget_usd.is_(None), GatewayVirtualKey.spent_usd < GatewayVirtualKey.budget_usd),
+            )
+            .values(
+                spent_tokens=GatewayVirtualKey.spent_tokens + tokens,
+                spent_usd=GatewayVirtualKey.spent_usd + usd,
+            )
+        )
+        db.commit()
+        if res.rowcount:
+            return None
+        row = db.get(GatewayVirtualKey, key_id)
+        if row is None:
+            return "gone"
+        return _context(row).budget_exhausted() or "tokens"
+
+
 def record_usage(
-    session_factory: Callable[[], Session] | None, key_id: str, *, cost_usd: float, tokens: int
+    session_factory: Callable[[], Session] | None,
+    key_id: str,
+    *,
+    cost_usd: float,
+    tokens: int,
+    requests: int = 1,
 ) -> None:
-    """Add one request's spend to the key, atomically (no read-modify-write race)."""
+    """Add to the key's spend, atomically (no read-modify-write race). The amounts are deltas: they
+    may be negative (the real spend is below what `reserve_budget` took), never below zero overall."""
     if session_factory is None:
         return
+    spent_usd = GatewayVirtualKey.spent_usd + float(cost_usd)
+    spent_tokens = GatewayVirtualKey.spent_tokens + int(tokens)
     with session_factory() as db:
         db.execute(
             update(GatewayVirtualKey)
             .where(GatewayVirtualKey.id == key_id)
             .values(
-                spent_usd=GatewayVirtualKey.spent_usd + max(0.0, float(cost_usd)),
-                spent_tokens=GatewayVirtualKey.spent_tokens + max(0, int(tokens)),
-                request_count=GatewayVirtualKey.request_count + 1,
+                spent_usd=case((spent_usd < 0, 0.0), else_=spent_usd),
+                spent_tokens=case((spent_tokens < 0, 0), else_=spent_tokens),
+                request_count=GatewayVirtualKey.request_count + max(0, int(requests)),
             )
         )
         db.commit()

@@ -99,27 +99,33 @@ class LocalStream:
         self._response = response
         self._max_bytes = max_bytes
         self._deadline = deadline
+        self.deadline = deadline  # `time.monotonic()` instant the whole stream must end by
         self.host = host
         self.closed = False
 
     async def lines(self) -> AsyncIterator[str]:
         total = 0
         buf = b""
-        async for chunk in self._response.aiter_raw():
-            total += len(chunk)
-            if total > self._max_bytes:
-                raise EgressError("response_too_large", "response exceeds the size limit", host=self.host)
-            if time.monotonic() > self._deadline:
-                raise EgressError("timeout", "request timed out", host=self.host)
-            buf += chunk
-            while True:
-                idx = buf.find(b"\n")
-                if idx < 0:
-                    break
-                line, buf = buf[:idx], buf[idx + 1 :]
-                yield line.rstrip(b"\r").decode("utf-8", errors="replace")
-            if len(buf) > MAX_LINE_BYTES:
-                raise EgressError("response_too_large", "stream line exceeds the size limit", host=self.host)
+        try:
+            async for chunk in self._response.aiter_raw():
+                total += len(chunk)
+                if total > self._max_bytes:
+                    raise EgressError("response_too_large", "response exceeds the size limit", host=self.host)
+                if time.monotonic() > self._deadline:
+                    raise EgressError("timeout", "request timed out", host=self.host)
+                buf += chunk
+                while True:
+                    idx = buf.find(b"\n")
+                    if idx < 0:
+                        break
+                    line, buf = buf[:idx], buf[idx + 1 :]
+                    yield line.rstrip(b"\r").decode("utf-8", errors="replace")
+                if len(buf) > MAX_LINE_BYTES:
+                    raise EgressError("response_too_large", "stream line exceeds the size limit", host=self.host)
+        except httpx.TimeoutException as exc:  # idle timeout between two chunks (its text is empty)
+            raise EgressError("timeout", "no data from the model server before the idle timeout", host=self.host) from exc
+        except (httpx.HTTPError, ssl.SSLError, OSError) as exc:
+            raise EgressError("connection_error", "connection to the model server was lost", host=self.host) from exc
         if buf:
             yield buf.rstrip(b"\r").decode("utf-8", errors="replace")
 

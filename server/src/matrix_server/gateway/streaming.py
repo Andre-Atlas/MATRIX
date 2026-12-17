@@ -33,6 +33,8 @@ from matrix_server.gateway.tokens import usage_or_estimate
 SSE_DONE = b"data: [DONE]\n\n"
 MAX_STREAM_BYTES = 20_000_000
 MAX_LINE_BYTES = 1_000_000
+MAX_STREAM_SECONDS = 1800.0  # hard cap for a stream whose upstream has no deadline of its own
+STREAM_DEADLINE_GRACE = 5.0  # how long past the upstream deadline a stalled client is tolerated
 
 
 class UpstreamStreamError(Exception):
@@ -43,8 +45,16 @@ class UpstreamStreamError(Exception):
         self.status_code = status_code
 
 
+# `ensure_ascii=False` leaves these raw, and `str.splitlines()` (a common way to read SSE) treats
+# them as line ends, so model output could forge events for such a client. In JSON they are valid escapes.
+_LINE_SEPARATORS = {"\u2028": "\\u2028", "\u2029": "\\u2029", "\u0085": "\\u0085"}
+
+
 def sse_data(obj: Any) -> bytes:
-    return b"data: " + json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8") + b"\n\n"
+    text = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+    for raw, escaped in _LINE_SEPARATORS.items():
+        text = text.replace(raw, escaped)
+    return b"data: " + text.encode("utf-8") + b"\n\n"
 
 
 async def iter_capped_lines(
@@ -117,7 +127,10 @@ async def iter_sse_json(lines: AsyncIterator[str]) -> AsyncIterator[dict[str, An
 
 
 class UpstreamStream:
-    """An open provider stream: `chunks()` once, then `aclose()` (idempotent)."""
+    """An open provider stream: `chunks()` once, then `aclose()` (idempotent). `deadline` is the
+    `time.monotonic()` instant by which it must be over, if the provider enforces one."""
+
+    deadline: float | None = None
 
     def chunks(self) -> AsyncIterator[dict[str, Any]]:  # pragma: no cover - interface
         raise NotImplementedError
@@ -141,6 +154,7 @@ class HttpxSSEStream(UpstreamStream):
         self._response = response
         self._owned_client = owned_client
         self._deadline = deadline
+        self.deadline = deadline
         self._max_bytes = max_bytes
         self.closed = False
 
@@ -276,6 +290,11 @@ class GatewayStream:
         finally:
             await self.aclose()
 
+    def note_timeout(self) -> None:
+        """The client stopped reading and the stream was cut at its deadline (logged as CANCELLED)."""
+        if self._error is None:
+            self._error = "stream cut: the client did not read it before the deadline"
+
     async def aclose(self) -> None:
         """Close the upstream and finalize (log, limits, spend) once, shielded from cancellation."""
         if self._closed:
@@ -309,21 +328,33 @@ class GatewaySSEResponse(StreamingResponse):
         super().__init__(stream.events(), media_type="text/event-stream", headers={**base, **(headers or {})})
         self.gateway_stream = stream
 
+    def _time_limit(self) -> float:
+        deadline = self.gateway_stream.upstream.deadline
+        if deadline is None:
+            return MAX_STREAM_SECONDS
+        return max(0.0, deadline - time.monotonic()) + STREAM_DEADLINE_GRACE
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # The upstream deadline is checked when a chunk arrives, which never happens while a client
+        # that stopped reading blocks `send`: this limit closes the upstream (and frees the model's
+        # slot) whatever the client does.
         try:
-            async with anyio.create_task_group() as tg:
+            with anyio.move_on_after(self._time_limit()) as limit:
+                async with anyio.create_task_group() as tg:
 
-                async def relay() -> None:
-                    with contextlib.suppress(OSError):
-                        await self.stream_response(send)
-                    tg.cancel_scope.cancel()
+                    async def relay() -> None:
+                        with contextlib.suppress(OSError):
+                            await self.stream_response(send)
+                        tg.cancel_scope.cancel()
 
-                async def watch() -> None:
-                    await self.listen_for_disconnect(receive)
-                    tg.cancel_scope.cancel()
+                    async def watch() -> None:
+                        await self.listen_for_disconnect(receive)
+                        tg.cancel_scope.cancel()
 
-                tg.start_soon(relay)
-                tg.start_soon(watch)
+                    tg.start_soon(relay)
+                    tg.start_soon(watch)
+            if limit.cancelled_caught:
+                self.gateway_stream.note_timeout()
         finally:
             with anyio.CancelScope(shield=True):
                 closer = getattr(self.body_iterator, "aclose", None)

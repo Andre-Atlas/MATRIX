@@ -10,12 +10,13 @@ logs and spend each use a short session of their own.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from matrix_server import audit
@@ -35,6 +36,22 @@ from matrix_server.gateway.virtual_keys import VirtualKeyContext
 from matrix_server.storage.db import as_utc, get_db, utcnow
 
 router = APIRouter(prefix="/api/v1/gateway", tags=["gateway"])
+
+# Names that end up in `gateway_requests` (varchar) and in headers/logs: no control characters (PostgreSQL
+# refuses NUL, so a hostile name used to fail with a 500 after the provider had already answered).
+_NO_CONTROL = r"^[^\x00-\x1f\x7f-\x9f]*$"
+
+
+def _reject_non_finite(value: Any) -> Any:
+    """`NaN`/`Infinity` pass Python's JSON parser, but the 422 that echoes them cannot be serialised
+    (a 500): turn them into text so the validation error stays printable."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return "not a finite number"
+    return value
+
+
+FiniteFloat = Annotated[float, BeforeValidator(_reject_non_finite)]
+FiniteInt = Annotated[int, BeforeValidator(_reject_non_finite)]  # `1e400` parses as inf and reaches int fields
 
 ViewerAuth = Annotated[Principal, Depends(require(Role.VIEWER))]
 MemberAuth = Annotated[Principal, Depends(require(Role.MEMBER))]
@@ -112,26 +129,33 @@ class ChatMessage(BaseModel):
 
 
 class ChatCompletionRequest(BaseModel):
-    model: str = Field(default="gpt-4o", description="LLM model identifier")
+    model: str = Field(default="gpt-4o", max_length=200, pattern=_NO_CONTROL, description="LLM model identifier")
     messages: list[ChatMessage] = Field(..., min_length=1, description="List of messages")
-    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
-    max_tokens: int | None = Field(default=None, ge=1)
+    temperature: FiniteFloat = Field(default=0.7, ge=0.0, le=2.0)
+    max_tokens: FiniteInt | None = Field(default=None, ge=1)
     stream: bool = Field(default=False)
     stream_options: dict[str, Any] | None = Field(
         default=None, description="Accepted for OpenAI compatibility; the gateway always sends usage."
     )
     provider: str | None = Field(
-        default=None, description="Optional explicit provider override ('openai', 'anthropic', 'ollama', 'mock')"
+        default=None,
+        max_length=64,
+        pattern=_NO_CONTROL,
+        description="Optional explicit provider override ('openai', 'anthropic', 'ollama', 'mock')",
     )
 
     model_config = ConfigDict(extra="allow")
 
 
 class EmbeddingsRequest(BaseModel):
-    model: str = Field(default="local", max_length=200, description="'local', 'ollama/<name>' or a remote model")
+    model: str = Field(
+        default="local", max_length=200, pattern=_NO_CONTROL, description="'local', 'ollama/<name>' or a remote model"
+    )
     input: str | list[str] = Field(..., description="Text or list of texts (1 to 256)")
-    provider: str | None = Field(default=None, description="Optional explicit provider ('ollama', 'openai', 'mock')")
-    dimensions: int | None = Field(default=None, ge=1, le=8192)
+    provider: str | None = Field(
+        default=None, max_length=64, pattern=_NO_CONTROL, description="Optional explicit provider ('ollama', 'openai', 'mock')"
+    )
+    dimensions: FiniteInt | None = Field(default=None, ge=1, le=8192)
     encoding_format: Literal["float"] | None = None
     user: str | None = Field(default=None, max_length=256)
 
@@ -151,11 +175,11 @@ class EmbeddingsRequest(BaseModel):
 class VirtualKeyCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1, max_length=200)
-    rpm_limit: int | None = Field(default=None, ge=1, le=1_000_000)
-    tpm_limit: int | None = Field(default=None, ge=1, le=1_000_000_000)
-    budget_usd: float | None = Field(default=None, ge=0, le=1_000_000_000)
-    budget_tokens: int | None = Field(default=None, ge=1, le=10**15)
+    name: str = Field(min_length=1, max_length=200, pattern=_NO_CONTROL)
+    rpm_limit: FiniteInt | None = Field(default=None, ge=1, le=1_000_000)
+    tpm_limit: FiniteInt | None = Field(default=None, ge=1, le=1_000_000_000)
+    budget_usd: FiniteFloat | None = Field(default=None, ge=0, le=1_000_000_000)
+    budget_tokens: FiniteInt | None = Field(default=None, ge=1, le=10**15)
     allowed_models: list[str] | None = Field(default=None, max_length=50)
     expires_at: datetime | None = None
 
@@ -164,7 +188,7 @@ class VirtualKeyCreate(BaseModel):
     def _models(cls, v: list[str] | None) -> list[str] | None:
         if v is None:
             return None
-        if any(not m.strip() or len(m) > 200 for m in v):
+        if any(not m.strip() or len(m) > 200 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in m) for m in v):
             raise ValueError("model names must be 1 to 200 characters")
         return v
 
