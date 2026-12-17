@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockGet } from "@/lib/mock-api";
 import {
   canonicalRunMetricKeys,
@@ -24,26 +24,31 @@ import { TrainingStudioClient } from "./training-studio-client";
 import { SweepsTab } from "./sweeps-tab";
 import { ClassicMlTab } from "./classic-ml-tab";
 
-vi.mock("@/components/ui", () => ({
-  PageHeader: ({
-    title,
-    subtitle,
-    actions,
-  }: {
-    title: React.ReactNode;
-    subtitle?: React.ReactNode;
-    actions?: React.ReactNode;
-  }) => (
-    <header>
-      <h1>{title}</h1>
-      {subtitle}
-      {actions}
-    </header>
-  ),
-}));
+vi.mock("@/components/ui", async () => {
+  const actual = await vi.importActual<typeof import("@/components/ui")>("@/components/ui");
+  return {
+    ...actual,
+    PageHeader: ({
+      title,
+      subtitle,
+      actions,
+    }: {
+      title: React.ReactNode;
+      subtitle?: React.ReactNode;
+      actions?: React.ReactNode;
+    }) => (
+      <header>
+        <h1>{title}</h1>
+        {subtitle}
+        {actions}
+      </header>
+    ),
+  };
+});
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 async function loadFixtures() {
@@ -159,6 +164,67 @@ describe("TrainingStudioClient", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows Retry alert when loading run metrics fails and succeeds on Retry without caching {}", async () => {
+    const { runs, sweeps, seriesByRun, sweepDetail } = await loadFixtures();
+    expect(runs.length).toBeGreaterThanOrEqual(4);
+    const targetRun = runs[3];
+
+    let metricKeyCalls = 0;
+    let metricsCalls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/metric-keys")) {
+        metricKeyCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          text: async () => JSON.stringify({ keys: [{ key: "train/loss" }] }),
+        } as Response;
+      }
+      if (url.includes("/metrics")) {
+        metricsCalls += 1;
+        if (metricsCalls === 1) {
+          return {
+            ok: false,
+            status: 500,
+            headers: new Headers(),
+            text: async () => JSON.stringify({ detail: "ClickHouse timeout" }),
+          } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          text: async () =>
+            JSON.stringify({ series: { "train/loss": [{ step: 1, value: 0.42 }] } }),
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(
+      <TrainingStudioClient
+        initialRuns={runs}
+        initialSweeps={sweeps}
+        initialSeriesByRun={seriesByRun}
+        initialSweepDetail={sweepDetail}
+      />,
+    );
+
+    const checkbox = screen.getByLabelText(`Select run ${targetRun.name}`);
+    fireEvent.click(checkbox);
+
+    const alert = await waitFor(() => screen.getByRole("alert"));
+    expect(alert.textContent).toContain("ClickHouse timeout");
+    const retryBtn = within(alert).getByRole("button", { name: "Retry" });
+
+    fireEvent.click(retryBtn);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(metricKeyCalls).toBe(2);
+    expect(metricsCalls).toBe(2);
   });
 });
 

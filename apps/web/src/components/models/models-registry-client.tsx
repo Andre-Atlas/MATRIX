@@ -20,6 +20,7 @@ import type {
   RegisteredModel,
   RegisteredModelDetail,
 } from "@/lib/types";
+import { InlineErrorAlert } from "@/components/ui";
 import { LineageDagTab } from "./lineage-dag-tab";
 import { ModelCardTab } from "./model-card-tab";
 import { PromoteModal } from "./promote-modal";
@@ -37,6 +38,7 @@ export interface ModelsRegistryClientProps {
   initialArtifacts: ArtifactRecord[];
   initialSelectedId: string | null;
   initialError?: string | null;
+  initialWarnings?: string[];
   initialTab?: DetailTabId;
 }
 
@@ -68,6 +70,7 @@ export function ModelsRegistryClient({
   initialArtifacts,
   initialSelectedId,
   initialError = null,
+  initialWarnings = [],
   initialTab = "versions",
 }: ModelsRegistryClientProps) {
   const [models, setModels] = useState<RegisteredModel[]>(initialModels);
@@ -83,6 +86,9 @@ export function ModelsRegistryClient({
   const [listLoading, setListLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
+  const [secondaryWarning, setSecondaryWarning] = useState<string | null>(
+    initialWarnings.length > 0 ? initialWarnings.join("; ") : null,
+  );
 
   // Filters
   const [search, setSearch] = useState("");
@@ -140,13 +146,17 @@ export function ModelsRegistryClient({
     const reqId = ++detailReqIdRef.current;
     setDetailLoading(true);
     setLineageError(null);
+    const warnings: string[] = [];
     try {
       const [nextDetail, historyResp] = await Promise.all([
         proxy<RegisteredModelDetail>("GET", `mlops/models/${encodeURIComponent(modelId)}`),
         proxy<{ items?: ModelStageHistoryItem[] }>(
           "GET",
           `models/${encodeURIComponent(modelId)}/history`,
-        ).catch(() => ({ items: [] as ModelStageHistoryItem[] })),
+        ).catch((err) => {
+          warnings.push(`Stage history unavailable (${explain(err)})`);
+          return { items: [] as ModelStageHistoryItem[] };
+        }),
       ]);
 
       const latestVersion = nextDetail?.versions?.[0];
@@ -184,6 +194,7 @@ export function ModelsRegistryClient({
       setHistory(historyResp?.items ?? []);
       setLineage(nextLineage ?? { nodes: [], edges: [] });
       setLineageError(nextLineageError);
+      setSecondaryWarning(warnings.length > 0 ? warnings.join("; ") : null);
     } catch (err) {
       if (detailReqIdRef.current === reqId) setError(explain(err));
     } finally {
@@ -195,12 +206,15 @@ export function ModelsRegistryClient({
     async (preferId?: string | null) => {
       setListLoading(true);
       setError(null);
+      setSecondaryWarning(null);
+      let artifactWarning: string | null = null;
       try {
         const [modelsJson, artJson] = await Promise.all([
           proxy<{ items?: RegisteredModel[] }>("GET", "mlops/models"),
-          proxy<{ items?: ArtifactRecord[] }>("GET", "artifacts").catch(() => ({
-            items: [] as ArtifactRecord[],
-          })),
+          proxy<{ items?: ArtifactRecord[] }>("GET", "artifacts").catch((err) => {
+            artifactWarning = `Artifacts unavailable (${explain(err)})`;
+            return { items: [] as ArtifactRecord[] };
+          }),
         ]);
         const items = modelsJson?.items ?? [];
         setModels(items);
@@ -216,11 +230,17 @@ export function ModelsRegistryClient({
         setSelectedId(targetId);
         if (targetId) {
           await loadModelDetail(targetId);
+          if (artifactWarning) {
+            setSecondaryWarning((prev) =>
+              prev ? `${artifactWarning}; ${prev}` : artifactWarning,
+            );
+          }
         } else {
           setDetail(null);
           setHistory([]);
           setLineage({ nodes: [], edges: [] });
           setLineageError(null);
+          if (artifactWarning) setSecondaryWarning(artifactWarning);
         }
       } catch (err) {
         setError(explain(err));
@@ -420,21 +440,21 @@ export function ModelsRegistryClient({
 
       {/* Error State */}
       {error && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-800/70 bg-red-950/50 px-4 py-3 text-xs text-red-200"
-        >
-          <div>
-            <span className="font-semibold text-red-100">Registry error:</span> {error}
-          </div>
-          <button
-            type="button"
-            onClick={() => void refreshAll(selectedId)}
-            className="inline-flex h-7 items-center rounded border border-red-700/70 bg-red-900/40 px-2.5 text-xs font-medium text-red-100 hover:bg-red-900/60"
-          >
-            Retry
-          </button>
-        </div>
+        <InlineErrorAlert
+          title="Registry error"
+          message={error}
+          retrying={listLoading}
+          onRetry={() => void refreshAll(selectedId)}
+        />
+      )}
+
+      {!error && secondaryWarning && (
+        <InlineErrorAlert
+          title="Partial load warning"
+          message={secondaryWarning}
+          retrying={listLoading}
+          onRetry={() => void refreshAll(selectedId)}
+        />
       )}
 
       {/* 4 KPIs */}

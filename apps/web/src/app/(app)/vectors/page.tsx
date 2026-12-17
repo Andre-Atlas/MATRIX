@@ -18,7 +18,7 @@ export default async function VectorsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Vector Space & Drift Observatory"
-        subtitle="Projeção interativa 2D/3D de embeddings de consultas vs documentos, assertividade de clusters, gaps de conhecimento e métricas de drift estatístico."
+        subtitle="Interactive 2D/3D projection of query and document embeddings, cluster health, knowledge gaps, and statistical drift metrics."
       />
       <VectorsDashboard projection={projection} drift={drift} />
     </div>

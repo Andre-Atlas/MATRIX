@@ -101,6 +101,105 @@ export function NotEvaluatedBadge({
   );
 }
 
+/**
+ * Paired provenance badge indicating whether metrics/outputs came from a real engine or
+ * a simulated/demo fallback. Never relies on color alone (uses distinct icon + explicit label).
+ */
+export function EngineProvenanceBadge({
+  simulated,
+  engine,
+  embedding,
+  reason,
+  className = "",
+}: {
+  simulated: boolean;
+  engine?: string | null;
+  embedding?: string | null;
+  reason?: string | null;
+  className?: string;
+}) {
+  const details = [engine, embedding].filter((s): s is string => Boolean(s && s.trim()));
+  if (simulated) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <SimulatedBadge reason={reason ?? details[0] ?? undefined} className={className} />
+        {details.length > 0 && (
+          <span className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+            {details.join(" · ")}
+          </span>
+        )}
+      </span>
+    );
+  }
+  const fullLabel = details.length > 0 ? `Real engine (${details.join(" · ")})` : "Real engine";
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span
+        aria-label={fullLabel}
+        title={fullLabel}
+        className={`inline-flex shrink-0 items-center gap-1 rounded border border-emerald-700/70 bg-emerald-950/60 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-emerald-200 ${className}`}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 16 16"
+          fill="currentColor"
+          className="h-3 w-3 shrink-0 text-emerald-300"
+        >
+          <path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0L3.22 8.28a.75.75 0 1 1 1.06-1.06L7 9.94l5.72-5.72a.75.75 0 0 1 1.06 0Z" />
+        </svg>
+        <span>Real engine</span>
+      </span>
+      {details.length > 0 && (
+        <span className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+          {details.join(" · ")}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Accessible inline error alert banner with optional retry button. */
+export function InlineErrorAlert({
+  title,
+  message,
+  onRetry,
+  retrying = false,
+  className = "",
+}: {
+  title?: string;
+  message: string;
+  onRetry?: () => void;
+  retrying?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      className={`flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-800/70 bg-red-950/40 px-4 py-3 text-xs text-red-200 ${className}`}
+    >
+      <div className="flex min-w-0 items-start gap-2">
+        <span aria-hidden="true" className="mt-0.5 shrink-0 font-bold text-red-300">
+          !
+        </span>
+        <div className="min-w-0">
+          {title && <span className="mr-1.5 font-semibold text-red-100">{title}:</span>}
+          <span>{message}</span>
+        </div>
+      </div>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={retrying}
+          className="inline-flex h-7 shrink-0 items-center rounded border border-red-700/70 bg-red-900/50 px-2.5 text-xs font-medium text-red-100 hover:bg-red-900/75 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+        >
+          {retrying ? "Retrying…" : "Retry"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Scores are 0..1 by convention: < 0.5 red, < 0.8 amber, otherwise neutral-good. */
 export function scoreTone(v: number): string {
   if (v < 0.5) return "text-red-300";
@@ -216,7 +315,7 @@ export function Segmented({
 }
 
 export function Skeleton({ className = "" }: { className?: string }) {
-  return <div className={`animate-pulse rounded bg-zinc-800/60 ${className}`} />;
+  return <div className={`animate-pulse motion-reduce:animate-none rounded bg-zinc-800/60 ${className}`} />;
 }
 
 export function TableSkeleton({ rows = 8 }: { rows?: number }) {

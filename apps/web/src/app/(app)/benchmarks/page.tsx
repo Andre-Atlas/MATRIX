@@ -13,6 +13,7 @@ export default async function BenchmarksPage() {
   let initialRuns: BenchmarkRun[] = [];
   let initialCatalog: BenchmarkCatalogTask[] = [];
   let initialError: string | null = null;
+  let initialCatalogError: string | null = null;
 
   try {
     const [runsResp, catalogResp] = await Promise.all([
@@ -21,6 +22,8 @@ export default async function BenchmarksPage() {
       ),
       apiGet<BenchmarkCatalogResponse>("/api/v1/benchmarks/catalog").catch((err) => {
         unstable_rethrow(err);
+        initialCatalogError =
+          err instanceof Error ? err.message : "Could not load benchmark catalog.";
         return {
           tasks: [] as BenchmarkCatalogTask[],
         };
@@ -40,6 +43,7 @@ export default async function BenchmarksPage() {
       initialRuns={initialRuns}
       initialCatalog={initialCatalog}
       initialError={initialError}
+      initialCatalogError={initialCatalogError}
     />
   );
 }

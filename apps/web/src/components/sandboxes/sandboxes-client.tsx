@@ -5,7 +5,7 @@ import { formatDuration, formatPercent, formatTimestamp, formatTokens } from "@/
 import { PRIMARY_BTN_CLASS, scoreTone } from "@/lib/mlops-tokens";
 import { proxy } from "@/lib/proxy-client";
 import type { ListResponse, SandboxRun, SandboxTaskTranscript } from "@/lib/types";
-import { SimulatedBadge } from "@/components/ui";
+import { EngineProvenanceBadge, InlineErrorAlert, SimulatedBadge } from "@/components/ui";
 import { InspectView } from "./inspect-view";
 import { NewSandboxModal } from "./new-sandbox-modal";
 
@@ -14,6 +14,7 @@ export type SandboxesClientProps = {
   initialTranscripts?: SandboxTaskTranscript[];
   initialSelectedRunId?: string | null;
   initialError?: string | null;
+  initialTranscriptError?: string | null;
   initialTaskKey?: string;
 };
 
@@ -26,6 +27,7 @@ export function SandboxesClient({
   initialTranscripts = [],
   initialSelectedRunId = null,
   initialError = null,
+  initialTranscriptError = null,
 }: SandboxesClientProps) {
   const [runs, setRuns] = useState<SandboxRun[]>(initialRuns);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(
@@ -35,7 +37,7 @@ export function SandboxesClient({
   const [transcriptsByRun, setTranscriptsByRun] = useState<
     Record<string, SandboxTaskTranscript[]>
   >(() => {
-    if (initialSelectedRunId && initialTranscripts.length > 0) {
+    if (initialSelectedRunId && !initialTranscriptError) {
       return { [initialSelectedRunId]: initialTranscripts };
     }
     return {};
@@ -45,6 +47,9 @@ export function SandboxesClient({
   const [listLoading, setListLoading] = useState(false);
   const [loadingTranscripts, setLoadingTranscripts] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
+  const [transcriptError, setTranscriptError] = useState<string | null>(
+    initialTranscriptError,
+  );
 
   // Filters
   const [search, setSearch] = useState("");
@@ -64,9 +69,10 @@ export function SandboxesClient({
   }, [selectedRunId, transcriptsByRun]);
 
   // Select a run and fetch its transcripts if not already loaded
-  const handleSelectRun = async (runId: string) => {
+  const handleSelectRun = async (runId: string, force = false) => {
     setSelectedRunId(runId);
-    if (transcriptsByRun[runId] && transcriptsByRun[runId].length > 0) {
+    setTranscriptError(null);
+    if (!force && Object.prototype.hasOwnProperty.call(transcriptsByRun, runId)) {
       return;
     }
 
@@ -77,8 +83,10 @@ export function SandboxesClient({
       >("GET", `sandboxes/runs/${encodeURIComponent(runId)}/transcripts`);
       const items = Array.isArray(resp) ? resp : resp?.items ?? [];
       setTranscriptsByRun((prev) => ({ ...prev, [runId]: items }));
-    } catch {
-      // Transcript might not exist yet for queued/new runs
+    } catch (err) {
+      setTranscriptError(
+        err instanceof Error ? err.message : "Failed to load sandbox transcripts.",
+      );
     } finally {
       setLoadingTranscripts(false);
     }
@@ -531,30 +539,29 @@ export function SandboxesClient({
 
                     {/* Runtime */}
                     <td className={tableTd}>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium ${
-                            r.runner_backend === "docker"
-                              ? "border-sky-800/70 bg-sky-950/40 text-sky-300"
-                              : r.runner_backend === "k8s"
-                                ? "border-indigo-800/70 bg-indigo-950/40 text-indigo-300"
-                                : "border-zinc-700 bg-zinc-900 text-zinc-300"
-                          }`}
-                        >
-                          {r.runner_backend === "docker"
+                      <EngineProvenanceBadge
+                        simulated={
+                          r.simulated === true ||
+                          r.runner_backend === "fake" ||
+                          r.runner_backend === "local_sandbox"
+                        }
+                        engine={
+                          r.runner_backend === "docker"
                             ? "Docker"
                             : r.runner_backend === "k8s"
                               ? "K8s"
                               : r.runner_backend === "fake"
                                 ? "Fake"
-                                : "Local"}
-                        </span>
-                        {(r.simulated === true ||
+                                : r.runner_backend || "Local"
+                        }
+                        reason={
+                          r.simulated === true ||
                           r.runner_backend === "fake" ||
-                          r.runner_backend === "local_sandbox") && (
-                          <SimulatedBadge reason={r.runner_backend || "fake"} />
-                        )}
-                      </div>
+                          r.runner_backend === "local_sandbox"
+                            ? r.runner_backend || "fake"
+                            : undefined
+                        }
+                      />
                     </td>
 
                     {/* Steps */}
@@ -641,12 +648,22 @@ export function SandboxesClient({
 
       {/* Inspect View Split Panel (Visible when a run is selected) */}
       {selectedRun && (
-        <InspectView
-          run={selectedRun}
-          transcripts={activeTranscripts}
-          loadingTranscripts={loadingTranscripts}
-          onClose={() => setSelectedRunId(null)}
-        />
+        <div className="space-y-3">
+          {transcriptError && (
+            <InlineErrorAlert
+              title="Transcript error"
+              message={transcriptError}
+              retrying={loadingTranscripts}
+              onRetry={() => void handleSelectRun(selectedRun.id, true)}
+            />
+          )}
+          <InspectView
+            run={selectedRun}
+            transcripts={activeTranscripts}
+            loadingTranscripts={loadingTranscripts}
+            onClose={() => setSelectedRunId(null)}
+          />
+        </div>
       )}
 
       {/* Modal: + New Sandbox Run */}

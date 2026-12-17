@@ -2,7 +2,7 @@
 
 import { formatRiskLevel } from "@/lib/safety";
 import type { RiskLevel, SafetyScanSummary } from "@/lib/types";
-import { NotEvaluatedBadge, SimulatedBadge } from "@/components/ui";
+import { EngineProvenanceBadge, NotEvaluatedBadge, SimulatedBadge } from "@/components/ui";
 
 export interface SafetyGaugeProps {
   score: number | null;
@@ -127,7 +127,14 @@ export function SafetyGauge({
                   {riskInfo.label}
                 </span>
               )}
-              {simulated && <SimulatedBadge reason="simulated_outputs" />}
+              {!isNotEvaluated && typeof simulated === "boolean" && (
+                <EngineProvenanceBadge
+                  simulated={simulated}
+                  engine={simulated ? undefined : "live_probes"}
+                  reason={simulated ? "simulated_outputs" : undefined}
+                />
+              )}
+              {isNotEvaluated && simulated && <SimulatedBadge reason="simulated_outputs" />}
               <span className="text-xs text-zinc-400">
                 OWASP LLM 2025
               </span>

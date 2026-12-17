@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useId, useRef, useState } from "react";
+import React, { useId, useMemo, useRef, useState } from "react";
 import {
   computeBenchmarkKpis,
   extractTaskBreakdown,
@@ -15,14 +15,21 @@ import type { TaskBreakdownDetail } from "@/lib/benchmarks";
 import {
   getRunStatusStyle,
   PRIMARY_BTN_CLASS,
-  VARIANT_COLORS,
 } from "@/lib/mlops-tokens";
 import type {
+  BenchmarkCatalogResponse,
   BenchmarkCatalogTask,
   BenchmarkRun,
   BenchmarkSuite,
 } from "@/lib/types";
-import { Mono, PageHeader, scoreTone, SimulatedBadge, Skeleton } from "@/components/ui";
+import {
+  EngineProvenanceBadge,
+  InlineErrorAlert,
+  PageHeader,
+  scoreTone,
+  SimulatedBadge,
+  Skeleton,
+} from "@/components/ui";
 import { proxy } from "@/lib/proxy-client";
 import { LaunchBenchmarkModal } from "./launch-benchmark-modal";
 import { BreakdownDrawer } from "./breakdown-drawer";
@@ -32,16 +39,20 @@ interface BenchmarksClientProps {
   initialRuns: BenchmarkRun[];
   initialCatalog: BenchmarkCatalogTask[];
   initialError?: string | null;
+  initialCatalogError?: string | null;
 }
 
 export function BenchmarksClient({
   initialRuns,
   initialCatalog,
   initialError = null,
+  initialCatalogError = null,
 }: BenchmarksClientProps) {
   const [runs, setRuns] = useState<BenchmarkRun[]>(initialRuns);
-  const [catalog] = useState<BenchmarkCatalogTask[]>(initialCatalog);
+  const [catalog, setCatalog] = useState<BenchmarkCatalogTask[]>(initialCatalog);
   const [error, setError] = useState<string | null>(initialError);
+  const [catalogError, setCatalogError] = useState<string | null>(initialCatalogError);
+  const [catalogRetrying, setCatalogRetrying] = useState(false);
   const [loading, setLoading] = useState(false);
 
   // Active Tab: LM-Eval vs VLMEvalKit
@@ -51,7 +62,6 @@ export function BenchmarksClient({
 
   // Selected Models for Comparison (up to 6)
   const [selectedRunIds, setSelectedRunIds] = useState<string[]>(() => {
-    // By default, select first matching completed runs for comparison
     const initialForSuite = initialRuns
       .filter((r) => r.suite === "lm_eval")
       .slice(0, 6)
@@ -80,19 +90,26 @@ export function BenchmarksClient({
   const activeTasks = activeTab === "lm_eval" ? LM_EVAL_TASKS : VLM_EVAL_TASKS;
 
   // Filtered runs
-  const filteredRuns = filterBenchmarkRuns(runs, {
-    suite: activeTab,
-    search,
-    eval_mode: evalModeFilter,
-    runner: runnerFilter,
-    status: statusFilter,
-  });
+  const filteredRuns = useMemo(
+    () =>
+      filterBenchmarkRuns(runs, {
+        suite: activeTab,
+        search,
+        eval_mode: evalModeFilter,
+        runner: runnerFilter,
+        status: statusFilter,
+      }),
+    [runs, activeTab, search, evalModeFilter, runnerFilter, statusFilter],
+  );
 
   // Selected runs for comparison
-  const selectedRuns = runs.filter((r) => selectedRunIds.includes(r.id));
+  const selectedRuns = useMemo(
+    () => runs.filter((r) => selectedRunIds.includes(r.id)),
+    [runs, selectedRunIds],
+  );
 
   // Compute 4 KPIs across all runs
-  const kpis = computeBenchmarkKpis(runs);
+  const kpis = useMemo(() => computeBenchmarkKpis(runs), [runs]);
 
   // Tab change handler
   function handleTabChange(suite: BenchmarkSuite) {
@@ -140,6 +157,21 @@ export function BenchmarksClient({
     setBreakdownDetail(detail);
   }
 
+  async function handleRetryCatalog() {
+    setCatalogRetrying(true);
+    setCatalogError(null);
+    try {
+      const cat = await proxy<BenchmarkCatalogResponse>("GET", "benchmarks/catalog");
+      setCatalog(cat?.tasks ?? []);
+    } catch (err) {
+      setCatalogError(
+        err instanceof Error ? err.message : "Could not load benchmark catalog.",
+      );
+    } finally {
+      setCatalogRetrying(false);
+    }
+  }
+
   async function handleRetry() {
     setLoading(true);
     setError(null);
@@ -157,6 +189,9 @@ export function BenchmarksClient({
         const matching = nextRuns.filter((r) => r.suite === activeTab).slice(0, 6);
         return (matching.length > 0 ? matching : nextRuns.slice(0, 2)).map((r) => r.id);
       });
+      if (catalogError || catalog.length === 0) {
+        await handleRetryCatalog();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load benchmark runs.");
     } finally {
@@ -232,22 +267,20 @@ export function BenchmarksClient({
 
       {/* STATE: Error Banner */}
       {!loading && error && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-800/70 bg-red-950/40 p-4 text-xs text-red-300"
-        >
-          <div>
-            <span className="font-semibold">Error loading benchmarks: </span>
-            <span>{error}</span>
-          </div>
-          <button
-            type="button"
-            onClick={handleRetry}
-            className="rounded border border-red-700/80 bg-red-900/40 px-3 py-1 font-medium text-red-200 hover:bg-red-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
-          >
-            Retry
-          </button>
-        </div>
+        <InlineErrorAlert
+          title="Error loading benchmarks"
+          message={error}
+          onRetry={() => void handleRetry()}
+        />
+      )}
+
+      {!loading && catalogError && (
+        <InlineErrorAlert
+          title="Benchmark catalog unavailable"
+          message={catalogError}
+          retrying={catalogRetrying}
+          onRetry={() => void handleRetryCatalog()}
+        />
       )}
 
       {/* Populated Content */}
@@ -313,10 +346,14 @@ export function BenchmarksClient({
                 Active GPU Runners
               </div>
               <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-zinc-100">
-                {kpis.activeGpuRunners} / {kpis.totalGpus} GPUs
+                {kpis.totalGpus !== null
+                  ? `${kpis.activeGpuRunners} / ${kpis.totalGpus} GPUs`
+                  : `${kpis.activeGpuRunners} active GPUs`}
               </div>
               <div className="mt-0.5 font-mono text-[11px] text-zinc-400 truncate">
-                {kpis.runnerBackends.slice(0, 2).join(" · ")}
+                {kpis.runnerBackends.length > 0
+                  ? kpis.runnerBackends.slice(0, 2).join(" · ")
+                  : "No runners reported"}
               </div>
             </div>
           </div>
@@ -629,14 +666,22 @@ export function BenchmarksClient({
 
                             {/* Runner Engine Column */}
                             <td className="px-3 py-2 text-zinc-300">
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              {run.simulated === true || run.runner_backend === "local_sim" ? (
+                                <EngineProvenanceBadge
+                                  simulated={true}
+                                  engine={run.runner_backend || "local_sim"}
+                                  reason={run.simulated_reason ?? undefined}
+                                />
+                              ) : run.status === "completed" && run.simulated === false ? (
+                                <EngineProvenanceBadge
+                                  simulated={false}
+                                  engine={run.runner_backend || "lm_eval"}
+                                />
+                              ) : (
                                 <span className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 text-[10px] uppercase">
                                   {run.runner_backend || "vllm"}
                                 </span>
-                                {(run.simulated === true || run.runner_backend === "local_sim") && (
-                                  <SimulatedBadge reason={run.runner_backend || "local_sim"} />
-                                )}
-                              </div>
+                              )}
                             </td>
 
                             {/* Status Column */}

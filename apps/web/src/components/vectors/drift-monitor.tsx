@@ -141,17 +141,17 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
     {
       key: "js",
       item: metrics.jensen_shannon,
-      sublabel: "Divergência Jensen-Shannon entre embeddings da baseline e recentes",
+      sublabel: "Jensen-Shannon divergence between baseline and recent query embeddings",
     },
     {
       key: "psi",
       item: metrics.psi,
-      sublabel: "Population Stability Index sobre distribuição de densidade latente",
+      sublabel: "Population Stability Index over latent density buckets",
     },
     {
       key: "cosine",
       item: metrics.centroid_cosine,
-      sublabel: "Distância cosseno (1 - cos_sim) entre centroides documentais e queries",
+      sublabel: "Cosine distance (1 - cos_sim) between document and query centroids",
     },
   ];
 
@@ -159,7 +159,7 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
     primaryMetrics.push({
       key: "wasserstein",
       item: metrics.wasserstein,
-      sublabel: "Earth Mover's Distance sobre ativações vetoriais",
+      sublabel: "Earth Mover's Distance across latent vector activations",
     });
   }
 
@@ -219,27 +219,33 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
             Cluster Drift Ranking
           </h3>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Clusters com maior taxa de descolamento semântico
+            Clusters with the highest semantic shift rate
           </p>
 
           <div className="mt-3 space-y-2">
-            {top_drifting_clusters.map((c) => (
-              <div
-                key={c.cluster_id}
-                className="flex items-center justify-between rounded border border-zinc-800/80 bg-zinc-950/60 p-2 text-xs"
-              >
-                <div className="min-w-0 pr-2">
-                  <div className="truncate font-medium text-zinc-200">{c.cluster_name}</div>
-                  <div className="font-mono text-[11px] text-zinc-400">{c.cluster_id}</div>
+            {top_drifting_clusters.length === 0 ? (
+              <p className="rounded border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-xs text-zinc-400">
+                No drifting cluster metrics reported yet.
+              </p>
+            ) : (
+              top_drifting_clusters.map((c) => (
+                <div
+                  key={c.cluster_id}
+                  className="flex items-center justify-between rounded border border-zinc-800/80 bg-zinc-950/60 p-2 text-xs"
+                >
+                  <div className="min-w-0 pr-2">
+                    <div className="truncate font-medium text-zinc-200">{c.cluster_name}</div>
+                    <div className="font-mono text-[11px] text-zinc-400">{c.cluster_id}</div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-xs tabular-nums text-zinc-200">
+                      {c.drift_score.toFixed(3)}
+                    </span>
+                    <DriftStatusBadge status={c.status} />
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-xs tabular-nums text-zinc-200">
-                    {c.drift_score.toFixed(3)}
-                  </span>
-                  <DriftStatusBadge status={c.status} />
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
 
@@ -251,7 +257,7 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
                 Drift Progression Timeline
               </h3>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Evolução diária da Divergência Jensen-Shannon (7 dias)
+                Daily Jensen-Shannon Divergence trend (7 days)
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs text-zinc-400">

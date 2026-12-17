@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { SimulatedBadge } from "@/components/ui";
+import { EngineProvenanceBadge } from "@/components/ui";
 import type {
   GatewayLogEntry,
   GatewayProviderStatus,
@@ -34,19 +34,34 @@ export function GatewayDashboard({
     logs.some((l) => l.simulated === true || l.provider.toLowerCase() === "mock") ||
     providers.some((p) => p.provider?.toLowerCase() === "mock");
 
+  const liveProvidersLabel =
+    providers
+      .map((p) => p.provider)
+      .filter((p): p is string => Boolean(p && p.toLowerCase() !== "mock"))
+      .slice(0, 2)
+      .join(", ") || "live gateway";
+
   return (
     <div className="space-y-6">
-      {showSimulatedBanner && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-700/60 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200"
-        >
-          <SimulatedBadge reason="mock gateway" />
-          <span>
-            AI Gateway telemetry, provider circuit breakers, and routing rules are displaying simulated/mock data.
-          </span>
-        </div>
-      )}
+      <div
+        role="status"
+        className={`flex flex-wrap items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${
+          showSimulatedBanner
+            ? "border-amber-700/60 bg-amber-950/30 text-amber-200"
+            : "border-emerald-800/60 bg-emerald-950/30 text-emerald-200"
+        }`}
+      >
+        <EngineProvenanceBadge
+          simulated={showSimulatedBanner}
+          engine={showSimulatedBanner ? "mock gateway" : liveProvidersLabel}
+          reason={showSimulatedBanner ? "mock gateway" : undefined}
+        />
+        <span>
+          {showSimulatedBanner
+            ? "AI Gateway telemetry, provider circuit breakers, and routing rules are displaying simulated/mock data."
+            : "AI Gateway connected to configured live provider(s)."}
+        </span>
+      </div>
 
       {/* KPI Metrics */}
       <GatewayMetrics stats={stats} />

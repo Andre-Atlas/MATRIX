@@ -13,7 +13,7 @@ export interface BenchmarkKpis {
   avgMmluPro: number | null;
   avgMultimodal: number | null;
   activeGpuRunners: number;
-  totalGpus: number;
+  totalGpus: number | null;
   runnerBackends: string[];
 }
 
@@ -33,7 +33,7 @@ export interface TaskBreakdownDetail {
   suite: BenchmarkSuite;
   evalMode: string;
   numFewshot: number;
-  sampleCount: number;
+  sampleCount: number | null;
   primaryMetric: string;
   primaryScore: number;
   logitsAcc: number | null;
@@ -125,13 +125,20 @@ export function computeBenchmarkKpis(runs: BenchmarkRun[]): BenchmarkKpis {
 
   const backendsSet = new Set<string>();
   let activeGpus = 0;
+  let configuredTotalGpus: number | null = null;
 
   for (const r of runs) {
     if (r.runner_backend) {
       backendsSet.add(r.runner_backend);
     }
 
-    const tp = (r.runner_config?.tensor_parallel_size as number) || 1;
+    const totalGpusCfg = r.runner_config?.total_gpus;
+    if (typeof totalGpusCfg === "number" && Number.isFinite(totalGpusCfg) && totalGpusCfg > 0) {
+      configuredTotalGpus = Math.max(configuredTotalGpus ?? 0, totalGpusCfg);
+    }
+
+    const tpRaw = r.runner_config?.tensor_parallel_size;
+    const tp = typeof tpRaw === "number" && Number.isFinite(tpRaw) && tpRaw > 0 ? tpRaw : 1;
     if (r.status === "running") {
       activeGpus += tp;
     }
@@ -173,9 +180,6 @@ export function computeBenchmarkKpis(runs: BenchmarkRun[]): BenchmarkKpis {
       : null;
 
   const runnerBackends = Array.from(backendsSet);
-  if (runnerBackends.length === 0) {
-    runnerBackends.push("vLLM", "SGLang");
-  }
 
   return {
     totalRuns,
@@ -183,8 +187,8 @@ export function computeBenchmarkKpis(runs: BenchmarkRun[]): BenchmarkKpis {
     completedRuns,
     avgMmluPro,
     avgMultimodal,
-    activeGpuRunners: activeGpus > 0 ? activeGpus : 3,
-    totalGpus: 8,
+    activeGpuRunners: activeGpus,
+    totalGpus: configuredTotalGpus,
     runnerBackends,
   };
 }
@@ -252,12 +256,12 @@ export function getTaskResultFromRun(
       modality: run.suite === "vlmevalkit" ? "multimodal" : "text",
       eval_mode: run.eval_mode,
       num_fewshot: run.num_fewshot,
-      sample_count: 100,
+      sample_count: null,
       primary_metric: "score",
       primary_score: score,
       metrics: { score },
-      latency_ms_p50: 160,
-      latency_ms_p95: 320,
+      latency_ms_p50: null,
+      latency_ms_p95: null,
       created_at: run.created_at,
     };
   }
@@ -283,7 +287,9 @@ export function extractTaskBreakdown(
       ? metrics.gen_acc
       : typeof metrics.acc === "number"
         ? metrics.acc
-        : tr?.primary_score ?? null;
+        : tr && tr.eval_mode !== "loglikelihood"
+          ? tr.primary_score
+          : null;
 
   const parseErrorPct =
     typeof metrics.parse_error_pct === "number"
@@ -293,9 +299,7 @@ export function extractTaskBreakdown(
   const sympyEquivAcc =
     typeof metrics.sympy_equiv_acc === "number"
       ? metrics.sympy_equiv_acc
-      : taskName === "gsm8k" || taskName === "mathvista"
-        ? Math.min(1, (genAcc ?? 0.8) + 0.015)
-        : null;
+      : null;
 
   return {
     taskName,
@@ -305,7 +309,7 @@ export function extractTaskBreakdown(
     suite: run.suite,
     evalMode: tr?.eval_mode ?? run.eval_mode,
     numFewshot: tr?.num_fewshot ?? run.num_fewshot,
-    sampleCount: tr?.sample_count ?? 100,
+    sampleCount: tr?.sample_count ?? null,
     primaryMetric: tr?.primary_metric ?? "score",
     primaryScore: tr?.primary_score ?? 0,
     logitsAcc,

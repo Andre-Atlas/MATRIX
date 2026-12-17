@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useMemo, useRef, useState } from "react";
-import { PageHeader } from "@/components/ui";
+import { InlineErrorAlert, PageHeader } from "@/components/ui";
 import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
 import { proxy } from "@/lib/proxy-client";
 import {
@@ -59,6 +59,7 @@ export function TrainingStudioClient({
   const [sweeps, setSweeps] = useState<MLOpsSweep[]>(initialSweeps);
   const [seriesByRun, setSeriesByRun] =
     useState<Record<string, Record<string, TrainingMetricPoint[]>>>(initialSeriesByRun);
+  const [seriesErrors, setSeriesErrors] = useState<Record<string, string>>({});
   const [sweepDetailById, setSweepDetailById] = useState<Record<string, SweepDetail>>(() =>
     initialSweepDetail ? { [initialSweepDetail.id]: initialSweepDetail } : {},
   );
@@ -128,9 +129,15 @@ export function TrainingStudioClient({
   }
 
   const fetchRunSeriesIfNeeded = useCallback(
-    async (runId: string) => {
-      if (seriesByRun[runId]) return;
+    async (runId: string, force = false) => {
+      if (!force && seriesByRun[runId]) return;
       setLoadingRunIds((prev) => (prev.includes(runId) ? prev : [...prev, runId]));
+      setSeriesErrors((prev) => {
+        if (!prev[runId]) return prev;
+        const next = { ...prev };
+        delete next[runId];
+        return next;
+      });
       try {
         const targetRun = runs.find((r) => r.id === runId);
         const keyStats = await proxy<{ keys: MetricKeyStat[] }>(
@@ -151,9 +158,11 @@ export function TrainingStudioClient({
           ...prev,
           [runId]: canonicalSeriesToTrainingSeries(res),
         }));
-      } catch {
-        // Non-fatal: leave empty series if metric store has no data
-        setSeriesByRun((prev) => ({ ...prev, [runId]: {} }));
+      } catch (err) {
+        setSeriesErrors((prev) => ({
+          ...prev,
+          [runId]: err instanceof Error ? err.message : "Failed to load run metrics.",
+        }));
       } finally {
         setLoadingRunIds((prev) => prev.filter((id) => id !== runId));
       }
@@ -218,8 +227,8 @@ export function TrainingStudioClient({
             const adapted = canonicalRunToTrainingRun(rawRun, repResp.items ?? []);
             setRuns((prev) => (prev.some((r) => r.id === adapted.id) ? prev : [adapted, ...prev]));
           })
-          .catch(() => {
-            /* Keep fallback selection if run endpoint is unavailable */
+          .catch((err) => {
+            setError(err instanceof Error ? err.message : "Failed to load selected run details.");
           });
       }
       void fetchRunSeriesIfNeeded(runId);
@@ -459,15 +468,28 @@ export function TrainingStudioClient({
             aria-labelledby={`training-tab-${activeTab}`}
           >
             {activeTab === "runs" && (
-              <RunsCurvesTab
-                runs={runs}
-                selectedRunIds={selectedRunIds}
-                seriesByRun={seriesByRun}
-                loadingRunIds={loadingRunIds}
-                onToggleRun={handleToggleRun}
-                onOpenCompare={() => setCompareOpen(true)}
-                onOpenRegister={(run) => setRegisterRun(run)}
-              />
+              <div className="space-y-3">
+                {selectedRunIds
+                  .filter((id) => Boolean(seriesErrors[id]))
+                  .map((id) => (
+                    <InlineErrorAlert
+                      key={id}
+                      title={`Metrics unavailable (${id})`}
+                      message={seriesErrors[id]}
+                      retrying={loadingRunIds.includes(id)}
+                      onRetry={() => void fetchRunSeriesIfNeeded(id, true)}
+                    />
+                  ))}
+                <RunsCurvesTab
+                  runs={runs}
+                  selectedRunIds={selectedRunIds}
+                  seriesByRun={seriesByRun}
+                  loadingRunIds={loadingRunIds}
+                  onToggleRun={handleToggleRun}
+                  onOpenCompare={() => setCompareOpen(true)}
+                  onOpenRegister={(run) => setRegisterRun(run)}
+                />
+              </div>
             )}
 
             {activeTab === "sweeps" && (
