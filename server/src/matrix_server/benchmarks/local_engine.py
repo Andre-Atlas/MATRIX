@@ -303,6 +303,8 @@ class LocalModelSession:
         self._control = control
         self._cfg = cfg
         self.latencies_ms: list[float] = []
+        self.answers = 0
+        self.empty_answers = 0
 
     def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         self._control.check()
@@ -364,7 +366,9 @@ class LocalModelSession:
             text = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise RealEngineError("local model server returned an unexpected chat response") from exc
-        return self._truncate_at_stop(text if isinstance(text, str) else "", stop)
+        if not isinstance(text, str):
+            raise RealEngineError("local model server returned an unexpected chat response")
+        return self._answer(text, stop)
 
     def complete(self, prompt: str, *, max_tokens: int, stop: list[str] | None = None) -> str:
         """`POST /v1/completions`."""
@@ -374,7 +378,26 @@ class LocalModelSession:
             text = data["choices"][0]["text"]
         except (KeyError, IndexError, TypeError) as exc:
             raise RealEngineError("local model server returned an unexpected completion response") from exc
-        return self._truncate_at_stop(text if isinstance(text, str) else "", stop)
+        if not isinstance(text, str):
+            raise RealEngineError("local model server returned an unexpected completion response")
+        return self._answer(text, stop)
+
+    def _answer(self, text: str, stop: list[str] | None) -> str:
+        """Truncate at the stop strings and count what is left empty (audit F-1)."""
+        text = self._truncate_at_stop(text, stop)
+        self.answers += 1
+        self.empty_answers += not text.strip()
+        return text
+
+
+def ensure_answered(session: LocalModelSession, *, calls_before: int, empty_before: int) -> int:
+    """Fail a task whose answers were mostly empty: scoring them would publish a number that
+    measures the fixture, not the model (audit F-1). Returns the task's empty answer count."""
+    calls = session.answers - calls_before
+    empty = session.empty_answers - empty_before
+    if calls and empty * 2 > calls:
+        raise RealEngineError(f"the model returned an empty answer for {empty} of {calls} requests")
+    return empty
 
 
 def engine_status(*, vision: bool, probe: bool = True) -> dict[str, Any]:

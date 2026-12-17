@@ -37,6 +37,7 @@ from matrix_server.benchmarks.local_engine import (
     LocalModelSession,
     RealRunConfig,
     RunControl,
+    ensure_answered,
     percentile,
 )
 from matrix_server.storage.models import BenchmarkRun, BenchmarkTaskResult
@@ -132,6 +133,7 @@ def run_vision_task(
 
     tp = fp = tn = fn = 0
     probes = 0
+    calls_before, empty_before = session.answers, session.empty_answers
     examples: list[dict[str, Any]] = []
     for done, image in enumerate(images, start=1):
         content = [
@@ -153,6 +155,8 @@ def run_vision_task(
             examples.append({"image": image, "caption": caption.strip()[:200]})
         control.update(task_samples_done=done)
 
+    empty = ensure_answered(session, calls_before=calls_before, empty_before=empty_before)
+
     metrics = {k: round(v, 6) for k, v in score(tp, fp, tn, fn).items()}
     details = {
         "engine": "ollama-vision-adapter",
@@ -163,6 +167,7 @@ def run_vision_task(
         "model": session.model,
         "limit": cfg.limit,
         "images": len(images),
+        "empty_answers": empty,
         "probes": probes,
         "confusion": {"tp": tp, "fp": fp, "tn": tn, "fn": fn},
         "max_tokens": cfg.max_tokens,

@@ -34,6 +34,7 @@ from matrix_server.benchmarks.local_engine import (
     LocalModelSession,
     RealRunConfig,
     RunControl,
+    ensure_answered,
     percentile,
 )
 from matrix_server.storage.models import BenchmarkRun, BenchmarkTaskResult
@@ -219,6 +220,7 @@ def run_lm_eval_task(
         from lm_eval.tasks import TaskManager
 
         lm = _build_lm(session, cfg, control)
+        calls_before, empty_before = session.answers, session.empty_answers
         task_cfg = _task_config(task.name, fixture, run.num_fewshot, cfg.max_tokens, cache_dir)
         results = evaluator.simple_evaluate(
             model=lm,
@@ -233,6 +235,7 @@ def run_lm_eval_task(
             torch_random_seed=cfg.seed,
             fewshot_random_seed=cfg.seed,
         )
+    empty = ensure_answered(session, calls_before=calls_before, empty_before=empty_before)
     if not isinstance(results, dict):
         raise RealEngineError("lm-eval returned no results")
     harness_name = task_cfg["task"]
@@ -267,6 +270,7 @@ def run_lm_eval_task(
         "api": cfg.api,
         "limit": cfg.limit,
         "samples": effective,
+        "empty_answers": empty,
         "num_fewshot": run.num_fewshot,
         "max_tokens": cfg.max_tokens,
         "seed": cfg.seed,

@@ -947,11 +947,17 @@ def evaluate_scorer(
             elif scorer_config.get("test_script"):
                 sandbox.write_file("_test_suite.py", scorer_config["test_script"])
                 test_cmd = "python _test_suite.py"
-            else:
-                test_cmd = "python -c 'import sys; sys.exit(0)'"
 
-        exit_code, stdout, stderr = sandbox.execute_bash(test_cmd, timeout=task_timeout)
-        if exit_code == 137:
+        if not test_cmd:
+            # Nothing to run is not a pass (audit F-3).
+            status = "error"
+            error = "unit_test scorer needs test_cmd or test_script"
+            exit_code = None
+        else:
+            exit_code, stdout, stderr = sandbox.execute_bash(test_cmd, timeout=task_timeout)
+        if exit_code is None:
+            pass
+        elif exit_code == 137:
             status = "oom"
             score = 0.0
             error = "Container killed by OOM (exit code 137)"

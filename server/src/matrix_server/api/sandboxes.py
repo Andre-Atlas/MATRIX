@@ -208,6 +208,21 @@ def _validate_task_shapes(solver_config: dict[str, Any]) -> None:
             raise bad(f"{label}.env must be an object of strings")
 
 
+def _require_test_commands(solver_config: dict[str, Any], scorer_config: dict[str, Any] | None) -> None:
+    """Inline tasks scored by `unit_test` must bring something to run (audit F-3)."""
+    scorer = scorer_config or {}
+    if scorer.get("name", "unit_test") != "unit_test":
+        return
+    if any(scorer.get(key) for key in ("command", "test_cmd", "test_script")):
+        return
+    for idx, task in enumerate(solver_config.get("tasks") or []):
+        if not (task.get("test_cmd") or task.get("test_script")):
+            raise HTTPException(
+                status_code=422,
+                detail=f"solver_config.tasks[{idx}] needs test_cmd or test_script for the unit_test scorer",
+            )
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -269,6 +284,9 @@ def create_sandbox_run(
                 validate_sandbox_path(fpath, "task initial_file")
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if body.runner_backend == "docker" and not body.dataset_id:
+        _require_test_commands(body.solver_config, body.scorer_config)
 
     # Anti-IDOR: Check dataset ownership if provided
     if body.dataset_id:
