@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image verify-local
+.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local
 
 test:
 	cd server && uv run pytest -q
@@ -48,6 +48,9 @@ SANDBOX_BUILD_CA ?=
 sandbox-image:
 	docker build $(if $(SANDBOX_BUILD_CA),--secret id=ca$(comma)src=$(SANDBOX_BUILD_CA),) \
 		-t $(SANDBOX_INSPECT_IMAGE) deploy/sandbox-inspect
+
+worker-host:
+	cd server && MATRIX_SANDBOX_IMAGES="python:3.12-slim,$(SANDBOX_INSPECT_IMAGE)" uv run matrix-worker
 
 comma := ,
 

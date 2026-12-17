@@ -159,6 +159,18 @@ Com PostgreSQL e ClickHouse acessíveis em `localhost` (`POSTGRES_PASSWORD` comp
 make demo
 ```
 
+### 2.7 Sandbox real (worker fora do compose + OrbStack/LinuxKit no Mac)
+
+Por segurança, o serviço `worker` no `deploy/compose.yaml` **não** recebe o socket do Docker (montar `/var/run/docker.sock` equivaleria a acesso root ao host). Dentro do compose puro, o backend `inspect` responde `sandbox_unavailable` de propósito.
+
+Para executar sandboxes reais (`inspect` e `docker`) localmente:
+
+1. Construa a imagem endurecida do Inspect: `make sandbox-image` (atrás de proxy com CA própria: `make sandbox-image SANDBOX_BUILD_CA=/caminho/ca.crt`).
+2. Garanta o Ollama de pé (`make llm-up llm-pull`) e `MATRIX_LOCAL_MODEL_ENDPOINTS=http://127.0.0.1:11434`.
+3. Suba o worker diretamente no host: `make worker-host` (ou `cd server && MATRIX_SANDBOX_IMAGES=python:3.12-slim,matrix-sandbox-inspect:0.3.293 uv run matrix-worker`).
+
+**Nota sobre OrbStack / LinuxKit no macOS:** mesmo com `--network none`, o kernel do LinuxKit/OrbStack pode expor interfaces virtuais inativas (`operstate` diferente de `up`) em `/sys/class/net` além de `lo`. Os testes de isolamento verificam que nenhuma interface além de `lo` esteja ativa (`operstate != 'down'`).
+
 ---
 
 ## 3. Tempos esperados em CPU

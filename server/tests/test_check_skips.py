@@ -111,3 +111,11 @@ def test_ansi_colors_summary_mismatch_and_invalid_cli_flags(tmp_path):
     ok_file = tmp_path / "ok.txt"
     ok_file.write_text("10 passed in 0.1s\n")
     assert check_skips.main(["x", "--strict", str(ok_file)]) != 0
+
+
+def test_require_docker_rejects_docker_skips(tmp_path):
+    assert check_skips.unexpected(DOCKER, require_docker=True) == [DOCKER]
+    assert check_skips.unexpected(S3, require_docker=True) == []
+    docker_file = tmp_path / "docker.txt"
+    docker_file.write_text(DOCKER + "\n")
+    assert check_skips.main(["x", "--require-docker", str(docker_file)]) == 1

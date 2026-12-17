@@ -23,13 +23,17 @@ STRICT_LOCAL_ALLOWED = frozenset(
         ("tests/test_runs_api.py", "perf check runs once, on SQLite + ClickHouse"),
     }
 )
-ALLOWED = STRICT_LOCAL_ALLOWED | frozenset(
+DOCKER_SKIPS = frozenset(
+    {
+        ("tests/test_sandboxes_api.py", "Docker daemon not available"),
+        ("tests/test_sandboxes_inspect.py", "Docker daemon not available"),
+    }
+)
+ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
     {
         ("tests/test_artifacts.py", "MATRIX_TEST_S3_ENDPOINT not set"),
-        ("tests/test_sandboxes_api.py", "Docker daemon not available"),
         ("tests/test_vectors_drift.py", "Ollama not available"),
         ("tests/test_vectors_drift.py", "vectors-engines extra not installed"),
-        ("tests/test_sandboxes_inspect.py", "Docker daemon not available"),
         # L4: the real Inspect evaluation also needs the local model server (ADR-016).
         ("tests/test_sandboxes_inspect.py", "Ollama not available"),
         # L3: the real text/vision benchmark engines also need the local model server (ADR-017).
@@ -55,13 +59,18 @@ def _strip_ansi(text: str) -> str:
     return ANSI_RE.sub("", text)
 
 
-def _allowed(path: str, reason: str, *, strict_local: bool = False) -> bool:
+def _allowed(path: str, reason: str, *, strict_local: bool = False, require_docker: bool = False) -> bool:
     path = path.replace("\\", "/")
-    allowed_set = STRICT_LOCAL_ALLOWED if strict_local else ALLOWED
+    if strict_local:
+        allowed_set = STRICT_LOCAL_ALLOWED
+    elif require_docker:
+        allowed_set = ALLOWED - DOCKER_SKIPS
+    else:
+        allowed_set = ALLOWED
     return any((path == f or path.endswith("/" + f)) and reason.strip() == r for f, r in allowed_set)
 
 
-def unexpected(output: str, *, strict_local: bool = False) -> list[str]:
+def unexpected(output: str, *, strict_local: bool = False, require_docker: bool = False) -> list[str]:
     bad: list[str] = []
     parsed_skipped = 0
     summary_skips: list[tuple[int, str]] = []
@@ -70,7 +79,7 @@ def unexpected(output: str, *, strict_local: bool = False) -> list[str]:
         m = LINE.match(line)
         if m:
             parsed_skipped += int(m.group(1) or 1)
-            if not _allowed(m.group(2), m.group(4), strict_local=strict_local):
+            if not _allowed(m.group(2), m.group(4), strict_local=strict_local, require_docker=require_docker):
                 bad.append(line)
         elif line.startswith("SKIPPED"):
             bad.append(line)  # a skip line we cannot parse is not trusted
@@ -93,6 +102,7 @@ def unexpected(output: str, *, strict_local: bool = False) -> list[str]:
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Verify pytest -rxXs skip/xfail policy.", allow_abbrev=False)
     parser.add_argument("--strict-local", action="store_true", help="Only allow structural perf skip.")
+    parser.add_argument("--require-docker", action="store_true", help="Disallow Docker daemon unavailable skips.")
     parser.add_argument("output_file", nargs="?", help="Optional pytest output file (defaults to stdin).")
     return parser.parse_args(argv[1:])
 
@@ -108,11 +118,11 @@ def main(argv: list[str]) -> int:
             text = fh.read()
     else:
         text = sys.stdin.read()
-    bad = unexpected(text, strict_local=args.strict_local)
+    bad = unexpected(text, strict_local=args.strict_local, require_docker=args.require_docker)
     allowed = sum(
         int(m.group(1) or 1)
         for m in map(LINE.match, (_strip_ansi(raw).strip() for raw in text.splitlines()))
-        if m and _allowed(m.group(2), m.group(4), strict_local=args.strict_local)
+        if m and _allowed(m.group(2), m.group(4), strict_local=args.strict_local, require_docker=args.require_docker)
     )
     for b in bad:
         print(f"FAIL  skip/xfail/xpass inesperado: {b}")

@@ -45,12 +45,12 @@ jobs:
       - name: Pull sandbox image for Docker sandbox tests
         run: docker pull python:3.12-slim
       # Skips fail the job, except S3 backend skips (tested in optional server-s3 job), structural perf skip,
-      # and Docker fallback; xfail/xpass fail it too: see scripts/check_skips.py.
-      - name: pytest (no unexpected skips)
+      # and optional engines/Ollama skips; Docker skips are disallowed in CI (--require-docker).
+      - name: pytest (no unexpected skips; Docker required)
         run: |
           set -o pipefail
           uv run pytest -q -rxXs | tee "$RUNNER_TEMP/pytest.out"
-          python3 ../scripts/check_skips.py "$RUNNER_TEMP/pytest.out"
+          python3 ../scripts/check_skips.py --require-docker "$RUNNER_TEMP/pytest.out"
       - name: Migrations apply and match the models
         env:
           MATRIX_DATABASE_URL: postgresql+psycopg://matrix:matrix@localhost:5432/matrix_test
@@ -120,7 +120,11 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --frozen
       - run: uv run ruff check .
-      - run: uv run pytest -q
+      - name: pytest (no unexpected skips)
+        run: |
+          set -o pipefail
+          uv run pytest -q -rxXs | tee "$RUNNER_TEMP/pytest-sdk.out"
+          python3 ../../scripts/check_skips.py "$RUNNER_TEMP/pytest-sdk.out"
 
   web:
     runs-on: ubuntu-latest
@@ -195,6 +199,52 @@ jobs:
           MATRIX_CLICKHOUSE_URL: http://localhost:8123
           MATRIX_CLICKHOUSE_DATABASE: matrix_demo
         run: uv run --project sdk/python python scripts/run_e2e_reconciliation.py
+
+  engines:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: matrix
+          POSTGRES_PASSWORD: matrix
+          POSTGRES_DB: matrix_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U matrix" --health-interval 5s --health-timeout 5s --health-retries 10
+      clickhouse:
+        image: clickhouse/clickhouse-server:24.8
+        env:
+          CLICKHOUSE_SKIP_USER_SETUP: "1"
+        ports: ["8123:8123"]
+    env:
+      MATRIX_TEST_DATABASE_URL: postgresql+psycopg://matrix:matrix@localhost:5432/matrix_test
+      MATRIX_TEST_CLICKHOUSE_URL: http://localhost:8123
+      MATRIX_LOCAL_MODEL_ENDPOINTS: http://127.0.0.1:11434
+      MATRIX_LOCAL_LLM_URL: http://127.0.0.1:11434
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Sync server with engines extra
+        working-directory: server
+        run: uv sync --frozen --extra engines
+      - name: Start Ollama and pull local CPU models
+        run: |
+          make llm-up
+          make llm-pull
+      - name: Build Inspect sandbox image
+        run: make sandbox-image
+      - name: Run real engines, Inspect sandbox, and real safety tests
+        working-directory: server
+        run: |
+          set -o pipefail
+          uv run pytest -q -rxXs \
+            tests/test_benchmarks_real_engines.py \
+            tests/test_benchmarks_real_ollama.py \
+            tests/test_sandboxes_inspect.py \
+            tests/test_safety_real_ollama.py | tee "$RUNNER_TEMP/pytest-engines.out"
+          python3 ../scripts/check_skips.py --require-docker "$RUNNER_TEMP/pytest-engines.out"
 
   deploy:
     runs-on: ubuntu-latest
