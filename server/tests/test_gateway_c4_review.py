@@ -230,6 +230,22 @@ async def test_concurrent_requests_cannot_overshoot_the_token_budget(env):
     application, _client, pid, _oid, _heads = env
     gw, _key_id, ctx = _router_with_key(application, pid, budget_tokens=1000)
     vk = ctx()
+    # Admitted calls stay open until all 20 are decided: a call that finished early would give its
+    # reservation back and let a later one in, which is not an overshoot (seen on slow CI runners).
+    provider, decided, all_decided = gw.providers["mock"], [], asyncio.Event()
+    complete = provider.complete
+
+    def decide():
+        decided.append(1)
+        if len(decided) == 20:
+            all_decided.set()
+
+    async def held(*args, **kwargs):
+        decide()
+        await asyncio.wait_for(all_decided.wait(), timeout=30)
+        return await complete(*args, **kwargs)
+
+    provider.complete = held
 
     async def one(i: int):
         try:
@@ -238,6 +254,7 @@ async def test_concurrent_requests_cannot_overshoot_the_token_budget(env):
             )
             return 200
         except HTTPException as exc:
+            decide()
             return exc.status_code
 
     codes = await asyncio.gather(*(one(i) for i in range(20)))
