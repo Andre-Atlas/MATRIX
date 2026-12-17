@@ -19,7 +19,7 @@ from typing import Any, ClassVar
 import jsonschema
 import regex
 
-from matrix_server.evals.judge import Judge
+from matrix_server.evals.judge import Judge, JudgeParseError
 from matrix_server.evals.providers import Embedder
 
 __all__ = [
@@ -213,11 +213,20 @@ def build_metric(spec: dict) -> Metric:
 
 
 def evaluate_case(metrics: list[Metric], case: EvalCase, deps: EvalDeps | None = None) -> dict[str, MetricResult]:
-    """Run all metrics; an exception becomes a failed result (passed=False) instead of aborting."""
+    """Run all metrics; an exception becomes a failed result (passed=False) instead of aborting.
+
+    A judge whose output still does not parse after its retries (`JudgeParseError`) gives a
+    `not_evaluated` result: no value, no verdict, the reason, and `details.not_evaluated` (ADR-018).
+    A score is never invented and the case is not counted as failed.
+    """
     out: dict[str, MetricResult] = {}
     for m in metrics:
         try:
             out[m.name] = m.evaluate(case, deps)
+        except JudgeParseError as exc:
+            msg = str(exc)[:200]
+            out[m.name] = Metric._na(f"not evaluated: judge output could not be parsed ({msg})",
+                                     {"not_evaluated": True})
         except Exception as exc:  # noqa: BLE001 - one bad metric must not sink the run
             msg = str(exc)[:200]
             out[m.name] = MetricResult(None, False, f"error: {type(exc).__name__}: {msg}", {"error": True})

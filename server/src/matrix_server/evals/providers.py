@@ -9,6 +9,7 @@ Security rules (calls to external APIs):
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
 import re
@@ -19,22 +20,32 @@ from typing import Any, Protocol, runtime_checkable
 
 import httpx
 
+from matrix_server.egress.local_models import local_model_client, resolve_local_model_base_url
+from matrix_server.egress.policy import EgressError
 from matrix_server.net import client_kwargs
 from matrix_server.pricing import compute_cost
 
 __all__ = [
+    "DEFAULT_LOCAL_JUDGE_MODEL",
     "AnthropicProvider",
     "Completion",
     "Embedder",
     "FakeProvider",
     "HashingEmbedder",
     "LLMProvider",
+    "OllamaEmbedder",
+    "OllamaProvider",
     "OpenAICompatibleProvider",
     "OpenAIEmbedder",
     "ProviderError",
     "get_provider",
     "register_provider",
 ]
+
+# Default local judge model (ADR-018): the 0.5b chat model does not follow strict JSON reliably.
+DEFAULT_LOCAL_JUDGE_MODEL = "qwen2.5:1.5b"
+
+logger = logging.getLogger(__name__)
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
@@ -371,11 +382,189 @@ class FakeProvider:
         )
 
 
+# --------------------------------------------------------------------------- Ollama (local)
+
+_OLLAMA_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$")
+# Caller params the native chat API receives, as `options` (OpenAI names mapped to Ollama's).
+_OLLAMA_OPTIONS = {
+    "temperature": "temperature",
+    "top_p": "top_p",
+    "top_k": "top_k",
+    "seed": "seed",
+    "stop": "stop",
+    "num_predict": "num_predict",
+    "max_tokens": "num_predict",
+    "max_completion_tokens": "num_predict",
+}
+# Ceilings on caller-supplied generation options: experiment variant params come from API requests
+# and the local model server is shared, so no call may ask for unbounded generation.
+OLLAMA_MAX_PREDICT = 2048
+_OLLAMA_MAX_STOP = 4
+_OLLAMA_MAX_STOP_LEN = 64
+
+
+def _ollama_option(name: str, value: Any) -> Any:
+    """Validate and clamp one caller option; an invalid value is a ProviderError, never forwarded."""
+    try:
+        if name == "num_predict":
+            if isinstance(value, bool):
+                raise TypeError
+            return min(max(int(value), 1), OLLAMA_MAX_PREDICT)
+        if name in ("top_k", "seed"):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError
+            return value
+        if name in ("temperature", "top_p"):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError
+            return float(value)
+        if name == "stop":
+            stops = [value] if isinstance(value, str) else value
+            if (
+                not isinstance(stops, list)
+                or len(stops) > _OLLAMA_MAX_STOP
+                or not all(isinstance(x, str) and len(x) <= _OLLAMA_MAX_STOP_LEN for x in stops)
+            ):
+                raise TypeError
+            return list(stops)
+    except (TypeError, ValueError, OverflowError):
+        raise ProviderError(None, "ollama", f"invalid generation option {name!r}") from None
+    raise ProviderError(None, "ollama", f"unsupported generation option {name!r}")
+
+
+def _not_configured() -> ProviderError:
+    return ProviderError(
+        None,
+        "ollama",
+        "no local model endpoint configured (MATRIX_LOCAL_LLM_URL must be listed in MATRIX_LOCAL_MODEL_ENDPOINTS)",
+    )
+
+
+def allowed_local_judge_models() -> list[str]:
+    """Local model names an experiment or judge may call: the operator's local models (chat,
+    embedding, vision, `MATRIX_GATEWAY_LOCAL_MODELS`) plus `MATRIX_JUDGE_MODEL` (default
+    `DEFAULT_LOCAL_JUDGE_MODEL`). Names come only from the operator's environment."""
+    # Imported here: the gateway package loads lazily and must not load with the evals library.
+    from matrix_server.gateway.local_catalog import is_cloud_model, local_model_names
+
+    judge = (os.environ.get("MATRIX_JUDGE_MODEL") or "").strip() or DEFAULT_LOCAL_JUDGE_MODEL
+    out = list(local_model_names())
+    if _OLLAMA_MODEL_RE.match(judge) and not is_cloud_model(judge) and judge not in out:
+        out.append(judge)
+    return out
+
+
+class OllamaProvider:
+    """Local model server through the ADR-016 exception: native Ollama `POST /api/chat`.
+
+    The URL is never an argument: it is `MATRIX_LOCAL_LLM_URL`, honoured only when listed in
+    `MATRIX_LOCAL_MODEL_ENDPOINTS`, read at call time; every request goes through
+    `egress.local_model_client(purpose="model")` (listed host, inference paths only, every
+    redirect hop checked, private addresses only). Model names must be operator-approved
+    (`allowed_local_judge_models`) and Ollama `*-cloud` models are refused, so prompts and datasets
+    never leave the machine. `format: "json"` is the only accepted format (the judge asks for it).
+    Local inference has no price: `cost_usd` is 0.
+    """
+
+    provider_name = "ollama"
+
+    def __init__(self, timeout: float = 120.0, max_response_bytes: int = 5_000_000) -> None:
+        self.timeout = float(timeout)
+        self.max_response_bytes = int(max_response_bytes)
+
+    def __repr__(self) -> str:
+        return f"OllamaProvider(timeout={self.timeout!r})"
+
+    @staticmethod
+    def _check_model(model: str) -> None:
+        from matrix_server.gateway.local_catalog import is_cloud_model
+
+        if not isinstance(model, str) or not _OLLAMA_MODEL_RE.match(model):
+            raise ProviderError(None, "ollama", "invalid model name")
+        if is_cloud_model(model):
+            raise ProviderError(None, "ollama", "Ollama cloud models are refused (prompts would leave the machine)")
+        allowed = {m.removesuffix(":latest") for m in allowed_local_judge_models()}
+        if model.removesuffix(":latest") not in allowed:
+            # Generic to the caller (the text lands in experiment cells); details stay in the log.
+            logger.warning("ollama judge model %r refused; operator-approved: %s", model, sorted(allowed))
+            raise ProviderError(None, "ollama", "model is not allowed (not in the operator-approved local models)")
+
+    def complete(self, messages: list[dict], model: str, params: dict | None = None) -> Completion:
+        self._check_model(model)
+        base = resolve_local_model_base_url()
+        if base is None:
+            raise _not_configured()
+        url = f"{base.removesuffix('/v1')}/api/chat"
+        options: dict[str, Any] = {}
+        p = dict(params or {})
+        for key, target in _OLLAMA_OPTIONS.items():
+            if key in p and p[key] is not None:
+                options.setdefault(target, _ollama_option(target, p[key]))
+        options["num_predict"] = options.get("num_predict", OLLAMA_MAX_PREDICT)
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": [
+                {"role": str(m.get("role") or "user"), "content": _content_text(m.get("content"))}
+                for m in messages
+            ],
+            "stream": False,
+        }
+        if p.get("format") == "json":
+            payload["format"] = "json"
+        if options:
+            payload["options"] = options
+        client = local_model_client(
+            purpose="model", timeout=self.timeout, max_response_bytes=self.max_response_bytes
+        )
+        t0 = time.perf_counter()
+        try:
+            resp = client.post(url, json=payload)
+        except EgressError as exc:
+            raise ProviderError(None, self.provider_name, f"local model request refused or failed: {exc.reason}") \
+                from None
+        latency = (time.perf_counter() - t0) * 1000
+        if resp.status_code >= 400:
+            try:
+                text = _error_text_of(resp.json(), resp.text)
+            except ValueError:
+                text = resp.text[:1000]
+            raise ProviderError(resp.status_code, self.provider_name, _sanitize(text, None))
+        if not resp.is_success:
+            raise ProviderError(resp.status_code, self.provider_name, "unexpected response status")
+        try:
+            data = resp.json()
+            text = _content_text(data["message"].get("content"))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise ProviderError(resp.status_code, self.provider_name, "unexpected response shape") from None
+        inp = int(data.get("prompt_eval_count") or 0)
+        out = int(data.get("eval_count") or 0)
+        return Completion(
+            text=text,
+            input_tokens=inp,
+            output_tokens=out,
+            latency_ms=round(latency, 3),
+            cost_usd=0.0,
+            model=str(data.get("model") or model),
+            raw=data,
+        )
+
+
+def _error_text_of(data: Any, fallback: str) -> str:
+    if isinstance(data, dict):
+        err = data.get("error")
+        if isinstance(err, dict) and isinstance(err.get("message"), str):
+            return err["message"]
+        if isinstance(err, str):
+            return err
+    return fallback[:1000]
+
+
 # --------------------------------------------------------------------------- registry
 
 _PROVIDERS: dict[str, Callable[..., LLMProvider]] = {
     "openai": OpenAICompatibleProvider,
     "anthropic": AnthropicProvider,
+    "ollama": OllamaProvider,
     "fake": FakeProvider,
 }
 
@@ -431,6 +620,33 @@ class OpenAIEmbedder(_HTTPBase):
         if len(vecs) != len(texts):
             raise ProviderError(200, self.provider_name, "embedding count mismatch")
         return vecs
+
+
+class OllamaEmbedder:
+    """Embeddings from the local model server, reusing the Vectors client (`embed_texts_ollama`):
+    `egress.local_model_client(purpose="embedding")`, same operator-only endpoint rules as
+    `OllamaProvider`. `model=None` means `MATRIX_LOCAL_EMBED_MODEL` (default `all-minilm`)."""
+
+    provider_name = "ollama"
+
+    def __init__(self, model: str | None = None, timeout: float = 60.0) -> None:
+        self.model = model
+        self.timeout = float(timeout)
+
+    def __repr__(self) -> str:
+        return f"OllamaEmbedder(model={self.model!r})"
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        # Imported here: the vectors package must not load with the evals library.
+        from matrix_server.vectors.embeddings import embed_texts_ollama
+        from matrix_server.vectors.projection import EngineUnavailable
+
+        try:
+            return embed_texts_ollama(list(texts), model=self.model, timeout=self.timeout)
+        except EngineUnavailable as exc:
+            raise ProviderError(None, self.provider_name, _sanitize(str(exc), None)) from None
 
 
 _TOKEN_RX = re.compile(r"\w+", re.UNICODE)

@@ -14,6 +14,7 @@ import math
 import os
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
@@ -21,9 +22,17 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from matrix_server.egress.local_models import resolve_local_model_base_url
 from matrix_server.evals.judge import HeuristicJudge, LLMJudge
 from matrix_server.evals.metrics import EvalCase, EvalDeps, Metric, build_metric, evaluate_case
-from matrix_server.evals.providers import HashingEmbedder, OpenAIEmbedder, ProviderError, get_provider
+from matrix_server.evals.providers import (
+    DEFAULT_LOCAL_JUDGE_MODEL,
+    HashingEmbedder,
+    OllamaEmbedder,
+    OpenAIEmbedder,
+    ProviderError,
+    get_provider,
+)
 from matrix_server.prompts import VARIABLE_RE
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import DatasetItem, Experiment, ExperimentResult, PromptVersion
@@ -44,7 +53,13 @@ JUDGE_METRIC_TYPES = frozenset({"faithfulness", "answer_relevancy", "context_pre
 SUMMARY_META_KEY = "_meta"
 HEURISTIC_JUDGE_WARNING = (
     "using the offline heuristic judge: scores are for tests/demo only; set MATRIX_JUDGE_PROVIDER"
+    " or a local model endpoint (MATRIX_LOCAL_MODEL_ENDPOINTS)"
 )
+# One retry of an unparseable answer from the local judge (ADR-018); then the metric is not_evaluated.
+OLLAMA_JUDGE_PARSE_RETRIES = 1
+# Cap on the local judge's answer: small models in JSON mode can emit whitespace until the deadline.
+# A truncated answer does not parse, so it is retried and then not_evaluated, never scored.
+OLLAMA_JUDGE_MAX_TOKENS = 768
 
 _heuristic_warned = False
 _heuristic_warned_lock = threading.Lock()
@@ -94,27 +109,75 @@ def max_cells() -> int:
     return max(1, value)
 
 
-def build_eval_deps() -> EvalDeps:
-    """Judge/embedder from `MATRIX_JUDGE_PROVIDER` / `MATRIX_JUDGE_MODEL` (default: offline heuristics)."""
-    configured = (os.environ.get("MATRIX_JUDGE_PROVIDER") or "").strip().lower()
-    provider = configured or "fake"
-    if provider == "fake":
+def default_judge_provider() -> str:
+    """Judge provider when none is configured (ADR-018): `ollama` when the operator's local model
+    server is usable (`MATRIX_LOCAL_LLM_URL` listed in `MATRIX_LOCAL_MODEL_ENDPOINTS`), else `fake`
+    (offline heuristic). The server is not probed here: if it is down, the judge's calls fail
+    visibly instead of silently falling back to the heuristic."""
+    return "ollama" if resolve_local_model_base_url() is not None else "fake"
+
+
+def resolve_judge_deps(
+    provider: str | None,
+    model: str | None,
+    *,
+    provider_factory: Callable[..., Any] = get_provider,
+    openai_embedder: Callable[..., Any] = OpenAIEmbedder,
+) -> EvalDeps:
+    """Judge + embedder for offline experiments and online evals (the one shared resolution).
+
+    `provider` empty means the default (`default_judge_provider()`); `fake` is the offline
+    heuristic. `ollama` asks for `format: "json"`, retries one unparseable answer and defaults the
+    model to `DEFAULT_LOCAL_JUDGE_MODEL`; its embedder is the local `OllamaEmbedder`. Endpoints come
+    only from the operator's environment (`judge_base_url()`, `MATRIX_LOCAL_*`), never from callers.
+    The factories are parameters so each call site keeps its own patchable names.
+    """
+    configured = (provider or "").strip().lower()
+    name = configured or default_judge_provider()
+    if name == "fake":
         if not configured:
             warn_heuristic_judge_once()
         return EvalDeps(judge=HeuristicJudge(), embedder=HashingEmbedder())
-    model = (os.environ.get("MATRIX_JUDGE_MODEL") or "").strip()
-    if not model:
+    model_name = (model or "").strip()
+    if not model_name and name == "ollama":
+        model_name = DEFAULT_LOCAL_JUDGE_MODEL
+    if not model_name:
         raise ExperimentConfigError("MATRIX_JUDGE_MODEL must be set when MATRIX_JUDGE_PROVIDER is not 'fake'")
     try:
-        llm = get_provider(provider, **_provider_opts(provider, judge_base_url()))
+        llm = provider_factory(name, **_provider_opts(name, judge_base_url()))
     except ValueError as exc:
-        raise ExperimentConfigError(f"invalid MATRIX_JUDGE_PROVIDER: {provider!r}") from exc
-    if provider == "openai":
-        embed_model = (os.environ.get("MATRIX_EMBEDDING_MODEL") or "text-embedding-3-small").strip()
-        embedder: Any = OpenAIEmbedder(model=embed_model, base_url=judge_base_url())
+        raise ExperimentConfigError(f"invalid judge provider: {name!r}") from exc
+    embedder: Any
+    if name == "openai":
+        embed_model = (os.environ.get("MATRIX_EMBEDDING_MODEL") or "").strip()
+        kw: dict[str, Any] = {"base_url": judge_base_url()}
+        if embed_model:
+            kw["model"] = embed_model
+        embedder = openai_embedder(**kw)
+    elif name == "ollama":
+        embedder = OllamaEmbedder()
     else:
         embedder = HashingEmbedder()
-    return EvalDeps(judge=LLMJudge(llm, model), embedder=embedder)
+    if name == "ollama":
+        judge = LLMJudge(
+            llm,
+            model_name,
+            params={"format": "json", "max_tokens": OLLAMA_JUDGE_MAX_TOKENS},
+            parse_retries=OLLAMA_JUDGE_PARSE_RETRIES,
+        )
+    else:
+        judge = LLMJudge(llm, model_name)
+    return EvalDeps(judge=judge, embedder=embedder)
+
+
+def build_eval_deps() -> EvalDeps:
+    """Judge/embedder from `MATRIX_JUDGE_PROVIDER` / `MATRIX_JUDGE_MODEL` (see `resolve_judge_deps`)."""
+    return resolve_judge_deps(
+        os.environ.get("MATRIX_JUDGE_PROVIDER"),
+        os.environ.get("MATRIX_JUDGE_MODEL"),
+        provider_factory=get_provider,
+        openai_embedder=OpenAIEmbedder,
+    )
 
 
 def _env_url(name: str) -> str | None:

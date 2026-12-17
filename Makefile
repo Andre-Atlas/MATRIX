@@ -21,6 +21,8 @@ COMPOSE ?= docker compose -f deploy/compose.yaml
 LOCAL_CHAT_MODEL ?= qwen2.5:0.5b
 LOCAL_EMBED_MODEL ?= all-minilm
 LOCAL_VISION_MODEL ?= moondream
+# Local LLM judge of experiments and online evals (ADR-018); 0.5b does not follow strict JSON reliably.
+LOCAL_JUDGE_MODEL ?= qwen2.5:1.5b
 _COMPOSE_LLM_ENV = if [ -f deploy/.env ]; then :; else export POSTGRES_PASSWORD=$${POSTGRES_PASSWORD:-unused} CLICKHOUSE_PASSWORD=$${CLICKHOUSE_PASSWORD:-unused} MATRIX_WEB_ORIGIN=$${MATRIX_WEB_ORIGIN:-http://localhost:3000} RUSTFS_ACCESS_KEY=$${RUSTFS_ACCESS_KEY:-unused} RUSTFS_SECRET_KEY=$${RUSTFS_SECRET_KEY:-unused}; fi
 
 up:
@@ -36,7 +38,7 @@ llm-pull:
 	chat="$${MATRIX_LOCAL_CHAT_MODEL:-$$( [ -f deploy/.env ] && read_env MATRIX_LOCAL_CHAT_MODEL || true )}"; \
 	embed="$${MATRIX_LOCAL_EMBED_MODEL:-$$( [ -f deploy/.env ] && read_env MATRIX_LOCAL_EMBED_MODEL || true )}"; \
 	vision="$${MATRIX_LOCAL_VISION_MODEL:-$$( [ -f deploy/.env ] && read_env MATRIX_LOCAL_VISION_MODEL || true )}"; \
-	for m in "$${chat:-$(LOCAL_CHAT_MODEL)}" "$${embed:-$(LOCAL_EMBED_MODEL)}" "$${vision:-$(LOCAL_VISION_MODEL)}"; do \
+	for m in "$${chat:-$(LOCAL_CHAT_MODEL)}" "$${embed:-$(LOCAL_EMBED_MODEL)}" "$${vision:-$(LOCAL_VISION_MODEL)}" "$(LOCAL_JUDGE_MODEL)"; do \
 		$(COMPOSE) --profile llm exec -T ollama ollama pull "$$m" || exit 1; \
 	done
 

@@ -1,8 +1,9 @@
 """Worker handler for `online_eval.score` jobs: judge one sampled span and record a Score.
 
 Judge selection: the online eval's `model` ({provider, name}) when set, else the environment
-(`MATRIX_JUDGE_PROVIDER`, `MATRIX_JUDGE_MODEL`, default `fake`). Provider `fake` uses the offline
-heuristic judge. API keys are read from environment variables by the providers and never stored.
+(`MATRIX_JUDGE_PROVIDER`, `MATRIX_JUDGE_MODEL`). With no provider the default is the local Ollama
+judge when a local model endpoint is configured, else `fake` (ADR-018). Provider `fake` uses the
+offline heuristic judge. API keys are read from environment variables by the providers and never stored.
 The OpenAI-compatible endpoint is `MATRIX_OPENAI_BASE_URL` (shared with experiments), overridden for
 judges by `MATRIX_JUDGE_BASE_URL` when set (env only, never request input).
 """
@@ -23,8 +24,6 @@ from matrix_server.domain.spans import Span, SpanKind
 from matrix_server.evals import (
     EvalCase,
     EvalDeps,
-    HashingEmbedder,
-    LLMJudge,
     OpenAIEmbedder,
     build_metric,
     evaluate_case,
@@ -32,9 +31,8 @@ from matrix_server.evals import (
 )
 from matrix_server.evals.runner import (
     JUDGE_METRIC_TYPES,
-    judge_base_url,
     judge_kind,
-    warn_heuristic_judge_once,
+    resolve_judge_deps,
 )
 from matrix_server.online_evals import JOB_KIND
 from matrix_server.storage.models import Job, OnlineEval, Score
@@ -118,23 +116,20 @@ def build_case(span: Span, trace_spans: list[Span], trace_cost_usd: float | None
 
 
 def build_deps(model: dict[str, Any] | None) -> EvalDeps:
+    """Judge for one online eval: its `model` ({provider, name}) when set, else the environment.
+
+    Same resolution as offline experiments (`evals.runner.resolve_judge_deps`), so the two call sites
+    cannot drift: no provider configured means the local Ollama judge when a local model endpoint is
+    configured, else the offline heuristic (ADR-018).
+    """
     if model:
         provider_name, model_name = str(model.get("provider", "")), str(model.get("name", ""))
     else:
         provider_name = os.environ.get("MATRIX_JUDGE_PROVIDER", "")
         model_name = os.environ.get("MATRIX_JUDGE_MODEL", "")
-        if not provider_name.strip():
-            warn_heuristic_judge_once()
-    provider_name = provider_name.strip().lower() or "fake"
-    if provider_name == "fake":
-        return EvalDeps.offline()
-    base_url = judge_base_url()
-    opts: dict[str, Any] = {"base_url": base_url} if provider_name == "openai" and base_url else {}
-    provider = get_provider(provider_name, **opts)
-    if not model_name:
-        raise ValueError("judge model name is not configured (MATRIX_JUDGE_MODEL)")
-    embedder: Any = OpenAIEmbedder(base_url=base_url) if provider_name == "openai" else HashingEmbedder()
-    return EvalDeps(judge=LLMJudge(provider, model_name), embedder=embedder)
+    return resolve_judge_deps(
+        provider_name, model_name, provider_factory=get_provider, openai_embedder=OpenAIEmbedder
+    )
 
 
 # --------------------------------------------------------------------------- handler
@@ -204,7 +199,9 @@ def handle_online_eval_score(session: Session, job: Job) -> None:
     if result.details.get("error"):
         raise RuntimeError(f"metric evaluation failed: {result.reason[:200]}")
     if result.value is None:
-        return  # not applicable (e.g. no contexts): nothing to record
+        if result.details.get("not_evaluated"):
+            logger.warning("job %s: online eval %s not evaluated: %s", job.id, online_eval_id, result.reason[:200])
+        return  # not applicable (e.g. no contexts) or not evaluated: nothing to record
 
     heuristic = metric.type in JUDGE_METRIC_TYPES and judge_kind(deps) == "heuristic"
     comment = result.reason or ""

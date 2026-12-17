@@ -1,0 +1,53 @@
+"""The local LLM judge against the real Ollama (ADR-018, E1). Marker `engines`.
+
+Skips with "Ollama not available" when the local model server does not answer, and with
+"Ollama model not available" when the judge model (`MATRIX_JUDGE_MODEL`, default `qwen2.5:1.5b`,
+pulled by `make llm-pull`) or the embedding model is missing. A small model may still fail to follow
+JSON: the result is then `not_evaluated`, never an invented score.
+"""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+from ollama_helpers import require_ollama
+
+from matrix_server.evals import EvalCase, build_metric, evaluate_case
+from matrix_server.evals import runner as eval_runner
+from matrix_server.evals.providers import DEFAULT_LOCAL_JUDGE_MODEL, OllamaEmbedder, OllamaProvider
+
+pytestmark = pytest.mark.engines
+
+
+@pytest.fixture
+def judge_env(monkeypatch):
+    monkeypatch.delenv("MATRIX_JUDGE_PROVIDER", raising=False)
+    model = (os.environ.get("MATRIX_JUDGE_MODEL") or "").strip() or DEFAULT_LOCAL_JUDGE_MODEL
+    embed = (os.environ.get("MATRIX_LOCAL_EMBED_MODEL") or "").strip() or "all-minilm"
+    require_ollama(monkeypatch, (model, embed))
+    return model
+
+
+def test_real_local_judge_scores_or_reports_not_evaluated(judge_env):
+    deps = eval_runner.build_eval_deps()
+    assert isinstance(deps.judge.provider, OllamaProvider) and deps.judge.model == judge_env
+    assert isinstance(deps.embedder, OllamaEmbedder)
+    case = EvalCase(
+        input={"question": "What is the capital of France?"},
+        output="Paris is the capital of France.",
+        contexts=["Paris is the capital and largest city of France."],
+    )
+    metrics = [build_metric({"type": "faithfulness"}), build_metric({"type": "answer_relevancy", "params": {"n": 2}})]
+    results = evaluate_case(metrics, case, deps)
+    for name, result in results.items():
+        assert not result.details.get("error"), (name, result.reason)
+        if result.value is None:
+            assert result.details.get("not_evaluated") is True, (name, result.reason)
+        else:
+            assert 0.0 <= result.value <= 1.0, (name, result.value)
+
+
+def test_real_local_embedder_shape(judge_env):
+    vecs = OllamaEmbedder().embed(["alpha", "beta"])
+    assert len(vecs) == 2 and len(vecs[0]) == len(vecs[1]) > 0
