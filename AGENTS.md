@@ -25,7 +25,7 @@ Este bloco é gerado pelo instalador do ATLAS. Edite fora dos marcadores.
 
 O git desta pasta (`~/MATRIX`) é a conexão entre os agentes: o log e os commits locais mostram o que cada um fez. O trabalho continua indo para o GitHub.
 
-- Claude e Antigravity trabalham nesta mesma pasta, no branch `feat/ciclo3-antigravity`.
+- Claude e Antigravity trabalham nesta mesma pasta, no branch `feat/ciclo4` (ciclo 4: só o Claude; o Antigravity não trabalha neste ciclo).
 - Passagem entre agentes é por commit local. Antes de começar uma tarefa, leia o `git log`; não é preciso `push` nem `pull` para o outro lado enxergar.
 - Depois de commitar, envie o branch ao GitHub com `git push`. Se o push for rejeitado, avise o usuário: nunca use `--force`.
 - Não troque de branch nem use `stash`, `reset` ou `checkout` de arquivos sem combinar: a árvore de trabalho é compartilhada.
@@ -33,17 +33,13 @@ O git desta pasta (`~/MATRIX`) é a conexão entre os agentes: o log e os commit
 
 ## Retomada (passagem de bastão)
 
-Trabalho em andamento no branch `feat/ciclo3-antigravity`. Estamos no **ciclo 3 (tudo local)**.
-Antes de agir, leia `docs/atlas/2026-11-27-ciclo-local/divisao.md` (quem faz o quê, ordem e regras
-de convivência) e `docs/atlas/2026-11-27-ciclo-local/plan.md`. O estado do ciclo anterior e como
-religar o ambiente está em `docs/atlas/2026-11-17-reconciliacao/HANDOFF.md`. Não abra PR nem mexa
-no `main` sem o usuário pedir.
+Trabalho em andamento no branch `feat/ciclo4`, saído do `main` depois do merge do PR #3. Estamos no
+**ciclo 4 (avaliação real e robustez)**, feito só pelo Claude; o Antigravity não trabalha neste ciclo.
+Antes de agir, leia `docs/atlas/2026-12-17-ciclo4/plan.md` (tarefas, ordem, Gate 1 aprovado). O ciclo
+anterior está em `docs/atlas/2026-11-27-ciclo-local/`. Não abra PR nem mexa no `main` sem o usuário pedir.
 
-- **Antigravity:** tarefas A1 a A4 em `docs/atlas/2026-11-27-ciclo-local/tasks/A*.md`, no branch
-  `feat/ciclo3-antigravity`. Faça A1 e A2 já; A3 e A4 só
-  depois das dependências.
-- **Claude:** tarefas C1 a C9 (backend de segurança, motores, migração 0010, auditoria final).
-- Linear: projeto "MATRIX · Ciclo 3 — tudo local" (AND-43 a AND-55). Cada lado move a própria issue.
+- **Claude:** tarefas E1–E3, R1–R5, V1–V3, M1–M2 e Z1.
+- Linear: projeto "MATRIX · Ciclo 4 — avaliação real e robustez" (AND-56 a AND-69).
 - Modelos no Antigravity: `haiku→flash`, `sonnet/opus→pro`; esforço não tem equivalente.
 - Migrações: agentes em paralelo só escrevem fragmentos em `server/migrations/fragments/`.
 - Um banco de teste por agente; commits convencionais, por caminho (nunca `git add -A`); sem segredos.

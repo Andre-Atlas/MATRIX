@@ -24,7 +24,7 @@ Sempre que precisar consultar o usuário para decisões de escopo, arquitetura, 
 
 O git desta pasta (`~/MATRIX`) é a conexão entre os agentes: o log e os commits locais mostram o que cada um fez. O trabalho continua indo para o GitHub.
 
-- Claude e Antigravity trabalham nesta mesma pasta, no branch `feat/ciclo3-antigravity`.
+- Claude e Antigravity trabalham nesta mesma pasta, no branch `feat/ciclo4` (ciclo 4: só o Claude; o Antigravity não trabalha neste ciclo).
 - Passagem entre agentes é por commit local. Antes de começar uma tarefa, leia o `git log`; não é preciso `push` nem `pull` para o outro lado enxergar.
 - Depois de commitar, envie o branch ao GitHub com `git push`. Se o push for rejeitado, avise o usuário: nunca use `--force`.
 - Não troque de branch nem use `stash`, `reset` ou `checkout` de arquivos sem combinar: a árvore de trabalho é compartilhada.
