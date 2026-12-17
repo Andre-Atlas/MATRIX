@@ -26,9 +26,11 @@ SERVER_DIR = Path(__file__).resolve().parents[1]
 REV_0009_PATH = SERVER_DIR / "migrations" / "versions" / "20261119_0009_reconciliacao_t5_t8.py"
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 
-# Tables whose migration is a fragment not assembled yet (L7 `/data-sets` -> 0010, task C8): the models
-# have them, revision 0009 does not. Drop this once 0010 exists.
-PENDING_FRAGMENT_TABLES = frozenset({"data_sets", "data_set_versions", "data_set_files", "data_set_tags"})
+# Tables whose migration is a fragment not assembled yet (L7 `/data-sets`, L2 gateway virtual keys -> 0010,
+# task C8): the models have them, revision 0009 does not. Drop this once 0010 exists.
+PENDING_FRAGMENT_TABLES = frozenset(
+    {"data_sets", "data_set_versions", "data_set_files", "data_set_tags", "gateway_virtual_keys"}
+)
 
 
 def _models_diff(conn, **opts):
