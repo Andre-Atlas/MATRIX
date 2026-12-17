@@ -176,7 +176,7 @@ def _bounded_number(cfg: dict[str, Any], key: str, lo: float, hi: float, *, inte
         raise SandboxPolicyError(f"solver_config.{key} must not be null (omit it to use the default)")
     if isinstance(value, bool) or not isinstance(value, (int, float)) or (integer and not isinstance(value, int)):
         raise SandboxPolicyError(f"solver_config.{key} must be {'an integer' if integer else 'a number'}")
-    if not math.isfinite(float(value)) or not (lo <= value <= hi):
+    if (isinstance(value, float) and not math.isfinite(value)) or not (lo <= value <= hi):  # ints may exceed a float
         raise SandboxPolicyError(f"solver_config.{key} must be between {lo:g} and {hi:g}")
     return value
 

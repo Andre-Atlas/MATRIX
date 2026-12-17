@@ -421,3 +421,44 @@ def test_live_chatty_container_leaves_no_daemon_log(inspect_image_built):
     finally:
         _docker_out("rm", "-f", name)
     assert shutil.which("docker") and DEFAULT_INSPECT_IMAGE
+
+
+# --- numbers in solver_config / sandbox_policy: huge ints are not floats -----------------------------
+
+
+@pytest.mark.parametrize("key", ["max_tokens", "temperature", "seed"])
+def test_api_huge_integer_in_solver_config_is_422_not_500(env, key):
+    body = f'{{"name": "n", "runner_backend": "inspect", "solver_config": {{"{key}": {10**400}}}}}'
+    r = env["client"].post(
+        "/api/v1/sandboxes/runs", headers={**env["roles"]["member"], "content-type": "application/json"},
+        content=body,
+    )
+    assert r.status_code == 422, (r.status_code, r.text[:200])
+
+
+@pytest.mark.parametrize("key", ["timeout_seconds", "task_timeout_seconds", "cpus", "pids_limit", "max_steps", "memory_mb"])
+@pytest.mark.parametrize("backend", ["inspect", "docker"])
+def test_api_huge_integer_in_sandbox_policy_is_422_not_500(env, key, backend):
+    body = f'{{"name": "n", "runner_backend": "{backend}", "sandbox_policy": {{"{key}": {10**400}}}}}'
+    r = env["client"].post(
+        "/api/v1/sandboxes/runs", headers={**env["roles"]["member"], "content-type": "application/json"},
+        content=body,
+    )
+    assert r.status_code == 422, (r.status_code, r.text[:200])
+
+
+# --- shape of solver_config.tasks: a 500 here, or a poisoned row the worker chokes on --------------
+
+
+@pytest.mark.parametrize("backend", ["inspect", "docker"])
+@pytest.mark.parametrize("tasks", [
+    "abc", 5, ["x"], [None], [[1]], [{"task_key": "a", "initial_files": 5}],
+    [{"task_key": "a", "initial_files": ["x"]}], [{"task_key": "a", "prompt": 7}], [{"task_key": 5}],
+    [{"task_key": "a", "prompt": "p", "env": "x"}], {"a": 1},
+])
+def test_api_malformed_tasks_are_422_or_400_never_500(env, backend, tasks):
+    r = env["client"].post(
+        "/api/v1/sandboxes/runs", headers=env["roles"]["member"],
+        json={"name": "n", "runner_backend": backend, "solver_config": {"tasks": tasks}},
+    )
+    assert r.status_code in (400, 422), (r.status_code, r.text[:200])

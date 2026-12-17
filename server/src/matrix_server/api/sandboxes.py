@@ -169,6 +169,45 @@ class CreateSandboxRunIn(BaseModel):
     sync_exec: bool = False
 
 
+MAX_TASKS_PER_REQUEST = 1000
+
+
+def _validate_task_shapes(solver_config: dict[str, Any]) -> None:
+    """Refuse a `solver_config` whose tasks the worker could not read. Before this, `"tasks": "abc"`
+    or `[null]` was stored and every attempt of the job crashed on it, and `"initial_files": 5` was
+    a 500 here."""
+
+    def bad(message: str) -> HTTPException:
+        return HTTPException(status_code=422, detail=message)
+
+    def files(value: Any, label: str) -> None:
+        if not isinstance(value, dict) or not all(isinstance(v, (str, bytes)) for v in value.values()):
+            raise bad(f"{label} must be an object of file contents (strings)")
+
+    if "initial_files" in solver_config:
+        files(solver_config["initial_files"], "solver_config.initial_files")
+    if "prompt" in solver_config and not isinstance(solver_config["prompt"], str):
+        raise bad("solver_config.prompt must be a string")
+    if "tasks" not in solver_config:
+        return
+    tasks = solver_config["tasks"]
+    if not isinstance(tasks, list) or len(tasks) > MAX_TASKS_PER_REQUEST:
+        raise bad(f"solver_config.tasks must be a list of at most {MAX_TASKS_PER_REQUEST} objects")
+    for idx, task in enumerate(tasks):
+        label = f"solver_config.tasks[{idx}]"
+        if not isinstance(task, dict):
+            raise bad(f"{label} must be an object")
+        for key in ("task_key", "prompt"):
+            if key in task and not isinstance(task[key], str):
+                raise bad(f"{label}.{key} must be a string")
+        if "initial_files" in task:
+            files(task["initial_files"], f"{label}.initial_files")
+        if "env" in task and (
+            not isinstance(task["env"], dict) or not all(isinstance(v, str) for v in task["env"].values())
+        ):
+            raise bad(f"{label}.env must be an object of strings")
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -208,30 +247,28 @@ def create_sandbox_run(
     except SandboxPolicyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    _validate_task_shapes(body.solver_config)
+
     # Path traversal checks on initial files and task keys
     initial_files = body.solver_config.get("initial_files", {})
-    if isinstance(initial_files, dict):
-        for fpath in initial_files:
+    for fpath in initial_files:
+        try:
+            validate_sandbox_path(fpath, "initial_file path")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    for t in body.solver_config.get("tasks", []):
+        t_key = t.get("task_key", "")
+        if t_key:
             try:
-                validate_sandbox_path(fpath, "initial_file path")
+                validate_sandbox_path(t_key, "task_key")
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    tasks = body.solver_config.get("tasks", [])
-    if isinstance(tasks, list):
-        for t in tasks:
-            if isinstance(t, dict):
-                t_key = t.get("task_key", "")
-                if t_key:
-                    try:
-                        validate_sandbox_path(t_key, "task_key")
-                    except ValueError as exc:
-                        raise HTTPException(status_code=400, detail=str(exc)) from exc
-                for fpath in t.get("initial_files", {}):
-                    try:
-                        validate_sandbox_path(fpath, "task initial_file")
-                    except ValueError as exc:
-                        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        for fpath in t.get("initial_files", {}):
+            try:
+                validate_sandbox_path(fpath, "task initial_file")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Anti-IDOR: Check dataset ownership if provided
     if body.dataset_id:
