@@ -211,3 +211,213 @@ def test_nul_and_surrogates_from_the_container_do_not_lose_the_run(pg_env, poiso
     run, ts = _execute(pg_env, run_id, FakeDocker(poisoned), tasks=_tasks(1))
     assert run.status == "failed" and "internal error" not in (run.error or "")
     assert len(ts) == 1 and "\x00" not in (ts[0].error or "")
+
+
+# --- scorer regex: compiling is as dangerous as matching (the server compiles to validate) ----------
+
+REGEX_BOMBS = [
+    r"(?:(?:a{500}){500}){500}",
+    r"(?:(?:(?:a{200}){200}){200}){200}",
+    r"((a{100}){100}){100}",
+    r"(?:a{1000}){1000}",
+    r"(?:\p{L}{255}){255}",
+]
+
+
+@pytest.mark.parametrize("pattern", REGEX_BOMBS)
+def test_regex_compile_bomb_is_refused_without_compiling(pattern):
+    """Run in a child with a memory cap: before the fix the compile alone exhausted memory (or time)."""
+    import subprocess
+    import sys
+
+    code = (
+        "import resource, sys, time\n"
+        "resource.setrlimit(resource.RLIMIT_AS, (2 * 1024**3, 2 * 1024**3))\n"
+        "from matrix_server.sandboxes.runner import SandboxPolicyError, validate_regex_pattern\n"
+        "t = time.monotonic()\n"
+        "try:\n"
+        "    validate_regex_pattern(sys.argv[1])\n"
+        "except SandboxPolicyError:\n"
+        "    print('refused', time.monotonic() - t < 1.0)\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-I", "-c", code, pattern], check=False, capture_output=True, text=True, timeout=60
+    )
+    assert out.stdout.strip() == "refused True", (out.stdout, out.stderr[-300:])
+
+
+@pytest.mark.parametrize("pattern", [
+    r"\d{4}-\d{2}-\d{2}", r"(?i)^answer:\s*(\w+)$", r"(?:\w+\s){1,100}", r"[a-z]{1,64}@[a-z]{2,10}\.com",
+    r"(?<=x)\d+", r"\p{L}{3,5}", r"\{3\}\[a{9999}\]",
+])
+def test_regex_estimate_accepts_ordinary_patterns(pattern):
+    from matrix_server.sandboxes.runner import validate_regex_pattern
+
+    assert validate_regex_pattern(pattern) == pattern
+
+
+def test_memory_with_trailing_newline_is_refused():
+    from matrix_server.sandboxes.runner import SandboxPolicyError, validate_sandbox_policy
+
+    for bad in ("1g\n", "1g\r", "1g\x00", "1g "):
+        with pytest.raises(SandboxPolicyError):
+            validate_sandbox_policy({"memory": bad})
+
+
+# --- a container must not turn the relay into a memory or CPU sink ---------------------------------
+
+
+def test_request_flood_is_cut_off_and_fails_the_run(env):
+    calls = []
+
+    def flood(c: FakeProcess) -> int:
+        c.recv()
+        for i in range(1, 2000):
+            c.send({"t": "req", "id": i, "method": "GET", "path": "/v1/models", "body": ""})
+        time.sleep(30)
+        return 0
+
+    def counting_relay(m, p, b):
+        calls.append(1)
+        return 200, "{}"
+
+    run_id = _run_row(env["factory"], env["project"])
+    (run, _), took = _run_with_deadline(lambda: _execute(env, run_id, FakeDocker(flood), relay=counting_relay), 30)
+    assert run.status == "failed" and "flood" in run.error, run.error
+    assert run.engine_info["flooded"] is True and took < 15
+    assert len(calls) < 200
+
+
+def test_request_ids_that_are_not_small_scalars_get_no_answer(env):
+    seen = []
+
+    def sneaky(c: FakeProcess) -> int:
+        c.recv()
+        c.send({"t": "req", "id": "x" * 1_000_000, "method": "GET", "path": "/v1/models", "body": ""})
+        c.send({"t": "req", "id": {"a": [1] * 1000}, "method": "GET", "path": "/v1/models", "body": ""})
+        c.send({"t": "req", "id": 7, "method": "GET", "path": "/v1/models", "body": ""})
+        seen.append(c.recv())
+        return 0
+
+    run_id = _run_row(env["factory"], env["project"])
+    run, _ = _execute(env, run_id, FakeDocker(sneaky), relay=lambda m, p, b: (200, "{}"))
+    assert seen and seen[0]["id"] == 7  # the first answer on the wire is for the only valid id
+    assert run.engine_info["protocol_errors"] >= 2
+
+
+def test_spec_larger_than_the_container_accepts_fails_before_starting(env):
+    big = [type(_tasks(1)[0])(task_key=f"t{i}", prompt="x" * 150_000, scorer_target="1") for i in range(30)]
+    run_id = _run_row(env["factory"], env["project"])
+    docker = FakeDocker()
+    run, ts = _execute(env, run_id, docker, tasks=big)
+    assert run.status == "failed" and "too large" in run.error and not docker.started and ts == []
+
+
+def test_cloud_models_are_never_accepted(monkeypatch):
+    from matrix_server.sandboxes.inspect_engine import validate_inspect_config
+    from matrix_server.sandboxes.runner import SandboxPolicyError
+
+    for name in ("gpt-oss:120b-cloud", "qwen3-coder:480b-cloud", "kimi-k2:cloud", "x-cloud", "Llama:CLOUD"):
+        monkeypatch.setenv("MATRIX_LOCAL_CHAT_MODEL", name)
+        with pytest.raises(SandboxPolicyError, match="cloud"):
+            validate_inspect_config({}, {})
+    monkeypatch.setenv("MATRIX_LOCAL_CHAT_MODEL", "qwen2.5:0.5b")
+    assert validate_inspect_config({}, {})["model"] == "qwen2.5:0.5b"
+
+
+# --- host disk: the daemon must not keep a copy of what the container prints -----------------------
+
+
+def test_every_sandbox_container_runs_without_a_daemon_log():
+    from matrix_server.sandboxes.inspect_engine import build_inspect_run_args, resolve_inspect_policy
+    from matrix_server.sandboxes.runner import build_docker_run_args
+
+    argv = build_inspect_run_args(resolve_inspect_policy({}), "matrix-sbx-x-inspect-0001", "x")
+    assert argv[argv.index("--log-driver") + 1] == "none"
+    argv = build_docker_run_args(None, "/tmp/w", {}, container_name="matrix-sbx-x", run_id="x")
+    assert argv[argv.index("--log-driver") + 1] == "none"
+
+
+# --- real Docker: orphan protection and containment of what the daemon would otherwise keep ---------
+
+import shutil
+import subprocess
+import uuid
+
+from test_sandboxes_inspect import _require_docker, inspect_image_built  # noqa: F401
+
+from matrix_server.sandboxes.inspect_engine import (
+    DEFAULT_INSPECT_IMAGE,
+    CliDockerClient,
+    build_inspect_run_args,
+    resolve_inspect_policy,
+    run_inspect_container,
+)
+
+
+def _docker_out(*args: str) -> str:
+    return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=30, check=False).stdout.strip()
+
+
+def _hung_spec(**extra) -> dict:
+    # a sample whose model call is never answered: Inspect waits for the relay for minutes
+    return {"t": "spec", "name": "c6", "model": "qwen2.5:0.5b", "samples": [{"id": "a", "input": "x", "target": "y"}],
+            "scorer": {"name": "includes"}, "system_message": None, "generate": {"max_tokens": 8, "temperature": 0.0},
+            "limits": {"time_limit": 600, "message_limit": 4}, "model_call_timeout": 120, **extra}
+
+
+@pytest.mark.docker
+def test_live_container_exits_by_itself_when_the_server_never_comes_back(inspect_image_built):
+    """Watchdog: with the server gone nobody kills the container; it must stop on its own clock."""
+    _require_docker()
+    name = f"matrix-sbx-c6wd-inspect-{uuid.uuid4().hex[:8]}"
+    argv = build_inspect_run_args(resolve_inspect_policy({}), name, "c6wd")
+    t0 = time.monotonic()
+    try:
+        outcome = run_inspect_container(
+            docker=CliDockerClient(), argv=argv, container_name=name, spec=_hung_spec(watchdog_seconds=6),
+            relay=lambda m, p, b: (time.sleep(120) or (500, "{}")), timeout_seconds=90, is_cancelled=lambda: False,
+        )
+    finally:
+        _docker_out("rm", "-f", name)
+    assert outcome.exit_code == 124 and not outcome.timed_out, (outcome.exit_code, outcome.timed_out)
+    assert time.monotonic() - t0 < 60
+
+
+@pytest.mark.docker
+def test_live_container_exits_when_stdin_closes_without_a_kill(inspect_image_built):
+    """The `docker run` client dying closes stdin; the orphan must notice and exit (no kill by name)."""
+    _require_docker()
+    name = f"matrix-sbx-c6eof-inspect-{uuid.uuid4().hex[:8]}"
+    argv = build_inspect_run_args(resolve_inspect_policy({}), name, "c6eof")
+    argv.remove("--rm")  # keep the exited container visible to `docker inspect`
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        proc.stdin.write(json.dumps(_hung_spec()).encode() + b"\n")
+        proc.stdin.flush()
+        time.sleep(5)
+        assert _docker_out("inspect", "-f", "{{.State.Running}}", name) == "true"
+        proc.stdin.close()
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and _docker_out("inspect", "-f", "{{.State.Running}}", name) == "true":
+            time.sleep(0.5)
+        assert _docker_out("inspect", "-f", "{{.State.Running}} {{.State.ExitCode}}", name) == "false 125"
+    finally:
+        proc.kill()
+        _docker_out("rm", "-f", name)
+
+
+@pytest.mark.docker
+def test_live_chatty_container_leaves_no_daemon_log(inspect_image_built):
+    _require_docker()
+    name = f"matrix-sbx-c6log-inspect-{uuid.uuid4().hex[:8]}"
+    argv = build_inspect_run_args(resolve_inspect_policy({}), name, "c6log")
+    argv.remove("--rm")
+    argv[-1] = "import sys; sys.stderr.write('x' * 20_000_000); print('done')"
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, check=False)
+        assert proc.returncode == 0 and "done" in proc.stdout and len(proc.stderr) == 20_000_000
+        assert _docker_out("inspect", "-f", "{{.HostConfig.LogConfig.Type}} [{{.LogPath}}]", name) == "none []"
+    finally:
+        _docker_out("rm", "-f", name)
+    assert shutil.which("docker") and DEFAULT_INSPECT_IMAGE

@@ -73,10 +73,23 @@ def _stdin_reader() -> None:
         if slot is not None:
             slot["res"] = frame
             slot["event"].set()
-    # stdin closed by the server: wake every waiter so nothing hangs.
+    # stdin closed: the server finished with us or is gone (the `docker run` client closes it when it
+    # dies). Either way nobody reads our frames any more, so exit instead of running on as an orphan.
     with _pending_lock:
         for slot in _pending.values():
             slot["event"].set()
+    sys.stderr.flush()
+    os._exit(125)
+
+
+def _start_watchdog(spec: dict[str, Any]) -> None:
+    """Last line of defence when the server cannot kill us (it crashed): exit on our own clock."""
+    seconds = spec.get("watchdog_seconds")
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 1 <= seconds <= 7200:
+        return
+    timer = threading.Timer(float(seconds), lambda: os._exit(124))
+    timer.daemon = True
+    timer.start()
 
 
 class _RelayHandler(BaseHTTPRequestHandler):
@@ -305,6 +318,7 @@ def main() -> int:
     except ValueError as exc:
         emit({"t": "done", "status": "error", "error": f"invalid spec: {exc}"})
         return 2
+    _start_watchdog(spec)
     threading.Thread(target=_stdin_reader, daemon=True).start()
     base_url = start_relay()
     try:

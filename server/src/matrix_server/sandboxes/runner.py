@@ -57,6 +57,7 @@ MAX_MEMORY_BYTES = 8 * 1024**3
 MIN_MEMORY_BYTES = 16 * 1024**2
 # Regex scorer (ReDoS guard): bounded pattern size and a per-search timeout on the `regex` engine.
 MAX_REGEX_PATTERN_CHARS = 512
+MAX_REGEX_EXPANSION = 20_000  # compiled size bound, see `_regex_expansion`
 REGEX_TIMEOUT_SECONDS = 1.0
 SANDBOX_BACKENDS = ("docker", "fake", "inspect")
 
@@ -65,7 +66,7 @@ RESERVED_POLICY_KEYS = frozenset({"network_approved_by", "is_admin"})
 VALID_SCORERS = frozenset({"unit_test", "file_exists", "regex", "artifact_hash", "llm_judge"})
 # Scorers of the `inspect` backend (Inspect AI built-ins plus a timeout-guarded regex scorer).
 INSPECT_SCORERS = frozenset({"includes", "match", "exact", "regex", "llm_judge"})
-_MEMORY_RE = re.compile(r"^([1-9][0-9]{0,9})([kmgKMG])$")
+_MEMORY_RE = re.compile(r"([1-9][0-9]{0,9})([kmgKMG])")  # used with fullmatch: `$` would accept a trailing newline
 _MEMORY_UNITS = {"k": 1024, "m": 1024**2, "g": 1024**3}
 _SAFE_NAME_RE = re.compile(r"[^a-zA-Z0-9_.-]+")
 _DAEMON_ERROR_MARKERS = (
@@ -187,7 +188,7 @@ class SandboxPolicy(BaseModel):
 
 
 def _memory_bytes(memory: str) -> int:
-    m = _MEMORY_RE.match(memory)
+    m = _MEMORY_RE.fullmatch(memory)
     if not m:
         raise SandboxPolicyError("memory must be a valid size string such as '512m' or '1g'")
     size = int(m.group(1)) * _MEMORY_UNITS[m.group(2).lower()]
@@ -276,15 +277,78 @@ def validate_sandbox_policy(
     }
 
 
+_COUNTED_REPEAT_RE = re.compile(r"\{(\d*)(?:,(\d*))?\}")
+
+
+def _regex_expansion(pattern: str) -> int:
+    """Upper bound of the compiled size of `pattern`, where each counted repeat `{m,n}` multiplies the
+    size of what it repeats. Compiling a 30-character `(?:(?:a{500}){500}){500}` takes gigabytes in
+    the `regex` engine, so the check must happen before any compile, on the text (this is not a
+    parser: it only needs to over-estimate, and unknown syntax counts as one unit per character)."""
+    stack: list[int] = [0]  # cost of the open sequences, innermost last
+    last = 1  # cost of the element a following quantifier applies to
+    i, n = 0, len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            stack[-1] += 1
+            last = 1
+            i += 2
+            continue
+        if ch == "[":  # a character class is one unit; `]` first or after `^` is literal
+            j = i + 1
+            if j < n and pattern[j] == "^":
+                j += 1
+            if j < n and pattern[j] == "]":
+                j += 1
+            while j < n and pattern[j] != "]":
+                j += 2 if pattern[j] == "\\" else 1
+            stack[-1] += 1
+            last = 1
+            i = j + 1
+            continue
+        if ch == "(":
+            stack.append(0)
+            i += 1
+            continue
+        if ch == ")":
+            inner = stack.pop() if len(stack) > 1 else 0
+            if not stack:
+                stack = [0]
+            inner = max(inner, 1)
+            stack[-1] += inner
+            last = inner
+            i += 1
+            continue
+        if ch == "{":
+            m = _COUNTED_REPEAT_RE.match(pattern, i)
+            if m and (m.group(1) or m.group(2)):
+                high = m.group(2) if m.group(2) is not None else m.group(1)
+                count = int(m.group(1) or 0) if high == "" else int(high)
+                count = max(count, int(m.group(1) or 0))
+                stack[-1] += last * max(count - 1, 0)
+                last *= max(count, 1)
+                i = m.end()
+                if last > 10**12:  # saturate: the caller only compares with a small limit
+                    return 10**12
+                continue
+        stack[-1] += 1
+        last = 1
+        i += 1
+    return sum(stack)
+
+
 def validate_regex_pattern(pattern: Any) -> str:
     """A scorer regex: a non-empty string of bounded size that compiles on the `regex` engine."""
     if not isinstance(pattern, str) or not pattern:
         raise SandboxPolicyError("regex scorer requires a non-empty string 'pattern'")
     if len(pattern) > MAX_REGEX_PATTERN_CHARS:
         raise SandboxPolicyError(f"regex pattern must be at most {MAX_REGEX_PATTERN_CHARS} characters")
+    if _regex_expansion(pattern) > MAX_REGEX_EXPANSION:
+        raise SandboxPolicyError("regex pattern is too large once its repetitions are expanded")
     try:
         safe_regex.compile(pattern)
-    except (safe_regex.error, ValueError, OverflowError) as exc:
+    except (safe_regex.error, ValueError, OverflowError, MemoryError) as exc:
         raise SandboxPolicyError(f"invalid regex pattern: {exc}") from exc
     return pattern
 
@@ -398,6 +462,10 @@ def hardened_container_flags(resolved: dict[str, Any]) -> list[str]:
         "nofile=256:256",
         "--ulimit",
         "fsize=67108864:67108864",
+        # The daemon would copy everything the container prints into a json log on the host disk,
+        # outside every limit above. The attached `docker run` client still gets stdout/stderr.
+        "--log-driver",
+        "none",
     ]
 
 

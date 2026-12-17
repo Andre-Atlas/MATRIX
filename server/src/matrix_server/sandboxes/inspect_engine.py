@@ -28,6 +28,7 @@ import logging
 import math
 import os
 import queue
+import re
 import secrets
 import subprocess
 import threading
@@ -88,11 +89,13 @@ MAX_SPEC_BYTES = 3 * 1024 * 1024  # the container reads at most 4 MiB of spec (i
 MAX_PENDING_FRAMES = 32  # frames buffered between the stdout reader and the main loop (backpressure)
 MAX_INFLIGHT_RELAY = 8  # model calls waiting for the relay thread; more are refused with 429
 MAX_METRICS = 64
+MAX_REQUEST_ID_CHARS = 64
 CONTAINER_GRACE_SECONDS = 30.0  # the in-container watchdog fires this long after the server deadline
 RELAY_PAYLOAD_KEYS = frozenset({
     "model", "messages", "max_tokens", "max_completion_tokens", "temperature", "top_p", "seed", "stop",
     "n", "stream", "presence_penalty", "frequency_penalty", "response_format",
 })
+_CLOUD_MODEL_RE = re.compile(r"(?:^|[:\-_/.])cloud$", re.IGNORECASE)
 RELAY_ROUTES = frozenset({("POST", "/v1/chat/completions"), ("GET", "/v1/models")})
 ENTRY_SOURCE_PATH = Path(__file__).with_name("inspect_entry.py")
 
@@ -190,6 +193,9 @@ def validate_inspect_config(
     scorer_name = validate_scorer_config(scorer_config, backend="inspect")
     scorer = dict(scorer_config or {})
     model = get_local_model_settings().local_chat_model
+    if _CLOUD_MODEL_RE.search(model):
+        # Ollama `*-cloud` models forward every prompt to a third party (ADR-016, C3 item 8).
+        raise SandboxPolicyError("the operator's chat model is a cloud model; the sandbox only runs local models")
     requested = solver.get("model")
     if requested is not None and requested != model:
         raise SandboxPolicyError(
@@ -361,6 +367,7 @@ class InspectOutcome:
     timed_out: bool = False
     cancelled: bool = False
     lost: bool = False
+    flooded: bool = False  # more `req` frames than the call budget can explain: the container is hostile
     truncated: bool = False
     protocol_errors: int = 0
     stderr_tail: str = ""
@@ -461,6 +468,7 @@ def run_inspect_container(
     is_cancelled: Callable[[], bool] = lambda: False,
     clock: Callable[[], float] = time.monotonic,
     expected_ids: set[str] | None = None,
+    max_requests: int = 4 * MAX_MODEL_CALLS,
 ) -> InspectOutcome:
     """Run one Inspect container to completion, timeout or cancellation; always remove it.
 
@@ -483,6 +491,7 @@ def run_inspect_container(
     relay_thread: threading.Thread | None = None
     deadline = clock() + timeout_seconds
     transcript_bytes = 0
+    requests = 0
     seen: set[str] = set()
 
     def relay_worker() -> None:
@@ -553,16 +562,26 @@ def run_inspect_container(
                 continue
             ftype = frame.get("t")
             if ftype == "req":
+                requests += 1
+                if requests > max_requests:
+                    outcome.flooded = True  # answers pile up in memory for a container that may not read them
+                    break
+                rid = frame.get("id")
+                if isinstance(rid, bool) or not (
+                    isinstance(rid, int) or (isinstance(rid, str) and len(rid) <= MAX_REQUEST_ID_CHARS)
+                ):
+                    outcome.protocol_errors += 1  # the id is echoed back: it must stay a small scalar
+                    continue
                 with inflight_lock:
                     busy = inflight[0] >= MAX_INFLIGHT_RELAY
                     if not busy:
                         inflight[0] += 1
                 if busy:
                     body = json.dumps({"error": {"message": "too many pending model calls", "type": "matrix_relay"}})
-                    out_q.put(_frame_bytes({"t": "res", "id": frame.get("id"), "status": 429, "body": body}))
+                    out_q.put(_frame_bytes({"t": "res", "id": rid, "status": 429, "body": body}))
                 else:
                     relay_q.put({
-                        "id": frame.get("id"), "method": frame.get("method"),
+                        "id": rid, "method": frame.get("method"),
                         "path": frame.get("path"), "body": frame.get("body"),
                     })
             elif ftype == "sample":
@@ -584,7 +603,7 @@ def run_inspect_container(
             else:
                 outcome.protocol_errors += 1
 
-        if not (outcome.timed_out or outcome.cancelled or outcome.lost or relay_error):
+        if not (outcome.timed_out or outcome.cancelled or outcome.lost or outcome.flooded or relay_error):
             try:
                 outcome.exit_code = proc.wait(timeout=max(1.0, min(10.0, deadline - clock())))
             except subprocess.TimeoutExpired:
@@ -860,7 +879,11 @@ def execute_inspect_run(
         "generate": cfg["generate"],
         "limits": {"time_limit": int(task_timeout), "message_limit": max(2, min(max_steps * 2 + 2, 202))},
         "model_call_timeout": int(MODEL_CALL_TIMEOUT_SECONDS),
+        "watchdog_seconds": int(run_timeout + CONTAINER_GRACE_SECONDS),
     }
+    if len(_frame_bytes(spec)) > MAX_SPEC_BYTES:
+        fail("failed", f"the tasks of this run are too large for the Inspect engine (more than {MAX_SPEC_BYTES // 1024} KiB)")
+        return
     cname = f"matrix-sbx-{_safe_name(sandbox_run_id)}-inspect-{secrets.token_hex(4)}"
     argv = build_inspect_run_args(resolved, cname, sandbox_run_id)
     t0 = time.perf_counter()
@@ -874,6 +897,7 @@ def execute_inspect_run(
             timeout_seconds=run_timeout,
             is_cancelled=_is_cancelled_factory(session_factory, sandbox_run_id),
             expected_ids=set(ids),
+            max_requests=max_calls * 4 + 64,
         )
     except (OSError, ValueError) as exc:
         fail("sandbox_unavailable", f"Docker CLI/daemon unavailable: {exc}")
@@ -896,6 +920,7 @@ def execute_inspect_run(
         "exit_code": outcome.exit_code,
         "timed_out": outcome.timed_out,
         "cancelled": outcome.cancelled,
+        "flooded": outcome.flooded,
         "truncated": outcome.truncated,
         "protocol_errors": outcome.protocol_errors,
         "model_calls": relay_obj.calls if relay_obj else None,
@@ -919,6 +944,8 @@ def execute_inspect_run(
         status, error = None, None  # keeps `cancelled`
     elif outcome.timed_out:
         status, error = "failed", f"Inspect evaluation timed out after {run_timeout:g}s; container removed"
+    elif outcome.flooded:
+        status, error = "failed", "Inspect container flooded the model relay with requests; container removed"
     elif outcome.exit_code == 137:
         status, error = "failed", "Inspect container killed (exit 137: memory limit exceeded or killed)"
     elif not outcome.done:
