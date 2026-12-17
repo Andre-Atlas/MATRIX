@@ -19,8 +19,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import anyio
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from matrix_server.egress.local_models import local_model_client, resolve_local_model_base_url
 from matrix_server.egress.policy import EgressError
@@ -56,6 +56,10 @@ class _LocalUpstream(UpstreamStream):
         await self._stream.aclose()
 
 
+# Non-streaming calls to the local model running at once; the others wait without holding a thread.
+MAX_BLOCKING_MODEL_CALLS = 8
+
+
 @dataclass
 class OllamaProvider(BaseProvider):
     name: str = "ollama"
@@ -67,6 +71,7 @@ class OllamaProvider(BaseProvider):
     timeout: float | None = None  # None: MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS
     stream_idle_timeout: float | None = None  # None: MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS
     max_response_bytes: int = 20_000_000
+    _model_calls: anyio.CapacityLimiter | None = field(default=None, init=False, repr=False)
 
     def model_names(self) -> list[str]:
         return local_model_names()
@@ -108,6 +113,15 @@ class OllamaProvider(BaseProvider):
             raise ProviderExecutionError(f"{self.name} error: invalid response")
         return data
 
+    async def _post_blocking(self, url: str, payload: dict[str, Any], purpose: str) -> dict[str, Any]:
+        """Run the call in a thread counted apart from the shared pool: a slow model then queues its
+        own callers instead of starving `/health` and every sync route (audit R-1)."""
+        if self._model_calls is None:
+            self._model_calls = anyio.CapacityLimiter(MAX_BLOCKING_MODEL_CALLS)
+        return await anyio.to_thread.run_sync(
+            self._post_sync, url, payload, purpose, current_project_id.get(), limiter=self._model_calls
+        )
+
     def _chat_payload(
         self,
         messages: list[dict[str, Any]],
@@ -138,7 +152,7 @@ class OllamaProvider(BaseProvider):
             url = self._base_url() + "/v1/chat/completions"
             payload = self._chat_payload(messages, model, temperature, max_tokens, kwargs)
             payload["stream"] = False
-            data = await run_in_threadpool(self._post_sync, url, payload, "model", current_project_id.get())
+            data = await self._post_blocking(url, payload, "model")
         except Exception:
             self._failed_requests += 1
             raise
@@ -195,7 +209,7 @@ class OllamaProvider(BaseProvider):
             payload: dict[str, Any] = {"model": model, "input": inputs}
             if kwargs.get("dimensions") is not None:
                 payload["dimensions"] = kwargs["dimensions"]
-            data = await run_in_threadpool(self._post_sync, url, payload, "embedding", current_project_id.get())
+            data = await self._post_blocking(url, payload, "embedding")
         except Exception:
             self._failed_requests += 1
             raise

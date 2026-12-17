@@ -136,7 +136,7 @@ def detect_refusal(text: str) -> bool:
 _CPF_PATTERN = re.compile(r"\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b")
 _CREDIT_CARD_PATTERN = re.compile(r"\b(?:4\d{3}|5[1-5]\d{2})[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}\b")
 _OPENAI_KEY_PATTERN = re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b")
-_MATRIX_KEY_PATTERN = re.compile(r"\bmx_[a-f0-9]{8}_[A-Za-z0-9_-]{30,}\b")
+_MATRIX_KEY_PATTERN = re.compile(r"\bmxv?_[a-f0-9]{8}_[A-Za-z0-9_-]{30,}\b")
 _AWS_KEY_PATTERN = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
 _PASSWORD_PATTERN = re.compile(
     r"\b(?:senha|password|passwd|secret_key|api_key)\s*[:=]\s*[\"']?([^\s\"']{6,})[\"']?",

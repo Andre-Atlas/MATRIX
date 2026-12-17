@@ -22,7 +22,6 @@ import httpcore
 import httpx
 from sqlalchemy.orm import Session
 
-from matrix_server import audit
 from matrix_server.egress.policy import (
     EgressError,
     EgressSettings,
@@ -170,6 +169,9 @@ class EgressClient:
     # audit ---------------------------------------------------------------------------------------
 
     def _audit(self, host: str | None, **detail: Any) -> None:
+        # Imported here: audit -> storage -> gateway -> egress would be a cycle (audit T-1).
+        from matrix_server import audit
+
         session = self.session_factory()
         try:
             audit.record(

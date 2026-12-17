@@ -63,7 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_api_hooks(app.state.session_factory, app.state.span_store)
 
     @app.get("/health")
-    def health() -> dict[str, str]:
+    async def health() -> dict[str, str]:
         return {"status": "ok"}
 
     for module in (
