@@ -88,8 +88,8 @@ Nenhum. O `argv` real do `docker run` foi exercitado com um probe dentro da imag
   vindos do usuário; `mounts`, `volumes`, `network_mode` diferente de `none`, `is_admin` e chaves desconhecidas recusados.
 - **`sandbox_policy`:** `null`, 0, negativos, 10^30, `true`, `"10"`, `NaN`, `Infinity`, `1.0` em campo inteiro, `memory` e
   `memory_mb` juntos, `"٣g"`, `"1g;--privileged"` e valores não-objeto: todos 422 (o caso `"1g\n"` está no item 8).
-- **Relay:** só `POST /v1/chat/completions` e `GET /v1/models`; consulta, fragmento, `//host`, barra final e `\n` no meio do
-  caminho recusados; `model` diferente do operador, `stream`, `n` diferente de 1 (inclusive `true` e `1.0`), `max_tokens`
+- **Relay:** só `POST /v1/chat/completions` e `GET /v1/models`; consulta, fragmento, `//host` e barra final recusados (`\n` no meio do caminho é removido pelo `urlsplit` e o
+  relay usa o caminho já limpo, então não desvia para outra rota); `model` diferente do operador, `stream`, `n` diferente de 1 (inclusive `true` e `1.0`), `max_tokens`
   fora de 1..2048 e orçamento esgotado recusados antes de chamar o modelo; `api/pull` e afins nunca chegam ao cliente
   (C3 item 1). Chave duplicada no JSON: vale a última e é essa a que o relay reserializa.
 - **ReDoS:** `(a+)+$`, `(?:a|aa)+$` contra 16 000 caracteres estouram em 1,0 s e contam como incorreto; lookbehind
@@ -99,7 +99,7 @@ Nenhum. O `argv` real do `docker run` foi exercitado com um probe dentro da imag
   `engine_info` e `error` não carregam segredo (o contêiner não recebe nenhum); a auditoria do relay guarda só host,
   finalidade e status.
 - **Dockerfile:** `USER 65534:65534`, base e pacotes fixados (digest e `==`), CA só como `--secret` (não aparece em
-  `docker history` nem no ambiente da imagem), sem ferramentas de build no tempo de execução.
+  `docker history` nem no ambiente da imagem).
 
 ## Verificação
 `uv run pytest tests/test_sandboxes*.py tests/test_check_skips.py -q` (inclui os testes `docker` e a avaliação real do
