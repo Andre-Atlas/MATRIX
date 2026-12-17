@@ -114,3 +114,7 @@ Formato: `T<n> · [tag] · C<n> → modelo/esforço (papel)`.
 - Ruling: usuário aprovou limpar o Linear do PANDORA (27 issues e 3 projetos cancelados; a exclusão definitiva na lixeira é passo manual na interface, o conector não exclui) e dividir o restante "por risco e máquina".
 - Projeto "MATRIX · Ciclo 3 — tudo local" criado com 13 issues: C1–C9 (Claude) = AND-43, 44, 45, 48, 49, 50, 51, 52, 55; A1–A4 (Antigravity) = AND-46, 47, 53, 54.
 - Documentos: `docs/atlas/2026-11-27-ciclo-local/divisao.md` e `tasks/A1…A4`. Branch do Antigravity: `feat/ciclo3-antigravity`.
+
+## Ciclo 3 — decisão sobre o worker e o sandbox (2026-12-17)
+
+- Ruling: o usuário decidiu rodar o worker **fora do compose** quando quiser sandbox real (Inspect AI em Docker). O socket do Docker não é montado no worker do compose. Registrado no briefing A4 (`tasks/A4-testes-ci.md`, item 3).
