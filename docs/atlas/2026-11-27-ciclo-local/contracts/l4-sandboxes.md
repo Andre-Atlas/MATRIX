@@ -46,7 +46,7 @@ As tarefas vêm, nesta ordem: do `dataset_commit_id`/`dataset_id` (cada item: `i
 | `temperature` | número | 0 | 0 a 2 |
 | `seed` | inteiro | sem | 0 a 2³¹−1 |
 
-`null` explícito em qualquer uma dá 422 (omita a chave para usar o padrão).
+`null` explícito em qualquer uma dá 422 (omita a chave para usar o padrão). `solver_config.tasks` precisa ser lista de objetos (até 1000), com `task_key`/`prompt` string e `initial_files` objeto de strings; senão 422. Se o modelo do operador for `*-cloud`, o run falha com 422 (o sandbox só roda modelo local).
 
 ### `scorer_config.name` (backend `inspect`)
 
@@ -55,7 +55,7 @@ As tarefas vêm, nesta ordem: do `dataset_commit_id`/`dataset_id` (cada item: `i
 | `includes` (padrão) | `includes()` | alvo contido na resposta |
 | `match` | `match()` | alvo no fim da resposta |
 | `exact` | `exact()` | resposta igual ao alvo (normalizada) |
-| `regex` | scorer próprio sobre o motor `regex` com tempo limite | exige `pattern` (até 512 caracteres, precisa compilar); estouro de tempo conta como incorreto |
+| `regex` | scorer próprio sobre o motor `regex` com tempo limite | exige `pattern` (até 512 caracteres, precisa compilar e não pode expandir além de 20 000 unidades: `(?:(?:a{500}){500}){500}` dá 422); estouro de tempo conta como incorreto |
 | `llm_judge` | `model_graded_qa()` com o mesmo modelo local | `rubric` opcional (até 8000 caracteres); dobra o número de chamadas |
 
 `unit_test`, `file_exists` e `artifact_hash` continuam só nos backends `docker`/`fake`; no `inspect` dão 422. `includes`/`match`/`exact` são só do `inspect`.
@@ -96,7 +96,7 @@ Campo novo:
   "image": "matrix-sandbox-inspect:0.3.293", "image_id": "sha256:…",
   "model": "qwen2.5:0.5b", "inspect_version": "0.3.293", "inspect_status": "success",
   "metrics": {"includes/accuracy": 1.0, "includes/stderr": 0.0},
-  "exit_code": 0, "timed_out": false, "cancelled": false, "truncated": false,
+  "exit_code": 0, "timed_out": false, "cancelled": false, "flooded": false, "truncated": false,
   "protocol_errors": 0, "model_calls": 2, "model_calls_refused": 0,
   "duration_ms": 5321.4, "stderr_tail": "…"
 }
@@ -139,7 +139,8 @@ Formato igual ao atual; no `inspect`:
 
 ## Segurança (resumo para revisão)
 
-- Contêiner: `--network none`, `--read-only`, `--user 65534:65534`, `--cap-drop ALL`, `no-new-privileges`, `--pids-limit`, `--memory` = `--memory-swap`, `--cpus`, `--tmpfs /tmp` de 256 MiB `noexec`, `--ipc none`, ulimits, `--pull never`, imagem só da allowlist, **nenhum** volume. Variáveis passadas: só `HOME`, `XDG_*` e `PYTHONDONTWRITEBYTECODE`.
+- Contêiner: `--network none`, `--read-only`, `--user 65534:65534`, `--cap-drop ALL`, `no-new-privileges`, `--pids-limit`, `--memory` = `--memory-swap`, `--cpus`, `--tmpfs /tmp` de 256 MiB `noexec`, `--ipc none`, ulimits, `--pull never`, imagem só da allowlist, **nenhum** volume. `--log-driver none` (o daemon não guarda cópia do que o contêiner imprime). Variáveis passadas: só `HOME`, `XDG_*` e `PYTHONDONTWRITEBYTECODE`.
 - Modelo: o contêiner não tem rede; cada chamada do Inspect vai por stdin/stdout até o servidor, que só repassa `POST /v1/chat/completions` (e `GET /v1/models`) para o modelo do operador, sem `stream`, com `n = 1`, `max_tokens` ≤ 2048, corpo ≤ 1 MiB e orçamento de chamadas por run, via `egress.local_model_client(purpose="model")` (ADR-016: só endpoints listados, só rotas de inferência, IP privado fixado, linha de auditoria `egress.request` com `local: true`). Rotas de administração do Ollama (`pull`, `create`, `delete`…) e modelos `*-cloud` são recusados.
-- Limpeza: tempo total, cancelamento e perda do lease do worker matam o contêiner; `docker rm -f` roda sempre num `finally`.
+- Limpeza: tempo total, cancelamento e perda do lease do worker matam o contêiner; `docker rm -f` roda sempre num `finally`. Se o próprio worker morrer, o contêiner sai sozinho: ao fechar o stdin (o cliente `docker run` fecha) ou por um relógio interno (`timeout_seconds` + 30 s).
+- Protocolo: leitura e escrita dos quadros em threads próprias com fila limitada, chamadas ao modelo numa thread de relay (um modelo lento ou um contêiner que parou de ler não adia o timeout nem o cancelamento); o relay só repassa campos conhecidos do corpo; mais quadros `req` do que o orçamento explica (`engine_info.flooded`) derruba o run; `id` de `req` só escalar curto; texto vindo do contêiner perde NUL e surrogates antes de gravar.
 - ReDoS: regex de scorer (todos os backends) roda no motor `regex` com tempo limite de 1 s, padrão de até 512 caracteres e validação na criação (422 se não compila).
