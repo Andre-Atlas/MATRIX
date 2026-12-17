@@ -14,6 +14,14 @@ def test_only_allowed_skips_pass():
     assert check_skips.unexpected(f"short test summary info\n{S3}\n{PERF}\n{DOCKER}\n1 passed, 93 skipped") == []
 
 
+def test_inspect_sandbox_skips_are_allowed():
+    out = (
+        "SKIPPED [4] tests/test_sandboxes_inspect.py:760: Docker daemon not available\n"
+        "SKIPPED [1] tests/test_sandboxes_inspect.py:770: Ollama not available"
+    )
+    assert check_skips.unexpected(out) == []
+
+
 def test_other_skip_fails_even_next_to_s3():
     out = f"{S3}\nSKIPPED [1] tests/test_x.py:5: needs postgres\nSKIPPED tests/test_y.py:9: unconditional skip"
     assert check_skips.unexpected(out) == [
@@ -30,10 +38,11 @@ def test_allowed_reason_must_match_exactly_and_in_its_file():
         "SKIPPED [1] tests/test_runs_api.py:12: perf check runs once",  # truncated reason
         "SKIPPED [1] tests/test_benchmarks_api.py:42: Docker daemon not available",  # right reason, wrong file
         "SKIPPED [1] tests/test_sandboxes_api.py:42: Docker daemon not available right now",  # extra text
+        "SKIPPED [1] tests/test_sandboxes_api.py:42: Ollama not available",  # right reason, wrong file
         "SKIPPED [1] tests/test_artifacts.py: no line number",
     ]
     out = "\n".join(lines)
-    assert len(check_skips.unexpected(out)) == 6
+    assert len(check_skips.unexpected(out)) == 7
 
 
 def test_xfail_and_xpass_fail():

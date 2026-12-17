@@ -839,6 +839,8 @@ class SandboxRun(Base):
     total_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # L4: what the real engine did (Inspect version, image id, model, exit code, caps hit...).
+    engine_info: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

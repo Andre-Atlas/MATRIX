@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api dev-web up demo llm-up llm-pull
+.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image
 
 test:
 	cd server && uv run pytest -q
@@ -32,6 +32,17 @@ llm-pull:
 	for m in $(LOCAL_CHAT_MODEL) $(LOCAL_EMBED_MODEL) $(LOCAL_VISION_MODEL); do \
 		$(COMPOSE) --profile llm exec -T ollama ollama pull $$m || exit 1; \
 	done
+
+# Inspect AI sandbox image (L4). Must be listed in MATRIX_SANDBOX_IMAGES. Behind a TLS-intercepting
+# proxy pass its CA: make sandbox-image SANDBOX_BUILD_CA=/path/ca.crt (a build secret, not baked in).
+SANDBOX_INSPECT_IMAGE ?= matrix-sandbox-inspect:0.3.293
+SANDBOX_BUILD_CA ?=
+
+sandbox-image:
+	docker build $(if $(SANDBOX_BUILD_CA),--secret id=ca$(comma)src=$(SANDBOX_BUILD_CA),) \
+		-t $(SANDBOX_INSPECT_IMAGE) deploy/sandbox-inspect
+
+comma := ,
 
 DEMO_DATABASE_URL ?= postgresql+psycopg://matrix:matrix@localhost:5432/matrix
 

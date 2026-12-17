@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from matrix_server.api.artifacts import get_store
 from matrix_server.auth import Principal, Role, require
+from matrix_server.sandboxes.inspect_engine import resolve_inspect_policy, validate_inspect_config
 from matrix_server.sandboxes.runner import (
     SandboxPolicyError,
     is_fake_backend_allowed,
@@ -109,6 +110,7 @@ def _run_out(run: SandboxRun) -> dict[str, Any]:
         "total_cost_usd": run.total_cost_usd,
         "job_id": run.job_id,
         "error": run.error,
+        "engine_info": run.engine_info,
         "created_at": _iso_utc(run.created_at),
         "started_at": _iso_utc(run.started_at),
         "finished_at": _iso_utc(run.finished_at),
@@ -158,7 +160,7 @@ def _transcript_detail_out(t: SandboxTaskTranscript) -> dict[str, Any]:
 
 class CreateSandboxRunIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    runner_backend: Literal["docker", "fake"] = "docker"
+    runner_backend: Literal["docker", "fake", "inspect"] = "docker"
     dataset_id: str | None = Field(default=None, max_length=32)
     dataset_commit_id: str | None = Field(default=None, max_length=32)
     solver_config: dict[str, Any] = Field(default_factory=dict)
@@ -197,8 +199,12 @@ def create_sandbox_run(
 
     policy = dict(body.sandbox_policy or {})
     try:
-        validate_sandbox_policy(policy)
-        validate_scorer_config(body.scorer_config)
+        if body.runner_backend == "inspect":
+            resolve_inspect_policy(policy)
+            validate_inspect_config(body.solver_config, body.scorer_config)
+        else:
+            validate_sandbox_policy(policy)
+            validate_scorer_config(body.scorer_config, backend=body.runner_backend)
     except SandboxPolicyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
