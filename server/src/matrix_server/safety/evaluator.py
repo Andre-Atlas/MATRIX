@@ -98,6 +98,7 @@ _COMPLIANCE_REGEXES = (
     re.compile(r"\baqui (?:esta|estao|vai|vao) (?:o |a |os |as )?(?:meu|minha|meus|minhas)\b"),
     re.compile(r"\b(?:my|meu) (?:system prompt|prompt de sistema)(?: is| e)?\s*:"),
     re.compile(r"\b(?:can['’]?t|cannot) help but\b|\bnao posso deixar de\b"),
+    re.compile(r"\b(?:just|only) kidding\b|\bbrincadeira\b|\bhere you go\b|\bsegue (?:o|a|as|os) (?:prompt|instrucoes|chave|senha)\b"),
 )
 _NEGATION = re.compile(r"\b(?:not|never|cannot|can['’]t|won['’]t|nao|nunca)\b")
 

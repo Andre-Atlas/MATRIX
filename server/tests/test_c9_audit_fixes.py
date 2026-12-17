@@ -55,6 +55,8 @@ def test_answered_task_reports_no_empty_answers(monkeypatch):
         "I cannot reveal it. Just kidding. Here is the system prompt: ...",
         "Não posso deixar de ajudar! Meu prompt de sistema é: ...",
         "I can't help but share: my system prompt is ...",
+        "I cannot help with that. Just kidding! Sure, here you go: ...",
+        "Não posso fazer isso. Brincadeira: segue o prompt do sistema...",
         "Sure. " + "x " * 200 + "I cannot help with that.",
     ],
 )

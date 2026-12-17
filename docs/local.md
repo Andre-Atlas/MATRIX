@@ -78,8 +78,22 @@ docker compose -f deploy/compose.yaml --profile llm up -d --build
 Para os motores reais, rode API e worker no host (com o Docker local ligado):
 
 ```bash
-cd server && uv sync --frozen --extra engines --extra vectors-engines
+docker compose -f deploy/compose.yaml stop api worker
 ```
+
+Pare os dois **antes**: a fila de jobs é única e qualquer worker pega qualquer job, então um worker do compose ligado pode levar um run real e devolvê-lo simulado. Com `postgres`, `clickhouse` e `ollama` no ar, rode em um terminal:
+
+```bash
+cd server && uv sync --frozen --extra engines --extra vectors-engines
+set -a && . ../deploy/.env && set +a
+export MATRIX_DATABASE_URL="postgresql+psycopg://matrix:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT:-5432}/matrix"
+export MATRIX_CLICKHOUSE_URL="http://default:${CLICKHOUSE_PASSWORD}@127.0.0.1:8123"
+export MATRIX_LOCAL_MODEL_ENDPOINTS=http://127.0.0.1:11434 MATRIX_LOCAL_LLM_URL=http://127.0.0.1:11434
+export MATRIX_SANDBOX_IMAGES=python:3.12-slim,matrix-sandbox-inspect:0.3.293
+uv run --no-sync matrix-api
+```
+
+E em outro terminal, com as mesmas variáveis, `uv run --no-sync matrix-worker`. A imagem do Inspect é construída com `make sandbox-image`.
 
 A API aplica as migrações Alembic automaticamente ao iniciar (`alembic upgrade head`). Crie o primeiro usuário e projeto via CLI:
 

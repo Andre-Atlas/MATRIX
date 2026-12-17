@@ -28,14 +28,18 @@ for name in names:
         importlib.import_module(name)
     except Exception as exc:
         bad.append(f'{name}: {type(exc).__name__}: {exc}'[:160])
-print('\\n'.join(bad))
+open(sys.argv[1], 'w').write(f'{len(names)}\\n' + '\\n'.join(bad))
 """
 
 
-def test_every_module_imports_on_its_own():
-    out = subprocess.run([sys.executable, "-c", _IMPORT_EACH], capture_output=True, text=True, timeout=300, check=False)
+def test_every_module_imports_on_its_own(tmp_path):
+    report = tmp_path / "imports.txt"
+    out = subprocess.run(
+        [sys.executable, "-c", _IMPORT_EACH, str(report)], capture_output=True, text=True, timeout=300, check=False
+    )
     assert out.returncode == 0, out.stderr[-600:]
-    assert out.stdout.strip() == ""
+    count, *bad = report.read_text().splitlines()
+    assert int(count) > 100 and bad == []
 
 
 @pytest.mark.parametrize("call", ["complete", "embed"])
