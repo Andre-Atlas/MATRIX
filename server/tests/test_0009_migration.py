@@ -32,7 +32,11 @@ PENDING_FRAGMENT_TABLES = frozenset(
     {"data_sets", "data_set_versions", "data_set_files", "data_set_tags", "gateway_virtual_keys"}
 )
 # Columns added by fragments not assembled yet (L4 sandboxes -> 0010, task C8). Drop once 0010 exists.
-PENDING_FRAGMENT_COLUMNS = frozenset({("sandbox_runs", "engine_info")})
+PENDING_FRAGMENT_COLUMNS = frozenset(
+    {("sandbox_runs", "engine_info")}
+    # L6 safety scans (fragment `l6_safety.py` -> 0010, task C8)
+    | {("safety_scans", c) for c in ("message", "error_count", "not_tested_count", "config", "job_id", "finished_at")}
+)
 
 
 def _models_diff(conn, **opts):

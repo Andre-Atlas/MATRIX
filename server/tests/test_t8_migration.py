@@ -19,6 +19,8 @@ FRAGMENT = (
     Path(__file__).resolve().parents[1] / "migrations" / "fragments" / "t8_gateway_safety_vectors.py"
 )
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
+# Added to `safety_scans` by the L6 fragment (`l6_safety.py`), after T8: not part of what this test checks.
+L6_COLUMNS = frozenset({"message", "error_count", "not_tested_count", "config", "job_id", "finished_at"})
 
 
 def _fragment():
@@ -76,8 +78,12 @@ def test_t8_fragment_matches_models(engine):
     for name in ("safety_scans", *fragment.TABLES):
         Base.metadata.tables[name].to_metadata(target)
 
+    def include(obj, name, type_, reflected, compare_to):  # L6 columns come from another fragment
+        return not (type_ == "column" and obj.table.name == "safety_scans" and name in L6_COLUMNS)
+
     with engine.connect() as conn:
-        diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), target)
+        opts = {"compare_type": True, "include_object": include}
+        diff = compare_metadata(MigrationContext.configure(conn, opts=opts), target)
     assert diff == []
 
     # Verify nullable global_score works and downgrade cleanly restores 0008 schema
