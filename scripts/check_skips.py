@@ -34,6 +34,11 @@ ALLOWED = STRICT_LOCAL_ALLOWED | frozenset(
         ("tests/test_sandboxes_inspect.py", "Ollama not available"),
         # L3: the real text/vision benchmark engines also need the local model server (ADR-017).
         ("tests/test_benchmarks_real_ollama.py", "Ollama not available"),
+        # Real engines the plain CI job does not install or start (audit T-4).
+        ("tests/test_benchmarks_real_engines.py", "lm-eval is not installed (uv sync --extra engines)"),
+        ("tests/test_benchmarks_real_ollama.py", "lm-eval is not installed (uv sync --extra engines)"),
+        ("tests/test_benchmarks_real_ollama.py", "Ollama model not available"),
+        ("tests/test_gateway_ollama_live.py", "Ollama not available"),
         # L6: the safety scan against the real local model (ADR-016).
         ("tests/test_safety_real_ollama.py", "Ollama not available"),
     }

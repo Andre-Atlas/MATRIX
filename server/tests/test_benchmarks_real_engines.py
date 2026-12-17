@@ -35,7 +35,7 @@ from matrix_server.config import Settings
 from matrix_server.storage.models import AuditLog, BenchmarkRun, BenchmarkTaskResult
 from matrix_server.workers import runner as worker_runner
 
-pytestmark = pytest.mark.skipif(
+needs_lm_eval = pytest.mark.skipif(
     importlib.util.find_spec("lm_eval") is None, reason="lm-eval is not installed (uv sync --extra engines)"
 )
 
@@ -55,7 +55,7 @@ ALLOWED_PATHS = {"/api/tags", "/v1/chat/completions", "/v1/completions"}
 
 
 class FakeOllama:
-    """What the engines talk to. `mode` is `correct` (right answers / right captions) or `wrong`."""
+    """What the engines talk to. `mode` is `correct` (right answers / right captions), `wrong`, `empty` or `null`."""
 
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
@@ -69,7 +69,9 @@ class FakeOllama:
     def count(self, path: str) -> int:
         return sum(1 for r in self.requests if r["path"] == path)
 
-    def answer(self, body: dict[str, Any]) -> str:
+    def answer(self, body: dict[str, Any]) -> str | None:
+        if self.mode in ("empty", "null"):
+            return "" if self.mode == "empty" else None
         prompt = body.get("prompt")
         if prompt is None:
             content = body["messages"][0]["content"]
@@ -204,6 +206,7 @@ def _post(env, body: dict[str, Any]) -> dict[str, Any]:
 # --- text: lm-eval on the local server ---------------------------------------------------------
 
 
+@needs_lm_eval
 def test_lm_eval_real_run_scores_the_model_answers(env, fake):
     data = _post(env, _text_body())
     assert data["status"] == "completed", data["error"]
@@ -223,6 +226,7 @@ def test_lm_eval_real_run_scores_the_model_answers(env, fake):
     assert data["summary_metrics"]["real_tasks"] == ["gsm8k"] and data["summary_metrics"]["simulated_tasks"] == []
 
 
+@needs_lm_eval
 def test_lm_eval_wrong_answers_score_zero(env, fake):
     fake.mode = "wrong"
     data = _post(env, _text_body())
@@ -230,6 +234,7 @@ def test_lm_eval_wrong_answers_score_zero(env, fake):
     assert data["task_results"][0]["primary_score"] == 0.0
 
 
+@needs_lm_eval
 def test_lm_eval_sample_limit_tokens_and_request_shape(env, fake):
     data = _post(env, _text_body(runner_config={"limit": 2, "max_tokens": 16, "seed": 7}))
     assert data["task_results"][0]["sample_count"] == 2
@@ -242,6 +247,7 @@ def test_lm_eval_sample_limit_tokens_and_request_shape(env, fake):
     assert "Question:" in body["stop"]
 
 
+@needs_lm_eval
 def test_lm_eval_completions_api_and_fewshot(env, fake):
     data = _post(env, _text_body(num_fewshot=2, runner_config={"limit": 2, "api": "completions"}))
     assert data["status"] == "completed" and data["simulated"] is False
@@ -267,6 +273,7 @@ def test_real_runs_touch_only_inference_paths_and_loopback(env, fake, monkeypatc
     assert peers and all(isinstance(p, tuple) and p[0] == "127.0.0.1" for p in peers), peers
 
 
+@needs_lm_eval
 def test_real_calls_are_audited_as_local_model_requests(env, fake):
     data = _post(env, _text_body(runner_config={"limit": 2}))
     with env["factory"]() as s:
@@ -304,12 +311,14 @@ def _assert_simulated(data: dict[str, Any], reason: str) -> None:
     assert all(t["simulated"] is True for t in data["task_results"])
 
 
+@needs_lm_eval
 def test_no_local_server_configured_falls_back_to_a_labelled_simulation(env, monkeypatch):
     monkeypatch.delenv("MATRIX_LOCAL_MODEL_ENDPOINTS", raising=False)
     _assert_simulated(_post(env, _text_body()), "no local model server configured")
     _assert_simulated(_post(env, _vision_body()), "no local model server configured")
 
 
+@needs_lm_eval
 def test_server_down_falls_back_and_require_real_fails(env, fake, monkeypatch):
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -322,6 +331,7 @@ def test_server_down_falls_back_and_require_real_fails(env, fake, monkeypatch):
     assert failed["status"] == "failed" and "unreachable" in failed["error"]
 
 
+@needs_lm_eval
 def test_model_not_pulled_and_not_approved_fall_back(env, fake, monkeypatch):
     fake.models = ["other:1b"]
     _assert_simulated(_post(env, _text_body()), "is not pulled")
@@ -332,6 +342,7 @@ def test_model_not_pulled_and_not_approved_fall_back(env, fake, monkeypatch):
     _assert_simulated(_post(env, _vision_body(target_model="qwen2.5:0.5b")), "approved local vision model")
 
 
+@needs_lm_eval
 def test_cloud_models_are_never_approved(env, fake, monkeypatch):
     fake.models = ["qwen3-coder:480b-cloud", "qwen2.5:0.5b"]
     monkeypatch.setenv("MATRIX_LOCAL_BENCHMARK_MODELS", "qwen3-coder:480b-cloud, qwen2.5:0.5b")
@@ -340,6 +351,7 @@ def test_cloud_models_are_never_approved(env, fake, monkeypatch):
     assert not [r for r in fake.requests if r["method"] == "POST"]
 
 
+@needs_lm_eval
 def test_operator_can_approve_more_local_models(env, fake, monkeypatch):
     fake.models = ["qwen2.5:0.5b", "tinyllama:1.1b"]
     monkeypatch.setenv("MATRIX_LOCAL_BENCHMARK_MODELS", "tinyllama:1.1b")
@@ -353,6 +365,7 @@ def test_lm_eval_missing_falls_back(env, fake, monkeypatch):
     assert not fake.requests  # the server is not even asked
 
 
+@needs_lm_eval
 def test_loglikelihood_and_unknown_tasks_are_simulated_per_task(env, fake):
     _assert_simulated(_post(env, _text_body(eval_mode="loglikelihood")), "prompt log-probabilities")
     mixed = _post(env, _text_body(tasks=["gsm8k", "ifeval"], runner_config={"limit": 1}))
@@ -377,6 +390,7 @@ def test_simulated_runs_say_why(env):
 # --- limits: timeout, run budget, errors, cancellation, validation -----------------------------
 
 
+@needs_lm_eval
 def test_request_timeout_fails_the_run_without_replacing_it_by_numbers(env, fake):
     fake.delay = 3.0
     data = _post(env, _text_body(runner_config={"limit": 1, "timeout_seconds": 1}))
@@ -385,11 +399,13 @@ def test_request_timeout_fails_the_run_without_replacing_it_by_numbers(env, fake
     assert data["task_results"] == []
 
 
+@needs_lm_eval
 def test_run_budget_stops_the_run(env, fake):
     data = _post(env, _text_body(runner_config={"limit": 5, "max_seconds": 0.01}))
     assert data["status"] == "failed" and "time limit" in data["error"]
 
 
+@needs_lm_eval
 def test_server_error_fails_the_run_with_a_short_reason(env, fake):
     fake.http_status = 500
     data = _post(env, _text_body(runner_config={"limit": 1}))
@@ -397,6 +413,7 @@ def test_server_error_fails_the_run_with_a_short_reason(env, fake):
     assert "HTTP 500" in data["error"] and "model runner crashed" in data["error"]
 
 
+@needs_lm_eval
 def test_cancel_stops_the_run_at_the_next_sample(env, fake):
     seen: dict[str, str] = {}
 
@@ -417,6 +434,7 @@ def test_cancel_stops_the_run_at_the_next_sample(env, fake):
         assert s.scalars(select(BenchmarkTaskResult).where(BenchmarkTaskResult.benchmark_run_id == seen["id"])).all() == []
 
 
+@needs_lm_eval
 def test_runs_through_the_worker_queue(env, fake):
     import matrix_server.workers.handlers  # noqa: F401  (registers the benchmark.run handler)
 
@@ -452,6 +470,7 @@ def test_limits_are_capped_even_if_the_server_is_slow_to_answer(env, fake):
 # --- engines status, catalog -------------------------------------------------------------------
 
 
+@needs_lm_eval
 def test_engines_endpoint_reports_availability_and_reason(env, fake, monkeypatch):
     got = env["client"].get("/api/v1/benchmarks/engines", headers=env["viewer"]).json()
     assert got["engines"]["lm_eval"]["available"] is True and got["engines"]["lm_eval"]["reason"] is None
@@ -554,3 +573,18 @@ def test_split_metrics_of_the_harness():
         {"alias": "t", "exact_match,flexible-extract": 0.5, "exact_match_stderr,flexible-extract": "N/A", "x,y": True}
     )
     assert values == {"exact_match": 0.5} and errors == {}
+
+
+@pytest.mark.parametrize("mode", ["empty", "null"])
+def test_vision_without_an_answer_is_not_a_measurement(env, fake, mode):
+    fake.mode = mode
+    data = _post(env, _vision_body())
+    assert data["status"] == "failed"
+
+
+@needs_lm_eval
+@pytest.mark.parametrize("mode", ["empty", "null"])
+def test_lm_eval_without_an_answer_is_not_a_measurement(env, fake, mode):
+    fake.mode = mode
+    data = _post(env, _text_body())
+    assert data["status"] == "failed"

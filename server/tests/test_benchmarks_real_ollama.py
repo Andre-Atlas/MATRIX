@@ -52,7 +52,8 @@ def env(tmp_path, ollama):
 def _require_model(vision: bool) -> str:
     status = local_engine.engine_status(vision=vision)
     if not status["available"]:
-        pytest.skip(f"Ollama model not available: {status['reason']}")
+        print(f"Ollama model not available: {status['reason']}")
+        pytest.skip("Ollama model not available")
     return status["approved_models"][0]
 
 
