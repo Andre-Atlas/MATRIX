@@ -14,6 +14,11 @@ from matrix_server.vectors.drift import (
     compute_jsd,
     compute_psi,
 )
+from matrix_server.vectors.embeddings import (
+    EmbeddingResult,
+    embed_texts,
+    embed_texts_ollama,
+)
 from matrix_server.vectors.projection import (
     DEFAULT_EMBEDDING_LABEL,
     DEFAULT_PROJECTION_ENGINE,
@@ -26,6 +31,7 @@ from matrix_server.vectors.projection import (
     QueryItem,
     UMAPProjectionEngine,
     VectorPoint,
+    VectorProjectionResult,
     assign_cluster_labels,
     build_vector_projection,
     cluster_embeddings,
@@ -35,6 +41,7 @@ from matrix_server.vectors.projection import (
     get_projection_engine,
     identify_knowledge_gaps,
     project_embeddings,
+    run_vector_projection,
 )
 
 __all__ = [
@@ -47,6 +54,7 @@ __all__ = [
     "DriftLevel",
     "DriftMetrics",
     "DriftReport",
+    "EmbeddingResult",
     "EngineUnavailable",
     "HDBSCANClusterEngine",
     "PCALiteEngine",
@@ -55,6 +63,7 @@ __all__ = [
     "TemporalDriftPoint",
     "UMAPProjectionEngine",
     "VectorPoint",
+    "VectorProjectionResult",
     "assign_cluster_labels",
     "build_vector_projection",
     "calculate_distribution",
@@ -67,7 +76,10 @@ __all__ = [
     "cosine_distance",
     "cosine_similarity",
     "deterministic_text_embedding",
+    "embed_texts",
+    "embed_texts_ollama",
     "get_projection_engine",
     "identify_knowledge_gaps",
     "project_embeddings",
+    "run_vector_projection",
 ]

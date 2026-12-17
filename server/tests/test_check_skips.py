@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location("check_skips", Path(__file__).resolve().parents[2] / "scripts" / "check_skips.py")
+assert SPEC is not None and SPEC.loader is not None
 check_skips = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check_skips)
 
@@ -76,3 +77,37 @@ def test_cli_exit_codes(tmp_path):
     assert check_skips.main(["x", str(ok)]) == 0
     assert check_skips.main(["x", str(bad)]) == 1
     assert check_skips.main(["x", str(xf)]) == 1
+
+
+def test_ollama_and_strict_local_skips(tmp_path):
+    ollama = "SKIPPED [1] tests/test_vectors_drift.py:941: Ollama not available"
+    engines = "SKIPPED [1] tests/test_vectors_drift.py:900: vectors-engines extra not installed"
+    assert check_skips.unexpected(f"{S3}\n{PERF}\n{DOCKER}\n{ollama}\n{engines}") == []
+
+    strict_ok = tmp_path / "strict_ok.txt"
+    strict_ok.write_text(PERF + "\n")
+    assert check_skips.main(["x", "--strict-local", str(strict_ok)]) == 0
+
+    for line in (S3, DOCKER, ollama, engines):
+        strict_bad = tmp_path / "strict_bad.txt"
+        strict_bad.write_text(f"{PERF}\n{line}\n")
+        assert check_skips.unexpected(line, strict_local=True) == [line]
+        assert check_skips.main(["x", "--strict-local", str(strict_bad)]) == 1
+
+
+def test_ansi_colors_summary_mismatch_and_invalid_cli_flags(tmp_path):
+    colored_skip = "\x1b[33mSKIPPED\x1b[0m [1] \x1b[1mtests/a.py\x1b[0m:1: blocked"
+    colored_xfail = "\x1b[1m1 xfailed\x1b[0m in 0.2s"
+    assert check_skips.unexpected(colored_skip) == ["SKIPPED [1] tests/a.py:1: blocked"]
+    assert check_skips.unexpected(colored_xfail) == ["1 xfailed in 0.2s"]
+
+    # Missing -rs detail lines (e.g. pytest -rN) must fail summary reconciliation
+    suppressed = "10 passed, 2 skipped in 0.5s"
+    bad_suppressed = check_skips.unexpected(suppressed, strict_local=True)
+    assert len(bad_suppressed) == 1
+    assert "summary skipped count mismatch" in bad_suppressed[0]
+
+    # Typo flags must fail cleanly rather than opening a file named '--strict'
+    ok_file = tmp_path / "ok.txt"
+    ok_file.write_text("10 passed in 0.1s\n")
+    assert check_skips.main(["x", "--strict", str(ok_file)]) != 0

@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import importlib.util
+import inspect
+import logging
 import math
 import random
 import re
-from typing import Any, Literal, Protocol
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from matrix_server.egress.local_models import LocalModelSettings
+
 DEFAULT_PROJECTION_ENGINE = "pca-lite"
 DEFAULT_EMBEDDING_LABEL = "hash-3gram (demo)"
+logger = logging.getLogger("matrix_server.vectors.projection")
 
 
 class EngineUnavailable(RuntimeError):
@@ -77,6 +87,17 @@ class DocumentItem(BaseModel):
     trace_id: str | None = None
     timestamp: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class VectorProjectionResult:
+    """Output of a vector projection + clustering pass with provenance."""
+
+    points: list[VectorPoint]
+    clusters: list[ClusterSummary]
+    engine: str
+    embedding: str
+    simulated: bool
 
 
 # --- Pure Vector Math & Embedding Utilities ---
@@ -378,64 +399,19 @@ def identify_knowledge_gaps(
 # --- End-to-End Vector Projection Builder ---
 
 
-def build_vector_projection(
-    queries: list[QueryItem],
-    documents: list[DocumentItem],
-    n_components: int = 3,
-    k_clusters: int | None = None,
-    distance_threshold: float = 0.45,
-    faithfulness_threshold: float = 0.60,
+def _assemble_projection_output(
+    all_items: list[
+        tuple[str, str, Literal["query", "document", "gap"], list[float], float | None, str | None, str | None]
+    ],
+    coords: list[list[float]],
+    cluster_assignments: list[int],
+    centroid_coords: list[list[float]],
+    n_components: int,
 ) -> tuple[list[VectorPoint], list[ClusterSummary]]:
-    """Builds the complete 2D/3D projection with clustering, knowledge gaps, and metadata."""
-    q_embs = [q.embedding or deterministic_text_embedding(q.text) for q in queries]
-    d_embs = [d.embedding or deterministic_text_embedding(d.text) for d in documents]
-    q_items = [
-        q if q.embedding else q.model_copy(update={"embedding": emb})
-        for q, emb in zip(queries, q_embs, strict=True)
-    ]
-    d_items = [
-        d if d.embedding else d.model_copy(update={"embedding": emb})
-        for d, emb in zip(documents, d_embs, strict=True)
-    ]
-
-    gap_ids = identify_knowledge_gaps(
-        queries=q_items,
-        documents=d_items,
-        distance_threshold=distance_threshold,
-        faithfulness_threshold=faithfulness_threshold,
-    )
-
-    all_items: list[tuple[str, str, Literal["query", "document", "gap"], list[float], float | None, str | None, str | None]] = []
-
-    for q, emb in zip(queries, q_embs, strict=True):
-        kind: Literal["query", "document", "gap"] = "gap" if q.id in gap_ids else "query"
-        all_items.append((q.id, q.text, kind, emb, q.score, q.trace_id, q.timestamp))
-
-    for d, emb in zip(documents, d_embs, strict=True):
-        all_items.append((d.id, d.text, "document", emb, d.score, d.trace_id, d.timestamp))
-
-    if not all_items:
-        return [], []
-
-    embeddings = [item[3] for item in all_items]
     texts = [item[1] for item in all_items]
-    n = len(all_items)
-
-    # 1. 2D/3D Dimensional Projection
-    coords = project_embeddings(embeddings, n_components=n_components)
-
-    # 2. Clustering
-    if k_clusters is None:
-        k_clusters = min(max(2, int(math.sqrt(n / 2))), 8)
-    k_clusters = min(k_clusters, n)
-
-    cluster_assignments, centroids = cluster_embeddings(embeddings, k=k_clusters)
+    k_clusters = max(cluster_assignments) + 1 if cluster_assignments else 0
     cluster_labels = assign_cluster_labels(cluster_assignments, texts, k=k_clusters)
 
-    # 3. Project centroids to target dimensions
-    centroid_coords = project_embeddings(centroids, n_components=n_components)
-
-    # 4. Construct VectorPoint items
     points: list[VectorPoint] = []
     for i, (item_id, text, kind, _, score, trace_id, ts) in enumerate(all_items):
         coord = coords[i]
@@ -460,7 +436,6 @@ def build_vector_projection(
             )
         )
 
-    # 5. Construct ClusterSummary items
     clusters: list[ClusterSummary] = []
     for c in range(k_clusters):
         count = sum(1 for a in cluster_assignments if a == c)
@@ -470,14 +445,214 @@ def build_vector_projection(
                 cluster_id=c,
                 label=cluster_labels.get(c, f"Cluster {c + 1}"),
                 count=count,
-                centroid=[round(x, 4) for x in centroid],
+                centroid=[round(val, 4) for val in centroid],
             )
         )
 
     return points, clusters
 
 
-# --- Projection Engine Implementations & Optional Analytics Stubs (ADR-009) ---
+def build_vector_projection(
+    queries: list[QueryItem],
+    documents: list[DocumentItem],
+    n_components: int = 3,
+    k_clusters: int | None = None,
+    distance_threshold: float = 0.45,
+    faithfulness_threshold: float = 0.60,
+) -> tuple[list[VectorPoint], list[ClusterSummary]]:
+    """Builds the deterministic 2D/3D projection with clustering, knowledge gaps, and metadata."""
+    q_embs = [q.embedding or deterministic_text_embedding(q.text) for q in queries]
+    d_embs = [d.embedding or deterministic_text_embedding(d.text) for d in documents]
+    q_items = [
+        q if q.embedding else q.model_copy(update={"embedding": emb})
+        for q, emb in zip(queries, q_embs, strict=True)
+    ]
+    d_items = [
+        d if d.embedding else d.model_copy(update={"embedding": emb})
+        for d, emb in zip(documents, d_embs, strict=True)
+    ]
+
+    gap_ids = identify_knowledge_gaps(
+        queries=q_items,
+        documents=d_items,
+        distance_threshold=distance_threshold,
+        faithfulness_threshold=faithfulness_threshold,
+    )
+
+    all_items: list[
+        tuple[str, str, Literal["query", "document", "gap"], list[float], float | None, str | None, str | None]
+    ] = []
+
+    for q, emb in zip(queries, q_embs, strict=True):
+        kind: Literal["query", "document", "gap"] = "gap" if q.id in gap_ids else "query"
+        all_items.append((q.id, q.text, kind, emb, q.score, q.trace_id, q.timestamp))
+
+    for d, emb in zip(documents, d_embs, strict=True):
+        all_items.append((d.id, d.text, "document", emb, d.score, d.trace_id, d.timestamp))
+
+    if not all_items:
+        return [], []
+
+    embeddings = [item[3] for item in all_items]
+    n = len(all_items)
+
+    coords = project_embeddings(embeddings, n_components=n_components)
+
+    if k_clusters is None:
+        k_clusters = min(max(2, int(math.sqrt(n / 2))), 8)
+    k_clusters = min(k_clusters, n)
+
+    cluster_assignments, centroids = cluster_embeddings(embeddings, k=k_clusters)
+    centroid_coords = project_embeddings(centroids, n_components=n_components)
+
+    return _assemble_projection_output(all_items, coords, cluster_assignments, centroid_coords, n_components)
+
+
+def run_vector_projection(
+    queries: list[QueryItem],
+    documents: list[DocumentItem],
+    n_components: int = 3,
+    k_clusters: int | None = None,
+    distance_threshold: float = 0.45,
+    faithfulness_threshold: float = 0.60,
+    *,
+    prefer_real: bool = True,
+    used_synthetic_data: bool = False,
+    project_id: str | None = None,
+    session_factory: Callable[[], Session] | None = None,
+    settings: LocalModelSettings | None = None,
+) -> VectorProjectionResult:
+    """Runs vector embedding (Ollama when available), UMAP projection, and HDBSCAN clustering.
+
+    Falls back to deterministic hash-3gram + PCA-lite + k-means with `simulated=True`.
+    `simulated=False` is emitted only when real embeddings, real UMAP, and real HDBSCAN all ran
+    on non-synthetic data.
+    """
+    if not queries and not documents:
+        return VectorProjectionResult(
+            points=[],
+            clusters=[],
+            engine=DEFAULT_PROJECTION_ENGINE,
+            embedding=DEFAULT_EMBEDDING_LABEL,
+            simulated=True,
+        )
+
+    from matrix_server.vectors.embeddings import embed_texts
+
+    prefer_real_eff = prefer_real and not used_synthetic_data
+    missing_texts = [q.text for q in queries if not q.embedding] + [
+        d.text for d in documents if not d.embedding
+    ]
+    if missing_texts:
+        emb_res = embed_texts(
+            missing_texts,
+            prefer_real=prefer_real_eff,
+            project_id=project_id,
+            session_factory=session_factory,
+            settings=settings,
+        )
+        q_missing = sum(1 for q in queries if not q.embedding)
+        q_iter = iter(emb_res.vectors[:q_missing])
+        d_iter = iter(emb_res.vectors[q_missing:])
+        q_embs = [q.embedding if q.embedding else next(q_iter) for q in queries]
+        d_embs = [d.embedding if d.embedding else next(d_iter) for d in documents]
+        embedding_label = emb_res.embedding_label
+        real_embeddings = not emb_res.simulated
+    else:
+        q_embs = [list(q.embedding or []) for q in queries]
+        d_embs = [list(d.embedding or []) for d in documents]
+        embedding_label = DEFAULT_EMBEDDING_LABEL
+        real_embeddings = False
+
+    # Ensure homogeneous vector dimensions before distance/projection math.
+    all_dims = {len(v) for v in (*q_embs, *d_embs)}
+    if len(all_dims) != 1 or next(iter(all_dims)) == 0:
+        logger.warning(
+            "Inhomogeneous embedding dimensions (%s); falling back to %s.",
+            sorted(all_dims),
+            DEFAULT_EMBEDDING_LABEL,
+        )
+        q_embs = [deterministic_text_embedding(q.text) for q in queries]
+        d_embs = [deterministic_text_embedding(d.text) for d in documents]
+        embedding_label = DEFAULT_EMBEDDING_LABEL
+        real_embeddings = False
+
+    q_items = [
+        q if q.embedding == emb else q.model_copy(update={"embedding": emb})
+        for q, emb in zip(queries, q_embs, strict=True)
+    ]
+    d_items = [
+        d if d.embedding == emb else d.model_copy(update={"embedding": emb})
+        for d, emb in zip(documents, d_embs, strict=True)
+    ]
+
+    gap_ids = identify_knowledge_gaps(
+        queries=q_items,
+        documents=d_items,
+        distance_threshold=distance_threshold,
+        faithfulness_threshold=faithfulness_threshold,
+    )
+
+    all_items: list[
+        tuple[str, str, Literal["query", "document", "gap"], list[float], float | None, str | None, str | None]
+    ] = []
+    for q, emb in zip(queries, q_embs, strict=True):
+        kind: Literal["query", "document", "gap"] = "gap" if q.id in gap_ids else "query"
+        all_items.append((q.id, q.text, kind, emb, q.score, q.trace_id, q.timestamp))
+    for d, emb in zip(documents, d_embs, strict=True):
+        all_items.append((d.id, d.text, "document", emb, d.score, d.trace_id, d.timestamp))
+
+    embeddings = [item[3] for item in all_items]
+    n = len(all_items)
+
+    real_projection = False
+    real_clustering = False
+    coords: list[list[float]] = []
+    cluster_assignments: list[int] = []
+    centroid_coords: list[list[float]] = []
+
+    if prefer_real_eff and real_embeddings and n >= 4:
+        try:
+            coords = UMAPProjectionEngine().project(embeddings, n_components=n_components)
+            cluster_assignments, _ = HDBSCANClusterEngine().cluster(embeddings)
+            real_projection = True
+            real_clustering = True
+        except EngineUnavailable as exc:
+            logger.info("Falling back to PCA-lite projection/clustering: %s", exc)
+
+    if real_projection and real_clustering:
+        k_eff = max(cluster_assignments) + 1 if cluster_assignments else 0
+        for c in range(k_eff):
+            members = [coords[i] for i, lbl in enumerate(cluster_assignments) if lbl == c]
+            if members:
+                centroid_coords.append(
+                    [sum(mc[d] for mc in members) / len(members) for d in range(n_components)]
+                )
+            else:
+                centroid_coords.append([0.0] * n_components)
+        engine_label = "umap+hdbscan"
+    else:
+        coords = project_embeddings(embeddings, n_components=n_components)
+        k_eff = k_clusters if k_clusters is not None else min(max(2, int(math.sqrt(n / 2))), 8)
+        k_eff = min(k_eff, n)
+        cluster_assignments, raw_centroids = cluster_embeddings(embeddings, k=k_eff)
+        centroid_coords = project_embeddings(raw_centroids, n_components=n_components)
+        engine_label = DEFAULT_PROJECTION_ENGINE
+
+    points, clusters = _assemble_projection_output(
+        all_items, coords, cluster_assignments, centroid_coords, n_components
+    )
+    simulated = not (real_embeddings and real_projection and real_clustering and not used_synthetic_data)
+    return VectorProjectionResult(
+        points=points,
+        clusters=clusters,
+        engine=engine_label,
+        embedding=embedding_label,
+        simulated=simulated,
+    )
+
+
+# --- Projection Engine Implementations (ADR-009 / ADR-016) ---
 
 
 class PCALiteEngine:
@@ -504,19 +679,25 @@ class PCALiteEngine:
 
 
 class UMAPProjectionEngine:
-    """Stub for UMAP projection engine (requires optional worker 'analytics' extra, ADR-009)."""
+    """Real UMAP projection engine (requires optional extra `vectors-engines`)."""
 
     name: str = "umap"
     simulated: bool = False
 
-    def _ensure_installed(self) -> None:
-        if importlib.util.find_spec("umap") is None:
+    def _import_umap(self) -> tuple[Any, Any]:
+        if importlib.util.find_spec("umap") is None or importlib.util.find_spec("numpy") is None:
             raise EngineUnavailable(
-                "UMAP projection engine is unavailable: install optional extra 'analytics' (umap-learn)."
+                "UMAP projection engine is unavailable: install optional extra 'vectors-engines' "
+                "(uv sync --extra vectors-engines)."
             )
-        raise EngineUnavailable(
-            "UMAP projection runs asynchronously in the analytics worker (ADR-009), not inline in the API."
-        )
+        try:
+            import numpy as np
+            import umap
+        except ImportError as exc:
+            raise EngineUnavailable(
+                "UMAP projection engine failed to import: install optional extra 'vectors-engines'."
+            ) from exc
+        return np, umap
 
     def project(
         self,
@@ -524,8 +705,55 @@ class UMAPProjectionEngine:
         n_components: int = 3,
         seed: int = 42,
     ) -> list[list[float]]:
-        self._ensure_installed()
-        return []  # pragma: no cover
+        np, umap_mod = self._import_umap()
+        if n_components < 1:
+            raise ValueError("n_components must be >= 1")
+        if not embeddings:
+            return []
+        n = len(embeddings)
+        if n < 4:
+            raise EngineUnavailable("UMAP projection requires at least 4 embeddings.")
+
+        try:
+            arr = np.asarray(embeddings, dtype=np.float32)
+        except (TypeError, ValueError) as exc:
+            raise EngineUnavailable("UMAP projection received malformed or ragged embeddings.") from exc
+        if arr.ndim != 2 or arr.shape[1] == 0 or not np.isfinite(arr).all():
+            raise EngineUnavailable("UMAP projection received malformed or non-finite embeddings.")
+
+        norms = np.linalg.norm(arr, axis=1)
+        metric = "euclidean" if bool((norms < 1e-12).any()) else "cosine"
+        n_comp_eff = min(n_components, n - 1)
+        n_neighbors = min(15, max(2, n - 1))
+        init = "spectral" if n > n_comp_eff + 2 else "random"
+
+        kwargs: dict[str, Any] = {
+            "n_components": n_comp_eff,
+            "n_neighbors": n_neighbors,
+            "min_dist": 0.1,
+            "metric": metric,
+            "init": init,
+            "random_state": seed,
+            "n_jobs": 1,
+        }
+        if "compatibility_layout" in inspect.signature(umap_mod.UMAP).parameters:
+            kwargs["compatibility_layout"] = False
+
+        try:
+            projected = umap_mod.UMAP(**kwargs).fit_transform(arr)
+        except Exception as exc:
+            raise EngineUnavailable(f"UMAP projection failed: {exc}") from exc
+
+        if not np.isfinite(projected).all():
+            raise EngineUnavailable("UMAP projection produced non-finite coordinates.")
+
+        out: list[list[float]] = []
+        for row in projected.tolist():
+            coords = [round(float(val), 6) for val in row]
+            while len(coords) < n_components:
+                coords.append(0.0)
+            out.append(coords[:n_components])
+        return out
 
     def cluster(
         self,
@@ -533,24 +761,29 @@ class UMAPProjectionEngine:
         k: int = 4,
         seed: int = 42,
     ) -> tuple[list[int], list[list[float]]]:
-        self._ensure_installed()
-        return [], []  # pragma: no cover
+        return HDBSCANClusterEngine().cluster(embeddings, k=k, seed=seed)
 
 
 class HDBSCANClusterEngine:
-    """Stub for HDBSCAN clustering engine (requires optional worker 'analytics' extra, ADR-009)."""
+    """Real HDBSCAN clustering engine (requires optional extra `vectors-engines`)."""
 
     name: str = "hdbscan"
     simulated: bool = False
 
-    def _ensure_installed(self) -> None:
-        if importlib.util.find_spec("hdbscan") is None:
+    def _import_hdbscan(self) -> tuple[Any, Any]:
+        if importlib.util.find_spec("sklearn") is None or importlib.util.find_spec("numpy") is None:
             raise EngineUnavailable(
-                "HDBSCAN clustering engine is unavailable: install optional extra 'analytics' (hdbscan)."
+                "HDBSCAN clustering engine is unavailable: install optional extra 'vectors-engines' "
+                "(uv sync --extra vectors-engines)."
             )
-        raise EngineUnavailable(
-            "HDBSCAN clustering runs asynchronously in the analytics worker (ADR-009), not inline in the API."
-        )
+        try:
+            import numpy as np
+            from sklearn.cluster import HDBSCAN
+        except ImportError as exc:
+            raise EngineUnavailable(
+                "HDBSCAN clustering engine failed to import: install optional extra 'vectors-engines'."
+            ) from exc
+        return np, HDBSCAN
 
     def project(
         self,
@@ -558,8 +791,7 @@ class HDBSCANClusterEngine:
         n_components: int = 3,
         seed: int = 42,
     ) -> list[list[float]]:
-        self._ensure_installed()
-        return []  # pragma: no cover
+        return UMAPProjectionEngine().project(embeddings, n_components=n_components, seed=seed)
 
     def cluster(
         self,
@@ -567,8 +799,52 @@ class HDBSCANClusterEngine:
         k: int = 4,
         seed: int = 42,
     ) -> tuple[list[int], list[list[float]]]:
-        self._ensure_installed()
-        return [], []  # pragma: no cover
+        np, hdbscan_cls = self._import_hdbscan()
+        if not embeddings:
+            return [], []
+        n = len(embeddings)
+        if n == 1:
+            return [0], [list(embeddings[0])]
+
+        try:
+            arr = np.asarray(embeddings, dtype=np.float64)
+        except (TypeError, ValueError) as exc:
+            raise EngineUnavailable("HDBSCAN clustering received malformed or ragged embeddings.") from exc
+        if arr.ndim != 2 or arr.shape[1] == 0 or not np.isfinite(arr).all():
+            raise EngineUnavailable("HDBSCAN clustering received malformed or non-finite embeddings.")
+
+        norms = np.linalg.norm(arr, axis=1, keepdims=True)
+        safe_norms = np.where(norms > 1e-12, norms, 1.0)
+        normed = arr / safe_norms
+
+        min_cluster_size = max(2, min(5, n // 3 if n >= 6 else 2))
+        min_samples = max(1, min(min_cluster_size, 2))
+        kwargs: dict[str, Any] = {
+            "min_cluster_size": min_cluster_size,
+            "min_samples": min_samples,
+            "metric": "euclidean",
+        }
+        if "copy" in inspect.signature(hdbscan_cls).parameters:
+            kwargs["copy"] = True
+
+        try:
+            raw_labels = [int(x) for x in hdbscan_cls(**kwargs).fit_predict(normed).tolist()]
+        except Exception as exc:
+            raise EngineUnavailable(f"HDBSCAN clustering failed: {exc}") from exc
+
+        real_ids = sorted({lbl for lbl in raw_labels if lbl >= 0})
+        id_map = {old: idx for idx, old in enumerate(real_ids)}
+        noise_id = len(real_ids) if real_ids else 0
+        mapped = [id_map[lbl] if lbl >= 0 else noise_id for lbl in raw_labels]
+
+        num_clusters = max(mapped) + 1
+        dim = len(embeddings[0])
+        centroids: list[list[float]] = []
+        for c in range(num_clusters):
+            members = [embeddings[i] for i, lbl in enumerate(mapped) if lbl == c]
+            centroids.append([sum(p[d] for p in members) / len(members) for d in range(dim)])
+
+        return mapped, centroids
 
 
 def get_projection_engine(name: str = DEFAULT_PROJECTION_ENGINE) -> ProjectionEngine:

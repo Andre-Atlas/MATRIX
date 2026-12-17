@@ -87,11 +87,14 @@ tem serviço S3: nenhuma imagem S3 foi validada.
 
 Os motores reais (benchmarks, sandboxes, vetores, safety) usam um servidor de modelo **local**, sem
 custo e sem GPU: o Ollama do perfil `llm` do compose ([ADR-016](docs/adr/016-tudo-local-ollama.md)).
+Guia completo passo a passo (macOS e Linux, `make verify-local`, RustFS e solução de problemas):
+[docs/local.md](docs/local.md).
 
 ```bash
 cp deploy/.env.example deploy/.env   # se ainda não existir (o compose exige as senhas)
 make llm-up     # sobe só o serviço ollama (porta 127.0.0.1:11434, volume ollama-data)
 make llm-pull   # baixa qwen2.5:0.5b (chat), all-minilm (embeddings) e moondream (visão), ~2,2 GB
+make verify-local   # sobe infra + Ollama + RustFS e roda a suíte completa sem skips
 ```
 
 A API e o worker chegam ao Ollama só pelos endpoints que o operador lista em

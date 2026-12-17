@@ -11,7 +11,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from matrix_server.vectors.projection import cosine_distance
+from matrix_server.vectors.projection import (
+    DEFAULT_EMBEDDING_LABEL,
+    DEFAULT_PROJECTION_ENGINE,
+    cosine_distance,
+)
 
 DriftLevel = Literal["healthy", "warning", "critical"]
 
@@ -38,8 +42,8 @@ class TemporalDriftPoint(BaseModel):
 
 class DriftReport(BaseModel):
     status: DriftLevel
-    engine: str = "pca-lite"
-    embedding: str = "hash-3gram (demo)"
+    engine: str = DEFAULT_PROJECTION_ENGINE
+    embedding: str = DEFAULT_EMBEDDING_LABEL
     simulated: bool = True
     metrics: DriftMetrics
     thresholds: dict[str, float] = Field(
@@ -200,6 +204,9 @@ def compute_drift_report(
     production_clusters: list[int],
     num_clusters: int,
     history_points: list[TemporalDriftPoint] | None = None,
+    engine: str = DEFAULT_PROJECTION_ENGINE,
+    embedding: str = DEFAULT_EMBEDDING_LABEL,
+    simulated: bool = True,
 ) -> DriftReport:
     """Computes full drift monitoring report comparing reference and production windows."""
     ref_dist = calculate_distribution(reference_clusters, num_clusters)
@@ -224,9 +231,9 @@ def compute_drift_report(
 
     return DriftReport(
         status=status,
-        engine="pca-lite",
-        embedding="hash-3gram (demo)",
-        simulated=True,
+        engine=engine,
+        embedding=embedding,
+        simulated=simulated,
         metrics=metrics,
         cluster_distribution=cluster_dist_map,
         history=history_points or [],
@@ -234,8 +241,8 @@ def compute_drift_report(
             "reference_sample_count": len(reference_embeddings),
             "production_sample_count": len(production_embeddings),
             "num_clusters": num_clusters,
-            "engine": "pca-lite",
-            "embedding": "hash-3gram (demo)",
-            "simulated": True,
+            "engine": engine,
+            "embedding": embedding,
+            "simulated": simulated,
         },
     )
