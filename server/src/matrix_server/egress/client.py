@@ -143,6 +143,8 @@ def _decode_body(raw: bytes, content_encoding: str, limit: int) -> bytes:
 
 
 class EgressClient:
+    allowed_methods: frozenset[str] = _ALLOWED_METHODS
+
     def __init__(
         self,
         *,
@@ -206,7 +208,7 @@ class EgressClient:
     ) -> EgressResponse:
         method = method.upper()
         try:
-            if method not in _ALLOWED_METHODS:
+            if method not in self.allowed_methods:
                 raise EgressError("method_not_allowed", "HTTP method not allowed")
             if content is not None and json is not None:
                 raise EgressError("invalid_request", "pass either content or json, not both")

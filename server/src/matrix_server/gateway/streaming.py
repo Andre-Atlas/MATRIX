@@ -1,0 +1,333 @@
+"""Server-sent events for the gateway (L2): upstream SSE parsing, the gateway stream lifecycle and a
+`StreamingResponse` that notices a client disconnect and always closes the upstream.
+
+Flow: `GatewayRouter.open_chat_stream` admits the request (rate limits, budget) and opens the
+upstream stream of the first provider that answers 2xx (fallback happens only before the first
+byte). The API returns `GatewaySSEResponse`, which relays each upstream chunk as `data: <json>`
+(re-serialised, so the upstream can never inject SSE fields), then a final chunk with `usage` (the
+provider's, or an estimate) and `x_matrix`, then `data: [DONE]`. A provider error after the first
+byte becomes a `data: {"error": ...}` event and the stream ends without `[DONE]`.
+
+The stream holds no DB connection: rate-limit reconciliation, the request log and the virtual-key
+spend are written once, after the stream ends (normally, by error or because the client went away),
+each in a short session of its own and under a shielded cancel scope so a disconnect cannot skip them.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import time
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import anyio
+import httpx
+from starlette.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
+
+from matrix_server.gateway.tokens import usage_or_estimate
+
+SSE_DONE = b"data: [DONE]\n\n"
+MAX_STREAM_BYTES = 20_000_000
+MAX_LINE_BYTES = 1_000_000
+
+
+class UpstreamStreamError(Exception):
+    """The upstream sent something that is not a valid OpenAI-style chunk, or an error event."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def sse_data(obj: Any) -> bytes:
+    return b"data: " + json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8") + b"\n\n"
+
+
+async def iter_capped_lines(
+    byte_iter: AsyncIterator[bytes], *, max_bytes: int = MAX_STREAM_BYTES, deadline: float | None = None
+) -> AsyncIterator[str]:
+    """Lines of a byte stream with a total byte cap, a per-line cap and an optional deadline."""
+    total = 0
+    buf = b""
+    async for chunk in byte_iter:
+        total += len(chunk)
+        if total > max_bytes:
+            raise UpstreamStreamError("stream exceeds the size limit")
+        if deadline is not None and time.monotonic() > deadline:
+            raise UpstreamStreamError("stream exceeded its deadline")
+        buf += chunk
+        while True:
+            idx = buf.find(b"\n")
+            if idx < 0:
+                break
+            line, buf = buf[:idx], buf[idx + 1 :]
+            yield line.rstrip(b"\r").decode("utf-8", errors="replace")
+        if len(buf) > MAX_LINE_BYTES:
+            raise UpstreamStreamError("stream line exceeds the size limit")
+    if buf:
+        yield buf.rstrip(b"\r").decode("utf-8", errors="replace")
+
+
+async def iter_sse_json(lines: AsyncIterator[str]) -> AsyncIterator[dict[str, Any]]:
+    """JSON objects of the `data:` events of an OpenAI-style SSE stream, up to `[DONE]`.
+
+    Comments and other fields (`event:`, `id:`, `retry:`) are ignored; an `{"error": ...}` event
+    raises `UpstreamStreamError`."""
+    data: list[str] = []
+
+    def flush() -> tuple[bool, dict[str, Any] | None]:
+        payload = "\n".join(data).strip()
+        data.clear()
+        if not payload:
+            return False, None
+        if payload == "[DONE]":
+            return True, None
+        try:
+            obj = json.loads(payload)
+        except ValueError as exc:
+            raise UpstreamStreamError("invalid stream chunk") from exc
+        if not isinstance(obj, dict):
+            raise UpstreamStreamError("invalid stream chunk")
+        if obj.get("error"):
+            err = obj["error"]
+            message = err.get("message") if isinstance(err, dict) else str(err)
+            raise UpstreamStreamError(str(message or "upstream error"))
+        return False, obj
+
+    async for line in lines:
+        if line == "":
+            done, obj = flush()
+            if done:
+                return
+            if obj is not None:
+                yield obj
+            continue
+        if line.startswith(":"):
+            continue
+        field, _, value = line.partition(":")
+        if field == "data":
+            data.append(value.removeprefix(" "))
+    done, obj = flush()
+    if obj is not None and not done:
+        yield obj
+
+
+class UpstreamStream:
+    """An open provider stream: `chunks()` once, then `aclose()` (idempotent)."""
+
+    def chunks(self) -> AsyncIterator[dict[str, Any]]:  # pragma: no cover - interface
+        raise NotImplementedError
+
+    async def aclose(self) -> None:  # pragma: no cover - interface
+        return None
+
+
+class HttpxSSEStream(UpstreamStream):
+    """OpenAI-style SSE over an open `httpx.Response` (`stream=True`). `owned_client` is closed too
+    (a one-off client); a shared pool client is left open."""
+
+    def __init__(
+        self,
+        response: httpx.Response,
+        *,
+        owned_client: httpx.AsyncClient | None = None,
+        deadline: float | None = None,
+        max_bytes: int = MAX_STREAM_BYTES,
+    ) -> None:
+        self._response = response
+        self._owned_client = owned_client
+        self._deadline = deadline
+        self._max_bytes = max_bytes
+        self.closed = False
+
+    def chunks(self) -> AsyncIterator[dict[str, Any]]:
+        lines = iter_capped_lines(self._response.aiter_raw(), max_bytes=self._max_bytes, deadline=self._deadline)
+        return iter_sse_json(lines)
+
+    async def aclose(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        with anyio.CancelScope(shield=True):
+            try:
+                await self._response.aclose()
+            finally:
+                if self._owned_client is not None:
+                    await self._owned_client.aclose()
+
+
+@dataclass
+class StreamOutcome:
+    outcome: Literal["ok", "error", "cancelled"]
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    usage_estimated: bool
+    latency_ms: float
+    ttft_ms: float | None
+    error: str | None = None
+    trips_circuit_breaker: bool = True
+
+
+class GatewayStream:
+    """Relays one upstream stream to the client and finalizes exactly once."""
+
+    def __init__(
+        self,
+        upstream: UpstreamStream,
+        *,
+        provider_name: str,
+        model: str,
+        simulated: bool,
+        prompt_tokens_estimate: int,
+        finalize: Callable[[StreamOutcome], Awaitable[None]],
+        sanitize: Callable[[Exception], str],
+        warnings: list[str] | None = None,
+        fallback: bool = False,
+        started_at: float | None = None,
+    ) -> None:
+        self.upstream = upstream
+        self.provider_name = provider_name
+        self.model = model
+        self.simulated = simulated
+        self.warnings = list(warnings or [])
+        self.fallback = fallback
+        self._prompt_est = prompt_tokens_estimate
+        self._finalize = finalize
+        self._sanitize = sanitize
+        self._started = started_at if started_at is not None else time.monotonic()
+        self._ttft: float | None = None
+        self._text: list[str] = []
+        self._usage: dict[str, Any] | None = None
+        self._outcome: Literal["ok", "error", "cancelled"] = "cancelled"
+        self._error: str | None = None
+        self._trips = True
+        self._closed = False
+        self._id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+        self.outcome: StreamOutcome | None = None
+
+    def x_matrix(self, **extra: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {"simulated": self.simulated, "provider": self.provider_name, "cache": "BYPASS"}
+        if self.warnings:
+            out["warnings"] = self.warnings
+        out.update(extra)
+        return out
+
+    def _absorb(self, chunk: dict[str, Any]) -> bool:
+        """Record text and usage of `chunk`; False when it carries nothing to relay (usage-only)."""
+        usage = chunk.pop("usage", None)
+        if isinstance(usage, dict):
+            self._usage = usage
+        chunk.pop("x_matrix", None)
+        if isinstance(chunk.get("id"), str):
+            self._id = chunk["id"][:100]
+        choices = chunk.get("choices")
+        if not choices:
+            return False
+        for choice in choices:
+            delta = (choice or {}).get("delta") or {}
+            content = delta.get("content")
+            if isinstance(content, str):
+                self._text.append(content)
+            if delta.get("tool_calls"):
+                self._text.append(json.dumps(delta["tool_calls"], separators=(",", ":"), default=str))
+        return True
+
+    def _tokens(self) -> tuple[int, int, int, bool]:
+        usage = self._usage if self._outcome == "ok" else None
+        return usage_or_estimate(usage, prompt_tokens=self._prompt_est, completion="".join(self._text))
+
+    async def events(self) -> AsyncIterator[bytes]:
+        try:
+            async for chunk in self.upstream.chunks():
+                if self._ttft is None:
+                    self._ttft = (time.monotonic() - self._started) * 1000.0
+                if self._absorb(chunk):
+                    yield sse_data(chunk)
+            self._outcome = "ok"
+            p, c, t, estimated = self._tokens()
+            yield sse_data(
+                {
+                    "id": self._id,
+                    "object": "chat.completion.chunk",
+                    "created": int(time.time()),
+                    "model": self.model,
+                    "choices": [],
+                    "usage": {"prompt_tokens": p, "completion_tokens": c, "total_tokens": t},
+                    "x_matrix": self.x_matrix(usage_estimated=estimated),
+                }
+            )
+            yield SSE_DONE
+        except Exception as exc:  # noqa: BLE001 - any upstream failure after the first byte ends the stream
+            self._outcome = "error"
+            self._error = self._sanitize(exc)
+            status = getattr(exc, "status_code", None)
+            self._trips = not (status is not None and 400 <= status < 500 and status not in (408, 429))
+            yield sse_data(
+                {
+                    "error": {"message": self._error, "type": "provider_error", "code": "upstream_stream_error"},
+                    "x_matrix": self.x_matrix(),
+                }
+            )
+        finally:
+            await self.aclose()
+
+    async def aclose(self) -> None:
+        """Close the upstream and finalize (log, limits, spend) once, shielded from cancellation."""
+        if self._closed:
+            return
+        self._closed = True
+        with anyio.CancelScope(shield=True):
+            try:
+                await self.upstream.aclose()
+            finally:
+                p, c, t, estimated = self._tokens()
+                self.outcome = StreamOutcome(
+                    outcome=self._outcome,
+                    prompt_tokens=p,
+                    completion_tokens=c,
+                    total_tokens=t,
+                    usage_estimated=estimated,
+                    latency_ms=(time.monotonic() - self._started) * 1000.0,
+                    ttft_ms=self._ttft,
+                    error=self._error,
+                    trips_circuit_breaker=self._trips,
+                )
+                await self._finalize(self.outcome)
+
+
+class GatewaySSEResponse(StreamingResponse):
+    """`text/event-stream` that stops as soon as the client disconnects (whatever the ASGI spec
+    version) and always closes the gateway stream, even if the body was never iterated."""
+
+    def __init__(self, stream: GatewayStream, *, headers: dict[str, str] | None = None) -> None:
+        base = {"cache-control": "no-cache", "x-accel-buffering": "no"}
+        super().__init__(stream.events(), media_type="text/event-stream", headers={**base, **(headers or {})})
+        self.gateway_stream = stream
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            async with anyio.create_task_group() as tg:
+
+                async def relay() -> None:
+                    with contextlib.suppress(OSError):
+                        await self.stream_response(send)
+                    tg.cancel_scope.cancel()
+
+                async def watch() -> None:
+                    await self.listen_for_disconnect(receive)
+                    tg.cancel_scope.cancel()
+
+                tg.start_soon(relay)
+                tg.start_soon(watch)
+        finally:
+            with anyio.CancelScope(shield=True):
+                closer = getattr(self.body_iterator, "aclose", None)
+                if closer is not None:
+                    with contextlib.suppress(RuntimeError):
+                        await closer()
+                await self.gateway_stream.aclose()

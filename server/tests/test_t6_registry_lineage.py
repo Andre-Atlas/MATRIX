@@ -974,7 +974,8 @@ def test_worker_non_retryable_benchmark_failures(env):
         assert "NonRetryableJobError" in (j.error or "")
         assert "benchmark_run_id" in (j.error or "")
 
-    # 2. EngineUnavailable (lm_eval stub) fails permanently on attempt 1 without wasting retries
+    # 2. EngineUnavailable (lm_eval with require_real and no approved local model) fails permanently on
+    # attempt 1 without wasting retries (without require_real the run is a labelled simulation, L3)
     with factory() as db, db.begin():
         bm = BenchmarkRun(
             project_id=pid_a,
@@ -982,9 +983,10 @@ def test_worker_non_retryable_benchmark_failures(env):
             suite="lm_eval",
             tasks=["gsm8k"],
             runner_backend="lm_eval",
+            runner_config={"require_real": True},
             target_model="demo",
             status="queued",
-            simulated=False,
+            simulated=True,
             summary_metrics={},
         )
         db.add(bm)

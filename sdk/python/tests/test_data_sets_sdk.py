@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -19,6 +20,9 @@ class FakeDataSetsServer:
         self.blobs: dict[str, bytes] = {}
         self.sets: dict[str, list[dict]] = {}
         self.uploads: list[str] = []
+        self.raw_filenames: list[str] = []
+        self.redirect_twice = False
+        self.diff_params: list[dict] = []
         self.redirect_downloads = False
         self.corrupt = False
         self.auth_seen: list[tuple[str, str | None]] = []
@@ -27,12 +31,15 @@ class FakeDataSetsServer:
         m, path = request.method, request.url.path
         self.auth_seen.append((request.url.host, request.headers.get("authorization")))
         if request.url.host == "storage.test":
+            if self.redirect_twice:
+                return httpx.Response(302, headers={"location": "https://storage2.test/blob"})
             return httpx.Response(200, content=b"tampered!" if self.corrupt else self.blobs[path.lstrip("/")])
         body = json.loads(request.content) if request.headers.get("content-type", "").startswith("application/json") else None
         if m == "POST" and path == "/api/v1/artifacts":
             sha = hashlib.sha256(request.content).hexdigest()
             self.blobs[sha] = request.content
-            self.uploads.append(request.headers["x-filename"])
+            self.raw_filenames.append(request.headers["x-filename"])
+            self.uploads.append(unquote(request.headers["x-filename"]))
             return httpx.Response(201, json={"id": sha[:8], "sha256": sha, "size": len(request.content)})
         if m == "POST" and path == "/api/v1/data-sets/_files/missing":
             return httpx.Response(200, json={"missing": [s for s in sorted(set(body["sha256"])) if s not in self.blobs]})
@@ -53,8 +60,15 @@ class FakeDataSetsServer:
                  "message": body.get("message"), "files": files}
             versions.append(v)
             return httpx.Response(201, json={k: x for k, x in v.items() if k != "files"})
+        mm = re.fullmatch(r"/api/v1/data-sets/([^/]+)/versions/([^/]+)/diff/([^/]+)", path)
+        if m == "GET" and mm:
+            self.diff_params.append(dict(request.url.params))
+            return httpx.Response(200, json={"added": [], "removed": [], "modified": [], "unchanged_count": 0,
+                                             "counts": {}, "next_cursor": None})
         mm = re.fullmatch(r"/api/v1/data-sets/([^/]+)/versions/([^/]+)", path)
         if m == "GET" and mm:
+            if mm.group(1) not in self.sets:
+                return httpx.Response(404, json={"detail": "data-set not found"})
             versions = self.sets[mm.group(1)]
             v = versions[-1] if mm.group(2) == "latest" else versions[int(mm.group(2)) - 1]
             items = [{**f, "artifact_id": None} for f in v["files"] if f["path"].startswith(request.url.params.get("prefix", ""))]
@@ -160,3 +174,39 @@ def test_pull_and_errors(client, tmp_path):
         client.data_sets.upload_version("ghost", src, create=False)
     with pytest.raises(mx.MatrixError):
         data_sets.create("corpus", client=client)  # 409 from the server
+
+
+def test_non_ascii_and_percent_file_names_are_sent_percent_encoded(client, server, tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "\u65e5\u672c\u8a9e.txt").write_text("a")
+    (src / "100%41.txt").write_text("b")
+    data_sets.upload_version("corpus", src, client=client)
+    assert all(name.isascii() for name in server.raw_filenames)  # httpx cannot send raw non-ASCII headers
+    assert sorted(server.uploads) == ["100%41.txt", "\u65e5\u672c\u8a9e.txt"]  # the server unquotes them back
+
+
+def test_a_second_redirect_from_the_storage_host_is_an_error_not_a_missing_file(client, server, tmp_path, monkeypatch):
+    from matrix_sdk._net import client_kwargs
+
+    monkeypatch.setattr(data_sets, "client_kwargs", lambda: client_kwargs(httpx.MockTransport(server.handler)))
+    src = tmp_path / "src"
+    _tree(src)
+    data_sets.upload_version("corpus", src, client=client)
+    server.redirect_downloads = True
+    server.redirect_twice = True
+    dest = tmp_path / "out.txt"
+    with pytest.raises(mx.MatrixError, match="redirected again"):
+        data_sets.download("corpus", 1, "a.txt", dest, client=client)
+    assert not dest.exists() and not dest.with_name("out.txt.part").exists()
+
+
+def test_module_helpers_pass_the_diff_kind_and_turn_http_errors_into_matrix_errors(client, server, tmp_path):
+    data_sets.diff("corpus", 1, "latest", kind="removed", limit=5, client=client)
+    assert server.diff_params == [{"limit": "5", "kind": "removed"}]
+    with pytest.raises(mx.MatrixError, match="404"):
+        data_sets.list_files("ghost", client=client)  # the fake answers 404 for unknown data-sets
+    src = tmp_path / "src"
+    _tree(src)
+    data_sets.upload_version("corpus", src, client=client)
+    assert [f["path"] for f in data_sets.list_files("corpus", prefix="sub/", client=client)] == ["sub/b.csv", "sub/copy.csv"]

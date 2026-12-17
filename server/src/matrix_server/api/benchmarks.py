@@ -13,6 +13,16 @@ from sqlalchemy.orm import Session
 
 from matrix_server.auth import Principal, Role, require
 from matrix_server.benchmarks.catalog import VALID_SUITES, list_catalog, validate_tasks
+from matrix_server.benchmarks.lm_eval_engine import TEXT_FIXTURES, lm_eval_version
+from matrix_server.benchmarks.local_engine import (
+    DEFAULT_TEXT_LIMIT,
+    DEFAULT_VISION_LIMIT,
+    MAX_OUTPUT_TOKENS,
+    MAX_REQUEST_TIMEOUT,
+    MAX_RUN_SECONDS,
+    MAX_SAMPLES,
+    engine_status,
+)
 from matrix_server.benchmarks.runner import (
     BenchmarkCredentialError,
     EngineUnavailable,
@@ -21,6 +31,7 @@ from matrix_server.benchmarks.runner import (
     sanitize_runner_config,
     validate_runner_config,
 )
+from matrix_server.benchmarks.vision_engine import VISION_FIXTURES
 from matrix_server.egress import EgressError
 from matrix_server.sandboxes.runner import is_test_env
 from matrix_server.storage import jobs
@@ -95,7 +106,7 @@ class BenchmarkRunCreate(BaseModel):
     sync_exec: bool = False
 
 
-def _task_result_out(tr: BenchmarkTaskResult) -> dict[str, Any]:
+def _task_result_out(tr: BenchmarkTaskResult, details: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "id": tr.id,
         "project_id": tr.project_id,
@@ -111,11 +122,15 @@ def _task_result_out(tr: BenchmarkTaskResult) -> dict[str, Any]:
         "metrics": tr.metrics,
         "latency_ms_p50": tr.latency_ms_p50,
         "latency_ms_p95": tr.latency_ms_p95,
+        # engine, version, model, fixture, limits, `simulated_reason` (set by the engine; null for old runs)
+        "details": details,
         "created_at": _iso_utc(tr.created_at),
     }
 
 
 def _run_out(run: BenchmarkRun, task_results: list[BenchmarkTaskResult] | None = None) -> dict[str, Any]:
+    summary = run.summary_metrics if isinstance(run.summary_metrics, dict) else {}
+    details = summary.get("task_details") if isinstance(summary.get("task_details"), dict) else {}
     data: dict[str, Any] = {
         "id": run.id,
         "project_id": run.project_id,
@@ -132,7 +147,14 @@ def _run_out(run: BenchmarkRun, task_results: list[BenchmarkTaskResult] | None =
         "dataset_commit_id": run.dataset_commit_id,
         "status": run.status,
         "simulated": bool(run.simulated),
-        "summary_metrics": run.summary_metrics,
+        # why `simulated` is true (null when the real engine produced every number)
+        "simulated_reason": summary.get("simulated_reason"),
+        # tasks_total, tasks_done, current_task, task_samples_done/total, updated_at (null before it starts)
+        "progress": summary.get("progress"),
+        # `task_details`, `progress` and `simulated_reason` are served as their own fields
+        "summary_metrics": {
+            k: v for k, v in summary.items() if k not in ("task_details", "progress", "simulated_reason")
+        },
         "job_id": run.job_id,
         "error": run.error,
         "created_at": _iso_utc(run.created_at),
@@ -140,7 +162,7 @@ def _run_out(run: BenchmarkRun, task_results: list[BenchmarkTaskResult] | None =
         "finished_at": _iso_utc(run.finished_at),
     }
     if task_results is not None:
-        data["task_results"] = [_task_result_out(tr) for tr in task_results]
+        data["task_results"] = [_task_result_out(tr, details.get(tr.task_name)) for tr in task_results]
     return data
 
 
@@ -159,6 +181,45 @@ def get_catalog(
             detail=f"Invalid suite '{suite}'. Must be one of: {sorted(VALID_SUITES)}",
         )
     return {"tasks": list_catalog(suite)}
+
+
+@router.get("/engines")
+def get_engines(principal: ViewerAuth) -> dict[str, Any]:
+    """Which backends can run for real right now (for the engine badge): the optional `lm-eval`
+    package, the local model server and the approved models. Nothing here reaches the public network."""
+    del principal
+    text = engine_status(vision=False)
+    version = lm_eval_version()
+    if version is None and text["available"]:
+        text = {**text, "available": False, "reason": "lm-eval is not installed (uv sync --extra engines)"}
+    vision = engine_status(vision=True)
+    return {
+        "engines": {
+            "lm_eval": {
+                **text,
+                "package": "lm-eval",
+                "package_version": version,
+                "tasks": sorted(t for t in TEXT_FIXTURES),
+                "eval_modes": ["generate_until"],
+            },
+            "vlmeval": {
+                **vision,
+                "package": None,
+                "package_version": None,
+                "adapter": "ollama-vision-adapter",
+                "tasks": sorted(t for t in VISION_FIXTURES),
+                "eval_modes": ["multimodal"],
+            },
+        },
+        "limits": {
+            "max_samples": MAX_SAMPLES,
+            "max_tokens": MAX_OUTPUT_TOKENS,
+            "max_request_timeout_seconds": MAX_REQUEST_TIMEOUT,
+            "max_run_seconds": MAX_RUN_SECONDS,
+            "default_text_limit": DEFAULT_TEXT_LIMIT,
+            "default_vision_limit": DEFAULT_VISION_LIMIT,
+        },
+    }
 
 
 @router.post("/runs", status_code=status.HTTP_201_CREATED)

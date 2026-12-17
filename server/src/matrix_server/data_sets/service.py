@@ -21,7 +21,7 @@ from sqlalchemy import BigInteger, String, and_, cast, func, literal_column, not
 from sqlalchemy.orm import Session, aliased
 
 from matrix_server.artifacts.models import Artifact
-from matrix_server.artifacts.service import lock_quota, normalize_media_type
+from matrix_server.artifacts.service import ArtifactError, lock_quota, normalize_media_type
 from matrix_server.data_sets.models import DataSet, DataSetFile, DataSetTag, DataSetVersion
 from matrix_server.storage.db import as_utc
 
@@ -34,6 +34,8 @@ SOURCE_TYPES = ("upload",)
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _TAG_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{0,63}$")
+_VERSION_REF_RE = re.compile(r"^[vV][0-9]{1,9}$")
+_DIGITS_RE = re.compile(r"^[0-9]{1,9}$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _IN_CHUNK = 500
 
@@ -59,7 +61,6 @@ class Conflict(DataSetError):
 
 
 def max_files(settings: Any) -> int:
-    # TODO(coordinator): add `data_set_max_files: int = 100_000` (MATRIX_DATA_SET_MAX_FILES) to Settings.
     value = getattr(settings, "data_set_max_files", None)
     return int(value) if value else DEFAULT_MAX_FILES_PER_VERSION
 
@@ -78,6 +79,8 @@ def normalize_tag(raw: str) -> str:
         raise InvalidInput("invalid tag (starts with a letter; letters, digits, '.', '_' and '-')")
     if raw == LATEST:
         raise InvalidInput("'latest' is automatic and cannot be set")
+    if _VERSION_REF_RE.fullmatch(raw):  # `v3` always means version 3 (see `resolve_version`)
+        raise InvalidInput("a tag cannot look like a version reference (v1, v2, ...)")
     return raw
 
 
@@ -189,7 +192,7 @@ def resolve_manifest(
             raise InvalidInput(f"{path}: size does not match the artifact")
         try:
             media_type = normalize_media_type(entry.media_type) if entry.media_type else art.media_type
-        except Exception:  # noqa: BLE001 - ArtifactError
+        except ArtifactError:
             raise InvalidInput(f"{path}: invalid media type") from None
         out.append(ResolvedFile(path, art.sha256, art.size, art.id, media_type))
     return out
@@ -199,6 +202,8 @@ def resolve_manifest(
 
 
 def get_data_set(db: Session, project_id: str, name: str, *, lock: bool = False) -> DataSet:
+    if "\x00" in name:  # PostgreSQL text cannot hold NUL; such a name cannot exist
+        raise NotFound("data-set not found")
     stmt = select(DataSet).where(DataSet.project_id == project_id, DataSet.name == name)
     if lock:
         stmt = stmt.with_for_update()
@@ -221,14 +226,16 @@ def resolve_version(db: Session, ds: DataSet, ref: str) -> DataSetVersion:
     """`ref` is a version number (`3` or `v3`), `latest` or a tag."""
     ref = ref.strip()
     number: int | None = None
+    if "\x00" in ref:
+        raise NotFound("version or tag not found")
     if ref == LATEST:
         v = latest_version(db, ds.id)
         if v is None:
             raise NotFound("data-set has no versions")
         return v
-    if ref.isdecimal() and len(ref) <= 9:
+    if _DIGITS_RE.fullmatch(ref):  # ASCII digits only: `int()` would also take other scripts' digits
         number = int(ref)
-    elif re.fullmatch(r"[vV]\d{1,9}", ref):
+    elif _VERSION_REF_RE.fullmatch(ref):
         number = int(ref[1:])
     else:
         tag = db.get(DataSetTag, (ds.id, ref))

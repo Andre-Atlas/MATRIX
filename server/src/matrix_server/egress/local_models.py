@@ -6,8 +6,12 @@ operator lists those servers in `MATRIX_LOCAL_MODEL_ENDPOINTS`; `local_model_cli
 reach them even when they resolve to a private address, under these rules:
 
 - only for the purposes in `LOCAL_MODEL_PURPOSES` (`model`, `embedding`);
-- scheme, host and port must match a listed endpoint exactly (any path);
+- scheme, host and port must match a listed endpoint exactly;
+- only inference paths (`LOCAL_MODEL_PATHS`) and GET/HEAD/POST: the model server's admin API
+  (Ollama pull/push/create/delete/copy/blobs, llama.cpp slots/props) stays out of reach;
 - every hop of a redirect is checked against the same list (anything else is refused);
+- every resolved address must be private or loopback: a listed name that resolves to a public
+  address (NXDOMAIN hijacking, search domains) is refused, so prompts never leave the machine;
 - link-local, metadata, multicast and unspecified addresses stay refused even if listed;
 - the list comes only from the operator's environment, never from request data, and is frozen
   when the client is built.
@@ -19,6 +23,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -34,6 +39,7 @@ from matrix_server.egress.policy import (
     _FORBIDDEN_URL_CHARS,
     FORBIDDEN,
     MAX_URL_CHARS,
+    PRIVATE,
     EgressError,
     EgressSettings,
     EgressTarget,
@@ -45,6 +51,19 @@ from matrix_server.egress.policy import (
 logger = logging.getLogger("matrix_server.egress.local_models")
 
 LOCAL_MODEL_PURPOSES = frozenset({"model", "embedding"})
+LOCAL_MODEL_METHODS = frozenset({"GET", "HEAD", "POST"})
+# Inference API only (exact match on the normalized path, query ignored): Ollama native, OpenAI-
+# compatible (Ollama /v1, vLLM, llama.cpp) and llama.cpp native. No percent-encoding is accepted.
+LOCAL_MODEL_PATHS = frozenset(
+    {
+        "/", "/health", "/version",
+        "/api/version", "/api/tags", "/api/ps", "/api/show",
+        "/api/chat", "/api/generate", "/api/embed", "/api/embeddings",
+        "/v1/models", "/v1/chat/completions", "/v1/completions", "/v1/embeddings",
+        "/completion", "/completions", "/embedding", "/embeddings", "/tokenize", "/detokenize",
+    }
+)
+_MODEL_INFO_PATH_RE = re.compile(r"^/v1/models/[A-Za-z0-9._:-]+$")
 
 
 class LocalModelSettings(BaseSettings):
@@ -140,6 +159,8 @@ def check_local_url(url: str, *, endpoints: tuple[LocalEndpoint, ...], purpose: 
             verdict = FORBIDDEN
         if verdict == FORBIDDEN:  # link-local/metadata/multicast stay refused even when listed
             raise EgressError(verdict, f"host {host} resolves to a blocked address", host=host)
+        if verdict != PRIVATE:  # a "local" endpoint that resolves to a public address is not local
+            raise EgressError("public_address", f"host {host} resolves to a public address", host=host)
     netloc_host = f"[{host}]" if ":" in host else host
     netloc = netloc_host if parts.port is None else f"{netloc_host}:{port}"
     normalized = urlunsplit((scheme, netloc, parts.path or "/", parts.query, ""))
@@ -151,6 +172,11 @@ def check_local_url(url: str, *, endpoints: tuple[LocalEndpoint, ...], purpose: 
         raise EgressError("invalid_url", "ambiguous URL", host=host)
     if parsed.userinfo:
         raise EgressError("userinfo_not_allowed", "credentials in the URL are not allowed", host=host)
+    # httpx has removed dot segments: this is the path on the wire. Percent-encoding is refused
+    # because the server decodes it before routing (`/api/%70ull` is `/api/pull`).
+    wire_path = parsed.raw_path.split(b"?", 1)[0].decode("ascii")
+    if "%" in wire_path or not (wire_path in LOCAL_MODEL_PATHS or _MODEL_INFO_PATH_RE.match(wire_path)):
+        raise EgressError("local_path_not_allowed", "path is not a model inference endpoint", host=host)
     return EgressTarget(url=normalized, host=host, ip=ips[0], port=port)
 
 
@@ -158,8 +184,11 @@ class LocalModelClient(EgressClient):
     """`EgressClient` whose every hop is checked by `check_local_url` against a frozen endpoint list.
 
     Same pinning, caps, redirect handling and audit rows as the user-URL client (`trust_env=False`,
-    no proxy). Without a `session_factory` (health probes) attempts are logged instead of audited.
+    no proxy), restricted to GET/HEAD/POST. Without a `session_factory` (health probes) attempts are
+    logged instead of audited.
     """
+
+    allowed_methods = LOCAL_MODEL_METHODS
 
     def __init__(
         self,
@@ -259,6 +288,8 @@ def local_llm_available(timeout: float = 2.0, settings: LocalModelSettings | Non
 
 
 __all__ = [
+    "LOCAL_MODEL_METHODS",
+    "LOCAL_MODEL_PATHS",
     "LOCAL_MODEL_PURPOSES",
     "LocalEndpoint",
     "LocalModelClient",

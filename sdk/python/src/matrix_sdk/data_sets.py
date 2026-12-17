@@ -18,6 +18,7 @@ import os
 from collections.abc import Iterator, Sequence
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import httpx
 
@@ -52,7 +53,7 @@ __all__ = [
 def _fail(what: str, resp: httpx.Response) -> MatrixError:
     try:
         detail = resp.json().get("detail", resp.text[:200])
-    except Exception:  # noqa: BLE001
+    except (ValueError, AttributeError):  # not JSON, or JSON that is not an object
         detail = resp.text[:200]
     return MatrixError(f"{what}: HTTP {resp.status_code} {detail}")
 
@@ -225,7 +226,7 @@ class DataSetsClient:
                 yield from iter(lambda: fh.read(_CHUNK), b"")
 
         headers = {
-            "X-Filename": path.name,
+            "X-Filename": quote(path.name, safe=""),  # the server unquotes it: non-ASCII and `%` survive
             "X-Sha256": sha,
             "Content-Type": mimetypes.guess_type(path.name)[0] or "application/octet-stream",
             "X-Owner-Kind": "data_set",
@@ -269,7 +270,8 @@ class DataSetsClient:
             redirect = stream_into(self._client._http, url)
             if redirect is not None:
                 with httpx.Client(**client_kwargs()) as external:
-                    stream_into(external, redirect)
+                    if stream_into(external, redirect) is not None:
+                        raise MatrixError(f"could not download {path}: the storage host redirected again")
             got = hasher.hexdigest()
             if expected[0] and got != expected[0].lower():
                 raise MatrixError(f"sha256 mismatch for {path}: expected {expected[0]}, got {got}")
@@ -278,6 +280,9 @@ class DataSetsClient:
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
+
+    def _list_all(self, name: str, version: int | str, prefix: str | None) -> list[dict[str, Any]]:
+        return list(self.list_files(name, version, prefix=prefix))
 
     def pull(self, name: str, version: int | str, directory: str | os.PathLike[str]) -> list[Path]:
         """Download every file of a version into `directory`, keeping the data-set paths."""
@@ -355,16 +360,21 @@ def list_versions(name: str, *, limit: int = 50, cursor: int | None = None, clie
 
 
 def list_files(name: str, version: int | str = "latest", *, prefix: str | None = None, client: MatrixClient | None = None) -> list[dict[str, Any]]:
-    api, http_client, owns = _with_client(client)
-    try:
-        return list(api.list_files(name, version, prefix=prefix))
-    finally:
-        if owns:
-            http_client._http.close()
+    return _call("_list_all", client, name, version, prefix)
 
 
-def diff(name: str, a: int | str, b: int | str, *, limit: int = 200, cursor: str | None = None, client: MatrixClient | None = None) -> dict[str, Any]:
-    return _call("diff", client, name, a, b, limit=limit, cursor=cursor)
+def diff(
+    name: str,
+    a: int | str,
+    b: int | str,
+    *,
+    limit: int = 200,
+    cursor: str | None = None,
+    kind: str | None = None,
+    client: MatrixClient | None = None,
+) -> dict[str, Any]:
+    """Changes from version `a` to `b` (numbers, `latest` or tags); `kind` is `added`, `removed` or `modified`."""
+    return _call("diff", client, name, a, b, limit=limit, cursor=cursor, kind=kind)
 
 
 def set_tag(name: str, tag: str, version: int, *, client: MatrixClient | None = None) -> dict[str, Any]:

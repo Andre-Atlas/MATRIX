@@ -1,0 +1,263 @@
+"""Gateway virtual keys `mxv_<prefix>_<secret>` (ADR-011, L2): issue, list, revoke, authenticate.
+
+Same storage rules as the project API keys (`auth.py`): the prefix is public and indexed, only the
+SHA-256 of the whole key is stored and compared with `hmac.compare_digest`, unknown prefixes cost
+the same hash work. A virtual key belongs to one project and is accepted only by the gateway
+inference routes (`/api/v1/gateway/chat/completions`, `/api/v1/gateway/embeddings`); everywhere
+else `auth.parse_prefix` rejects the `mxv` scheme, so it never reaches the data API.
+
+Limits: `rpm_limit`/`tpm_limit` (own fixed-window counters, scope `vk:<id>`, on top of the
+project's), `budget_usd`/`budget_tokens` (lifetime caps; the check happens before the call, the
+spend is added atomically after it, so concurrent in-flight calls can overshoot by their own cost)
+and `allowed_models`. `expires_at` and `revoked_at` end the key.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from matrix_server.gateway.models import GatewayVirtualKey
+from matrix_server.storage.db import as_utc, utcnow
+
+VIRTUAL_KEY_SCHEME = "mxv"
+PREFIX_BYTES = 4  # 8 hex chars
+SECRET_BYTES = 32  # 43 url-safe chars
+LAST_USED_RESOLUTION = timedelta(minutes=1)
+MAX_ALLOWED_MODELS = 50
+
+
+def is_virtual_key(raw: str | None) -> bool:
+    return bool(raw) and raw.startswith(VIRTUAL_KEY_SCHEME + "_")  # type: ignore[union-attr]
+
+
+def hash_virtual_key(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _parse_prefix(raw: str) -> str | None:
+    parts = raw.split("_", 2)
+    if len(parts) != 3 or parts[0] != VIRTUAL_KEY_SCHEME or not parts[1] or not parts[2]:
+        return None
+    if len(parts[1]) != PREFIX_BYTES * 2 or any(c not in "0123456789abcdef" for c in parts[1]):
+        return None
+    return parts[1]
+
+
+def generate_virtual_key() -> tuple[str, str]:
+    """(prefix, plaintext). The prefix is hex, so it never contains `_`."""
+    prefix = secrets.token_hex(PREFIX_BYTES)
+    return prefix, f"{VIRTUAL_KEY_SCHEME}_{prefix}_{secrets.token_urlsafe(SECRET_BYTES)}"
+
+
+@dataclass(frozen=True)
+class VirtualKeyContext:
+    """What a request needs from its virtual key (detached from the DB session)."""
+
+    id: str
+    project_id: str
+    prefix: str
+    name: str
+    rpm_limit: int | None
+    tpm_limit: int | None
+    budget_usd: float | None
+    budget_tokens: int | None
+    spent_usd: float
+    spent_tokens: int
+    allowed_models: tuple[str, ...] | None
+
+    @property
+    def rate_scope(self) -> str:
+        return f"vk:{self.id}"
+
+    def budget_exhausted(self) -> str | None:
+        """The exhausted budget (`usd` or `tokens`), or None."""
+        if self.budget_usd is not None and self.spent_usd >= self.budget_usd:
+            return "usd"
+        if self.budget_tokens is not None and self.spent_tokens >= self.budget_tokens:
+            return "tokens"
+        return None
+
+    def allows_model(self, *names: str) -> bool:
+        if self.allowed_models is None:
+            return True
+        return any(n in self.allowed_models for n in names if n)
+
+
+def _context(row: GatewayVirtualKey) -> VirtualKeyContext:
+    return VirtualKeyContext(
+        id=row.id,
+        project_id=row.project_id,
+        prefix=row.prefix,
+        name=row.name,
+        rpm_limit=row.rpm_limit,
+        tpm_limit=row.tpm_limit,
+        budget_usd=row.budget_usd,
+        budget_tokens=row.budget_tokens,
+        spent_usd=float(row.spent_usd or 0.0),
+        spent_tokens=int(row.spent_tokens or 0),
+        allowed_models=tuple(row.allowed_models) if row.allowed_models is not None else None,
+    )
+
+
+def normalize_models(models: Iterable[str] | None) -> list[str] | None:
+    if models is None:
+        return None
+    out = list(dict.fromkeys(m.strip() for m in models if m and m.strip()))
+    if len(out) > MAX_ALLOWED_MODELS:
+        raise ValueError(f"at most {MAX_ALLOWED_MODELS} allowed models")
+    return out
+
+
+def issue_virtual_key(
+    session: Session,
+    project_id: str,
+    *,
+    name: str,
+    created_by: str | None = None,
+    rpm_limit: int | None = None,
+    tpm_limit: int | None = None,
+    budget_usd: float | None = None,
+    budget_tokens: int | None = None,
+    allowed_models: Iterable[str] | None = None,
+    expires_at: datetime | None = None,
+) -> tuple[GatewayVirtualKey, str]:
+    prefix, plaintext = generate_virtual_key()
+    row = GatewayVirtualKey(
+        project_id=project_id,
+        name=name,
+        prefix=prefix,
+        key_hash=hash_virtual_key(plaintext),
+        created_by=created_by,
+        rpm_limit=rpm_limit,
+        tpm_limit=tpm_limit,
+        budget_usd=budget_usd,
+        budget_tokens=budget_tokens,
+        spent_usd=0.0,
+        spent_tokens=0,
+        request_count=0,
+        allowed_models=normalize_models(allowed_models),
+        expires_at=expires_at,
+    )
+    session.add(row)
+    session.flush()
+    return row, plaintext
+
+
+def list_virtual_keys(session: Session, project_id: str) -> list[GatewayVirtualKey]:
+    return list(
+        session.scalars(
+            select(GatewayVirtualKey)
+            .where(GatewayVirtualKey.project_id == project_id)
+            .order_by(GatewayVirtualKey.created_at, GatewayVirtualKey.id)
+        ).all()
+    )
+
+
+def get_virtual_key(session: Session, project_id: str, key_id: str) -> GatewayVirtualKey | None:
+    return session.scalars(
+        select(GatewayVirtualKey).where(GatewayVirtualKey.id == key_id, GatewayVirtualKey.project_id == project_id)
+    ).first()
+
+
+def revoke_virtual_key(session: Session, row: GatewayVirtualKey) -> bool:
+    """Revoke `row`; False if it was already revoked (idempotent)."""
+    if row.revoked_at is not None:
+        return False
+    row.revoked_at = utcnow()
+    session.flush()
+    return True
+
+
+def authenticate_virtual_key(session: Session, raw: str) -> VirtualKeyContext | None:
+    """The active (not revoked, not expired) key matching `raw`, or None. Updates `last_used_at` at
+    most once a minute."""
+    prefix = _parse_prefix(raw) if raw else None
+    if prefix is None:
+        hmac.compare_digest(hash_virtual_key(raw or ""), "0" * 64)
+        return None
+    row = session.scalar(select(GatewayVirtualKey).where(GatewayVirtualKey.prefix == prefix))
+    if row is None:
+        hmac.compare_digest(hash_virtual_key(raw), "0" * 64)  # comparable work for unknown prefixes
+        return None
+    if not hmac.compare_digest(hash_virtual_key(raw), row.key_hash):
+        return None
+    now = utcnow()
+    if row.revoked_at is not None:
+        return None
+    expires = as_utc(row.expires_at)
+    if expires is not None and expires <= now:
+        return None
+    last = as_utc(row.last_used_at)
+    if last is None or now - last >= LAST_USED_RESOLUTION:
+        row.last_used_at = now
+        session.flush()
+    return _context(row)
+
+
+def record_usage(
+    session_factory: Callable[[], Session] | None, key_id: str, *, cost_usd: float, tokens: int
+) -> None:
+    """Add one request's spend to the key, atomically (no read-modify-write race)."""
+    if session_factory is None:
+        return
+    with session_factory() as db:
+        db.execute(
+            update(GatewayVirtualKey)
+            .where(GatewayVirtualKey.id == key_id)
+            .values(
+                spent_usd=GatewayVirtualKey.spent_usd + max(0.0, float(cost_usd)),
+                spent_tokens=GatewayVirtualKey.spent_tokens + max(0, int(tokens)),
+                request_count=GatewayVirtualKey.request_count + 1,
+            )
+        )
+        db.commit()
+
+
+def key_out(row: GatewayVirtualKey) -> dict[str, Any]:
+    """Public view of a key: never the hash nor the secret."""
+
+    def iso(value: datetime | None) -> str | None:
+        v = as_utc(value)
+        return v.isoformat().replace("+00:00", "Z") if v is not None else None
+
+    now = utcnow()
+    expires = as_utc(row.expires_at)
+    if row.revoked_at is not None:
+        status = "revoked"
+    elif expires is not None and expires <= now:
+        status = "expired"
+    else:
+        status = "active"
+    return {
+        "id": row.id,
+        "name": row.name,
+        "prefix": row.prefix,
+        "display": f"{VIRTUAL_KEY_SCHEME}_{row.prefix}_…",
+        "status": status,
+        "created_at": iso(row.created_at),
+        "created_by": row.created_by,
+        "last_used_at": iso(row.last_used_at),
+        "revoked_at": iso(row.revoked_at),
+        "expires_at": iso(row.expires_at),
+        "limits": {
+            "rpm": row.rpm_limit,
+            "tpm": row.tpm_limit,
+            "budget_usd": row.budget_usd,
+            "budget_tokens": row.budget_tokens,
+        },
+        "usage": {
+            "spent_usd": round(float(row.spent_usd or 0.0), 6),
+            "spent_tokens": int(row.spent_tokens or 0),
+            "requests": int(row.request_count or 0),
+        },
+        "allowed_models": row.allowed_models,
+    }

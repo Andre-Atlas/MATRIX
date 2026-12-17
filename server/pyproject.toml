@@ -50,5 +50,5 @@ line-length = 110
 testpaths = ["tests"]
 markers = [
   "docker: tests requiring a live Docker daemon",
-  "engines: tests requiring real local model engines (Ollama)",
+  "engines: tests requiring real local model engines against Ollama (skip with \"Ollama not available\")",
 ]

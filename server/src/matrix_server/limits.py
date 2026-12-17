@@ -1,7 +1,8 @@
 """Request body size limit for every route (ASGI middleware).
 
-`/api/v1/*` (JSON API) is bounded by `settings.max_json_body_bytes`; everything else (OTLP ingest)
-by `settings.max_body_bytes`, which ingest also enforces itself on the (decompressed) body.
+`/api/v1/*` (JSON API) is bounded by `settings.max_json_body_bytes`, except data-set manifests
+(`LARGE_JSON_ROUTES`) and raw artifact uploads; everything else (OTLP ingest) by
+`settings.max_body_bytes`, which ingest also enforces itself on the (decompressed) body.
 A declared `Content-Length` over the limit is refused before the app runs; a chunked or
 undeclared body is counted as it streams and refused once it crosses the limit. Both give 413.
 """
@@ -19,6 +20,11 @@ JSON_API_PREFIX = "/api/v1/"
 # `raw_upload_limit` (settings.max_artifact_bytes); the route also enforces it while reading.
 RAW_UPLOAD_ROUTES = (("POST", re.compile(r"^/api/v1/artifacts/?$")),
                      ("PUT", re.compile(r"^/api/v1/artifacts/[A-Za-z0-9_-]{1,64}/content$")))
+
+
+# Data-set manifests (contract G3 section 2: up to 100 000 files, ~150 bytes each) are JSON but far
+# larger than the 2 MB of the JSON API, so this route is bounded by `max_body_bytes` instead.
+LARGE_JSON_ROUTES = (("POST", re.compile(r"^/api/v1/data-sets/[A-Za-z0-9._-]{1,128}/versions/?$")),)
 
 
 class BodyTooLarge(HTTPException):
@@ -43,6 +49,8 @@ class BodyLimitMiddleware:
             method == m and rx.match(path) for m, rx in RAW_UPLOAD_ROUTES
         ):
             return self.raw_upload_limit
+        if any(method == m and rx.match(path) for m, rx in LARGE_JSON_ROUTES):
+            return self.max_body_bytes
         if path.startswith(JSON_API_PREFIX) or path == JSON_API_PREFIX.rstrip("/"):
             return min(self.max_json_body_bytes, self.max_body_bytes)
         return self.max_body_bytes
