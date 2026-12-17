@@ -133,3 +133,12 @@ Formato: `T<n> · [tag] · C<n> → modelo/esforço (papel)`.
 ## Ciclo 3 — decisão sobre o worker e o sandbox (2026-12-17)
 
 - Ruling: o usuário decidiu rodar o worker **fora do compose** quando quiser sandbox real (Inspect AI em Docker). O socket do Docker não é montado no worker do compose. Registrado no briefing A4 (`tasks/A4-testes-ci.md`, item 3).
+
+## Ciclo 3 — C8 (`AND-52`): integração do Antigravity e migração 0010 (2026-12-17)
+
+- **Merge** de `origin/feat/ciclo3-antigravity` (`2b09b6e`, A1 + A2) em `48d0377`, sem reescrever histórico. Conflitos: `check_skips.py` (estrutura `STRICT_LOCAL_ALLOWED` do A2; entradas Docker/Ollama do Claude em `ALLOWED`), `pyproject.toml` (extras `engines` + `vectors-engines`, marcador `engines` único), `Makefile` (`sandbox-image` + `verify-local`), este ledger. `uv lock` sem mudança. Nenhum fragmento novo do Antigravity.
+- **0010** (`b123219`, `20261217_0010_ciclo3_tudo_local.py`): L7, L2, L4, L6, nessa ordem (aditivas primeiro). Fragmentos ficam em `migrations/fragments/` como fonte (convenção da 0009). Downgrade registra em WARNING o que descarta, com contagens; apaga as arestas de linhagem de `data_set_version`. Filtros `PENDING_FRAGMENT_*` e `L6_COLUMNS` removidos; testes de fragmento usam a 0010 real. Provado no Postgres (`upgrade head` do zero, 0009 com dados → 0010, `downgrade 0009` e volta, `alembic check` limpo) e em SQLite.
+- **Ruling (ida e volta da L6):** depois de `0010 → 0009 → 0010`, uma varredura L6 perde o `config` e passa a ser tratada como antiga (`simulated = true`, mensagem legada em veredito). Aceito por ser a direção conservadora; documentado.
+- **Achado da C2 corrigido** (`3454fb6`): `sweeps.next_trial` valida `dataset_version_id` pelo projeto com a mesma regra de `POST /runs` (agora `runs.service.dataset_ref_kind`).
+- Números: suíte do servidor `2052 passed, 160 skipped` (ClickHouse ausente, S3, perf estrutural, 1 Ollama do A1 sem `MATRIX_LOCAL_LLM_URL`); `test_vectors_drift.py` com Ollama real: `35 passed`.
+- Fora do escopo, registrado: `test_vectors_drift.py::test_vectors_real_ollama_umap_hdbscan_e2e` só roda com `MATRIX_LOCAL_LLM_URL`/`MATRIX_LOCAL_MODEL_ENDPOINTS` no ambiente (os testes do Claude fazem `monkeypatch`); `local_llm_available()` e o `/v1` final (L1/C3) seguem em aberto.
