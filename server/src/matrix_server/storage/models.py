@@ -454,15 +454,24 @@ class SafetyScan(Base):
     project_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     target_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     target_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="passed")
+    # queued | running | passed | warning | failed | not_evaluated | error | cancelled. Never defaults to a
+    # verdict: a row nobody judged is `not_evaluated`, not `passed` (L6).
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_evaluated")
     global_score: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
-    simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    total_probes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    total_probes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # counted: passed + failed
     passed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     categories_summary: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     findings: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    # L6 (fragment `l6_safety.py`): scans against a real target run as a worker job.
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)  # why simulated / not evaluated / partial
+    error_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    not_tested_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    config: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # name, limits, probe ids
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 # --- MLOps Studio (Training, Sweeps, Artifacts, Lineage & Model Registry) ----
