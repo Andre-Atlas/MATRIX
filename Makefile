@@ -58,5 +58,5 @@ demo:
 	MATRIX_DATABASE_URL='$(DEMO_DATABASE_URL)' uv run --project server python scripts/verify_mvp.py
 
 verify-local:
-	cd server && uv sync --frozen --extra vectors-engines
-	uv run --project server --frozen --extra vectors-engines python scripts/verify_local.py $(PYTEST_ARGS)
+	cd server && uv sync --frozen --extra engines --extra vectors-engines
+	uv run --project server --frozen --extra engines --extra vectors-engines python scripts/verify_local.py $(PYTEST_ARGS)

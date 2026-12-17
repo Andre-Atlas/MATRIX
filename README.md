@@ -90,6 +90,10 @@ custo e sem GPU: o Ollama do perfil `llm` do compose ([ADR-016](docs/adr/016-tud
 Guia completo passo a passo (macOS e Linux, `make verify-local`, RustFS e solução de problemas):
 [docs/local.md](docs/local.md).
 
+Nos contêineres do compose só gateway, safety e dados usam o modelo local. Benchmarks reais, sandboxes
+e vetores reais exigem API e worker no host (`uv sync --extra engines --extra vectors-engines`, com Docker
+local): a imagem não traz esses pacotes nem acesso ao socket do Docker.
+
 ```bash
 cp deploy/.env.example deploy/.env   # se ainda não existir (o compose exige as senhas)
 make llm-up     # sobe só o serviço ollama (porta 127.0.0.1:11434, volume ollama-data)

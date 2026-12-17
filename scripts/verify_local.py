@@ -243,14 +243,16 @@ def main() -> int:
             if not _record(results, "check_compose.py", _check_compose):
                 return 1
 
-            # 2. Ensure vectors-engines extra installed
+            # 2. Ensure the engine extras are installed (lm-eval, umap, sklearn)
             def _ensure_extras() -> tuple[bool, str]:
-                if importlib.util.find_spec("umap") is not None and importlib.util.find_spec("sklearn") is not None:
-                    return True, "vectors-engines already installed"
-                proc = _run(["uv", "sync", "--frozen", "--extra", "vectors-engines"], cwd=SERVER_DIR)
-                return proc.returncode == 0, "synced vectors-engines" if proc.returncode == 0 else "uv sync failed"
+                if all(importlib.util.find_spec(m) is not None for m in ("lm_eval", "umap", "sklearn")):
+                    return True, "engine extras already installed"
+                proc = _run(
+                    ["uv", "sync", "--frozen", "--extra", "engines", "--extra", "vectors-engines"], cwd=SERVER_DIR
+                )
+                return proc.returncode == 0, "synced engine extras" if proc.returncode == 0 else "uv sync failed"
 
-            if not _record(results, "server extras (vectors-engines)", _ensure_extras):
+            if not _record(results, "server extras (engines, vectors-engines)", _ensure_extras):
                 return 1
 
             with httpx.Client(trust_env=False) as http:
@@ -472,6 +474,8 @@ def main() -> int:
                     "run",
                     "--frozen",
                     "--extra",
+                    "engines",
+                    "--extra",
                     "vectors-engines",
                     "pytest",
                     *extra_pytest_args,
@@ -525,7 +529,7 @@ def main() -> int:
             # 9. Ruff check
             def _run_ruff() -> tuple[bool, str]:
                 proc = _run(
-                    ["uv", "run", "--frozen", "--extra", "vectors-engines", "ruff", "check", "."],
+                    ["uv", "run", "--frozen", "--extra", "engines", "--extra", "vectors-engines", "ruff", "check", "."],
                     cwd=SERVER_DIR,
                     capture=True,
                 )

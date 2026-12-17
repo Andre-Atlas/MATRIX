@@ -71,7 +71,15 @@ Com a UI web, API, worker, PostgreSQL, ClickHouse e Ollama:
 docker compose -f deploy/compose.yaml --profile llm up -d --build
 ```
 
-(Ou `make up` para subir sem o serviço `ollama`. Para manter a imagem enxuta, a imagem padrão do container `api` não instala o extra opcional pesado `vectors-engines`; para rodar projeções UMAP/HDBSCAN reais no host, use a `.venv` local conforme a § 2.5.)
+(Ou `make up` para subir sem o serviço `ollama`.)
+
+**O que o compose executa de verdade:** gateway, safety e dados. **Benchmarks reais, sandboxes e vetores reais não rodam nos contêineres:** a imagem não instala `lm-eval`, `umap-learn` nem `scikit-learn`, não traz o CLI do Docker e o socket do Docker não é montado no worker, por decisão de segurança. No compose, um run desses volta `sandbox_unavailable` ou simulado.
+
+Para os motores reais, rode API e worker no host (com o Docker local ligado):
+
+```bash
+cd server && uv sync --frozen --extra engines --extra vectors-engines
+```
 
 A API aplica as migrações Alembic automaticamente ao iniciar (`alembic upgrade head`). Crie o primeiro usuário e projeto via CLI:
 
@@ -121,7 +129,7 @@ PYTEST_ARGS="tests/test_vectors_drift.py tests/test_artifacts.py" make verify-lo
 O comando `make verify-local` executa [`scripts/verify_local.py`](../scripts/verify_local.py):
 
 1. Valida `deploy/compose.yaml` (`scripts/check_compose.py`).
-2. Garante o extra `vectors-engines` no ambiente do servidor.
+2. Garante os extras `engines` e `vectors-engines` no ambiente do servidor.
 3. Sobe `postgres`, `clickhouse`, `rustfs` (`--profile dev`) e `ollama` (`--profile llm`), reaproveitando `deploy/.env` se existir ou um ambiente efêmero isolado (`-p matrix-verify`).
 4. Aguarda saúde de todos os serviços, garante os 3 modelos no Ollama e a imagem `python:3.12-slim` para os sandboxes Docker.
 5. Executa chamadas reais de chat (`qwen2.5:0.5b`) e embedding (`all-minilm`, 384 dimensões) no Ollama.
@@ -174,7 +182,7 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
 - **Motores respondem `simulated=true` ou `EngineUnavailable` mesmo com Ollama rodando**
   Pela política de saída ([ADR-016](adr/016-tudo-local-ollama.md)), `MATRIX_LOCAL_LLM_URL` **precisa** constar exatamente (esquema, host e porta) em `MATRIX_LOCAL_MODEL_ENDPOINTS`:
   - Dentro do Compose: `MATRIX_LOCAL_MODEL_ENDPOINTS=http://ollama:11434` e `MATRIX_LOCAL_LLM_URL=http://ollama:11434`.
-  - Rodando `matrix-api` ou `pytest` direto no host: use `http://127.0.0.1:11434` nas duas variáveis, além de instalar o extra opcional (`cd server && uv sync --extra vectors-engines`).
+  - Rodando `matrix-api` ou `pytest` direto no host: use `http://127.0.0.1:11434` nas duas variáveis, além de instalar o extra opcional (`cd server && uv sync --extra engines --extra vectors-engines`).
 
 - **Falha de autenticação no Postgres / ClickHouse ao trocar senhas no `deploy/.env`**
   Os volumes `postgres-data` e `clickhouse-data` só inicializam a senha na primeira criação do volume. Se alterar `POSTGRES_PASSWORD` ou `CLICKHOUSE_PASSWORD` depois da primeira subida, recrie os volumes de dados (`docker compose -f deploy/compose.yaml down -v`).
