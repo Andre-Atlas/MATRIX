@@ -53,3 +53,13 @@
 - Ruling: o backfill de proveniência fica na 0012 com `transaction_per_migration` — não trava `scores` — um upgrade que falhe para na última revisão concluída.
 - Ruling: cota de jobs conta só tipos iniciados pelo usuário (200 por projeto); 2 vagas de worker por padrão; limitador local por processo da API.
 - Ficou: alerta sobre taxa de `not_evaluated`; índice `jobs(project_id, locked_at)`; `with_counts=false` na web/SDK (E3/M2); streams fora do limitador.
+
+## Terceira leva (2026-12-18)
+| Tarefa | Issue | Modelo | Esforço |
+|---|---|---|---|
+| R2 falhas silenciosas | AND-60 | sonnet | medium |
+| R3 segurança e cotas | AND-61 | sonnet | medium + revisão de segurança |
+| M1 métricas reais do gateway | AND-67 | sonnet | medium |
+
+- Ruling: donos por módulo na árvore compartilhada (R2: router, benchmarks, safety; R3: cache, cotas, deploy; M1: stats do gateway); `api/vectors.py` é dividido entre R2 (rótulo real/simulado) e R3 (cache e audit) com edições pequenas — dois donos no mesmo arquivo — se colidirem, o coordenador reconcilia.
+- Ruling: cada correção da R2/R3 remove o xfail e a linha de `KNOWN_XFAILS` — senão o CI falha por XPASS.
