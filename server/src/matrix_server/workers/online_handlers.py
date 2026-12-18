@@ -245,7 +245,7 @@ def handle_online_eval_score(session: Session, job: Job) -> None:
     if lost is not None and lost.is_set():
         raise JobLost
     judged = metric.type in JUDGE_METRIC_TYPES
-    provenance = judge_provenance(deps if judged else None)
+    provenance = judge_provenance(deps if judged else None, metric.type)
     if result.details.get("error"):
         raise RuntimeError(f"metric evaluation failed: {result.reason[:200]}")
     if result.value is None:
@@ -305,7 +305,7 @@ def record_failed_online_eval(session_factory: sessionmaker[Session], job: Job) 
         provenance = judge_provenance(None)
         try:
             if ev.metric in JUDGE_METRIC_TYPES:
-                provenance = judge_provenance(build_deps(ev.model))
+                provenance = judge_provenance(build_deps(ev.model), ev.metric)
         except ValueError:  # a misconfigured judge is one reason the job failed
             pass
         _record_not_evaluated(
