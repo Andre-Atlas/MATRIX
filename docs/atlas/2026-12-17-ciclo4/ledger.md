@@ -82,3 +82,7 @@
 - Ruling: a nuvem empurra para `claude/project-thread-8yeo81`, que sai de `feat/ciclo4`; o Mac mescla esse branch no `feat/ciclo4` ao voltar — o ambiente da nuvem só aceita esse branch — custo: um merge a mais por retomada.
 - Ruling: protocolo de trabalho conjunto em `coordenacao.md` (assumir e parar comentando no Linear, commit e push por item, `wip(...)` antes de parar) — o limite das 17h05 deixou seis itens presos no disco do Mac — custo: commits mais miúdos.
 - Fix: `mock-auth.test.ts` falhava às vezes no CI (`af595d7`, job web): o segredo base64url pode ter `_`, e `split("_")[2]` pegava um pedaço vazio ou curto. O teste agora corta pelo prefixo.
+- Ruling: a pré-auditoria do Z1 cobre só o que está no remoto (E1, E2, R1, R4, R5, V3) e corrige na hora o que não toca arquivos dos seis itens do Mac — achados em cotas ficam para depois da R3 — custo: o Z1 final ainda audita os seis itens. Relatório em `pre-auditoria-z1.md`.
+- Ruling: juiz que falha (erro do provedor) vira `not_evaluated` também no experimento, como já era no online — um erro de infraestrutura não é reprovação do modelo (ADR-018) — custo: pass_rate pode sair `None`.
+- Ruling: o orçamento de tempo do juiz cobre só as métricas, não a chamada da variante — o prazo é do juiz — custo: um job atrasado pode passar um pouco do prazo esperando a variante.
+- Ruling: o job `server` do CI instala `vectors-engines` (scikit-learn e umap são leves) — sem eles os testes T-10/F-12/F-10 pulavam em silêncio — custo: alguns segundos a mais no `uv sync`.
