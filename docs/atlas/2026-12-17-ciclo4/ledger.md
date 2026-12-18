@@ -63,3 +63,14 @@
 
 - Ruling: donos por módulo na árvore compartilhada (R2: router, benchmarks, safety; R3: cache, cotas, deploy; M1: stats do gateway); `api/vectors.py` é dividido entre R2 (rótulo real/simulado) e R3 (cache e audit) com edições pequenas — dois donos no mesmo arquivo — se colidirem, o coordenador reconcilia.
 - Ruling: cada correção da R2/R3 remove o xfail e a linha de `KNOWN_XFAILS` — senão o CI falha por XPASS.
+
+## Quarta leva, em paralelo com a terceira (2026-12-18)
+| Tarefa | Issue | Modelo | Esforço |
+|---|---|---|---|
+| E3 selo do juiz (web e SDK) | AND-58 | sonnet | medium |
+| M2 gateway real e projetor 3D | AND-68 | opus | medium |
+| V1 prontidão e operação | AND-64 | sonnet | medium |
+
+- Ruling: E3, M2 e V1 começam antes de R2/R3/M1 terminarem — as APIs de E2 e M1 já existem e o usuário pediu paralelismo — donos separados (E3: experimentos, online, RAG e SDK; M2: gateway, vetores, `package.json`; V1: saúde e operação) e V1 deixa R-4/R-5 por último, pois tocam arquivos de R2/R3.
+- Ruling: a dependência `echarts-gl` foi aprovada no Gate 1 (projetor 3D) — só M2 mexe em `package.json` e no lockfile — o custo é bundle, mitigado com import dinâmico.
+- V2 e Z1 ficam por último, pois dependem de tudo.
