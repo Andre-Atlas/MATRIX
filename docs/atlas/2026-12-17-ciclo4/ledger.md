@@ -74,3 +74,11 @@
 - Ruling: E3, M2 e V1 começam antes de R2/R3/M1 terminarem — as APIs de E2 e M1 já existem e o usuário pediu paralelismo — donos separados (E3: experimentos, online, RAG e SDK; M2: gateway, vetores, `package.json`; V1: saúde e operação) e V1 deixa R-4/R-5 por último, pois tocam arquivos de R2/R3.
 - Ruling: a dependência `echarts-gl` foi aprovada no Gate 1 (projetor 3D) — só M2 mexe em `package.json` e no lockfile — o custo é bundle, mitigado com import dinâmico.
 - V2 e Z1 ficam por último, pois dependem de tudo.
+
+## Nuvem entra no ciclo (2026-12-18)
+`ATLAS · fix+audit · auditoria · standard → pesquisa, correção, pré-auditoria do Z1 · lanes: auditoria`
+
+- Ruling: os seis itens em andamento (R2, R3, M1, E3, M2, V1) ficam com o Mac — o trabalho deles está no disco do Mac sem push (R3 terminado, M1 com código e testes, os outros pela metade) e refazer na nuvem duplicaria e colidiria no merge — custo: a nuvem não adianta esses seis hoje.
+- Ruling: a nuvem empurra para `claude/project-thread-8yeo81`, que sai de `feat/ciclo4`; o Mac mescla esse branch no `feat/ciclo4` ao voltar — o ambiente da nuvem só aceita esse branch — custo: um merge a mais por retomada.
+- Ruling: protocolo de trabalho conjunto em `coordenacao.md` (assumir e parar comentando no Linear, commit e push por item, `wip(...)` antes de parar) — o limite das 17h05 deixou seis itens presos no disco do Mac — custo: commits mais miúdos.
+- Fix: `mock-auth.test.ts` falhava às vezes no CI (`af595d7`, job web): o segredo base64url pode ter `_`, e `split("_")[2]` pegava um pedaço vazio ou curto. O teste agora corta pelo prefixo.

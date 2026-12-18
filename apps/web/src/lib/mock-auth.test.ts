@@ -119,7 +119,10 @@ describe("mock members, keys, egress, audit", () => {
     expect(made.api_key).toMatch(/^mx_[0-9a-f]{8}_/);
     const { items } = await mockGet<{ items: Record<string, unknown>[] }>(base, {}, c);
     const row = items.find((k) => k.id === made.id)!;
-    expect(JSON.stringify(row)).not.toContain(made.api_key.split("_")[2]);
+    // The secret is base64url and may itself contain "_": slice past the prefix instead of splitting.
+    const secret = made.api_key.slice(`mx_${made.prefix}_`.length);
+    expect(secret.length).toBeGreaterThan(20);
+    expect(JSON.stringify(row)).not.toContain(secret);
     expect(row.scopes).toEqual(["ingest", "read"]);
     expect(await status(mockSend("POST", base, { name: "t", scopes: [] }, c))).toBe(422);
     expect(await status(mockSend("POST", base, { name: "t", scopes: ["admin"] }, c))).toBe(422);
