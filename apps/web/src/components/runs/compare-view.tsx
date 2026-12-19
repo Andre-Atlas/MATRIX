@@ -8,7 +8,7 @@ import { diffParams, paramText } from "@/lib/runs/params";
 import { formatMetric } from "@/lib/runs/format";
 import { MAX_COMPARE_KEYS, type CompareResponse, type Run } from "@/lib/runs/types";
 import { seriesColor } from "@/components/charts/theme";
-import { td, th } from "@/components/ui";
+import { td, th, thPlain } from "@/components/ui";
 import { ChartControls } from "./charts-tab";
 import { MetricLineChart, useStoredState, type ChartSettings } from "./metric-chart";
 import { RunStatusBadge, toggleBtn } from "./ui";
@@ -163,7 +163,7 @@ function RunMatrix({ runs, color, children }: { runs: Run[]; color: Map<string, 
           <tr>
             <th scope="col" className={th}>Key</th>
             {runs.map((r) => (
-              <th key={r.id} scope="col" className={`${th} normal-case`}>
+              <th key={r.id} scope="col" className={thPlain}>
                 <span className="flex items-center gap-1.5">
                   <span aria-hidden className="h-2 w-2 shrink-0 rounded-xs" style={{ background: color.get(r.id) }} />
                   <Link href={`/runs/${encodeURIComponent(r.id)}`} className="max-w-48 truncate text-zinc-200 hover:text-emerald-300">{r.name}</Link>

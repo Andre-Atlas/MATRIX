@@ -56,6 +56,12 @@ def _color(value: str) -> tuple[float, ...] | None:
 def _same(prop: str, a: str, b: str) -> bool:
     if a == b:
         return True
+    if prop == "border-radius":
+        try:
+            # rounded-full: 9999px in Tailwind 3, calc(infinity * 1px) in Tailwind 4.
+            return float(a.rstrip("px")) >= 9999 and float(b.rstrip("px")) >= 9999
+        except ValueError:
+            return False
     if "color" in prop:
         ca, cb = _color(a), _color(b)
         if ca and cb:
@@ -92,10 +98,17 @@ def layout_causes(base_file: Path, head_file: Path, limit: int = 4) -> list[str]
     notes = [] if n == len(a) == len(b) else [f"DOM differs after element {n} ({len(a)} -> {len(b)} elements)"]
     screen = head_file.name.replace(".layout.json", "")
     for i in range(n):
+        if b[i]["tag"] == "option":
+            continue  # drawn by the browser only when the select is open
+        p = b[i]["parent"]
+        # divide-y: the line moved from the top of the next row to the bottom of this one; same pixels.
+        in_divide = 0 <= p < n and "divide-" in b[p]["cls"]
         for j, prop in enumerate(props):
+            if in_divide and prop.startswith("border-"):
+                continue
             va, vb = a[i]["style"][j], b[i]["style"][j]
             if not _same(prop, va, vb):
-                STYLE_DIFFS.setdefault((prop, va, vb, b[i]["cls"][:120]), set()).add(screen)
+                STYLE_DIFFS.setdefault((prop, va, vb, f"<{b[i]['tag']} class=\"{b[i]['cls'][:110]}\">"), set()).add(screen)
     changed = [abs(a[i]["box"][2] - b[i]["box"][2]) >= 1 or abs(a[i]["box"][3] - b[i]["box"][3]) >= 1 for i in range(n)]
     inner = [False] * n
     for i in range(n - 1, -1, -1):
@@ -163,8 +176,8 @@ def main() -> int:
     print(f"\n{len(rows)} screen(s), {len(changed)} with differences")
 
     styles = [
-        f"{prop}: {va} -> {vb} on class \"{cls}\" ({len(scr)} screen(s), e.g. {sorted(scr)[0]})"
-        for (prop, va, vb, cls), scr in sorted(STYLE_DIFFS.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+        f"{sorted(scr)[0]} (+{len(scr) - 1}): {prop}: {va} -> {vb} on {el}"
+        for (prop, va, vb, el), scr in sorted(STYLE_DIFFS.items(), key=lambda kv: (sorted(kv[1])[0], kv[0]))
     ]
     if styles:
         print(f"\nComputed styles that differ ({len(styles)}):")
@@ -180,7 +193,7 @@ def main() -> int:
         body = "%0A".join(line.replace("%", "%25") for line in lines) if lines else "no screenshots"
         print(f"::notice title=Visual diff ({len(changed)} of {len(rows)} screens differ)::{body}")
         if styles:
-            shown = "%0A".join(x.replace("%", "%25") for x in styles[:80])
+            shown = "%0A".join(x.replace("%", "%25") for x in styles[:200])
             print(f"::notice title=Computed styles that differ ({len(styles)})::{shown}")
     return 0
 

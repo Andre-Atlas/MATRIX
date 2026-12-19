@@ -7,7 +7,7 @@ import { defaultMetricColumns, defaultParamColumns, flattenParams, paramText, re
 import { formatMetric, runDuration } from "@/lib/runs/format";
 import { formatTimestamp } from "@/lib/format";
 import { MAX_COMPARE_RUNS, type Run } from "@/lib/runs/types";
-import { td, th } from "@/components/ui";
+import { td, th, thPlain } from "@/components/ui";
 import { RunStatusBadge, TagChips } from "./ui";
 
 const STORAGE_KEY = "matrix.runs.columns.v1";
@@ -93,12 +93,12 @@ export function RunsTable({ runs, now, sortHeaders }: { runs: Run[]; now: number
               </th>
               <th className={th}>Duration</th>
               {cols.params.map((k) => (
-                <th key={`p-${k}`} className={`${th} normal-case text-sky-300/70`} title={`param ${k}`}>
+                <th key={`p-${k}`} className={`${thPlain} text-sky-300/70`} title={`param ${k}`}>
                   {k}
                 </th>
               ))}
               {cols.metrics.map((k) => (
-                <th key={`m-${k}`} className={`${th} normal-case text-violet-300/70`} title={`latest ${k}`}>
+                <th key={`m-${k}`} className={`${thPlain} text-violet-300/70`} title={`latest ${k}`}>
                   {k}
                 </th>
               ))}

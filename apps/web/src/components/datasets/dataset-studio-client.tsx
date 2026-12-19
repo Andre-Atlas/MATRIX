@@ -257,7 +257,7 @@ export function DatasetStudioClient({
                   className="align-top hover:bg-zinc-900/60 transition-colors cursor-pointer group"
                   onClick={() => setSelectedItem(it)}
                 >
-                  <td className={`${td} text-right align-top`}>
+                  <td className={`${td} text-right`}>
                     <Mono className="text-zinc-400">{i + 1}</Mono>
                   </td>
 
@@ -285,17 +285,17 @@ export function DatasetStudioClient({
                     )}
                   </td>
 
-                  <td className={`${td} text-right align-top`}>
+                  <td className={`${td} text-right`}>
                     <Mono className={it.context.length ? "text-zinc-200" : "text-zinc-400"}>
                       {it.context.length}
                     </Mono>
                   </td>
 
-                  <td className={`${td} align-top`}>
+                  <td className={`${td}`}>
                     <Mono className="text-xs text-zinc-300">{formatTimestamp(it.created_at)}</Mono>
                   </td>
 
-                  <td className={`${td} text-right align-top`} onClick={(e) => e.stopPropagation()}>
+                  <td className={`${td} text-right`} onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1.5">
                       <button
                         type="button"

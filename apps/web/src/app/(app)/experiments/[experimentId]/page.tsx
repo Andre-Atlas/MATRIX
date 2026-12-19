@@ -32,7 +32,7 @@ import {
   type Regression,
   type Variant,
 } from "@/lib/types";
-import { EmptyState, Mono, NotEvaluatedBadge, td, th } from "@/components/ui";
+import { EmptyState, Mono, NotEvaluatedBadge, td, th, thPlain } from "@/components/ui";
 import { Payload } from "@/components/trace/span-panel";
 import { CloseOnEscape } from "@/components/evals/close-on-escape";
 import { StatusPoller } from "@/components/evals/status-poller";
@@ -762,7 +762,7 @@ export default async function ExperimentPage({
                     <tr>
                       <th className={`${th} sticky left-0 z-10 bg-zinc-900`}>Item</th>
                       {variants.map((v, i) => (
-                        <th key={v} className={`${th} border-l border-zinc-800/70 normal-case tracking-normal`}>
+                        <th key={v} className={`${thPlain} border-l border-zinc-800/70 tracking-normal`}>
                           <span className="flex items-center gap-1.5">
                             <VariantSwatch index={i} />
                             <span className="truncate font-mono text-xs text-zinc-200">{v}</span>

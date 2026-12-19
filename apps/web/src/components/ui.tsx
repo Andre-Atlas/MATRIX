@@ -341,4 +341,6 @@ export function TableSkeleton({ rows = 8 }: { rows?: number }) {
 }
 
 export const th = "whitespace-nowrap px-3 py-2 text-left text-[11px] font-medium uppercase tracking-wider text-zinc-400";
+/** th without uppercase, for headers that show a key as written (param and metric names). */
+export const thPlain = "whitespace-nowrap px-3 py-2 text-left text-[11px] font-medium tracking-wider text-zinc-400";
 export const td = "whitespace-nowrap px-3 py-1.5 align-middle";
