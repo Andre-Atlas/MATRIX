@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local
+.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local backup restore backup-verify
 
 test:
 	cd server && uv run pytest -q
@@ -66,3 +66,16 @@ demo:
 verify-local:
 	cd server && uv sync --frozen --extra engines --extra vectors-engines
 	uv run --project server --frozen --extra engines --extra vectors-engines python scripts/verify_local.py $(PYTEST_ARGS)
+
+# Backup e restauração da stack do compose (Ciclo 7 H1; docs/local.md, "Backup e restauração").
+# make backup [BACKUP=pasta-nova]; make restore BACKUP=pasta CONFIRM=1; make backup-verify BACKUP=pasta [LIVE=1]
+backup:
+	python3 scripts/backup.py --compose "$(COMPOSE)" backup $(if $(BACKUP),--out "$(BACKUP)")
+
+restore:
+	@test -n "$(BACKUP)" || { echo "Use: make restore BACKUP=backups/<pasta> CONFIRM=1" >&2; exit 1; }
+	python3 scripts/backup.py --compose "$(COMPOSE)" restore "$(BACKUP)" $(if $(filter 1,$(CONFIRM)),--confirm)
+
+backup-verify:
+	@test -n "$(BACKUP)" || { echo "Use: make backup-verify BACKUP=backups/<pasta> [LIVE=1]" >&2; exit 1; }
+	python3 scripts/backup.py --compose "$(COMPOSE)" verify "$(BACKUP)" $(if $(filter 1,$(LIVE)),--live)

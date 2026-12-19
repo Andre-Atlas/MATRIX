@@ -174,6 +174,54 @@ Para executar sandboxes reais (`inspect` e `docker`) localmente:
 
 **Nota sobre OrbStack / LinuxKit no macOS:** mesmo com `--network none`, o kernel do LinuxKit/OrbStack pode expor interfaces virtuais inativas (`operstate` diferente de `up`) em `/sys/class/net` além de `lo`. Os testes de isolamento verificam que nenhuma interface além de `lo` esteja ativa (`operstate != 'down'`).
 
+### 2.8 Backup e restauração (`make backup` / `make restore`)
+
+Os dados da stack vivem em volumes do Docker. `docker compose down -v`, apagar o volume ou trocar de máquina sem backup é perder tudo. `make backup` copia a stack inteira para uma pasta; `make restore` põe de volta. O script é [`scripts/backup.py`](../scripts/backup.py) (só Python da biblioteca padrão e `docker compose`; nada sai da máquina).
+
+**O que entra num backup** (pasta `backups/<data UTC>/`, permissão 0700, ignorada pelo git):
+
+| Parte | Como | Arquivo |
+|---|---|---|
+| PostgreSQL (banco `matrix`) | `pg_dump -Fc` feito pela role `matrix`, a dona do schema, dentro do contêiner | `postgres.dump` |
+| ClickHouse (banco `matrix`: `spans`, `run_metrics`) | cada tabela em formato Native com gzip; o `CREATE TABLE` vai no manifesto | `clickhouse.<tabela>.native.gz` |
+| Artefatos (volume `artifacts-data`, o armazenamento padrão) | tar com gzip | `artifacts.tar.gz` |
+| RustFS (perfil `dev`), todos os buckets | tar com gzip do diretório de dados, com o RustFS parado durante a cópia; só se ele estiver rodando | `rustfs.tar.gz` |
+| Manifesto | data, commit do git, versões do PostgreSQL e do ClickHouse, revisão do Alembic do banco e do código, linhas por tabela, arquivos por volume, sha256 e tamanho de cada arquivo | `manifest.json` |
+
+Ficam de fora: o banco `matrix_demo` do `make demo`, os modelos do Ollama (`make llm-pull` baixa de novo), artefatos num S3 externo (`MATRIX_ARTIFACT_BACKEND=s3`) e o `deploy/.env`. Guarde o `deploy/.env` à parte, junto do backup: além das senhas, ele tem o `MATRIX_SECRET_KEY`, a única chave que abre os segredos de webhook gravados no banco. O manifesto leva uma impressão dela (nunca a chave), e a restauração avisa se a stack estiver com outra.
+
+**Fazer um backup** (com a stack de pé, `make up`):
+
+```bash
+make backup                        # backups/20261219T140000Z/
+make backup BACKUP=/caminho/novo   # outra pasta (precisa não existir)
+make backup-verify BACKUP=backups/20261219T140000Z          # confere sha256 e tamanho
+make backup-verify BACKUP=backups/20261219T140000Z LIVE=1   # e compara as contagens com a stack de agora
+```
+
+A `api` e o `worker` param durante o backup e voltam sozinhos no fim (o worker devolve os jobs à fila ao parar), para que banco, spans e arquivos sejam do mesmo instante; o backup também espera as exclusões pendentes do ClickHouse (spans de um projeto apagado) terminarem. Um worker rodando fora do compose (`make worker-host`) não é parado: pare-o antes. O backup contém hashes de senha, chaves de API (em hash) e os dados dos projetos: trate a pasta como segredo, e restaure só backups seus (restaurar executa o SQL que está nele).
+
+**Restaurar** (substitui os dados atuais da stack):
+
+```bash
+make restore BACKUP=backups/20261219T140000Z            # só mostra o que faria (sai com código 2)
+make restore BACKUP=backups/20261219T140000Z CONFIRM=1  # restaura
+```
+
+Antes de tocar em qualquer coisa, a restauração confere o sha256 e o tamanho de todos os arquivos e **recusa** (código 3) um backup cujo schema é mais novo que o código, isto é, cuja revisão do Alembic o código não conhece: atualize o código (`git pull`) e rode de novo. Um backup de schema mais antigo é aceito e o serviço `migrate` o leva à revisão atual. Com `CONFIRM=1`, ela:
+
+1. sobe `postgres` e `clickhouse` se for preciso (serve para um volume novo, depois de `down -v` ou numa máquina nova) e para `web`, `worker` e `api`;
+2. restaura o PostgreSQL num banco novo (`matrix_restore`, `pg_restore --single-transaction`) e só depois troca os nomes; um erro no `pg_restore` deixa o banco atual intacto;
+3. roda o serviço `migrate` (`alembic upgrade head` e as permissões da role `matrix_app`, que vivem fora do banco e por isso não vêm no dump);
+4. restaura o ClickHouse num banco `matrix_restore` e troca os nomes; os artefatos e o RustFS são extraídos numa pasta de preparo dentro do próprio volume e só então substituem o conteúdo;
+5. compara as linhas de cada tabela e os arquivos de cada volume com o manifesto (as do PostgreSQL só quando o schema não mudou), apaga os bancos anteriores e volta a subir o que estava rodando.
+
+Se algo falhar depois da troca do PostgreSQL (passos 3 a 5), a mensagem diz onde estão os dados de antes: `matrix_before_restore_<UTC>` no PostgreSQL e no ClickHouse (a troca do ClickHouse só acontece depois da carga inteira) e, nos volumes, o conteúdo antigo, que só sai depois que o tar inteiro foi lido. `web`, `api` e `worker` ficam parados de propósito. Corrija a causa e rode `make restore` de novo: ela nunca apaga os `*_before_restore_*` de uma tentativa anterior, só avisa que eles existem; apague-os à mão quando não precisar mais deles.
+
+Na máquina nova, o caminho é: clonar o repositório na mesma versão (ou mais nova), criar o `deploy/.env` com as senhas, `make restore BACKUP=... CONFIRM=1` e `make up`.
+
+A prova roda no job `deploy` do CI a cada push: stack do compose com dados do `verify_mvp`, artefato e objeto no RustFS, backup, `down -v`, recusas (sem `CONFIRM`, schema mais novo, checksum), restauração em volumes novos, contagens, o mesmo artefato e o mesmo objeto, e `verify_mvp` de novo sobre os dados restaurados.
+
 ---
 
 ## 3. Tempos esperados em CPU
