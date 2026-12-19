@@ -35,6 +35,17 @@ export {
   type RejudgeOptions,
   type Variant,
 } from "./experiments.js";
+export {
+  BlindComparisonsClient,
+  type BlindChoice,
+  type BlindComparison,
+  type BlindItemResult,
+  type BlindPair,
+  type BlindProgress,
+  type BlindResults,
+  type BlindVoteResult,
+  type NewBlindComparison,
+} from "./blind-comparisons.js";
 export { TracesClient, type NewScore, type TraceListQuery } from "./traces.js";
 export {
   SPAN_KIND,

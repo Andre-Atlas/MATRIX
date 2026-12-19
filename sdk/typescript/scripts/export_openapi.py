@@ -27,6 +27,7 @@ SDK_PATH_PREFIXES = (
     "/api/v1/datasets",
     "/api/v1/data-sets",
     "/api/v1/experiments",
+    "/api/v1/blind-comparisons",
 )
 
 

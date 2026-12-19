@@ -13,7 +13,7 @@ from alembic.config import Config
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
-HEAD = "0017"
+HEAD = "0018"
 
 
 def alembic_cfg(url: str, *, ini: bool = True) -> Config:

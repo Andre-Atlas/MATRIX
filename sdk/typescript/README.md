@@ -42,6 +42,7 @@ await mx.shutdown(); // flushes the spans still queued
 | `mx.datasets` | Evaluation datasets: `create`, `list`, `get`, `addItem(s)`, `listItems`, `iterItems`, `deleteItem`. |
 | `mx.dataSets` | File data-sets: `uploadVersion` (hashes, uploads only what the server lacks), `download` (sha256 checked; redirects followed without the key), `getVersion`, `listFiles`, `diff`, tags. |
 | `mx.experiments` | `create` (queued for the worker), `list`, `get`, `waitFor`. |
+| `mx.blindComparisons` | Blind pairwise comparison of two experiment variants: `create`, `next` (a pair as X/Y, `null` when nothing is left), `vote` (`x`, `y` or `tie`), `get` (result only once done, or `reveal` for an admin session), `list`. |
 
 ### Tracing with your own OpenTelemetry provider
 
