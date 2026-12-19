@@ -37,8 +37,10 @@ jobs:
           set -euo pipefail
           (cd server && uv export --frozen --all-extras --no-hashes --no-emit-project -o "$RUNNER_TEMP/server-requirements.txt")
           (cd sdk/python && uv export --frozen --all-extras --no-hashes --no-emit-project -o "$RUNNER_TEMP/sdk-requirements.txt")
-      # PYSEC-2026-1939 (sqlitedict 2.1.0) has no fixed release. sqlitedict only comes in through the server's
-      # `engines` extra (lm-eval; MATRIX does not import it). Ignored here until a fix exists (Z1-L19).
+      # PYSEC-2026-1939 (sqlitedict 2.1.0) has no fixed release. Re-checked 2026-12-19 (Ciclo 6 U3): sqlitedict 2.1.0
+      # is still the newest release and lm-eval 0.4.13 (newest) still requires it, so it cannot be dropped or swapped.
+      # It only comes in through the server's `engines` extra; MATRIX never imports it and calls
+      # `simple_evaluate` without `use_cache`, so lm-eval never opens a SqliteDict file. Ignored until a fix exists.
       - name: pip-audit (server)
         run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/server-requirements.txt" --no-deps --disable-pip --ignore-vuln PYSEC-2026-1939
       - name: pip-audit (SDK)
