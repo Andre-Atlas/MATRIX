@@ -8,8 +8,10 @@ else `auth.parse_prefix` rejects the `mxv` scheme, so it never reaches the data 
 
 Limits: `rpm_limit`/`tpm_limit` (own fixed-window counters, scope `vk:<id>`, on top of the
 project's), `budget_usd`/`budget_tokens` (lifetime caps; each call reserves its estimated cost in
-one conditional UPDATE before it runs, so concurrent calls cannot overshoot by more than the one
-that crosses the line, and the reservation is settled to the real spend afterwards) and
+one conditional UPDATE before it runs, so concurrent calls cannot overshoot by more than the calls
+in flight when the line is crossed, each bounded by its `max_tokens` (a call without one is capped at
+the gateway's `max_tokens_cap` and reserves that), and the reservation is settled to the real spend
+afterwards) and
 `allowed_models`. `expires_at` and `revoked_at` end the key.
 """
 

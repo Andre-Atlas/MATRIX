@@ -1280,7 +1280,11 @@ class GatewayRouter:
                     raise _budget_exceeded(taken)
                 reserved = (est_tokens, est_usd)
             db.commit()
-        limiter.maybe_cleanup(window_start)
+        try:
+            limiter.maybe_cleanup(window_start)
+        except Exception:  # noqa: BLE001 - housekeeping; the reservation above is already committed
+            # Z1 do ciclo 6 (G1-L1): raising here would leave the committed reservation without anyone to give it back.
+            _log.exception("gateway: rate-window cleanup failed")
         return _Windows((window_start, key_window, reserved))
 
     async def _settle(
@@ -1309,8 +1313,6 @@ class GatewayRouter:
             )
             if isinstance(windows, _Windows):
                 windows.settled = True
-            if log is not None:
-                self._maybe_cleanup_requests()
             return
         window_start, key_window, (reserved_tokens, reserved_usd) = windows
         await run_in_threadpool(
@@ -1344,6 +1346,17 @@ class GatewayRouter:
             windows.settled = True
         if log is not None:
             await run_in_threadpool(self._record_log, **log)
+
+    def _budget_max_tokens(self, vkey: VirtualKeyContext | None, max_tokens: int | None) -> int | None:
+        """A key with a budget and a request without `max_tokens`: the provider is asked for at most
+        `max_tokens_cap` and that is what `_admit` reserves, so the reservation is a true upper bound.
+        Without it, the reservation was the prompt plus 256 tokens and N concurrent calls could each
+        spend thousands of tokens past the budget (Z1 do ciclo 6, G1-M2)."""
+        if max_tokens is not None or vkey is None:
+            return max_tokens
+        if vkey.budget_tokens is None and vkey.budget_usd is None:
+            return None
+        return self.max_tokens_cap
 
     def _settle_db(
         self,
@@ -1379,6 +1392,8 @@ class GatewayRouter:
             db.commit()
         if entry is not None:
             self._remember_log(entry)
+            # Z1 do ciclo 6 (G1-M1): here, in the threadpool and after the commit, never on the event loop.
+            self._maybe_cleanup_requests()
 
     async def _settle_best_effort(self, *args: Any, log: dict[str, Any] | None = None, **kwargs: Any) -> None:
         """`_settle` after the provider already answered: the answer is delivered whatever happens to
@@ -1497,6 +1512,7 @@ class GatewayRouter:
         candidates = self._check_key_model(virtual_key, model, self._candidates(model, provider))
         self._check_key_pricing(virtual_key, candidates)
         log_model = candidates[0][1] if len(candidates) == 1 else model
+        max_tokens = self._budget_max_tokens(virtual_key, max_tokens)
 
         # 1. Atomic Rate Limit Check & Reserve BEFORE calling provider (off event loop)
         prompt_est = estimate_messages_tokens(messages)
@@ -1892,6 +1908,7 @@ class GatewayRouter:
             )
 
         self._check_key_pricing(virtual_key, streamable)
+        max_tokens = self._budget_max_tokens(virtual_key, max_tokens)
         prompt_est = estimate_messages_tokens(messages)
         completion_reserve = max_tokens or DEFAULT_COMPLETION_RESERVE
         est_tokens = prompt_est + completion_reserve
@@ -2306,7 +2323,10 @@ class GatewayRouter:
             self._write_counter += 1
             should_clean = (self._write_counter % max(1, self.cleanup_interval_requests)) == 0
         if should_clean:
-            self.cleanup_expired_requests()
+            try:
+                self.cleanup_expired_requests()
+            except Exception:  # noqa: BLE001 - housekeeping must never fail (or re-log) a request already written
+                _log.exception("gateway: cleanup of expired request logs failed")
 
     def cleanup_expired_requests(self) -> int:
         """Bounded opportunistic cleanup of `gateway_requests` older than `retention_days`."""
