@@ -7,11 +7,19 @@ import { summarize } from "@/lib/operations";
 import { roleAtLeast } from "@/lib/types";
 import { OperationsView } from "@/components/operations/operations-view";
 import { Forbidden } from "@/components/settings/ui";
+import { PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
 export default async function OperationsPage() {
   const { projectId, role } = await getActive();
-  if (!projectId || !roleAtLeast(role, "admin")) return <Forbidden min="admin" what="the server's operations" />;
+  if (!projectId || !roleAtLeast(role, "admin")) {
+    return (
+      <div>
+        <PageHeader title="Operations" />
+        <Forbidden min="admin" what="the server's operations" />
+      </div>
+    );
+  }
   return <OperationsView s={summarize(await readOperations())} />;
 }
