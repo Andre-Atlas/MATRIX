@@ -110,7 +110,7 @@ def env(tmp_path, monkeypatch):
     client = TestClient(app)
     factory = app.state.session_factory
     pid_a, roles_a = project_with_roles(factory, "S1 A")
-    pid_b, roles_b = project_with_roles(factory, "S1 B")
+    _pid_b, roles_b = project_with_roles(factory, "S1 B")
     with serve_tags(monkeypatch) as ollama:
         try:
             yield {
