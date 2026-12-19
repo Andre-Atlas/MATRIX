@@ -1,6 +1,6 @@
-// Security headers applied to every response by next.config.mjs (see headers()).
-// CSP limitation: Next 15 injects inline bootstrap scripts, so script-src needs 'unsafe-inline'
-// (a nonce would require dynamic rendering of every page via middleware). The main XSS defence is
+// Security headers applied to every response by next.config.ts (see headers()).
+// CSP limitation: Next (16) injects inline bootstrap scripts, so script-src needs 'unsafe-inline'
+// (a nonce would require dynamic rendering of every page via the proxy, src/proxy.ts). The main XSS defence is
 // output escaping (lib/escape-html.ts); the CSP still blocks off-origin scripts, framing, base-uri
 // and cross-origin form posts/connections. Not applied in development (HMR needs eval/ws).
 export type Header = { key: string; value: string };

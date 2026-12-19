@@ -293,6 +293,12 @@ docker run --rm --entrypoint promtool -v "$PWD/deploy/observability:/obs:ro" \
 
 A prova roda no job `deploy` do CI: `promtool check config`, `check rules` e `test rules`; a stack com o perfil, os três alvos `UP`, as regras carregadas, a hora de um backup chegando ao Prometheus, e o token procurado (e não achado) nos logs de todos os serviços, no `docker inspect` do Prometheus e nas camadas das imagens.
 
+### 2.10 Tela de operação (web, só admin)
+
+Em **Operations** (menu da esquerda, só para quem é `admin` ou `owner` do projeto ativo) a web mostra, para o servidor inteiro: se a API está pronta (`/ready`) e o estado do banco e do ClickHouse; se o worker responde, há quanto tempo cada um está de pé e as vagas ocupadas por faixa; a fila de jobs por tipo e a espera do job mais antigo; o último backup; e os erros contados desde que cada processo subiu (5xx da API, gateway, juiz, jobs que falharam de vez, ingestão OTLP). Valor que o servidor não informou aparece como "—". Os números não trazem projeto, chave nem modelo.
+
+Os dados vêm do `/metrics` da API e do worker ([`docs/metrics.md`](metrics.md)), lidos pelo servidor da web com o mesmo `MATRIX_METRICS_TOKEN` do `deploy/.env`; o token nunca chega ao navegador. Sem o token, a tela mostra só a prontidão da API e explica como ligar o resto. O último backup vem do mesmo arquivo que o `backup-status` serve ao Prometheus (seção 2.9): o `make backup` grava `deploy/observability/textfile/matrix_backup.prom`, e o compose monta essa pasta só para leitura no serviço `web` (`MATRIX_BACKUP_STATUS_DIR`). A tela lê o arquivo com ou sem o perfil `observability`. Fora do compose, `MATRIX_WORKER_METRICS_URL` diz onde está o `/metrics` do worker (padrão `http://localhost:9464/metrics`).
+
 ---
 
 ## 3. Tempos esperados em CPU

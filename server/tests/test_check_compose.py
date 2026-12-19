@@ -318,11 +318,12 @@ def test_rule_files_are_mounted_where_the_config_reads_them(doc):
          ":ro"),
         (lambda d: d["services"]["api"].update(depends_on={"prometheus": {"condition": "service_started"}}),
          "depender de prometheus"),
-        (lambda d: d["services"]["web"]["environment"].update(MATRIX_METRICS_TOKEN="${MATRIX_METRICS_TOKEN:-}"),
-         "só em api e worker"),
+        # web reads /metrics for its Operations screen (W1); any other service must not get the token
+        (lambda d: d["services"]["migrate"]["environment"].update(MATRIX_METRICS_TOKEN="${MATRIX_METRICS_TOKEN:-}"),
+         "só em api, worker e web"),
         (lambda d: d["services"]["prometheus"].update(env_file=["../deploy/.env"]), "env_file"),
         (lambda d: d["services"]["prometheus"].update(healthcheck={"test": ["CMD", "echo", "$MATRIX_METRICS_TOKEN"]}),
-         "só em api e worker"),
+         "só em api, worker e web"),
         (lambda d: d["services"]["backup-status"]["volumes"].__setitem__(
             0, {"type": "bind", "source": "./observability/textfile", "target": "/textfile"}), ":ro"),
         (lambda d: d["services"]["backup-status"]["volumes"].__setitem__(0, "/srv/textfile:/textfile"), ":ro"),

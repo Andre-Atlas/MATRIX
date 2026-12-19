@@ -152,12 +152,18 @@ describe("drift status from the server only (Z1 do ciclo 5)", () => {
     render(<DriftMonitor driftData={drift} />);
     const first = screen.getByTitle("JS: 0.050");
     expect(first).toBeTruthy();
-    // The PSI the server did not send for the first point: "—" and a zero-height bar, not 0.000.
-    const missingPsi = screen.getAllByTitle("PSI: —");
-    expect(missingPsi.length).toBe(1);
-    expect((missingPsi[0] as HTMLElement).style.height).toBe("0%");
-    expect(screen.getAllByTitle("JS: —").length).toBe(1);
+    // A value the server did not send has no bar: a visible "—" where the bar would be, never 0.000.
+    expect(screen.queryByTitle("PSI: —")).toBeNull();
+    expect(screen.queryByTitle("JS: —")).toBeNull();
+    expect(screen.getByTitle("PSI: 0.040")).toBeTruthy();
     expect(screen.getByText("12-18")).toBeTruthy();
+    // Every daily value is also listed for screen readers, not only in the hover tooltip (W1, Z1 W-L3).
+    const list = screen.getByRole("list", { name: "Daily drift values" });
+    const items = within(list).getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual([
+      "2026-12-18: Jensen-Shannon 0.050, PSI not reported",
+      "date not reported: Jensen-Shannon not reported, PSI 0.040",
+    ]);
     expect(screen.queryByText(/0\.000/)).toBeNull();
   });
 });

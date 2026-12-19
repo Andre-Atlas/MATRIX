@@ -192,12 +192,13 @@
 }
 
 /*
-  Tailwind 4 changed four preflight defaults. These rules keep the Tailwind 3 look, so the
+  Tailwind 4 changed five preflight defaults. These rules keep the Tailwind 3 look, so the
   upgrade changes no screen by itself (U2, Ciclo 6):
   - borders without a color class were gray-200, not currentcolor;
   - placeholders without a color class were gray-400, not the text color at 50%;
   - buttons showed the pointer cursor;
-  - search fields were drawn as plain text fields.
+  - search fields were drawn as plain text fields;
+  - range inputs had the browser's field background, not a transparent one.
 */
 @layer base {
   *,
@@ -221,6 +222,11 @@
   [type="search"] {
     -webkit-appearance: textfield;
     outline-offset: -2px;
+  }
+
+  /* The preflight now makes inputs transparent; a range kept the browser's field background (W1, Ciclo 7). */
+  [type="range"] {
+    background-color: Field;
   }
 }
 

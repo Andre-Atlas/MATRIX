@@ -141,7 +141,7 @@ export function PdfVisualPreview({
                 Key derivation functions shall adhere to FIPS-140-3 guidelines and ensure ephemeral
                 entropy validation.
               </p>
-              <div className="my-3 rounded-sm border border-zinc-300 bg-zinc-50 p-2 font-mono text-[9px] text-zinc-700">
+              <div className="mt-2 mb-3 rounded-sm border border-zinc-300 bg-zinc-50 p-2 font-mono text-[9px] text-zinc-700">
                 Policy Rule: SEC-ROT-090<br />
                 Enforcement: Automated Daemon v2.4.1<br />
                 Audit Trail: Compliant

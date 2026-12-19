@@ -292,11 +292,28 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
             </div>
           </div>
 
-          <div className="mt-4 flex h-32 items-end gap-2 border-b border-zinc-800 pb-2">
+          {/* The bars are drawn for the eye; the same values are listed for screen readers (W1, Z1-L3). */}
+          <ul className="sr-only" aria-label="Daily drift values">
+            {timeline.map((point, index) => (
+              <li key={point.timestamp ?? `point-${index}`}>
+                {point.timestamp ? point.timestamp.split("T")[0] : "date not reported"}: Jensen-Shannon{" "}
+                {point.jensen_shannon === null ? "not reported" : fmt(point.jensen_shannon)}, PSI{" "}
+                {point.psi === null ? "not reported" : fmt(point.psi)}
+              </li>
+            ))}
+          </ul>
+          <div aria-hidden="true" className="mt-4 flex h-32 items-end gap-2 border-b border-zinc-800 pb-2">
             {timeline.map((point, index) => {
               const heightPercentJS = barHeight(point.jensen_shannon);
               const heightPercentPSI = barHeight(point.psi);
               const dateStr = point.timestamp ? point.timestamp.split("T")[0]?.slice(5) : "—";
+              // A value the server did not send shows a visible "—" where its bar would be.
+              const bar = (value: number | null, height: number, color: string, name: string) =>
+                value === null ? (
+                  <span className="w-2.5 text-center font-mono text-[10px] leading-none text-zinc-400">—</span>
+                ) : (
+                  <div className={`w-2.5 rounded-t transition-all ${color}`} style={{ height: `${height}%` }} title={`${name}: ${fmt(value)}`} />
+                );
 
               return (
                 <div
@@ -309,16 +326,8 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
                   </div>
 
                   <div className="flex items-end gap-1 w-full justify-center h-24">
-                    <div
-                      className="w-2.5 rounded-t bg-sky-400/80 transition-all hover:bg-sky-400"
-                      style={{ height: `${heightPercentJS}%` }}
-                      title={`JS: ${fmt(point.jensen_shannon)}`}
-                    />
-                    <div
-                      className="w-2.5 rounded-t bg-amber-400/80 transition-all hover:bg-amber-400"
-                      style={{ height: `${heightPercentPSI}%` }}
-                      title={`PSI: ${fmt(point.psi)}`}
-                    />
+                    {bar(point.jensen_shannon, heightPercentJS, "bg-sky-400/80 hover:bg-sky-400", "JS")}
+                    {bar(point.psi, heightPercentPSI, "bg-amber-400/80 hover:bg-amber-400", "PSI")}
                   </div>
                   <span className="font-mono text-[10px] text-zinc-400">{dateStr}</span>
                 </div>

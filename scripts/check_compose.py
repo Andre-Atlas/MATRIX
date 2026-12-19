@@ -283,11 +283,11 @@ def check_observability(doc: dict) -> list[str]:
         if secret.get("environment") != "MATRIX_METRICS_TOKEN":
             errors.append(f"secrets.{METRICS_SECRET} deve vir de environment: MATRIX_METRICS_TOKEN")
     for name, svc in services.items():
-        if name in ("api", "worker"):
+        if name in ("api", "worker", "web"):  # web: tela de operação (W1), lê o /metrics no servidor
             continue
         rest = {k: v for k, v in (svc or {}).items() if k != "secrets"}
         if "MATRIX_METRICS_TOKEN" in str(rest):
-            errors.append(f"{name}: MATRIX_METRICS_TOKEN só em api e worker (o Prometheus lê o secret)")
+            errors.append(f"{name}: MATRIX_METRICS_TOKEN só em api, worker e web (o Prometheus lê o secret)")
     return errors
 
 

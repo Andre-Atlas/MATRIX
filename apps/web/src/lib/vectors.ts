@@ -544,15 +544,15 @@ export function build3DOption(
 
 export type VectorBusy = { code: string; message: string; retryAfter: number | null };
 
-/**
- * A 429 from the vector routes (`local_model_busy` when the local embedding model is saturated, or another
- * busy code such as a job lane) as a retry message; `null` for any other error.
- */
 /** An API error with status 403 (e.g. a VIEWER asking for the drift, which needs MEMBER: W1). */
 export function isForbidden(err: unknown): boolean {
   return !!err && typeof err === "object" && (err as { status?: unknown }).status === 403;
 }
 
+/**
+ * A 429 from the vector routes (`local_model_busy` when the local embedding model is saturated, or another
+ * busy code such as a job lane) as a retry message; `null` for any other error.
+ */
 export function vectorBusyInfo(err: unknown): VectorBusy | null {
   if (!err || typeof err !== "object") return null;
   const e = err as { status?: unknown; body?: unknown; retryAfter?: unknown };

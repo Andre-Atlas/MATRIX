@@ -255,6 +255,15 @@ services:
       MATRIX_WEB_TRUST_FORWARDED_FOR: ${MATRIX_WEB_TRUST_FORWARDED_FOR:-0}
       MATRIX_TRUSTED_PROXY_HEADER: ${MATRIX_TRUSTED_PROXY_HEADER:-}
       MATRIX_INSECURE_COOKIES: ${MATRIX_INSECURE_COOKIES:-}  # 1 only for local plain HTTP
+      # Operations screen (W1, ciclo 7): the web's server reads the /metrics of the api and the worker with the
+      # same token; it never reaches the browser. From the environment like api and worker (not the secret, which
+      # would stop `make up` on a deploy/.env without the line). Empty = the screen shows readiness only.
+      MATRIX_METRICS_TOKEN: ${MATRIX_METRICS_TOKEN:-}
+      MATRIX_WORKER_METRICS_URL: http://worker:${MATRIX_WORKER_METRICS_PORT:-9464}/metrics
+      # Last backup: the status file `make backup` writes (the same one backup-status serves), read-only.
+      MATRIX_BACKUP_STATUS_DIR: /run/matrix-backup-status
+    volumes:
+      - ./observability/textfile:/run/matrix-backup-status:ro
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
