@@ -4,6 +4,11 @@
 enabled online eval of the project and each matching span it decides with `should_sample` (a hash of
 `(online_eval_id, trace_id)`, so the same trace is always in or out on every replica and retry) and
 enqueues an `online_eval.score` job; `workers.online_handlers` scores it.
+
+Those jobs stay out of the per-project job quota (`jobs.QUOTA_KINDS`, review H1) and have a cap of
+their own (`max_open_online_eval_jobs_per_project`, Ciclo 5 S1): when the project already has that many
+open scoring jobs, ingestion goes on and the extra samples are skipped, with a warning that gives only
+the count.
 """
 
 from __future__ import annotations
@@ -20,12 +25,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server.domain.spans import Span
-from matrix_server.storage.jobs import enqueue
+from matrix_server.storage.jobs import enqueue, open_job_count
 from matrix_server.storage.models import OnlineEval, Score
 
 logger = logging.getLogger(__name__)
 
 JOB_KIND = "online_eval.score"
+_JOB_KINDS = frozenset({JOB_KIND})
+DEFAULT_MAX_OPEN_JOBS = 2000  # same default as `Settings.max_open_online_eval_jobs_per_project`
 CACHE_TTL_SECONDS = 10.0
 _SCALE = float(2**64)
 
@@ -89,17 +96,27 @@ def _enabled_evals(session: Session, project_id: str) -> list[EvalRef]:
     return refs
 
 
-def make_ingest_hook(session_factory: sessionmaker[Session]) -> Callable[[str, list[Span]], None]:
+def make_ingest_hook(
+    session_factory: sessionmaker[Session], max_open_jobs: int | None = None
+) -> Callable[[str, list[Span]], None]:
+    cap = DEFAULT_MAX_OPEN_JOBS if max_open_jobs is None else max_open_jobs
+
     def online_eval_ingest_hook(project_id: str, spans: list[Span]) -> None:
         try:
-            _enqueue_sampled(session_factory, project_id, spans)
+            _enqueue_sampled(session_factory, project_id, spans, max_open_jobs=cap)
         except Exception as exc:  # noqa: BLE001 - never break ingestion; log the type only (PII)
             logger.error("online eval ingest hook failed: %s", type(exc).__name__)
 
     return online_eval_ingest_hook
 
 
-def _enqueue_sampled(session_factory: sessionmaker[Session], project_id: str, spans: list[Span]) -> int:
+def _enqueue_sampled(
+    session_factory: sessionmaker[Session],
+    project_id: str,
+    spans: list[Span],
+    *,
+    max_open_jobs: int = DEFAULT_MAX_OPEN_JOBS,
+) -> int:
     if not spans:
         return 0
     with session_factory() as session:
@@ -125,10 +142,21 @@ def _enqueue_sampled(session_factory: sessionmaker[Session], project_id: str, sp
                 )
             ).all()
         )
+        todo = [(ev, span) for ev, span in wanted if (span.trace_id, span.span_id, ev.name) not in existing]
+        if not todo:
+            return 0
+        # Best effort under concurrent ingestion (two batches may each see the same room); the overshoot
+        # is bounded by one batch, and no lock is taken so ingestion never waits on the job table.
+        room = max(0, max_open_jobs - open_job_count(session, project_id, _JOB_KINDS))
+        if len(todo) > room:
+            logger.warning(
+                "online eval scoring cap reached: skipped %d sampled span(s) (cap %d open jobs)",
+                len(todo) - room,
+                max_open_jobs,
+            )
+            todo = todo[:room]
         count = 0
-        for ev, span in wanted:
-            if (span.trace_id, span.span_id, ev.name) in existing:
-                continue
+        for ev, span in todo:
             enqueue(
                 session,
                 project_id,

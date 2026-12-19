@@ -168,6 +168,7 @@ _V6_BLOCKED = tuple(
     for n in ("::1/128", "fc00::/7", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001:db8::/32")
 )
 _V4_COMPAT = ipaddress.ip_network("::/96")
+_V6_LOOPBACK = ipaddress.IPv6Address("::1")
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 FORBIDDEN = "forbidden_address"  # never allowed
@@ -195,6 +196,12 @@ def classify_ip(value: str | ipaddress.IPv4Address | ipaddress.IPv6Address) -> s
         return FORBIDDEN
     if any(ip in n for n in _V6_ALWAYS) or ip.is_multicast or ip.is_link_local or ip.is_unspecified:
         return FORBIDDEN
+    # `::1` is loopback, like 127.0.0.0/8: private, not forbidden. It must be decided here, because it
+    # also sits in the IPv4-compatible range (`::0.0.0.1`, always forbidden) and in Python's
+    # `is_reserved` (`::/8`); without this, a local endpoint named `localhost` that resolves to `::1`
+    # (macOS) was refused (Ciclo 5, S1).
+    if ip == _V6_LOOPBACK:
+        return PRIVATE
     # IPv6 forms that carry an IPv4 address: the embedded address decides, and the wrapper ranges
     # (compatible, NAT64, 6to4, Teredo) are never treated as public on their own.
     embedded: list[ipaddress.IPv4Address] = []

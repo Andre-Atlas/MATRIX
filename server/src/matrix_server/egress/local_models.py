@@ -143,6 +143,32 @@ def parse_local_endpoints(raw: str) -> tuple[LocalEndpoint, ...]:
     return tuple(out)
 
 
+def _is_loopback(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.scope_id:
+            return False
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+    return addr.is_loopback
+
+
+def _loopback_only(ips: list[str], host: str) -> list[str]:
+    """Resolved addresses of a listed `localhost` endpoint, cut to loopback ones, IPv4 first (Ciclo 5, S1).
+
+    macOS resolves `localhost` to `::1` before `127.0.0.1`, and some systems also list `fe80::1%lo0`.
+    The connection is pinned to a loopback address, so the other answers are dropped instead of failing
+    the whole endpoint; a `localhost` with no loopback answer at all (a tampered hosts file) is refused.
+    IPv4 comes first because Ollama listens on `127.0.0.1` by default, not on `::1`."""
+    loop = [ip for ip in ips if _is_loopback(ip)]
+    if not loop:
+        raise EgressError("forbidden_address", f"host {host} resolves to no loopback address", host=host)
+    return sorted(loop, key=lambda ip: ":" in ip)  # stable: keeps the resolver's order within a family
+
+
 def check_local_url(url: str, *, endpoints: tuple[LocalEndpoint, ...], purpose: str) -> EgressTarget:
     """Validate `url` against the operator's local endpoints and pin it to one resolved IP."""
     if purpose not in LOCAL_MODEL_PURPOSES:
@@ -154,6 +180,8 @@ def check_local_url(url: str, *, endpoints: tuple[LocalEndpoint, ...], purpose: 
         ips = [str(ipaddress.ip_address(host))]
     except ValueError:
         ips = _resolve(host, port)
+        if host == "localhost":
+            ips = _loopback_only(ips, host)
     for ip in ips:
         try:
             verdict = classify_ip(ip)
