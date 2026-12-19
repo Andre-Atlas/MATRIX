@@ -103,18 +103,21 @@ def test_not_evaluated_is_recorded_and_counted_without_a_score(env, fake, reply)
     assert stats["scored"] == 0 and stats["not_evaluated"] >= 1 and stats["not_evaluated_rate"] == 1.0
 
 
-def test_later_evaluation_replaces_the_record(env, fake):  # noqa: F811
+def test_reingestion_does_not_judge_a_not_evaluated_span_again(env, fake):  # noqa: F811
+    # J3 (ciclo 5) reverses E2 here: a reingested trace used to make the judge try (and pay) again.
     app, client, auth = env
     fake.default_reply = "garbage"
     _faith(client, auth)
     _ingest(client, auth)
     _drain(app)
     before = len(_records(app))
+    calls = len(fake.chats())
     fake.default_reply = GOOD
     _ingest(client, auth)
     _drain(app)
-    assert before >= 1 and _records(app) == []
-    assert _stats(client, auth)["not_evaluated"] == 0
+    assert before >= 1 and len(_records(app)) == before
+    assert len(fake.chats()) == calls  # no new judge call
+    assert _scores(app) == [] and _stats(client, auth)["not_evaluated"] == before
 
 
 def test_judge_down_is_recorded_after_the_last_attempt(env, fake):  # noqa: F811

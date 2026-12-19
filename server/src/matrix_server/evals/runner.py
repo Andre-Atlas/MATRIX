@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from matrix_server.egress.local_models import resolve_local_model_base_url
 from matrix_server.evals.budget import JudgeCancelled, judge_budget
 from matrix_server.evals.judge import HeuristicJudge, LLMJudge
+from matrix_server.evals.judge_audit import record_judge_calls
 from matrix_server.evals.metrics import EvalCase, EvalDeps, Metric, build_metric, evaluate_case
 from matrix_server.evals.providers import (
     DEFAULT_LOCAL_JUDGE_MODEL,
@@ -671,6 +672,7 @@ def run_experiment(session: Session, exp: Experiment) -> None:
         "not_evaluated": sum(bool(s.get("not_evaluated")) for c in cells for s in c.scores.values()),
     }
     exp.summary = summary
+    record_judge_calls(session, exp.project_id, deps, job_kind="experiment.run", target=f"experiment:{exp.id}")
     if total and len(failed) == total:
         # Every provider call failed (bad key, unknown model, provider down): not a finished run.
         # Recorded as a normal outcome (the job succeeds; no retry loop). Cell errors are sanitized.

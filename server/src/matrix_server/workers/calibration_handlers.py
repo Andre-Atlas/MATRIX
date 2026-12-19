@@ -23,6 +23,7 @@ from matrix_server.evals.calibration import (
     parse_case,
     summarize,
 )
+from matrix_server.evals.judge_audit import record_judge_calls
 from matrix_server.evals.providers import OpenAIEmbedder, get_provider
 from matrix_server.evals.runner import (
     ExperimentConfigError,
@@ -112,6 +113,7 @@ def run_calibration(session: Session, cal: JudgeCalibration) -> None:
         )
     except JudgeCancelled:
         raise JobLost from None
+    record_judge_calls(session, cal.project_id, deps, job_kind=CALIBRATE_JOB, target=f"judge_calibration:{cal.id}")
     summary: dict[str, Any] = summarize(rows, metric_types)
     simulated_any = False
     for metric_type in metric_types:
