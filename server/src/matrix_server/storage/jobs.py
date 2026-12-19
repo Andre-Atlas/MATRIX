@@ -11,6 +11,10 @@ used all its attempts it is marked `failed` instead. A job claimed before revisi
 `lease_expires_at` and keeps the old rule (`locked_at` against the claimer's lease) until its holder
 renews it. Delivery is at-least-once: handlers must be idempotent.
 
+Clock (R1 of ciclo 7, F1-L2): on PostgreSQL every lease time (`locked_at`, `lease_expires_at`, the `now` a
+claim compares them with, the retry's `run_after`) comes from the database's clock (`db_now`), so workers on
+hosts whose clocks disagree still agree on when a lease ends. SQLite is one file on one host: its own clock.
+
 Fairness (audit S-2): a claim does not take the oldest job of the whole queue. Among the projects that
 have runnable work it picks the one with the fewest `running` jobs, then the one served least recently
 (`max(locked_at)`, never-served first), and takes that project's oldest runnable job. A project that
@@ -23,7 +27,7 @@ answer 429.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select, text, update
@@ -55,6 +59,28 @@ class JobQuotaExceeded(Exception):
         self.project_id = project_id
         self.open_jobs = open_jobs
         self.limit = limit
+
+
+def db_now(session: Session) -> datetime:
+    """Now by the database's clock on PostgreSQL (`statement_timestamp()`, one cheap query), else this host's.
+    Called inside the caller's transaction (F1-L2, R1 of ciclo 7)."""
+    if session.get_bind().dialect.name == "postgresql":
+        value = session.scalar(select(func.statement_timestamp()))
+        if isinstance(value, datetime):
+            return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    return utcnow()
+
+
+def cancel_queued(job: Job | None) -> bool:
+    """Cancel a job that has not started (`queued`): `cancelled`, with no lease or holder left on it (F1 of
+    ciclo 6, R1 of ciclo 7). A running job is left alone: its handler sees the cancellation and ends it."""
+    if job is None or job.status != "queued":
+        return False
+    job.status = "cancelled"
+    job.lease_expires_at = None
+    job.locked_by = None
+    job.locked_at = None
+    return True
 
 
 def _truncate(error: str | None) -> str | None:
@@ -92,7 +118,7 @@ def enqueue(
         status="queued",
         attempts=0,
         max_attempts=max_attempts,
-        run_after=run_after or utcnow(),
+        run_after=run_after or db_now(session),  # the clock claims compare it with (F1-L2)
     )
     session.add(job)
     session.flush()
@@ -181,8 +207,8 @@ def claim(
     `on_expired` is called (outside any transaction) for each job this call failed because its
     lease expired after the last attempt."""
     with session_factory() as session:
-        now = utcnow()
         with session.begin():
+            now = db_now(session)
             expired = _expire_exhausted(session, now, lease_seconds)
         for job in expired:
             if on_expired is not None:
@@ -198,7 +224,7 @@ def heartbeat(session_factory: sessionmaker[Session], job_id: str, worker_id: st
     case the caller must stop working on it. `locked_at` moves to now too, as before revision 0015, so a
     worker still on the 0014 code (which reads only `locked_at`) sees the job as healthy during a deploy."""
     with session_factory() as session, session.begin():
-        now = utcnow()
+        now = db_now(session)
         result = session.execute(
             update(Job)
             .where(Job.id == job_id, Job.status == "running", Job.locked_by == worker_id)
@@ -346,7 +372,7 @@ def fail_status(
             return None
         if worker_id is not None and job.locked_by != worker_id:
             return None
-        now = utcnow()
+        now = db_now(session)
         job.error = _truncate(error)
         if retry and job.attempts < job.max_attempts:
             job.status = "queued"

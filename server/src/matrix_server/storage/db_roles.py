@@ -137,6 +137,10 @@ def _provision(conn, role: str, password: str | None) -> list[str]:
     run(sql.SQL("REVOKE CREATE ON SCHEMA {} FROM PUBLIC").format(sch))
     run(sql.SQL("REVOKE CREATE ON SCHEMA {} FROM {}").format(sch, ident))
     run(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(db, ident))
+    # No temporary tables (R1 of ciclo 7, B1-L1): TEMPORARY comes to every role through PUBLIC, and the
+    # application never needs it. Revoked from PUBLIC (only the owner and superusers keep it) and from the role.
+    run(sql.SQL("REVOKE TEMPORARY ON DATABASE {} FROM PUBLIC").format(db))
+    run(sql.SQL("REVOKE TEMPORARY ON DATABASE {} FROM {}").format(db, ident))
     run(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sch, ident))
     run(sql.SQL("GRANT " + TABLE_PRIVILEGES + " ON ALL TABLES IN SCHEMA {} TO {}").format(sch, ident))
     run(sql.SQL("GRANT " + SEQUENCE_PRIVILEGES + " ON ALL SEQUENCES IN SCHEMA {} TO {}").format(sch, ident))

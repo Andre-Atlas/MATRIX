@@ -452,6 +452,7 @@ jobs:
           test "$(app_psql "SELECT current_user || ' ' || rolsuper::text || rolcreaterole::text || rolcreatedb::text FROM pg_roles WHERE rolname = current_user")" = "matrix_app falsefalsefalse"
           app_psql "SELECT count(*) FROM users" >/dev/null
           if app_psql "CREATE TABLE b1_intruder (id int)" 2>/dev/null; then echo "matrix_app created a table" >&2; exit 1; fi
+          if app_psql "CREATE TEMP TABLE b1_tmp (id int)" 2>/dev/null; then echo "matrix_app created a temporary table" >&2; exit 1; fi
           $dc run --rm migrate 2>&1 | tee "$RUNNER_TEMP/migrate-3.out"   # idempotent on the next up
           grep -q "role 'matrix_app' set to" "$RUNNER_TEMP/migrate-3.out"
       - uses: astral-sh/setup-uv@v5

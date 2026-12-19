@@ -70,6 +70,28 @@ Por isso o ciclo abre uma frente nova, de operação, com lacunas conferidas no 
 - **Números de carga na nuvem não valem como absolutos:** servem para comparar ciclos; os números de referência saem do Mac na V1.
 - **Ordem de corte:** W1, depois C1.
 
+## Triagem do backlog do Z1 do Ciclo 6 (R1, AND-97)
+
+Cada item que a auditoria final do Ciclo 6 (`docs/atlas/2026-12-19-ciclo6/auditoria-final-z1.md`) e as fases do
+Ciclo 7 deixaram, com o destino. As correções da R1 têm teste que falhava antes.
+
+| Item | Achado | Destino |
+|---|---|---|
+| G1-L2 | Busca da chave virtual em transação própria; "todos os provedores falharam" em duas transações | Corrigido na R1, PR #57: busca em autocommit, devolução e linha `ERROR` numa transação |
+| G1-L3 | Janela do projeto travada 1 a 2 idas a mais | Corrigido na R1, PR #57: janela do projeto é o último comando da admissão e do acerto; ordem das recusas mantida |
+| G1-L4 | Sem `pool_pre_ping`, 500 na primeira requisição depois de reiniciar o PostgreSQL | Aceito; registrado em `docs/local.md` (PR #57) |
+| F1-L1 | Job que passa do `release_wait` voltava à fila enquanto o processo ainda o rodava; contêiner órfão | Corrigido na R1 (PR da fila): fica `running` até o lease vencer; o worker remove os contêineres de sandbox que ainda segura antes de sair |
+| F1-L2 | Lease no relógio de cada máquina | Corrigido na R1 (PR da fila): no PostgreSQL, claim, heartbeat, falha, devolução e `enqueue` usam o relógio do banco |
+| F1 (cancelamento) | Cancelamento deixava `lease_expires_at` | Corrigido na R1 (PR da fila): `jobs.cancel_queued` limpa lease e dono |
+| B1 | Sem `POSTGRES_APP_PASSWORD`, API e worker como superusuário | Corrigido na R1 (PR da fila): o `make up` gera a senha quando a linha falta; linha vazia só avisa (escolha explícita); `docker compose` direto segue a regra antiga |
+| B1-L1 | `matrix_app` cria tabela temporária (`TEMPORARY` de `PUBLIC`) | Corrigido na R1 (PR da fila): `REVOKE TEMPORARY` de `PUBLIC` e da role; teste no PostgreSQL e checagem no job `deploy` |
+| J-L5 | `make llm-pull` ignorava `MATRIX_JUDGE_MODEL` e baixava o juiz com provedor remoto | Corrigido na R1 (PR da fila) |
+| H1 | Teste de prontidão instável (contagem de threads do processo) | Corrigido na R1 (PR da fila): conta as threads da checagem pelo nome e as consultas enviadas |
+| C1, item 3 | Piso de ~200 ms da ingestão OTLP no ClickHouse | Resolvido pela O1 do Ciclo 8 (PR #52, modo `queued` opcional); ligar no compose é decisão do André, na lista de aprovações |
+| C1, item 1 | Teto de ~110 req/s por processo da API | E1 do Ciclo 8 (AND-104), que espera esta fase |
+| Baselines do 1.5b | Aparecem como não comparáveis com o juiz 7b | V1 do Ciclo 7 no Mac (AND-99) e J1 do Ciclo 8 (rejulgar) |
+| W-L2, W-L3, W-N1, W-N2 | Web | W1 do Ciclo 7 (AND-98), sem mudança |
+
 ## Só no Mac
 V1. Junta a prova real do backup, a carga com Ollama e o SDK TS contra o servidor local. Entra no lote de aprovações só se precisar de algo do André.
 

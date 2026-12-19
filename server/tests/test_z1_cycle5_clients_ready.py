@@ -383,6 +383,10 @@ class _SlowSession:
         return False
 
 
+def _ready_check_threads() -> int:
+    return sum(1 for t in threading.enumerate() if t.name == "matrix-ready-db" and t.is_alive())
+
+
 def test_ready_answers_503_within_its_deadline_when_the_database_hangs(tmp_path, monkeypatch):
     monkeypatch.setattr(app_mod, "READY_DATABASE_TIMEOUT_SECONDS", 0.3)
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path}/ready.db", span_store="memory"))
@@ -398,14 +402,18 @@ def test_ready_answers_503_within_its_deadline_when_the_database_hangs(tmp_path,
         assert resp.json() == {"status": "unavailable", "dependencies": {"database": "unavailable"}}
         assert elapsed < 2.0
         assert statements == ["SELECT 1"]  # no statement timeout on SQLite
-        # stuck checks are bounded: once every slot is taken, /ready answers 503 without a new thread
+        # stuck checks are bounded: once every slot is taken, /ready answers 503 without a new thread.
+        # Counted by the checks' own thread name and by the statements sent, not by the process's thread total
+        # or a wall-clock bound: the TestClient's and the threadpool's threads come and go on their own, which
+        # made this test flaky on a loaded CI runner (H1 of ciclo 7, fixed in its R1).
         for _ in range(app_mod.READY_MAX_PENDING_DATABASE_CHECKS):
             client.get("/ready")
-        before = threading.active_count()
-        started = time.monotonic()
+        checks_before = _ready_check_threads()
+        statements_before = len(statements)
+        assert checks_before == app_mod.READY_MAX_PENDING_DATABASE_CHECKS  # every slot holds a stuck check
         assert client.get("/ready").status_code == 503
-        assert time.monotonic() - started < 0.25  # no wait: no slot was free
-        assert threading.active_count() <= before
+        assert _ready_check_threads() == checks_before  # no new check thread
+        assert len(statements) == statements_before  # and no new query
     finally:
         release.set()
     # the database answers again: ready once the stuck checks have given their slots back

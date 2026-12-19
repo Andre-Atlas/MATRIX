@@ -27,6 +27,7 @@ _COMPOSE_LLM_ENV = if [ -f deploy/.env ]; then :; else export POSTGRES_PASSWORD=
 
 up:
 	@test -f deploy/.env || { echo "Missing deploy/.env. Run: cp deploy/.env.example deploy/.env (and replace change-me)" >&2; exit 1; }
+	@python3 scripts/ensure_app_password.py deploy/.env
 	$(COMPOSE) up --build
 
 llm-up:
@@ -38,7 +39,14 @@ llm-pull:
 	chat="$${MATRIX_LOCAL_CHAT_MODEL:-$$( [ -f deploy/.env ] && read_env MATRIX_LOCAL_CHAT_MODEL || true )}"; \
 	embed="$${MATRIX_LOCAL_EMBED_MODEL:-$$( [ -f deploy/.env ] && read_env MATRIX_LOCAL_EMBED_MODEL || true )}"; \
 	vision="$${MATRIX_LOCAL_VISION_MODEL:-$$( [ -f deploy/.env ] && read_env MATRIX_LOCAL_VISION_MODEL || true )}"; \
-	for m in "$${chat:-$(LOCAL_CHAT_MODEL)}" "$${embed:-$(LOCAL_EMBED_MODEL)}" "$${vision:-$(LOCAL_VISION_MODEL)}" "$(LOCAL_JUDGE_MODEL)"; do \
+	judge_provider="$${MATRIX_JUDGE_PROVIDER-$$( [ -f deploy/.env ] && read_env MATRIX_JUDGE_PROVIDER || true )}"; \
+	judge="$${MATRIX_JUDGE_MODEL-$$( [ -f deploy/.env ] && read_env MATRIX_JUDGE_MODEL || true )}"; \
+	case "$$(printf '%s' "$$judge_provider" | tr '[:upper:]' '[:lower:]')" in \
+		""|ollama) judge="$${judge:-$(LOCAL_JUDGE_MODEL)}" ;; \
+		*) echo "llm-pull: MATRIX_JUDGE_PROVIDER=$$judge_provider, no local judge to pull"; judge="" ;; \
+	esac; \
+	for m in "$${chat:-$(LOCAL_CHAT_MODEL)}" "$${embed:-$(LOCAL_EMBED_MODEL)}" "$${vision:-$(LOCAL_VISION_MODEL)}" "$$judge"; do \
+		[ -n "$$m" ] || continue; \
 		$(COMPOSE) --profile llm exec -T ollama ollama pull "$$m" || exit 1; \
 	done
 

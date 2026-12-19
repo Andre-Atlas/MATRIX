@@ -23,6 +23,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -487,8 +488,37 @@ def is_docker_available() -> bool:
         return False
 
 
+# Sandbox containers this process started and has not removed yet (R1 of ciclo 7, F1-L1): at shutdown the
+# worker removes the ones whose handler did not return in time, so none outlives the process.
+_LIVE_CONTAINERS: set[str] = set()
+_LIVE_LOCK = threading.Lock()
+
+
+def track_container(container_name: str) -> None:
+    with _LIVE_LOCK:
+        _LIVE_CONTAINERS.add(container_name)
+
+
+def untrack_container(container_name: str) -> None:
+    with _LIVE_LOCK:
+        _LIVE_CONTAINERS.discard(container_name)
+
+
+def live_containers() -> list[str]:
+    with _LIVE_LOCK:
+        return sorted(_LIVE_CONTAINERS)
+
+
+def remove_live_containers() -> int:
+    """Kill and remove every container this process still tracks; returns how many it tried."""
+    names = live_containers()
+    for name in names:
+        _force_cleanup_container(name)
+    return len(names)
+
+
 def _force_cleanup_container(container_name: str) -> None:
-    """Kill and force-remove a container by name, ignoring errors."""
+    """Kill and force-remove a container by name, ignoring errors (it is no longer tracked afterwards)."""
     env = _docker_cli_env()
     for subcmd in (["docker", "kill", container_name], ["docker", "rm", "-f", container_name]):
         try:
@@ -503,6 +533,7 @@ def _force_cleanup_container(container_name: str) -> None:
         except Exception as exc:  # noqa: BLE001
             # F-17: a container that survives keeps its memory and CPU; leave a trace an operator can see
             log.warning("Could not clean up container %s (%s): %s", container_name, subcmd[1], exc)
+    untrack_container(container_name)
 
 
 # --- Task Domain Object ----------------------------------------------------
@@ -672,6 +703,7 @@ class DockerSandbox(SandboxEngine):
         full_cmd = docker_args + cmd_argv
         to = timeout or self.timeout_seconds
         self._active_containers.add(cname)
+        track_container(cname)
         needs_cleanup = False
         try:
             proc = subprocess.run(
@@ -701,6 +733,7 @@ class DockerSandbox(SandboxEngine):
             if needs_cleanup:
                 _force_cleanup_container(cname)
             self._active_containers.discard(cname)
+            untrack_container(cname)
 
     def execute_bash(self, cmd: str, timeout: float | None = None) -> tuple[int, str, str]:
         return self._run_in_container(["bash", "-c", cmd], timeout=timeout)

@@ -217,6 +217,7 @@ def test_app_runs_as_a_role_without_superuser(monkeypatch, tmp_path, owner_super
             _denied(app_engine, "TRUNCATE jobs")
             _denied(app_engine, "UPDATE alembic_version SET version_num = 'x'")
             _denied(app_engine, "CREATE ROLE b1_other")
+            _denied(app_engine, "CREATE TEMP TABLE b1_tmp (id int)")  # R1 of ciclo 7 (B1-L1): no TEMPORARY
             with app_engine.connect() as conn:  # reading the migration history is allowed
                 assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar()
 
