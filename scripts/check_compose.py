@@ -61,6 +61,7 @@ NOT_PASSED: dict[str, str] = {
     "MATRIX_ENV": "só test/dev liberam o sandbox `fake`; a pilha de produção não o define",
     "MATRIX_CLICKHOUSE_DATABASE": "banco do ClickHouse da própria pilha",
     "MATRIX_WORKER_HEALTH_FILE": "arquivo de vida do worker, lido pelo healthcheck da imagem",
+    "MATRIX_WORKER_METRICS_HOST": "bind do /metrics do worker no contêiner (0.0.0.0, só a rede do compose; M1)",
     "MATRIX_WORKER_HEALTH_MAX_AGE": "idade máxima do arquivo de vida, casada com o healthcheck",
     "MATRIX_WORKER_SHUTDOWN_SECONDS": "precisa ficar abaixo de stop_grace_period do worker; mude os dois juntos",
     "MATRIX_S3_ACCESS_KEY": "S3 fora do compose (não validado)",
