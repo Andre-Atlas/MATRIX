@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import mimetypes
 import os
+import threading
 from collections.abc import Iterator, Sequence
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -103,6 +104,24 @@ def _collect(source: str | os.PathLike[str] | Sequence[str | os.PathLike[str]]) 
 class DataSetsClient:
     def __init__(self, client: MatrixClient) -> None:
         self._client = client
+        self._storage: httpx.Client | None = None
+        self._storage_lock = threading.Lock()
+
+    def _storage_client(self) -> httpx.Client:
+        """The client that follows presigned redirects to the storage host, built on the first one and
+        kept for the next files (C3-H4): no new client nor TLS context per file. It never carries the
+        MATRIX credential. Closed by `close()` (and by `MatrixClient.shutdown()`)."""
+        with self._storage_lock:
+            if self._storage is None or self._storage.is_closed:
+                self._storage = httpx.Client(**client_kwargs())
+            return self._storage
+
+    def close(self) -> None:
+        """Close the storage-host client, if one was opened (the MATRIX client is closed by its owner)."""
+        with self._storage_lock:
+            storage, self._storage = self._storage, None
+        if storage is not None:
+            storage.close()
 
     # -- data-sets
     def create(self, name: str, description: str | None = None) -> dict[str, Any]:
@@ -297,13 +316,9 @@ class DataSetsClient:
         try:
             redirect = stream_into(self._client._http, url)
             if redirect is not None:
-                if _external_client is not None:
-                    if stream_into(_external_client, redirect) is not None:
-                        raise MatrixError(f"could not download {path}: the storage host redirected again")
-                else:
-                    with httpx.Client(**client_kwargs()) as external:
-                        if stream_into(external, redirect) is not None:
-                            raise MatrixError(f"could not download {path}: the storage host redirected again")
+                external = _external_client if _external_client is not None else self._storage_client()
+                if stream_into(external, redirect) is not None:
+                    raise MatrixError(f"could not download {path}: the storage host redirected again")
             got = hasher.hexdigest()
             if expected[0] and got != expected[0].lower():
                 raise MatrixError(f"sha256 mismatch for {path}: expected {expected[0]}, got {got}")
@@ -320,12 +335,12 @@ class DataSetsClient:
         """Download every file of a version into `directory`, keeping the data-set paths."""
         root = Path(directory).resolve()
         out: list[Path] = []
-        with httpx.Client(**client_kwargs()) as external:
-            for entry in self.list_files(name, version):
-                target = (root / entry["path"]).resolve()
-                if root not in target.parents:  # the server validates paths; defence in depth
-                    raise MatrixError(f"refusing to write outside {root}: {entry['path']!r}")
-                out.append(self.download(name, version, entry["path"], target, _external_client=external))
+        for entry in self.list_files(name, version):
+            target = (root / entry["path"]).resolve()
+            if root not in target.parents:  # the server validates paths; defence in depth
+                raise MatrixError(f"refusing to write outside {root}: {entry['path']!r}")
+            # Redirected files share one storage-host client (built on the first redirect, C3-H4).
+            out.append(self.download(name, version, entry["path"], target))
         return out
 
 
@@ -334,7 +349,8 @@ class DataSetsClient:
 
 def _with_client(client: MatrixClient | None):
     http_client, owns = _resolve_client(client)
-    return DataSetsClient(http_client), http_client, owns
+    # The client's own `data_sets`: its storage-host client is reused by the next call (C3-H4).
+    return http_client.data_sets, http_client, owns
 
 
 def _call(method: str, client: MatrixClient | None, *args: Any, **kwargs: Any) -> Any:
@@ -347,6 +363,7 @@ def _call(method: str, client: MatrixClient | None, *args: Any, **kwargs: Any) -
         raise MatrixError(f"data-sets {method}: {exc}") from None
     finally:
         if owns:
+            api.close()
             http_client._http.close()
 
 

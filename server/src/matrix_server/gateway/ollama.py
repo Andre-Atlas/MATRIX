@@ -29,7 +29,7 @@ from matrix_server.gateway.local_catalog import (
     current_project_id,
     local_model_names,
 )
-from matrix_server.gateway.local_gate import DEFAULT_CONCURRENCY, local_model_gate
+from matrix_server.gateway.local_gate import DEFAULT_CONCURRENCY, GateLease, local_model_gate
 from matrix_server.gateway.local_stream import LocalStream, LocalStreamError, open_local_stream
 from matrix_server.gateway.router import (
     OPENAI_ALLOWED_PARAMS,
@@ -78,21 +78,29 @@ def _validate_embeddings(name: str, data: dict[str, Any], expected: int) -> None
 
 
 class _LocalUpstream(UpstreamStream):
+    """The open local stream and the gate slot it holds; closing it gives the slot back (D2)."""
+
     require_content = True
 
-    def __init__(self, stream: LocalStream) -> None:
+    def __init__(self, stream: LocalStream, lease: GateLease | None = None) -> None:
         self._stream = stream
+        self._lease = lease
         self.deadline = stream.deadline
 
     def chunks(self):
         return iter_sse_json(self._stream.lines(), require_done=True)
 
     async def aclose(self) -> None:
-        await self._stream.aclose()
+        try:
+            await self._stream.aclose()
+        finally:
+            if self._lease is not None:
+                self._lease.release()
 
 
-# Default cap on non-streaming calls to the local model running at once (`MATRIX_LOCAL_MODEL_CONCURRENCY`);
-# the others wait in `gateway.local_gate` without holding a thread, for a bounded time.
+# Default cap on calls to the local model running at once, buffered calls and streams together
+# (`MATRIX_LOCAL_MODEL_CONCURRENCY`); the others wait in `gateway.local_gate` without holding a thread,
+# for a bounded time.
 MAX_BLOCKING_MODEL_CALLS = DEFAULT_CONCURRENCY
 
 
@@ -214,27 +222,40 @@ class OllamaProvider(BaseProvider):
         payload["stream"] = True
         payload["stream_options"] = {"include_usage": True}
         timeout, idle = self._timeouts()
+        project_id = current_project_id.get()
+        # A stream keeps the model as busy as a buffered call: it takes a gate slot (same caps, same
+        # bounded wait, 429 when full) and holds it until the gateway closes the stream (D2).
+        try:
+            lease = await local_model_gate().lease(project_id)
+        except Exception:
+            self._failed_requests += 1
+            raise
         try:
             stream = await open_local_stream(
                 url,
                 payload,
                 purpose="model",
-                project_id=current_project_id.get(),
+                project_id=project_id,
                 session_factory=self.session_factory,
                 timeout=timeout,
                 idle_timeout=idle,
                 max_bytes=self.max_response_bytes,
             )
         except LocalStreamError as exc:
+            lease.release()
             self._failed_requests += 1
             raise ProviderExecutionError(
                 f"{self.name} error: HTTP {exc.status_code}: {exc.body[:200]}", status_code=exc.status_code
             ) from exc
         except EgressError as exc:
+            lease.release()
             self._failed_requests += 1
             raise ProviderExecutionError(f"{self.name} error: {exc.reason}") from exc
+        except BaseException:
+            lease.release()
+            raise
         self._successful_requests += 1
-        return _LocalUpstream(stream)
+        return _LocalUpstream(stream, lease)
 
     async def embed(self, model: str, inputs: list[str], **kwargs: Any) -> dict[str, Any]:
         self._total_requests += 1

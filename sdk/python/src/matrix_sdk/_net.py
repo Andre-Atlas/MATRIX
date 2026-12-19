@@ -13,6 +13,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import ssl
+import threading
 from collections.abc import Mapping
 from typing import Any
 
@@ -76,10 +77,28 @@ def proxy_mounts(
     return mounts
 
 
+_ssl_contexts: dict[tuple[str, str], ssl.SSLContext] = {}
+_ssl_lock = threading.Lock()
+
+
+def env_ssl_context() -> ssl.SSLContext:
+    """Verifying TLS context honouring `SSL_CERT_FILE`/`SSL_CERT_DIR`, built once per pair of values.
+
+    Loading the CA bundle costs a few ms of CPU; it used to run for every client built (audit R-10,
+    C3-H4). The context is never mutated after it is built, so threads and clients share it; a change
+    of either variable gets a new one."""
+    key = (os.environ.get("SSL_CERT_FILE", ""), os.environ.get("SSL_CERT_DIR", ""))
+    with _ssl_lock:
+        ctx = _ssl_contexts.get(key)
+        if ctx is None:
+            ctx = _ssl_contexts[key] = httpx.create_ssl_context(trust_env=True)
+        return ctx
+
+
 def client_kwargs(transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
     """Keyword arguments for `httpx.Client` (or a custom `transport`, e.g. in tests, as is)."""
     if transport is not None:
         return {"transport": transport, "trust_env": False}
     # trust_env=False also stops httpx reading SSL_CERT_FILE/SSL_CERT_DIR: build that context here.
-    verify: ssl.SSLContext = httpx.create_ssl_context(trust_env=True)
+    verify: ssl.SSLContext = env_ssl_context()
     return {"trust_env": False, "verify": verify, "mounts": proxy_mounts(verify=verify)}
