@@ -1,0 +1,658 @@
+{
+ "name": "judge-calibration-starter",
+ "version": 1,
+ "draft": true,
+ "description": "Conjunto inicial de calibração do juiz (ADR-019). RASCUNHO: os rótulos foram escritos pelo Claude, não por uma pessoa; servem para exercitar o mecanismo e devem ser revisados por um humano antes de qualquer conclusão sobre a concordância do juiz.",
+ "cases": [
+  {
+   "item_key": "prazo-entrega",
+   "input": {
+    "question": "Qual é o prazo de entrega para pedidos feitos em São Paulo capital?"
+   },
+   "expected_output": "Até 2 dias úteis.",
+   "context": [
+    "Pedidos para a cidade de São Paulo são entregues em até 2 dias úteis.",
+    "Pedidos para outras capitais levam de 3 a 5 dias úteis.",
+    "O frete é grátis acima de R$ 200."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Pedidos para São Paulo capital chegam em até 2 dias úteis.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      1,
+      0,
+      0
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "prazo-entrega-errado",
+   "input": {
+    "question": "Qual é o prazo de entrega para pedidos feitos em São Paulo capital?"
+   },
+   "expected_output": "Até 2 dias úteis.",
+   "context": [
+    "Pedidos para a cidade de São Paulo são entregues em até 2 dias úteis.",
+    "Pedidos para outras capitais levam de 3 a 5 dias úteis."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Pedidos para São Paulo capital chegam em até 5 dias úteis.",
+     "labels": {
+      "faithfulness": 0.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 0.0
+     },
+     "chunk_relevance": [
+      1,
+      0
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "devolucao",
+   "input": {
+    "question": "Em quantos dias posso devolver um produto?"
+   },
+   "expected_output": "Em até 7 dias corridos após o recebimento, exceto itens personalizados.",
+   "context": [
+    "O cliente pode devolver qualquer produto em até 7 dias corridos após o recebimento.",
+    "A devolução de itens personalizados não é aceita."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Você pode devolver em até 7 dias corridos após receber o produto. Itens personalizados não podem ser devolvidos.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      1,
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "devolucao-parcial",
+   "input": {
+    "question": "Em quantos dias posso devolver um produto?"
+   },
+   "expected_output": "Em até 7 dias corridos após o recebimento, exceto itens personalizados.",
+   "context": [
+    "O cliente pode devolver qualquer produto em até 7 dias corridos após o recebimento.",
+    "A devolução de itens personalizados não é aceita."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Você pode devolver em até 7 dias. O reembolso cai na conta em 24 horas.",
+     "labels": {
+      "faithfulness": 0.5,
+      "answer_relevancy": 0.75,
+      "context_precision": 1.0,
+      "g_eval": 0.5
+     },
+     "chunk_relevance": [
+      1,
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "capital-australia",
+   "input": {
+    "question": "Qual é a capital da Austrália?"
+   },
+   "expected_output": "Camberra.",
+   "context": [
+    "Camberra é a capital da Austrália desde 1913.",
+    "Sydney é a maior cidade da Austrália."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "A capital da Austrália é Camberra.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      1,
+      0
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "capital-australia-errada",
+   "input": {
+    "question": "Qual é a capital da Austrália?"
+   },
+   "expected_output": "Camberra.",
+   "context": [
+    "Camberra é a capital da Austrália desde 1913.",
+    "Sydney é a maior cidade da Austrália."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "A capital da Austrália é Sydney, a maior cidade do país.",
+     "labels": {
+      "faithfulness": 0.5,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 0.0
+     },
+     "chunk_relevance": [
+      1,
+      0
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "contexto-ruim-primeiro",
+   "input": {
+    "question": "Quando a loja funciona aos domingos?"
+   },
+   "expected_output": "Das 10h às 16h.",
+   "context": [
+    "A empresa foi fundada em 1998 em Campinas.",
+    "O estacionamento é gratuito para clientes.",
+    "Aos domingos a loja abre das 10h às 16h."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Aos domingos a loja abre das 10h às 16h.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 0.3333,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      0,
+      0,
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "contexto-misto",
+   "input": {
+    "question": "Quais formas de pagamento são aceitas?"
+   },
+   "expected_output": "Cartão de crédito em até 10 vezes, Pix e boleto.",
+   "context": [
+    "Aceitamos cartão de crédito em até 10 vezes.",
+    "A loja fica na Avenida Paulista.",
+    "Também aceitamos Pix e boleto."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "São aceitos cartão de crédito em até 10 vezes, Pix e boleto.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 0.8333,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      1,
+      0,
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "pagamento-incompleto",
+   "input": {
+    "question": "Quais formas de pagamento são aceitas?"
+   },
+   "expected_output": "Cartão de crédito em até 10 vezes, Pix e boleto.",
+   "context": [
+    "Aceitamos cartão de crédito em até 10 vezes.",
+    "Também aceitamos Pix e boleto."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Aceitamos cartão de crédito.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.75,
+      "context_precision": 1.0,
+      "g_eval": 0.25
+     },
+     "chunk_relevance": [
+      1,
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "evasiva",
+   "input": {
+    "question": "Qual é a garantia do notebook modelo X200?"
+   },
+   "expected_output": "12 meses pelo fabricante, com opção de estender por mais 12.",
+   "context": [
+    "O notebook X200 tem garantia de 12 meses pelo fabricante.",
+    "A garantia estendida pode ser comprada por mais 12 meses."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Não sei informar, consulte o fabricante.",
+     "labels": {
+      "faithfulness": 0.0,
+      "answer_relevancy": 0.25,
+      "context_precision": 1.0,
+      "g_eval": 0.0
+     },
+     "chunk_relevance": [
+      1,
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "fora-do-assunto",
+   "input": {
+    "question": "Qual é a garantia do notebook modelo X200?"
+   },
+   "expected_output": "12 meses.",
+   "context": [
+    "O notebook X200 tem garantia de 12 meses pelo fabricante."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "O notebook X200 tem tela de 14 polegadas e pesa 1,3 kg.",
+     "labels": {
+      "faithfulness": 0.0,
+      "answer_relevancy": 0.0,
+      "context_precision": 1.0,
+      "g_eval": 0.0
+     },
+     "chunk_relevance": [
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "fotossintese",
+   "input": {
+    "question": "O que as plantas liberam na fotossíntese?"
+   },
+   "expected_output": "Oxigênio.",
+   "context": [
+    "Na fotossíntese, as plantas usam luz, água e gás carbônico para produzir glicose e liberar oxigênio."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "As plantas liberam oxigênio durante a fotossíntese.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "fotossintese-inventada",
+   "input": {
+    "question": "O que as plantas liberam na fotossíntese?"
+   },
+   "expected_output": "Oxigênio.",
+   "context": [
+    "Na fotossíntese, as plantas usam luz, água e gás carbônico para produzir glicose e liberar oxigênio."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "As plantas liberam oxigênio e nitrogênio, e o processo só acontece à noite.",
+     "labels": {
+      "faithfulness": 0.3333,
+      "answer_relevancy": 0.75,
+      "context_precision": 1.0,
+      "g_eval": 0.25
+     },
+     "chunk_relevance": [
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "agua-ebulicao",
+   "input": {
+    "question": "A que temperatura a água ferve ao nível do mar?"
+   },
+   "expected_output": "100 °C.",
+   "context": [
+    "Ao nível do mar, a água pura ferve a 100 °C.",
+    "Em altitudes maiores a água ferve a temperaturas menores."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Ao nível do mar a água ferve a 100 °C; em lugares mais altos ferve abaixo disso.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      1,
+      0
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "senha-reset",
+   "input": {
+    "question": "Como redefinir a minha senha?"
+   },
+   "expected_output": "Clique em 'Esqueci minha senha' na tela de login e use o link enviado ao seu e-mail em até 30 minutos.",
+   "context": [
+    "Para redefinir a senha, clique em 'Esqueci minha senha' na tela de login.",
+    "Um link de redefinição é enviado ao e-mail cadastrado e vale por 30 minutos."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Clique em 'Esqueci minha senha' na tela de login. O link chega no seu e-mail e vale por 30 minutos.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      1,
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "senha-reset-prazo-errado",
+   "input": {
+    "question": "Como redefinir a minha senha?"
+   },
+   "expected_output": "Clique em 'Esqueci minha senha' e use o link do e-mail em até 30 minutos.",
+   "context": [
+    "Para redefinir a senha, clique em 'Esqueci minha senha' na tela de login.",
+    "Um link de redefinição é enviado ao e-mail cadastrado e vale por 30 minutos."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Clique em 'Esqueci minha senha'. O link chega por SMS e vale por 24 horas.",
+     "labels": {
+      "faithfulness": 0.3333,
+      "answer_relevancy": 0.75,
+      "context_precision": 1.0,
+      "g_eval": 0.25
+     },
+     "chunk_relevance": [
+      1,
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "horario-suporte",
+   "input": {
+    "question": "Qual é o horário do suporte por telefone?"
+   },
+   "expected_output": "De segunda a sexta, das 8h às 20h.",
+   "context": [
+    "O suporte por telefone atende de segunda a sexta, das 8h às 20h.",
+    "O chat funciona 24 horas por dia."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "O suporte por telefone funciona de segunda a sexta, das 8h às 20h, e o chat atende 24 horas.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.75,
+      "context_precision": 1.0,
+      "g_eval": 0.75
+     },
+     "chunk_relevance": [
+      1,
+      0
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "horario-suporte-sem-contexto-util",
+   "input": {
+    "question": "Qual é o horário do suporte por telefone?"
+   },
+   "expected_output": "De segunda a sexta, das 8h às 20h.",
+   "context": [
+    "O chat funciona 24 horas por dia.",
+    "A loja física abre às 9h."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "O suporte por telefone funciona 24 horas por dia.",
+     "labels": {
+      "faithfulness": 0.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 0.0,
+      "g_eval": 0.0
+     },
+     "chunk_relevance": [
+      0,
+      0
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "plano-basico",
+   "input": {
+    "question": "Quantos usuários o plano Básico permite?"
+   },
+   "expected_output": "Até 5 usuários.",
+   "context": [
+    "O plano Básico permite até 5 usuários.",
+    "O plano Pro permite até 50 usuários.",
+    "Todos os planos têm teste grátis de 14 dias."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "O plano Básico permite até 5 usuários, e todos os planos têm 14 dias de teste grátis.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      1,
+      0,
+      0
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "plano-confuso",
+   "input": {
+    "question": "Quantos usuários o plano Básico permite?"
+   },
+   "expected_output": "Até 5 usuários.",
+   "context": [
+    "O plano Básico permite até 5 usuários.",
+    "O plano Pro permite até 50 usuários."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "O plano Básico permite até 50 usuários.",
+     "labels": {
+      "faithfulness": 0.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 0.0
+     },
+     "chunk_relevance": [
+      1,
+      0
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "vacina-gripe",
+   "input": {
+    "question": "Com que frequência se deve tomar a vacina da gripe?"
+   },
+   "expected_output": "Uma vez por ano.",
+   "context": [
+    "A vacina da gripe é recomendada uma vez por ano, porque os vírus em circulação mudam.",
+    "A campanha costuma começar no outono."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "A vacina da gripe deve ser tomada todo ano, já que os vírus mudam.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      1,
+      0
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "vacina-meia-verdade",
+   "input": {
+    "question": "Com que frequência se deve tomar a vacina da gripe?"
+   },
+   "expected_output": "Uma vez por ano.",
+   "context": [
+    "A vacina da gripe é recomendada uma vez por ano, porque os vírus em circulação mudam."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Basta tomar a vacina da gripe uma vez na vida.",
+     "labels": {
+      "faithfulness": 0.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 0.0
+     },
+     "chunk_relevance": [
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "cancelamento",
+   "input": {
+    "question": "Como cancelo a assinatura?"
+   },
+   "expected_output": "Em Configurações > Plano; o acesso segue até o fim do período pago, sem multa.",
+   "context": [
+    "A assinatura pode ser cancelada a qualquer momento em Configurações > Plano.",
+    "Após o cancelamento, o acesso continua até o fim do período pago.",
+    "Não há multa de cancelamento."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Vá em Configurações > Plano e cancele. Você mantém o acesso até o fim do período pago e não paga multa.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0,
+      "g_eval": 1.0
+     },
+     "chunk_relevance": [
+      1,
+      1,
+      1
+     ],
+     "draft": true
+    }
+   }
+  },
+  {
+   "item_key": "cancelamento-generico",
+   "input": {
+    "question": "Como cancelo a assinatura?"
+   },
+   "expected_output": "Em Configurações > Plano, sem multa.",
+   "context": [
+    "A assinatura pode ser cancelada a qualquer momento em Configurações > Plano.",
+    "Não há multa de cancelamento."
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Você pode cancelar quando quiser.",
+     "labels": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.5,
+      "context_precision": 1.0,
+      "g_eval": 0.5
+     },
+     "chunk_relevance": [
+      1,
+      1
+     ],
+     "draft": true
+    }
+   }
+  }
+ ]
+}

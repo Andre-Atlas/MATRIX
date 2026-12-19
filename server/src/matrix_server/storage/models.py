@@ -232,6 +232,45 @@ class ExperimentResult(Base):
     experiment: Mapped[Experiment] = relationship(back_populates="results")
 
 
+class JudgeCalibration(Base):
+    """A judge calibration run (ADR-019): the configured judge against human labels on one immutable
+    version (dataset commit) of a calibration set. Status: queued|running|done|failed.
+
+    `summary` is `Record<metric, {labeled, pairs, not_evaluated, not_evaluated_rate, errors,
+    not_applicable, spearman, weighted_kappa, mae, mean_ms_per_case, simulated}>`; `cases` lists one
+    `{item_key, metric, human, judge, ...}` per labeled pair. Provenance: the set version
+    (`dataset_id`, `commit_id`, `set_tree_hash`, `set_draft`), `judge_kind`, `judge_model`,
+    `prompt_hash` and `simulated` (always true for the heuristic). Plain references to the dataset and
+    commit (no FK): a calibration's numbers stay readable after its set is deleted.
+    """
+
+    __tablename__ = "judge_calibrations"
+    __table_args__ = (Index("ix_judge_calibrations_project_created", "project_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    dataset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    commit_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    set_tree_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    set_draft: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    case_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    metric_types: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    judge: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # requested {provider, name}
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    judge_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    judge_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    prompt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    simulated: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    cases: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 # --- Annotation, rules, online evaluation -----------------------------------
 
 
