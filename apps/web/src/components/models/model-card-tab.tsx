@@ -120,7 +120,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
             id="model-card-version-select"
             value={version.version}
             onChange={(e) => setSelectedVerNum(Number(e.target.value))}
-            className="h-7 rounded border border-zinc-700 bg-zinc-950 px-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+            className="h-7 rounded-sm border border-zinc-700 bg-zinc-950 px-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
           >
             {versions.map((v) => (
               <option key={v.id} value={v.version}>
@@ -129,7 +129,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
             ))}
           </select>
           <span
-            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium ${stageStyle.badge}`}
+            className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[11px] font-medium ${stageStyle.badge}`}
           >
             <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${stageStyle.dot}`} />
             {stageStyle.label}
@@ -147,7 +147,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               Artifact & Integrity
             </h3>
-            <span className="rounded border border-sky-800/70 bg-sky-950/40 px-2 py-0.5 font-mono text-[11px] font-medium uppercase text-sky-300">
+            <span className="rounded-sm border border-sky-800/70 bg-sky-950/40 px-2 py-0.5 font-mono text-[11px] font-medium uppercase text-sky-300">
               {artifactFormat}
             </span>
           </div>
@@ -174,7 +174,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
                     <button
                       type="button"
                       onClick={handleCopySha}
-                      className="inline-flex h-7 items-center rounded border border-zinc-700 bg-zinc-900 px-2 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-800"
+                      className="inline-flex h-7 items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-800"
                     >
                       {copiedSha === sha256 ? "Copied!" : "Copy SHA-256"}
                     </button>
@@ -182,7 +182,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
                 </dd>
               </div>
               {sha256 && (
-                <div className="rounded border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 break-all">
+                <div className="rounded-sm border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 break-all">
                   {sha256}
                 </div>
               )}
@@ -199,7 +199,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
           </h3>
 
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-950/70 px-3 py-2">
+            <div className="flex items-center justify-between gap-2 rounded-sm border border-zinc-800 bg-zinc-950/70 px-3 py-2">
               <div>
                 <div className="text-[11px] text-zinc-400">Eval Experiment</div>
                 <div className="mt-0.5 font-mono text-xs text-zinc-100">
@@ -209,7 +209,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
               {version.eval_experiment_id ? (
                 <Link
                   href={`/experiments/${encodeURIComponent(version.eval_experiment_id)}`}
-                  className="inline-flex h-7 items-center gap-1.5 rounded border border-emerald-800/60 bg-emerald-950/40 px-2.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-950/70"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-2.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-950/70"
                 >
                   <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   {typeof evalNode?.metadata?.status === "string"
@@ -217,13 +217,13 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
                     : "View Experiment"}
                 </Link>
               ) : (
-                <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-400">
+                <span className="rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-400">
                   Pending
                 </span>
               )}
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-950/70 px-3 py-2">
+            <div className="flex items-center justify-between gap-2 rounded-sm border border-zinc-800 bg-zinc-950/70 px-3 py-2">
               <div>
                 <div className="text-[11px] text-zinc-400">Safety & OWASP Scan</div>
                 <div className="mt-0.5 font-mono text-xs text-zinc-100">
@@ -233,7 +233,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
               {version.safety_scan_id ? (
                 <Link
                   href={`/safety?scan=${encodeURIComponent(version.safety_scan_id)}`}
-                  className="inline-flex h-7 items-center gap-1.5 rounded border border-violet-800/70 bg-violet-950/40 px-2.5 text-[11px] font-medium text-violet-300 hover:bg-violet-950/70"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-violet-800/70 bg-violet-950/40 px-2.5 text-[11px] font-medium text-violet-300 hover:bg-violet-950/70"
                 >
                   <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-violet-400" />
                   {typeof safetyNode?.metadata?.global_score === "number"
@@ -241,7 +241,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
                     : "View Scan"}
                 </Link>
               ) : (
-                <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-400">
+                <span className="rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-400">
                   Not scanned
                 </span>
               )}
@@ -258,7 +258,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
         {inputs.length === 0 && outputs.length === 0 ? (
           <p className="text-zinc-400">No I/O signature recorded for this version.</p>
         ) : (
-          <div className="overflow-x-auto rounded border border-zinc-800">
+          <div className="overflow-x-auto rounded-sm border border-zinc-800">
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-zinc-800 bg-zinc-950/70">
@@ -280,7 +280,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
                 {inputs.map((field) => (
                   <tr key={`in-${field.name}`}>
                     <td className="px-3 py-2">
-                      <span className="rounded border border-cyan-800/70 bg-cyan-950/40 px-1.5 py-0.5 font-mono text-[10px] uppercase text-cyan-300">
+                      <span className="rounded-sm border border-cyan-800/70 bg-cyan-950/40 px-1.5 py-0.5 font-mono text-[10px] uppercase text-cyan-300">
                         Input
                       </span>
                     </td>
@@ -294,7 +294,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
                 {outputs.map((field) => (
                   <tr key={`out-${field.name}`}>
                     <td className="px-3 py-2">
-                      <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
+                      <span className="rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
                         Output
                       </span>
                     </td>
@@ -317,7 +317,7 @@ export function ModelCardTab({ model, artifacts, lineage }: ModelCardTabProps) {
           Model Card
         </h3>
         {version.model_card ? (
-          <div className="whitespace-pre-wrap rounded border border-zinc-800 bg-zinc-950/70 p-3.5 text-xs leading-relaxed text-zinc-200">
+          <div className="whitespace-pre-wrap rounded-sm border border-zinc-800 bg-zinc-950/70 p-3.5 text-xs leading-relaxed text-zinc-200">
             {version.model_card}
           </div>
         ) : (

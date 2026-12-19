@@ -98,7 +98,7 @@ export function ProjectSwitcher({ memberships, activeId }: { memberships: Member
         aria-expanded={open}
         aria-label={`Project: ${active?.project.name ?? "Select…"}. Switch project`}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-left hover:border-zinc-700"
+        className="flex w-full items-center justify-between gap-1 rounded-sm border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-left hover:border-zinc-700"
       >
         <span className="min-w-0">
           <span className="block text-[10px] uppercase tracking-wider text-zinc-400">Project:</span>{" "}
@@ -142,12 +142,12 @@ export function ProjectSwitcher({ memberships, activeId }: { memberships: Member
                   maxLength={200}
                   placeholder="Project name"
                   aria-label="New project name"
-                  className="h-7 min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 text-zinc-100 placeholder:text-zinc-400"
+                  className="h-7 min-w-0 flex-1 rounded-sm border border-zinc-700 bg-zinc-950 px-2 text-zinc-100 placeholder:text-zinc-400"
                 />
                 <button
                   type="submit"
                   disabled={busy || !name.trim()}
-                  className="h-7 rounded border border-emerald-700/70 bg-emerald-900/40 px-2 text-emerald-200 hover:bg-emerald-900/70 disabled:opacity-50"
+                  className="h-7 rounded-sm border border-emerald-700/70 bg-emerald-900/40 px-2 text-emerald-200 hover:bg-emerald-900/70 disabled:opacity-50"
                 >
                   Create
                 </button>
@@ -156,7 +156,7 @@ export function ProjectSwitcher({ memberships, activeId }: { memberships: Member
               <button
                 type="button"
                 onClick={() => setCreating(true)}
-                className="w-full rounded px-2 py-1.5 text-left text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                className="w-full rounded-sm px-2 py-1.5 text-left text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
               >
                 + New project
               </button>

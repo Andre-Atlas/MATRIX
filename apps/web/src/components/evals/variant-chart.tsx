@@ -111,7 +111,7 @@ export function VariantChart({ summary }: { summary: MatrixSummary }) {
       <figcaption className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-zinc-400">
         {summary.variants.map((v, i) => (
           <span key={v} className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="h-2 w-2 rounded-sm" style={{ background: variantColor(i) }} />
+            <span aria-hidden className="h-2 w-2 rounded-xs" style={{ background: variantColor(i) }} />
             <span className="font-mono">{v}</span>
           </span>
         ))}

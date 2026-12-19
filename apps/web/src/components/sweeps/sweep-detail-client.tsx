@@ -287,7 +287,7 @@ export function SweepDetailClient({
             <button
               type="button"
               onClick={handleRefresh}
-              className="rounded border border-red-700 bg-red-900/50 px-3 py-1 font-medium text-red-100"
+              className="rounded-sm border border-red-700 bg-red-900/50 px-3 py-1 font-medium text-red-100"
             >
               Retry
             </button>
@@ -310,7 +310,7 @@ export function SweepDetailClient({
         </Link>
         <Link
           href={`/lineage?node=${encodeURIComponent(`sweep:${sweep.id}`)}`}
-          className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-zinc-200 hover:bg-zinc-800"
+          className="rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-zinc-200 hover:bg-zinc-800"
         >
           Inspect Lineage DAG →
         </Link>
@@ -321,7 +321,7 @@ export function SweepDetailClient({
           <span className="flex flex-wrap items-center gap-2.5">
             <span>{sweep.name}</span>
             <span
-              className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium ${st.badge}`}
+              className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[11px] font-medium ${st.badge}`}
             >
               <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
               {st.label}
@@ -339,7 +339,7 @@ export function SweepDetailClient({
             <button
               type="button"
               onClick={handleRefresh}
-              className="rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+              className="rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
             >
               Refresh
             </button>
@@ -348,7 +348,7 @@ export function SweepDetailClient({
                 type="button"
                 disabled={statusBusy}
                 onClick={() => handleStatusPatch("paused")}
-                className="rounded border border-amber-700/80 bg-amber-950/60 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-900/70 disabled:opacity-50"
+                className="rounded-sm border border-amber-700/80 bg-amber-950/60 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-900/70 disabled:opacity-50"
               >
                 Pause
               </button>
@@ -358,7 +358,7 @@ export function SweepDetailClient({
                 type="button"
                 disabled={statusBusy}
                 onClick={() => handleStatusPatch("running")}
-                className="rounded border border-emerald-700/80 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/70 disabled:opacity-50"
+                className="rounded-sm border border-emerald-700/80 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/70 disabled:opacity-50"
               >
                 Resume
               </button>
@@ -368,7 +368,7 @@ export function SweepDetailClient({
                 type="button"
                 disabled={statusBusy}
                 onClick={() => handleStatusPatch("stopped")}
-                className="rounded border border-red-700/80 bg-red-950/60 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-900/70 disabled:opacity-50"
+                className="rounded-sm border border-red-700/80 bg-red-950/60 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-900/70 disabled:opacity-50"
               >
                 Stop Sweep
               </button>
@@ -386,7 +386,7 @@ export function SweepDetailClient({
           <button
             type="button"
             onClick={handleRefresh}
-            className="rounded border border-red-700 bg-red-900/50 px-3 py-1 font-medium text-red-100"
+            className="rounded-sm border border-red-700 bg-red-900/50 px-3 py-1 font-medium text-red-100"
           >
             Retry
           </button>
@@ -732,7 +732,7 @@ export function SweepDetailClient({
               type="checkbox"
               checked={hidePruned}
               onChange={(e) => setHidePruned(e.target.checked)}
-              className="rounded border-zinc-700 bg-zinc-900 text-emerald-500"
+              className="rounded-sm border-zinc-700 bg-zinc-900 text-emerald-500"
             />
             Hide pruned trials ({prunedCount})
           </label>
@@ -825,12 +825,12 @@ export function SweepDetailClient({
                             {run.run_id.slice(0, 12)}
                           </Link>
                           {isBest && (
-                            <span className="rounded border border-emerald-600/80 bg-emerald-950/80 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-200">
+                            <span className="rounded-sm border border-emerald-600/80 bg-emerald-950/80 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-200">
                               Best
                             </span>
                           )}
                           {run.pruned && (
-                            <span className="rounded border border-amber-700/80 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-200">
+                            <span className="rounded-sm border border-amber-700/80 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-200">
                               Pruned
                             </span>
                           )}

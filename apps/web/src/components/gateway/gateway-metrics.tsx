@@ -82,7 +82,7 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
         <div className={card}>
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
             <span>Total de Requisições</span>
-            <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+            <span className="rounded-sm bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
               últimas {windowLabel}
             </span>
           </div>
@@ -176,7 +176,7 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
             <span>Economia em USD</span>
             {savingsPct && (
-              <span className="rounded bg-emerald-900/40 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+              <span className="rounded-sm bg-emerald-900/40 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
                 −{savingsPct} do custo
               </span>
             )}
@@ -202,7 +202,7 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
             <span>Latência p50 / p99</span>
             {avg && (
-              <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">média {avg}</span>
+              <span className="rounded-sm bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">média {avg}</span>
             )}
           </div>
           <div className="mt-3 flex items-baseline gap-3">

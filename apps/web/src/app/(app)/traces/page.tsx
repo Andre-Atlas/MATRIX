@@ -21,7 +21,7 @@ function qs(sp: SP, extra: Record<string, string | undefined> = {}): string {
 }
 
 const input =
-  "h-7 rounded border border-zinc-700 bg-zinc-900 px-2 text-zinc-100 placeholder:text-zinc-600 hover:border-zinc-600";
+  "h-7 rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-zinc-100 placeholder:text-zinc-600 hover:border-zinc-600";
 
 async function TraceList({ sp }: { sp: SP }) {
   const data = await apiGet<ListResponse<TraceSummary>>("/api/v1/traces", {
@@ -61,7 +61,7 @@ async function TraceList({ sp }: { sp: SP }) {
             <tbody className="divide-y divide-zinc-800/70">
               {data.items.map((t) => (
                 <tr key={t.trace_id} className="relative hover:bg-zinc-900/70 focus-within:bg-zinc-900/70">
-                  <td className={`${td} max-w-[15rem]`}>
+                  <td className={`${td} max-w-60`}>
                     <Link
                       href={`/traces/${encodeURIComponent(t.trace_id)}`}
                       className="font-medium text-zinc-100 after:absolute after:inset-0 after:content-['']"
@@ -110,7 +110,7 @@ async function TraceList({ sp }: { sp: SP }) {
                   </td>
                   <td className={td}>
                     <span className="flex flex-nowrap items-center gap-1">
-                      <ScoreChips scores={t.scores} max={2} labelWidth="max-w-[4.75rem]" />
+                      <ScoreChips scores={t.scores} max={2} labelWidth="max-w-19" />
                       <SimulatedScoresMark names={t.simulated_scores} />
                     </span>
                   </td>
@@ -130,7 +130,7 @@ async function TraceList({ sp }: { sp: SP }) {
         {data.next_cursor && (
           <Link
             href={`/traces${qs(sp, { cursor: data.next_cursor })}`}
-            className="rounded border border-zinc-700 px-3 py-1 text-zinc-200 hover:bg-zinc-800"
+            className="rounded-sm border border-zinc-700 px-3 py-1 text-zinc-200 hover:bg-zinc-800"
           >
             Next →
           </Link>
@@ -183,7 +183,7 @@ export default async function TracesPage({ searchParams }: { searchParams: Promi
         </label>
         <button
           type="submit"
-          className="h-7 rounded border border-emerald-700/70 bg-emerald-900/40 px-3 text-emerald-200 hover:bg-emerald-900/70"
+          className="h-7 rounded-sm border border-emerald-700/70 bg-emerald-900/40 px-3 text-emerald-200 hover:bg-emerald-900/70"
         >
           Apply
         </button>

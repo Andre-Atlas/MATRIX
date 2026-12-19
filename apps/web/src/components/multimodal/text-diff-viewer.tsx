@@ -31,21 +31,21 @@ export function TextDiffViewer({
       <div className="flex items-center justify-between border-b border-zinc-800 pb-3 text-xs">
         <div className="flex items-center gap-2">
           <span className="font-medium text-zinc-300">Text Diff</span>
-          <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300">
+          <span className="rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300">
             +{lines.filter((l) => l.type === "add").length}
           </span>
-          <span className="rounded border border-red-800/70 bg-red-950/50 px-1.5 py-0.5 font-mono text-[11px] text-red-300">
+          <span className="rounded-sm border border-red-800/70 bg-red-950/50 px-1.5 py-0.5 font-mono text-[11px] text-red-300">
             -{lines.filter((l) => l.type === "del").length}
           </span>
         </div>
 
-        <div className="inline-flex rounded border border-zinc-800 bg-zinc-900 p-0.5">
+        <div className="inline-flex rounded-sm border border-zinc-800 bg-zinc-900 p-0.5">
           <button
             type="button"
             onClick={() => setMode("side-by-side")}
             className={`rounded px-2 py-0.5 text-xs font-medium transition-colors ${
               mode === "side-by-side"
-                ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                ? "bg-zinc-800 text-zinc-100 shadow-xs"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -56,7 +56,7 @@ export function TextDiffViewer({
             onClick={() => setMode("unified")}
             className={`rounded px-2 py-0.5 text-xs font-medium transition-colors ${
               mode === "unified"
-                ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                ? "bg-zinc-800 text-zinc-100 shadow-xs"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -68,7 +68,7 @@ export function TextDiffViewer({
       {mode === "side-by-side" ? (
         <div className="grid grid-cols-1 gap-2 overflow-x-auto md:grid-cols-2">
           {/* Left: Before */}
-          <div className="rounded border border-zinc-800 bg-zinc-900/40">
+          <div className="rounded-sm border border-zinc-800 bg-zinc-900/40">
             <div className="border-b border-zinc-800 bg-zinc-900/80 px-3 py-1.5 font-mono text-xs font-medium text-red-300">
               - {beforeTitle}
             </div>
@@ -102,7 +102,7 @@ export function TextDiffViewer({
           </div>
 
           {/* Right: After */}
-          <div className="rounded border border-zinc-800 bg-zinc-900/40">
+          <div className="rounded-sm border border-zinc-800 bg-zinc-900/40">
             <div className="border-b border-zinc-800 bg-zinc-900/80 px-3 py-1.5 font-mono text-xs font-medium text-emerald-300">
               + {afterTitle}
             </div>
@@ -139,7 +139,7 @@ export function TextDiffViewer({
         </div>
       ) : (
         /* Unified view */
-        <div className="overflow-x-auto rounded border border-zinc-800 bg-zinc-900/40">
+        <div className="overflow-x-auto rounded-sm border border-zinc-800 bg-zinc-900/40">
           <pre className="max-h-80 overflow-y-auto p-2 font-mono text-xs leading-relaxed">
             {lines.length === 0 ? (
               <span className="text-zinc-400">No diff hunks recorded.</span>
@@ -149,7 +149,7 @@ export function TextDiffViewer({
                   return (
                     <ins
                       key={i}
-                      className="flex items-start gap-2 rounded bg-emerald-950/40 px-1 text-emerald-200 no-underline border-l-2 border-emerald-500"
+                      className="flex items-start gap-2 rounded-sm bg-emerald-950/40 px-1 text-emerald-200 no-underline border-l-2 border-emerald-500"
                     >
                       <span className="w-6 shrink-0 select-none text-right text-zinc-400 tabular-nums" />
                       <span className="w-6 shrink-0 select-none text-right text-emerald-400 tabular-nums">
@@ -164,7 +164,7 @@ export function TextDiffViewer({
                   return (
                     <del
                       key={i}
-                      className="flex items-start gap-2 rounded bg-red-950/40 px-1 text-red-200 no-underline border-l-2 border-red-500"
+                      className="flex items-start gap-2 rounded-sm bg-red-950/40 px-1 text-red-200 no-underline border-l-2 border-red-500"
                     >
                       <span className="w-6 shrink-0 select-none text-right text-red-400 tabular-nums">
                         {l.oldLineNumber ?? "-"}

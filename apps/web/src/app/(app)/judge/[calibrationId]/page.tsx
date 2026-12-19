@@ -201,7 +201,7 @@ export default async function CalibrationPage({
                     <td className={`${td} text-right`}>
                       <Value text={fixed(c.abs_error ?? (c.judge === null ? null : Math.abs(c.judge - c.human)))} />
                     </td>
-                    <td className="max-w-[28rem] px-3 py-1.5 align-middle text-xs text-zinc-400">
+                    <td className="max-w-md px-3 py-1.5 align-middle text-xs text-zinc-400">
                       <span className="line-clamp-2 whitespace-normal">{c.reason || <Dash />}</span>
                       {c.judge_text ? (
                         <span className="mt-0.5 line-clamp-2 whitespace-normal italic text-zinc-400">

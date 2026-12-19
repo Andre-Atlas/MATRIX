@@ -97,7 +97,7 @@ export function NewBranchModal({
       aria-modal="true"
       aria-labelledby="new-branch-modal-title"
       ref={containerRef}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -114,7 +114,7 @@ export function NewBranchModal({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="inline-flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-400 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-400 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             ✕
           </button>
@@ -133,7 +133,7 @@ export function NewBranchModal({
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. feat/colpali-v2 or fix/pii-scrub"
               disabled={submitting}
-              className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 hover:border-zinc-600 focus:border-emerald-400 focus:outline-none"
+              className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 hover:border-zinc-600 focus:border-emerald-400 focus:outline-hidden"
             />
             <p className="mt-1 text-[11px] text-zinc-400">
               Zero-copy LakeFS branch referencing the same underlying immutable object blobs.
@@ -149,7 +149,7 @@ export function NewBranchModal({
               value={fromBranch}
               onChange={(e) => setFromBranch(e.target.value)}
               disabled={submitting}
-              className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 hover:border-zinc-600 focus:border-emerald-400 focus:outline-none"
+              className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 hover:border-zinc-600 focus:border-emerald-400 focus:outline-hidden"
             >
               {branches.map((b) => (
                 <option key={b.id} value={b.name}>
@@ -160,7 +160,7 @@ export function NewBranchModal({
           </div>
 
           {error && (
-            <div role="alert" className="rounded border border-red-800/70 bg-red-950/40 p-2.5 text-xs text-red-200">
+            <div role="alert" className="rounded-sm border border-red-800/70 bg-red-950/40 p-2.5 text-xs text-red-200">
               {error}
             </div>
           )}
@@ -170,14 +170,14 @@ export function NewBranchModal({
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className={`rounded px-3 py-1.5 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
+              className={`rounded-sm px-3 py-1.5 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
             >
               {submitting ? "Creating Branch…" : "Create Branch"}
             </button>

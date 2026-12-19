@@ -81,7 +81,7 @@ export function RevertConfirmDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="revert-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -98,14 +98,14 @@ export function RevertConfirmDialog({
             type="button"
             onClick={onClose}
             aria-label="Close confirmation dialog"
-            className="inline-flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-400 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-400 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             ✕
           </button>
         </div>
 
         <div className="mt-4 space-y-3">
-          <div className="rounded border border-amber-800/60 bg-amber-950/30 p-3 text-xs text-amber-200">
+          <div className="rounded-sm border border-amber-800/60 bg-amber-950/30 p-3 text-xs text-amber-200">
             <p className="font-semibold">Explicit impact:</p>
             <p className="mt-1">
               You are reverting branch <span className="font-mono font-bold text-zinc-100">{branch}</span> to the snapshot
@@ -116,7 +116,7 @@ export function RevertConfirmDialog({
             </p>
           </div>
 
-          <div className="rounded border border-zinc-800 bg-zinc-900/60 p-3 text-xs">
+          <div className="rounded-sm border border-zinc-800 bg-zinc-900/60 p-3 text-xs">
             <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
               <span>Commit: {targetCommit.id}</span>
               <span>{targetCommit.author || "system"}</span>
@@ -134,12 +134,12 @@ export function RevertConfirmDialog({
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               disabled={submitting}
-              className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 hover:border-zinc-600 focus:border-emerald-400 focus:outline-none"
+              className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 hover:border-zinc-600 focus:border-emerald-400 focus:outline-hidden"
             />
           </div>
 
           {error && (
-            <div role="alert" className="rounded border border-red-800/70 bg-red-950/40 p-2.5 text-xs text-red-200">
+            <div role="alert" className="rounded-sm border border-red-800/70 bg-red-950/40 p-2.5 text-xs text-red-200">
               {error}
             </div>
           )}
@@ -150,7 +150,7 @@ export function RevertConfirmDialog({
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             Cancel
           </button>
@@ -159,7 +159,7 @@ export function RevertConfirmDialog({
             type="button"
             onClick={handleConfirm}
             disabled={submitting}
-            className={`rounded px-3 py-1.5 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
+            className={`rounded-sm px-3 py-1.5 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
           >
             {submitting ? "Reverting…" : "Confirm & Revert Snapshot"}
           </button>

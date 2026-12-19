@@ -261,7 +261,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="Enter a prompt to send through the AI Gateway..."
-            className="w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
+            className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
           />
         </label>
 
@@ -271,7 +271,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
               type="checkbox"
               checked={stream}
               onChange={(e) => setStream(e.target.checked)}
-              className="h-4 w-4 rounded border-zinc-600 bg-zinc-950 accent-emerald-500"
+              className="h-4 w-4 rounded-sm border-zinc-600 bg-zinc-950 accent-emerald-500"
             />
             <span>Stream response (SSE)</span>
           </label>
@@ -320,22 +320,22 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
               </span>
             )}
             {error && output && (
-              <span className="rounded border border-red-700/70 bg-red-950/60 px-1.5 py-0.5 font-semibold text-red-200">
+              <span className="rounded-sm border border-red-700/70 bg-red-950/60 px-1.5 py-0.5 font-semibold text-red-200">
                 Error
               </span>
             )}
             {cancelled && (
-              <span className="rounded border border-amber-700/70 bg-amber-950/60 px-1.5 py-0.5 font-semibold text-amber-200">
+              <span className="rounded-sm border border-amber-700/70 bg-amber-950/60 px-1.5 py-0.5 font-semibold text-amber-200">
                 Cancelled (499)
               </span>
             )}
             {meta?.cache && (
-              <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-zinc-300">
+              <span className="rounded-sm border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-zinc-300">
                 cache: {meta.cache}
               </span>
             )}
             {Array.isArray(meta?.warnings) && meta.warnings.length > 0 && (
-              <span className="rounded border border-amber-800/60 bg-amber-950/40 px-1.5 py-0.5 font-mono text-amber-200">
+              <span className="rounded-sm border border-amber-800/60 bg-amber-950/40 px-1.5 py-0.5 font-mono text-amber-200">
                 warnings: {meta.warnings.join(", ")}
               </span>
             )}
@@ -348,7 +348,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
           )}
         </div>
         {output ? (
-          <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-zinc-100">
+          <pre className="whitespace-pre-wrap wrap-break-word font-sans text-sm leading-relaxed text-zinc-100">
             {output}
           </pre>
         ) : (

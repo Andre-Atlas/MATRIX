@@ -18,7 +18,7 @@ export default function RouteError({ error, reset }: { error: Error & { digest?:
       <button
         type="button"
         onClick={reset}
-        className="mt-3 rounded border border-zinc-700 bg-zinc-800 px-3 py-1 text-zinc-100 hover:bg-zinc-700"
+        className="mt-3 rounded-sm border border-zinc-700 bg-zinc-800 px-3 py-1 text-zinc-100 hover:bg-zinc-700"
       >
         Try again
       </button>

@@ -377,7 +377,7 @@ export function NewExperimentForm({
           {variants.map((v, i) => {
             const rowErrors = ["label", "prompt", "model", "params"].map((k) => err(`v${i}.${k}`)).filter(Boolean);
             return (
-              <li key={v.key} className="rounded border border-zinc-800 bg-zinc-950/50 p-2">
+              <li key={v.key} className="rounded-sm border border-zinc-800 bg-zinc-950/50 p-2">
                 <div className="grid gap-2 lg:grid-cols-[1.25rem_11rem_minmax(0,1fr)_7rem_10rem_11rem_1.5rem] lg:items-start">
                   <span className="flex h-7 items-center justify-center">
                     <VariantSwatch index={i} />
@@ -392,7 +392,7 @@ export function NewExperimentForm({
                   />
                   <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <div role="radiogroup" aria-label={`Variant ${i + 1} prompt source`} className="inline-flex rounded border border-zinc-700 bg-zinc-900 p-0.5">
+                      <div role="radiogroup" aria-label={`Variant ${i + 1} prompt source`} className="inline-flex rounded-sm border border-zinc-700 bg-zinc-900 p-0.5">
                         {(["registry", "inline"] as PromptMode[]).map((mode) => (
                           <button
                             key={mode}
@@ -400,7 +400,7 @@ export function NewExperimentForm({
                             role="radio"
                             aria-checked={v.mode === mode}
                             onClick={() => update(v.key, { mode })}
-                            className={`rounded px-2 text-xs leading-5 ${v.mode === mode ? "bg-zinc-700 text-zinc-50" : "text-zinc-400 hover:text-zinc-100"}`}
+                            className={`rounded-sm px-2 text-xs leading-5 ${v.mode === mode ? "bg-zinc-700 text-zinc-50" : "text-zinc-400 hover:text-zinc-100"}`}
                           >
                             {mode === "registry" ? "Prompt CMS" : "Inline"}
                           </button>
@@ -487,7 +487,7 @@ export function NewExperimentForm({
                     aria-label={`Remove variant ${i + 1}`}
                     onClick={() => setVariants((vs) => vs.filter((x) => x.key !== v.key))}
                     disabled={variants.length === 1}
-                    className="h-7 rounded text-zinc-500 hover:bg-red-950/50 hover:text-red-300 disabled:opacity-30"
+                    className="h-7 rounded-sm text-zinc-500 hover:bg-red-950/50 hover:text-red-300 disabled:opacity-30"
                   >
                     ×
                   </button>
@@ -522,7 +522,7 @@ export function NewExperimentForm({
                   return (
                     <li
                       key={t}
-                      className={`rounded border px-2 py-1.5 ${m.enabled ? "border-zinc-700 bg-zinc-950/60" : "border-transparent"}`}
+                      className={`rounded-sm border px-2 py-1.5 ${m.enabled ? "border-zinc-700 bg-zinc-950/60" : "border-transparent"}`}
                     >
                       <label className="flex cursor-pointer items-start gap-2">
                         <input
@@ -595,7 +595,7 @@ export function NewExperimentForm({
           </p>
         )}
         {submitError && (
-          <p role="alert" className="rounded border border-red-900/70 bg-red-950/40 px-2 py-0.5 text-red-200">
+          <p role="alert" className="rounded-sm border border-red-900/70 bg-red-950/40 px-2 py-0.5 text-red-200">
             {submitError}
           </p>
         )}

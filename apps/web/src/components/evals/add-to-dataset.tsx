@@ -107,7 +107,7 @@ export function AddToDataset({ traceId, spanId }: { traceId: string; spanId: str
         aria-expanded={open}
         aria-controls={popId}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex h-7 items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800/60 px-2.5 text-xs text-zinc-200 hover:bg-zinc-700"
+        className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-zinc-700 bg-zinc-800/60 px-2.5 text-xs text-zinc-200 hover:bg-zinc-700"
       >
         <span aria-hidden className="text-emerald-300">+</span>
         Add to dataset
@@ -125,11 +125,11 @@ export function AddToDataset({ traceId, spanId }: { traceId: string; spanId: str
             Save this span as a golden case: input, output as expected answer, retrieved docs as context.
           </p>
           {load.state === "loading" || load.state === "idle" ? (
-            <div role="status" className="h-7 animate-pulse rounded bg-zinc-800/70">
+            <div role="status" className="h-7 animate-pulse rounded-sm bg-zinc-800/70">
               <span className="sr-only">Loading datasets…</span>
             </div>
           ) : load.state === "error" ? (
-            <div role="alert" className="rounded border border-red-900/70 bg-red-950/40 p-2 text-red-200">
+            <div role="alert" className="rounded-sm border border-red-900/70 bg-red-950/40 p-2 text-red-200">
               Could not load datasets: {load.message}
               <button type="button" onClick={fetchDatasets} className="ml-1 text-red-100 underline">
                 Retry
@@ -167,7 +167,7 @@ export function AddToDataset({ traceId, spanId }: { traceId: string; spanId: str
                 </label>
               )}
               {error && (
-                <p role="alert" className="mt-2 rounded border border-red-900/70 bg-red-950/40 px-2 py-1 text-red-200">
+                <p role="alert" className="mt-2 rounded-sm border border-red-900/70 bg-red-950/40 px-2 py-1 text-red-200">
                   {error}
                 </p>
               )}

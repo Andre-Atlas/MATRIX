@@ -10,7 +10,7 @@ export type { EChartOption } from "./echart";
 
 const Canvas = dynamic(() => import("./echart"), {
   ssr: false,
-  loading: () => <div className="h-full min-h-[120px] w-full animate-pulse rounded bg-zinc-800/40" />,
+  loading: () => <div className="h-full min-h-[120px] w-full animate-pulse rounded-sm bg-zinc-800/40" />,
 });
 
 export type DataTable = { columns: string[]; rows: (string | number | null)[][]; note?: string };

@@ -33,7 +33,7 @@ function DriftStatusBadge({ status }: { status: DriftMetricStatus | null }) {
   if (!s) {
     // No status from the server (no threshold, or the metric was not sent): a dash, never "Healthy".
     return (
-      <span className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-xs font-medium text-zinc-400">
+      <span className="inline-flex items-center gap-1.5 rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-xs font-medium text-zinc-400">
         <span aria-hidden>—</span>
         <span className="sr-only">status not reported</span>
       </span>
@@ -41,7 +41,7 @@ function DriftStatusBadge({ status }: { status: DriftMetricStatus | null }) {
   }
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-medium ${s.bg} ${s.text}`}
+      className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs font-medium ${s.bg} ${s.text}`}
     >
       <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
       {s.label}
@@ -110,7 +110,7 @@ function MetricCard({
   sublabel?: string;
 }) {
   return (
-    <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 shadow-sm flex flex-col justify-between">
+    <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 shadow-xs flex flex-col justify-between">
       <div>
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -244,14 +244,14 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
 
           <div className="mt-3 space-y-2">
             {top_drifting_clusters.length === 0 ? (
-              <p className="rounded border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-xs text-zinc-400">
+              <p className="rounded-sm border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-xs text-zinc-400">
                 No drifting cluster metrics reported yet.
               </p>
             ) : (
               top_drifting_clusters.map((c) => (
                 <div
                   key={c.cluster_id}
-                  className="flex items-center justify-between rounded border border-zinc-800/80 bg-zinc-950/60 p-2 text-xs"
+                  className="flex items-center justify-between rounded-sm border border-zinc-800/80 bg-zinc-950/60 p-2 text-xs"
                 >
                   <div className="min-w-0 pr-2">
                     <div className="truncate font-medium text-zinc-200">{c.cluster_name}</div>
@@ -304,7 +304,7 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
                   className="flex flex-1 flex-col items-center gap-1 h-full justify-end group relative"
                 >
                   {/* Tooltip on hover */}
-                  <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-12 z-20 pointer-events-none rounded bg-zinc-800 px-2 py-1 text-[10px] font-mono shadow text-zinc-200 whitespace-nowrap">
+                  <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-12 z-20 pointer-events-none rounded-sm bg-zinc-800 px-2 py-1 text-[10px] font-mono shadow-sm text-zinc-200 whitespace-nowrap">
                     JS: {fmt(point.jensen_shannon)} | PSI: {fmt(point.psi)}
                   </div>
 

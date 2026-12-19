@@ -1,6 +1,6 @@
 import { diffStats, diffText, sideBySide, type DiffOp } from "@/lib/line-diff";
 
-const cell = "whitespace-pre-wrap break-words px-2 py-px font-mono text-xs leading-relaxed";
+const cell = "whitespace-pre-wrap wrap-break-word px-2 py-px font-mono text-xs leading-relaxed";
 
 function Gutter({ n }: { n?: number }) {
   return (
@@ -86,7 +86,7 @@ export function UnifiedDiff({ before, after }: { before: string; after: string }
   const ops = diffText(before, after);
   if (!diffStats(ops).changed) return <p className="text-xs text-zinc-500">No changes yet.</p>;
   return (
-    <div className="max-h-56 overflow-auto rounded border border-zinc-800 bg-zinc-950" role="region" aria-label="Correction diff">
+    <div className="max-h-56 overflow-auto rounded-sm border border-zinc-800 bg-zinc-950" role="region" aria-label="Correction diff">
       {ops.map((o, i) => (
         <div
           key={i}

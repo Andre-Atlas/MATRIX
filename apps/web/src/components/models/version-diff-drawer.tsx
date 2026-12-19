@@ -93,7 +93,7 @@ export function VersionDiffDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close comparison drawer"
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800"
           >
             ✕
           </button>
@@ -103,7 +103,7 @@ export function VersionDiffDrawer({
           tabIndex={0}
           role="region"
           aria-label="Version comparison details"
-          className="flex-1 space-y-5 overflow-y-auto p-5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="flex-1 space-y-5 overflow-y-auto p-5 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           {/* Stage & Aliases */}
           <section className="space-y-2">
@@ -129,7 +129,7 @@ export function VersionDiffDrawer({
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium ${style.badge}`}
+                        className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[11px] font-medium ${style.badge}`}
                       >
                         <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
                         {style.label}
@@ -254,7 +254,7 @@ export function VersionDiffDrawer({
                           <td className="px-3 py-2 font-mono text-zinc-100">
                             {strB}
                             {differs && (
-                              <span className="ml-2 rounded border border-amber-800/70 bg-amber-950/50 px-1 py-0.5 text-[10px] text-amber-300">
+                              <span className="ml-2 rounded-sm border border-amber-800/70 bg-amber-950/50 px-1 py-0.5 text-[10px] text-amber-300">
                                 changed
                               </span>
                             )}

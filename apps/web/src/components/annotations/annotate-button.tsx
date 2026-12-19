@@ -33,7 +33,7 @@ export function AnnotateButton({ traceId }: { traceId: string }) {
         type="button"
         onClick={annotate}
         disabled={busy}
-        className="inline-flex h-7 items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800/60 px-2.5 text-xs text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+        className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-zinc-700 bg-zinc-800/60 px-2.5 text-xs text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
       >
         <span aria-hidden className="text-emerald-300">✎</span>
         {busy ? "Opening…" : "Annotate"}

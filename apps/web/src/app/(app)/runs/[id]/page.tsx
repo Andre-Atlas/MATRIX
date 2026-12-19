@@ -153,7 +153,7 @@ function Overview({ run, keys, artifacts }: { run: Run; keys: MetricKeyStat[]; a
                 <div className="flex justify-between gap-2"><dt className="text-zinc-500">branch</dt><dd className="truncate font-mono text-zinc-200">{run.git.branch ?? "—"}</dd></div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-zinc-500">working tree</dt>
-                  <dd>{run.git.dirty === null ? "—" : run.git.dirty ? <span className="rounded border border-amber-800/60 bg-amber-950/40 px-1.5 text-[11px] text-amber-300">dirty</span> : <span className="text-zinc-300">clean</span>}</dd>
+                  <dd>{run.git.dirty === null ? "—" : run.git.dirty ? <span className="rounded-sm border border-amber-800/60 bg-amber-950/40 px-1.5 text-[11px] text-amber-300">dirty</span> : <span className="text-zinc-300">clean</span>}</dd>
                 </div>
                 {run.git.remote && <div className="truncate font-mono text-[11px] text-zinc-500" title={run.git.remote}>{run.git.remote}</div>}
               </dl>
@@ -227,8 +227,8 @@ function Artifacts({ items }: { items: RunArtifact[] }) {
         <tbody className="divide-y divide-zinc-800/70">
           {items.map((a) => (
             <tr key={a.artifact.id}>
-              <td className={`${td} max-w-[22rem] truncate font-mono text-xs text-zinc-100`} title={a.name}>{a.name}</td>
-              <td className={td}><span className="rounded border border-zinc-700 px-1.5 text-[11px] text-zinc-300">{a.kind}</span></td>
+              <td className={`${td} max-w-88 truncate font-mono text-xs text-zinc-100`} title={a.name}>{a.name}</td>
+              <td className={td}><span className="rounded-sm border border-zinc-700 px-1.5 text-[11px] text-zinc-300">{a.kind}</span></td>
               <td className={`${td} font-mono text-xs text-zinc-400`}>{a.artifact.media_type}</td>
               <td className={`${td} font-mono text-xs tabular-nums text-zinc-300`}>{formatBytes(a.artifact.size)}</td>
               <td className={`${td} font-mono text-xs text-zinc-500`} title={a.artifact.sha256}>{a.artifact.sha256.slice(0, 12)}…</td>

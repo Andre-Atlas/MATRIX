@@ -32,7 +32,7 @@ function AgentNode({ data }: NodeProps<FlowNode>) {
   return (
     <div
       style={{ width: GRAPH_NODE_WIDTH, height: GRAPH_NODE_HEIGHT }}
-      className={`flex cursor-pointer flex-col justify-center gap-1 rounded-md border bg-zinc-900 px-2.5 text-xs shadow-sm ${
+      className={`flex cursor-pointer flex-col justify-center gap-1 rounded-md border bg-zinc-900 px-2.5 text-xs shadow-xs ${
         data.selected
           ? "border-emerald-400 ring-1 ring-emerald-400/60"
           : err
@@ -40,12 +40,12 @@ function AgentNode({ data }: NodeProps<FlowNode>) {
             : "border-zinc-700 hover:border-zinc-500"
       }`}
     >
-      <Handle type="target" position={Position.Top} className="!h-1.5 !w-1.5 !border-0 !bg-zinc-600" />
+      <Handle type="target" position={Position.Top} className="h-1.5! w-1.5! border-0! bg-zinc-600!" />
       <div className="flex min-w-0 items-center gap-1.5">
-        <span aria-hidden className={`h-2 w-2 shrink-0 rounded-sm ${style.dot}`} />
+        <span aria-hidden className={`h-2 w-2 shrink-0 rounded-xs ${style.dot}`} />
         <span className={`truncate font-medium ${err ? "text-red-300" : "text-zinc-100"}`}>{data.label}</span>
         {data.count > 1 && (
-          <span className="ml-auto shrink-0 rounded bg-amber-400/15 px-1 font-mono text-[10px] text-amber-300">
+          <span className="ml-auto shrink-0 rounded-sm bg-amber-400/15 px-1 font-mono text-[10px] text-amber-300">
             ×{data.count}
           </span>
         )}
@@ -55,7 +55,7 @@ function AgentNode({ data }: NodeProps<FlowNode>) {
         <span className="truncate font-mono">{data.model ?? ""}</span>
         <span className="ml-auto shrink-0 font-mono tabular-nums">{formatDuration(data.totalDurationMs)}</span>
       </div>
-      <Handle type="source" position={Position.Bottom} className="!h-1.5 !w-1.5 !border-0 !bg-zinc-600" />
+      <Handle type="source" position={Position.Bottom} className="h-1.5! w-1.5! border-0! bg-zinc-600!" />
     </div>
   );
 }

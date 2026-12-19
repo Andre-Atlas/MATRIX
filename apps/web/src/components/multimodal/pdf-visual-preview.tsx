@@ -49,7 +49,7 @@ export function PdfVisualPreview({
       {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3 text-xs">
         <div className="flex items-center gap-2">
-          <div className="inline-flex rounded border border-zinc-800 bg-zinc-900 p-0.5" role="tablist">
+          <div className="inline-flex rounded-sm border border-zinc-800 bg-zinc-900 p-0.5" role="tablist">
             <button
               type="button"
               role="tab"
@@ -57,7 +57,7 @@ export function PdfVisualPreview({
               onClick={() => setActiveTab("visual")}
               className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                 activeTab === "visual"
-                  ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                  ? "bg-zinc-800 text-zinc-100 shadow-xs"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
@@ -70,7 +70,7 @@ export function PdfVisualPreview({
               onClick={() => setActiveTab("text")}
               className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                 activeTab === "text"
-                  ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                  ? "bg-zinc-800 text-zinc-100 shadow-xs"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
@@ -84,7 +84,7 @@ export function PdfVisualPreview({
                 type="checkbox"
                 checked={showPatchOverlay}
                 onChange={(e) => setShowPatchOverlay(e.target.checked)}
-                className="h-4 w-4 rounded border-zinc-700 bg-zinc-800 text-sky-500 focus:ring-sky-400"
+                className="h-4 w-4 rounded-sm border-zinc-700 bg-zinc-800 text-sky-500 focus:ring-sky-400"
               />
               <span className="text-xs">ColPali Patch Attention</span>
             </label>
@@ -98,7 +98,7 @@ export function PdfVisualPreview({
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             aria-label="Previous PDF page"
-            className="inline-flex h-6 w-6 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
           >
             ←
           </button>
@@ -110,7 +110,7 @@ export function PdfVisualPreview({
             disabled={page >= totalPages}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             aria-label="Next PDF page"
-            className="inline-flex h-6 w-6 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
           >
             →
           </button>
@@ -119,9 +119,9 @@ export function PdfVisualPreview({
 
       {/* Content Area */}
       {activeTab === "visual" ? (
-        <div className="relative mx-auto flex w-full max-w-xl flex-col items-center justify-center overflow-hidden rounded border border-zinc-800 bg-zinc-900/60 p-4 shadow-inner">
+        <div className="relative mx-auto flex w-full max-w-xl flex-col items-center justify-center overflow-hidden rounded-sm border border-zinc-800 bg-zinc-900/60 p-4 shadow-inner">
           {/* Simulated High-Res Document Canvas */}
-          <div className="relative aspect-[3/4] w-full max-w-md rounded bg-white p-6 text-zinc-900 shadow-md">
+          <div className="relative aspect-3/4 w-full max-w-md rounded-sm bg-white p-6 text-zinc-900 shadow-md">
             <div className="border-b-2 border-zinc-900 pb-2">
               <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
                 AUDIT ASSESSMENT REPORT · FY2026
@@ -141,7 +141,7 @@ export function PdfVisualPreview({
                 Key derivation functions shall adhere to FIPS-140-3 guidelines and ensure ephemeral
                 entropy validation.
               </p>
-              <div className="my-3 rounded border border-zinc-300 bg-zinc-50 p-2 font-mono text-[9px] text-zinc-700">
+              <div className="my-3 rounded-sm border border-zinc-300 bg-zinc-50 p-2 font-mono text-[9px] text-zinc-700">
                 Policy Rule: SEC-ROT-090<br />
                 Enforcement: Automated Daemon v2.4.1<br />
                 Audit Trail: Compliant
@@ -159,7 +159,7 @@ export function PdfVisualPreview({
                 role="img"
                 aria-labelledby={`${idPrefix}-colpali-title ${idPrefix}-colpali-desc`}
                 viewBox="0 0 16 12"
-                className="absolute inset-0 h-full w-full pointer-events-none rounded opacity-80"
+                className="absolute inset-0 h-full w-full pointer-events-none rounded-sm opacity-80"
               >
                 <title id={`${idPrefix}-colpali-title`}>ColPali Multi-Vector Patch Attention</title>
                 <desc id={`${idPrefix}-colpali-desc`}>
@@ -186,7 +186,7 @@ export function PdfVisualPreview({
           </div>
 
           {showPatchOverlay && (
-            <div className="mt-3 flex items-center gap-2 rounded bg-sky-950/40 border border-sky-800/60 px-3 py-1.5 text-xs text-sky-200">
+            <div className="mt-3 flex items-center gap-2 rounded-sm bg-sky-950/40 border border-sky-800/60 px-3 py-1.5 text-xs text-sky-200">
               <span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse motion-reduce:animate-none" />
               <span>ColPali Multi-Vector Late Interaction: MaxSim attention focused on Section 4.2 clause</span>
             </div>
@@ -198,12 +198,12 @@ export function PdfVisualPreview({
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               {copied ? "✓ Copied" : "Copy Extracted Text"}
             </button>
           </div>
-          <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200">
+          <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap rounded-sm border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200">
             {extractedText}
           </pre>
         </div>

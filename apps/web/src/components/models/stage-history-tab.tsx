@@ -52,16 +52,16 @@ export function StageHistoryTab({ history, loading = false }: StageHistoryTabPro
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono font-semibold text-zinc-100">
+                  <span className="rounded-sm bg-zinc-800 px-1.5 py-0.5 font-mono font-semibold text-zinc-100">
                     v{item.version}
                   </span>
-                  <span className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${fromStyle.badge}`}>
+                  <span className={`rounded-sm border px-1.5 py-0.5 text-[11px] font-medium ${fromStyle.badge}`}>
                     {fromStyle.label}
                   </span>
                   <span aria-hidden="true" className="text-zinc-400">
                     →
                   </span>
-                  <span className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${toStyle.badge}`}>
+                  <span className={`rounded-sm border px-1.5 py-0.5 text-[11px] font-medium ${toStyle.badge}`}>
                     {toStyle.label}
                   </span>
                 </div>
@@ -75,7 +75,7 @@ export function StageHistoryTab({ history, loading = false }: StageHistoryTabPro
                 </span>
               </div>
               {item.comment && (
-                <p className="mt-1.5 rounded border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-1.5 text-xs text-zinc-200">
+                <p className="mt-1.5 rounded-sm border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-1.5 text-xs text-zinc-200">
                   {item.comment}
                 </p>
               )}

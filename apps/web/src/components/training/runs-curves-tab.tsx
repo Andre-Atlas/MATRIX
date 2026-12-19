@@ -99,18 +99,18 @@ function TelemetryMiniChart({
           type="button"
           aria-pressed={showTable}
           onClick={() => setShowTable((v) => !v)}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800/80 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="h-7 rounded-sm border border-zinc-700 bg-zinc-800/80 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           {showTable ? "Chart" : "Data Table"}
         </button>
       </div>
 
       {allPoints.length === 0 ? (
-        <div className="flex h-36 items-center justify-center rounded border border-dashed border-zinc-800 text-xs text-zinc-400">
+        <div className="flex h-36 items-center justify-center rounded-sm border border-dashed border-zinc-800 text-xs text-zinc-400">
           No {metricKey} telemetry recorded for selected runs.
         </div>
       ) : showTable ? (
-        <div className="max-h-40 overflow-auto rounded border border-zinc-800">
+        <div className="max-h-40 overflow-auto rounded-sm border border-zinc-800">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-zinc-800 bg-zinc-950/60">
               <tr>
@@ -352,7 +352,7 @@ export function RunsCurvesTab({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setActiveMetric(m.key)}
-                  className={`h-7 rounded border px-2.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  className={`h-7 rounded border px-2.5 text-xs font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     active
                       ? "border-emerald-700/70 bg-emerald-950/50 text-emerald-200"
                       : "border-zinc-800 bg-zinc-950/60 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
@@ -385,7 +385,7 @@ export function RunsCurvesTab({
               type="button"
               aria-pressed={logY}
               onClick={() => setLogY((v) => !v)}
-              className={`h-7 rounded border px-2.5 font-mono text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              className={`h-7 rounded border px-2.5 font-mono text-xs transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 logY
                   ? "border-sky-700/70 bg-sky-950/50 text-sky-200"
                   : "border-zinc-700 bg-zinc-800/80 text-zinc-200 hover:bg-zinc-700"
@@ -398,7 +398,7 @@ export function RunsCurvesTab({
               type="button"
               aria-pressed={showTable}
               onClick={() => setShowTable((v) => !v)}
-              className="h-7 rounded border border-zinc-700 bg-zinc-800/80 px-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="h-7 rounded-sm border border-zinc-700 bg-zinc-800/80 px-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               {showTable ? "Chart View" : "Data Table"}
             </button>
@@ -412,7 +412,7 @@ export function RunsCurvesTab({
               <span key={s.run.id} className="inline-flex items-center gap-1.5 text-zinc-200">
                 <span
                   aria-hidden="true"
-                  className="h-2.5 w-2.5 rounded-sm"
+                  className="h-2.5 w-2.5 rounded-xs"
                   style={{ backgroundColor: s.color }}
                 />
                 <span className="font-mono">{s.run.name}</span>
@@ -424,7 +424,7 @@ export function RunsCurvesTab({
           </div>
 
           {hoverStep !== null && (
-            <div className="flex flex-wrap items-center gap-3 rounded border border-zinc-800 bg-zinc-950/80 px-2.5 py-1 font-mono text-[11px] tabular-nums text-zinc-200">
+            <div className="flex flex-wrap items-center gap-3 rounded-sm border border-zinc-800 bg-zinc-950/80 px-2.5 py-1 font-mono text-[11px] tabular-nums text-zinc-200">
               <span className="text-zinc-400">step {hoverStep}</span>
               {smoothedSeries.map((s) => {
                 const pt = s.points.find((p) => p.step === hoverStep);
@@ -444,16 +444,16 @@ export function RunsCurvesTab({
         </div>
 
         {selectedRuns.length === 0 ? (
-          <div className="flex h-64 items-center justify-center rounded border border-dashed border-zinc-800 text-sm text-zinc-400">
+          <div className="flex h-64 items-center justify-center rounded-sm border border-dashed border-zinc-800 text-sm text-zinc-400">
             Select up to 6 runs in the table below to plot live training curves.
           </div>
         ) : allPoints.length === 0 ? (
-          <div className="flex h-64 items-center justify-center rounded border border-dashed border-zinc-800 text-sm text-zinc-400">
+          <div className="flex h-64 items-center justify-center rounded-sm border border-dashed border-zinc-800 text-sm text-zinc-400">
             No <span className="mx-1 font-mono text-zinc-200">{activeMetric}</span> points recorded for
             the selected runs.
           </div>
         ) : showTable ? (
-          <div className="max-h-72 overflow-auto rounded border border-zinc-800">
+          <div className="max-h-72 overflow-auto rounded-sm border border-zinc-800">
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 border-b border-zinc-800 bg-zinc-950">
                 <tr>
@@ -621,13 +621,13 @@ export function RunsCurvesTab({
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search runs, models, tags…"
               aria-label="Search runs"
-              className="h-8 w-60 rounded border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-400 focus:outline-none"
+              className="h-8 w-60 rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-400 focus:outline-hidden"
             />
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               aria-label="Filter by status"
-              className="h-8 rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200 focus:border-emerald-400 focus:outline-none"
+              className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200 focus:border-emerald-400 focus:outline-hidden"
             >
               <option value="all">All statuses</option>
               <option value="running">Running</option>
@@ -640,7 +640,7 @@ export function RunsCurvesTab({
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
               aria-label="Filter by run type"
-              className="h-8 rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200 focus:border-emerald-400 focus:outline-none"
+              className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200 focus:border-emerald-400 focus:outline-hidden"
             >
               <option value="all">All types</option>
               <option value="sft">SFT</option>
@@ -658,7 +658,7 @@ export function RunsCurvesTab({
               type="button"
               disabled={selectedRuns.length < 2}
               onClick={onOpenCompare}
-              className="h-8 rounded border border-zinc-700 bg-zinc-800/80 px-3 text-xs font-medium text-zinc-100 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="h-8 rounded-sm border border-zinc-700 bg-zinc-800/80 px-3 text-xs font-medium text-zinc-100 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               Compare Selected ({selectedRuns.length})
             </button>
@@ -666,7 +666,7 @@ export function RunsCurvesTab({
               type="button"
               disabled={!primarySelectedRun}
               onClick={() => primarySelectedRun && onOpenRegister(primarySelectedRun)}
-              className={`h-8 rounded px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
+              className={`h-8 rounded-sm px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
             >
               Register Model
             </button>
@@ -734,12 +734,12 @@ export function RunsCurvesTab({
                             disabled={atMax}
                             onChange={() => onToggleRun(run.id)}
                             aria-label={`Select run ${run.name}`}
-                            className="h-4 w-4 rounded border-zinc-700 bg-zinc-950 accent-emerald-400 disabled:opacity-40"
+                            className="h-4 w-4 rounded-sm border-zinc-700 bg-zinc-950 accent-emerald-400 disabled:opacity-40"
                           />
                           {isSelected && (
                             <span
                               aria-hidden="true"
-                              className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                              className="h-2.5 w-2.5 shrink-0 rounded-xs"
                               style={{ backgroundColor: VARIANT_COLORS[selIdx % VARIANT_COLORS.length] }}
                             />
                           )}
@@ -752,13 +752,13 @@ export function RunsCurvesTab({
                         </div>
                       </td>
                       <td className="px-3 py-2">
-                        <span className={`inline-flex rounded border px-1.5 py-0.5 text-[11px] ${typeStyle.badge}`}>
+                        <span className={`inline-flex rounded-sm border px-1.5 py-0.5 text-[11px] ${typeStyle.badge}`}>
                           {typeStyle.label}
                         </span>
                       </td>
                       <td className="px-3 py-2">
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-[11px] ${statusStyle.badge}`}
+                          className={`inline-flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-[11px] ${statusStyle.badge}`}
                         >
                           <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusStyle.dot}`} />
                           {statusStyle.label}
@@ -777,7 +777,7 @@ export function RunsCurvesTab({
                         <button
                           type="button"
                           onClick={() => onOpenRegister(run)}
-                          className="h-7 rounded border border-zinc-700 bg-zinc-800/80 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                          className="h-7 rounded-sm border border-zinc-700 bg-zinc-800/80 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                         >
                           Register Model
                         </button>

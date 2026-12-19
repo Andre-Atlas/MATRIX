@@ -147,7 +147,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -173,7 +173,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded-sm p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <span aria-hidden="true" className="text-lg leading-none">
               ×
@@ -237,7 +237,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                   placeholder="e.g. Code Refactor Benchmark #4"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 />
               </div>
 
@@ -250,7 +250,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     id="sb-dataset-id"
                     value={datasetId}
                     onChange={(e) => setDatasetId(e.target.value)}
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
                     <option value="ds-code-tasks">ds-code-tasks (Python Refactor & AST)</option>
                     <option value="ds-scraper-tasks">ds-scraper-tasks (DOM & Selector Tests)</option>
@@ -278,7 +278,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                         setTimeoutSeconds(600);
                       }
                     }}
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
                     <option value="inspect">Inspect AI (Local Ollama + Hardened Docker)</option>
                     <option value="docker">Docker (Containerized)</option>
@@ -299,7 +299,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     onChange={(e) =>
                       setNetworkMode(e.target.value as "none" | "restricted" | "bridge")
                     }
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
                     <option value="none">Isolated (None)</option>
                     <option value="restricted">Restricted</option>
@@ -317,7 +317,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     max={16}
                     value={cpus}
                     onChange={(e) => setCpus(Number(e.target.value))}
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   />
                 </div>
                 <div>
@@ -332,7 +332,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     max={16384}
                     value={memoryMb}
                     onChange={(e) => setMemoryMb(Number(e.target.value))}
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   />
                 </div>
               </div>
@@ -354,7 +354,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     id="sb-solver-strategy"
                     value={solverStrategy}
                     onChange={(e) => setSolverStrategy(e.target.value)}
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
                     <option value="react">ReAct (Reason + Act)</option>
                     <option value="plan_and_solve">Plan-and-Solve</option>
@@ -370,7 +370,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     id="sb-solver-model"
                     value={solverModel}
                     onChange={(e) => setSolverModel(e.target.value)}
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
                     <option value="qwen2.5:0.5b">qwen2.5:0.5b (Local Ollama)</option>
                     <option value="claude-3-5-sonnet">claude-3-5-sonnet</option>
@@ -392,7 +392,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                       type="text"
                       value={inspectPrompt}
                       onChange={(e) => setInspectPrompt(e.target.value)}
-                      className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100"
+                      className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100"
                     />
                   </div>
                   <div>
@@ -404,7 +404,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                       type="text"
                       value={inspectExpected}
                       onChange={(e) => setInspectExpected(e.target.value)}
-                      className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100"
+                      className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100"
                     />
                   </div>
                 </div>
@@ -422,7 +422,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     max={50}
                     value={maxSteps}
                     onChange={(e) => setMaxSteps(Number(e.target.value))}
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   />
                 </div>
                 <div>
@@ -437,7 +437,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     max={64000}
                     value={tokenLimit}
                     onChange={(e) => setTokenLimit(Number(e.target.value))}
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   />
                 </div>
               </div>
@@ -459,7 +459,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     id="sb-scorer-type"
                     value={scorerType}
                     onChange={(e) => setScorerType(e.target.value)}
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
                     {runnerBackend === "inspect" ? (
                       <>
@@ -488,7 +488,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                     type="text"
                     value={scorerTarget}
                     onChange={(e) => setScorerTarget(e.target.value)}
-                    className="mt-1 w-full rounded border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   />
                 </div>
               </div>
@@ -499,7 +499,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                   type="checkbox"
                   checked={syncExec}
                   onChange={(e) => setSyncExec(e.target.checked)}
-                  className="h-4 w-4 rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-400"
+                  className="h-4 w-4 rounded-sm border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-400"
                 />
                 <label htmlFor="sb-sync-exec" className="text-xs text-zinc-300">
                   Execute synchronously (wait for agent transcript and test verdict)
@@ -514,14 +514,14 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded border border-zinc-700 bg-zinc-800/80 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 disabled:opacity-50"
+              className="rounded-sm border border-zinc-700 bg-zinc-800/80 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-zinc-400 disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className={`rounded px-4 py-1.5 text-xs font-semibold shadow-sm disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
+              className={`rounded-sm px-4 py-1.5 text-xs font-semibold shadow-xs disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
             >
               {submitting ? (
                 <span className="flex items-center gap-1.5">

@@ -25,7 +25,7 @@ export function AudioWaveformPlayer({
   return (
     <div className={`flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950 p-4 ${className}`}>
       {/* Waveform Visualization SVG */}
-      <div className="rounded border border-zinc-800/80 bg-zinc-900/50 p-3">
+      <div className="rounded-sm border border-zinc-800/80 bg-zinc-900/50 p-3">
         <div className="mb-2 flex items-center justify-between text-xs">
           <span className="flex items-center gap-1.5 font-medium text-zinc-300">
             <span aria-hidden className="text-emerald-400">♫</span>
@@ -33,7 +33,7 @@ export function AudioWaveformPlayer({
           </span>
           <div className="flex items-center gap-3 font-mono text-[11px] text-zinc-400">
             <span>Duration: {durationSec}s</span>
-            {media.mime && <span className="rounded bg-zinc-800 px-1 text-zinc-300">{media.mime}</span>}
+            {media.mime && <span className="rounded-sm bg-zinc-800 px-1 text-zinc-300">{media.mime}</span>}
           </div>
         </div>
 
@@ -69,7 +69,7 @@ export function AudioWaveformPlayer({
 
       {/* Audio Controls */}
       {loadError ? (
-        <div className="rounded border border-red-900/60 bg-red-950/30 p-3 text-xs text-red-200">
+        <div className="rounded-sm border border-red-900/60 bg-red-950/30 p-3 text-xs text-red-200">
           <p>Audio playback error: unable to load media stream from URL.</p>
           <a
             href={media.url}
@@ -87,7 +87,7 @@ export function AudioWaveformPlayer({
             preload="metadata"
             src={media.url}
             onError={() => setLoadError(true)}
-            className="h-10 w-full rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="h-10 w-full rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <track kind="captions" />
             <a href={media.url} className="text-xs text-emerald-400 underline">
@@ -99,7 +99,7 @@ export function AudioWaveformPlayer({
 
       {/* Optional Transcript Section */}
       {transcript && (
-        <div className="rounded border border-zinc-800/80 bg-zinc-900/40 p-3">
+        <div className="rounded-sm border border-zinc-800/80 bg-zinc-900/40 p-3">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-medium uppercase tracking-wider text-zinc-400">
               Transcription / Annotation
@@ -107,7 +107,7 @@ export function AudioWaveformPlayer({
             <button
               type="button"
               onClick={() => setShowTranscript(!showTranscript)}
-              className="text-xs text-emerald-400 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+              className="text-xs text-emerald-400 hover:underline focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-emerald-400"
             >
               {showTranscript ? "Hide" : "Show"}
             </button>

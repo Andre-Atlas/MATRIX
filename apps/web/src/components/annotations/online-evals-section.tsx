@@ -42,7 +42,7 @@ export function NotEvaluatedAlert({ alert }: { alert: Alert }) {
     <Link
       href="/alerts"
       title={alert.message}
-      className="inline-flex items-center gap-1 rounded border border-amber-500/70 bg-amber-950/70 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-amber-100 hover:bg-amber-900/70"
+      className="inline-flex items-center gap-1 rounded-sm border border-amber-500/70 bg-amber-950/70 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-amber-100 hover:bg-amber-900/70"
     >
       <span aria-hidden>▲</span>
       <span>Alert: too many not evaluated</span>
@@ -212,7 +212,7 @@ export function OnlineEvalsSection({ evals, alerts = {} }: { evals: OnlineEval[]
           </button>
         </div>
         {error && (
-          <p role="alert" className="rounded border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 text-red-200">
+          <p role="alert" className="rounded-sm border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 text-red-200">
             {error}
           </p>
         )}

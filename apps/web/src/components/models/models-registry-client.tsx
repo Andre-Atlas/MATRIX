@@ -500,7 +500,7 @@ export function ModelsRegistryClient({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, base model, tag, or ID…"
-            className="h-8 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+            className="h-8 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
           />
         </div>
 
@@ -512,7 +512,7 @@ export function ModelsRegistryClient({
             id="filter-model-type"
             value={modelTypeFilter}
             onChange={(e) => setModelTypeFilter(e.target.value)}
-            className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+            className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
           >
             <option value="all">All types</option>
             <option value="llm">LLM</option>
@@ -531,7 +531,7 @@ export function ModelsRegistryClient({
             id="filter-stage"
             value={stageFilter}
             onChange={(e) => setStageFilter(e.target.value)}
-            className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+            className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
           >
             <option value="all">All stages</option>
             <option value="production">Production</option>
@@ -549,7 +549,7 @@ export function ModelsRegistryClient({
             id="filter-alias"
             value={aliasFilter}
             onChange={(e) => setAliasFilter(e.target.value)}
-            className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+            className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
           >
             <option value="all">All aliases</option>
             {availableAliases.map((a) => (
@@ -578,9 +578,9 @@ export function ModelsRegistryClient({
           aria-label="Loading models"
           className="space-y-2 rounded-md border border-zinc-800 bg-zinc-900/60 p-4"
         >
-          <div className="h-8 w-full animate-pulse rounded bg-zinc-800/70 motion-reduce:animate-none" />
-          <div className="h-10 w-full animate-pulse rounded bg-zinc-800/50 motion-reduce:animate-none" />
-          <div className="h-10 w-full animate-pulse rounded bg-zinc-800/50 motion-reduce:animate-none" />
+          <div className="h-8 w-full animate-pulse rounded-sm bg-zinc-800/70 motion-reduce:animate-none" />
+          <div className="h-10 w-full animate-pulse rounded-sm bg-zinc-800/50 motion-reduce:animate-none" />
+          <div className="h-10 w-full animate-pulse rounded-sm bg-zinc-800/50 motion-reduce:animate-none" />
           <span className="sr-only">Loading models…</span>
         </div>
       ) : filteredModels.length === 0 ? (
@@ -666,7 +666,7 @@ export function ModelsRegistryClient({
                           e.stopPropagation();
                           handleSelectModel(m.id);
                         }}
-                        className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
+                        className="text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-sm"
                       >
                         <div className="font-mono text-xs font-semibold text-zinc-100">
                           {m.name}
@@ -680,7 +680,7 @@ export function ModelsRegistryClient({
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 align-middle">
                       <span
-                        className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium ${typeStyle.badge}`}
+                        className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-[11px] font-medium ${typeStyle.badge}`}
                       >
                         {typeStyle.label}
                       </span>
@@ -707,7 +707,7 @@ export function ModelsRegistryClient({
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 align-middle">
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium ${stageStyle.badge}`}
+                        className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[11px] font-medium ${stageStyle.badge}`}
                       >
                         <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${stageStyle.dot}`} />
                         {stageStyle.label}
@@ -719,7 +719,7 @@ export function ModelsRegistryClient({
                           {metricEntries.slice(0, 2).map(([k, val]) => (
                             <span
                               key={k}
-                              className="inline-flex items-center gap-1 rounded bg-zinc-950/80 px-1.5 py-0.5 font-mono text-[11px] tabular-nums"
+                              className="inline-flex items-center gap-1 rounded-sm bg-zinc-950/80 px-1.5 py-0.5 font-mono text-[11px] tabular-nums"
                             >
                               <span className="text-zinc-400">{k}:</span>
                               <span className="text-zinc-100">
@@ -751,8 +751,8 @@ export function ModelsRegistryClient({
         >
           {detailLoading && !detail ? (
             <div role="status" aria-label="Loading model detail" className="space-y-3 py-4">
-              <div className="h-5 w-48 animate-pulse rounded bg-zinc-800 motion-reduce:animate-none" />
-              <div className="h-32 w-full animate-pulse rounded bg-zinc-800/60 motion-reduce:animate-none" />
+              <div className="h-5 w-48 animate-pulse rounded-sm bg-zinc-800 motion-reduce:animate-none" />
+              <div className="h-32 w-full animate-pulse rounded-sm bg-zinc-800/60 motion-reduce:animate-none" />
             </div>
           ) : detail ? (
             <>
@@ -763,7 +763,7 @@ export function ModelsRegistryClient({
                       {detail.name}
                     </h2>
                     <span
-                      className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium ${getTaskTypeStyle(detail.model_type).badge}`}
+                      className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-[11px] font-medium ${getTaskTypeStyle(detail.model_type).badge}`}
                     >
                       {getTaskTypeStyle(detail.model_type).label}
                     </span>
@@ -788,7 +788,7 @@ export function ModelsRegistryClient({
                     {detail.tags.map((tag) => (
                       <span
                         key={tag}
-                        className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300"
+                        className="rounded-sm border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300"
                       >
                         #{tag}
                       </span>
@@ -843,7 +843,7 @@ export function ModelsRegistryClient({
                   <button
                     type="button"
                     onClick={() => void loadModelDetail(detail.id)}
-                    className="inline-flex h-7 items-center rounded border border-red-700/70 bg-red-900/40 px-2.5 text-xs font-medium text-red-100 hover:bg-red-900/60"
+                    className="inline-flex h-7 items-center rounded-sm border border-red-700/70 bg-red-900/40 px-2.5 text-xs font-medium text-red-100 hover:bg-red-900/60"
                   >
                     Retry
                   </button>
@@ -924,7 +924,7 @@ export function ModelsRegistryClient({
                 type="button"
                 onClick={() => setRegisterModalOpen(false)}
                 aria-label="Close modal"
-                className="inline-flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800"
               >
                 ✕
               </button>
@@ -942,7 +942,7 @@ export function ModelsRegistryClient({
                   value={newModelName}
                   onChange={(e) => setNewModelName(e.target.value)}
                   placeholder="e.g. support-copilot-lora"
-                  className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                  className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
                 />
               </div>
 
@@ -955,7 +955,7 @@ export function ModelsRegistryClient({
                     id="reg-model-type"
                     value={newModelType}
                     onChange={(e) => setNewModelType(e.target.value as ModelType)}
-                    className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                    className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                   >
                     <option value="lora">LoRA</option>
                     <option value="llm">LLM</option>
@@ -974,7 +974,7 @@ export function ModelsRegistryClient({
                     value={newBaseModel}
                     onChange={(e) => setNewBaseModel(e.target.value)}
                     placeholder="meta-llama/Llama-3.1-8B"
-                    className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                    className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
                   />
                 </div>
               </div>
@@ -989,7 +989,7 @@ export function ModelsRegistryClient({
                   value={newModelDesc}
                   onChange={(e) => setNewModelDesc(e.target.value)}
                   placeholder="Purpose, training domain, or deployment notes…"
-                  className="mt-1 w-full rounded-md border border-zinc-700 bg-zinc-900 p-2 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                  className="mt-1 w-full rounded-md border border-zinc-700 bg-zinc-900 p-2 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
                 />
               </div>
 
@@ -1003,7 +1003,7 @@ export function ModelsRegistryClient({
                   value={newModelTags}
                   onChange={(e) => setNewModelTags(e.target.value)}
                   placeholder="lora, support, llama3"
-                  className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                  className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
                 />
               </div>
 
@@ -1064,7 +1064,7 @@ export function ModelsRegistryClient({
                 type="button"
                 onClick={() => setRegisterVersionOpen(false)}
                 aria-label="Close modal"
-                className="inline-flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800"
               >
                 ✕
               </button>
@@ -1082,7 +1082,7 @@ export function ModelsRegistryClient({
                     value={verRunId}
                     onChange={(e) => setVerRunId(e.target.value)}
                     placeholder="run-lora-01"
-                    className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                    className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
                   />
                 </div>
                 <div>
@@ -1095,7 +1095,7 @@ export function ModelsRegistryClient({
                     value={verArtifactId}
                     onChange={(e) => setVerArtifactId(e.target.value)}
                     placeholder="art-lora-v3"
-                    className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                    className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
                   />
                 </div>
               </div>
@@ -1108,7 +1108,7 @@ export function ModelsRegistryClient({
                   id="ver-stage"
                   value={verStage}
                   onChange={(e) => setVerStage(e.target.value as ModelStage)}
-                  className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                  className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                 >
                   <option value="none">None</option>
                   <option value="staging">Staging</option>
@@ -1128,7 +1128,7 @@ export function ModelsRegistryClient({
                       min={1}
                       value={verLoraR}
                       onChange={(e) => setVerLoraR(e.target.value)}
-                      className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                      className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                     />
                   </div>
                   <div>
@@ -1141,7 +1141,7 @@ export function ModelsRegistryClient({
                       min={1}
                       value={verLoraAlpha}
                       onChange={(e) => setVerLoraAlpha(e.target.value)}
-                      className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                      className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                     />
                   </div>
                 </div>
@@ -1157,7 +1157,7 @@ export function ModelsRegistryClient({
                   value={verModelCard}
                   onChange={(e) => setVerModelCard(e.target.value)}
                   placeholder="Summary of training data, eval results, and intended use…"
-                  className="mt-1 w-full rounded-md border border-zinc-700 bg-zinc-900 p-2 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                  className="mt-1 w-full rounded-md border border-zinc-700 bg-zinc-900 p-2 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
                 />
               </div>
 

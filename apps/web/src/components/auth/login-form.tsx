@@ -51,7 +51,7 @@ export function LoginForm({ next }: { next: string }) {
   }
 
   const field =
-    "h-8 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-zinc-100 placeholder:text-zinc-600 hover:border-zinc-600";
+    "h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-zinc-100 placeholder:text-zinc-600 hover:border-zinc-600";
   return (
     <form onSubmit={submit} aria-label="Sign in" className="space-y-3" aria-busy={busy}>
       <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-500">
@@ -81,7 +81,7 @@ export function LoginForm({ next }: { next: string }) {
         />
       </label>
       {failure && (
-        <p role="alert" className="rounded border border-red-900/60 bg-red-950/30 px-2.5 py-1.5 text-xs text-red-300">
+        <p role="alert" className="rounded-sm border border-red-900/60 bg-red-950/30 px-2.5 py-1.5 text-xs text-red-300">
           {failure.text}
           {failure.wait !== null && <> Try again in {retryText(failure.wait)}.</>}
         </p>
@@ -89,7 +89,7 @@ export function LoginForm({ next }: { next: string }) {
       <button
         type="submit"
         disabled={busy}
-        className="h-8 w-full rounded border border-emerald-700/70 bg-emerald-900/40 text-emerald-200 hover:bg-emerald-900/70 disabled:cursor-wait disabled:opacity-60"
+        className="h-8 w-full rounded-sm border border-emerald-700/70 bg-emerald-900/40 text-emerald-200 hover:bg-emerald-900/70 disabled:cursor-wait disabled:opacity-60"
       >
         {busy ? "Signing in…" : "Sign in"}
       </button>

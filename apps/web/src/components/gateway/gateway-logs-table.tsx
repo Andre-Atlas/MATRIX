@@ -38,7 +38,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
   }, [logs, statusFilter, providerFilter, search]);
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-sm">
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-xs">
       {/* Header and Filter Controls */}
       <div className="flex flex-col gap-4 border-b border-zinc-800/80 pb-4">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
@@ -78,7 +78,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
               placeholder="Buscar por modelo, ID ou rota..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-full rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
           </div>
 
@@ -92,7 +92,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                 onClick={() => setStatusFilter(st)}
                 className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   statusFilter === st
-                    ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                    ? "bg-zinc-800 text-zinc-100 shadow-xs"
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
@@ -106,7 +106,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
             value={providerFilter}
             onChange={(e) => setProviderFilter(e.target.value)}
             aria-label="Filtrar por Provedor"
-            className="rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <option value="all">Todos os Provedores</option>
             {providers.map((p) => (
@@ -137,7 +137,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
         tabIndex={0}
         role="region"
         aria-label="Gateway request logs table"
-        className="mt-4 overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+        className="mt-4 overflow-x-auto focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-emerald-400"
       >
         <table className="w-full border-collapse text-left text-xs">
           <thead>
@@ -196,7 +196,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                     {/* Status Badge */}
                     <td className="py-2.5 px-3 align-middle">
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] font-semibold tracking-wider ${statusStyle.badgeClass}`}
+                        className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[10px] font-semibold tracking-wider ${statusStyle.badgeClass}`}
                       >
                         <span className={`h-1.5 w-1.5 rounded-full ${statusStyle.dotClass}`} />
                         {log.status}
@@ -222,7 +222,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                           e.stopPropagation();
                           setExpandedLogId(isExpanded ? null : log.id);
                         }}
-                        className="rounded text-left font-sans font-medium text-zinc-200 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 truncate max-w-[200px]"
+                        className="rounded-sm text-left font-sans font-medium text-zinc-200 hover:text-emerald-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 truncate max-w-[200px]"
                         title={routeName}
                       >
                         {routeName}
@@ -240,7 +240,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                         </span>
                         {isRerouted && (
                           <span
-                            className="rounded bg-amber-950/80 border border-amber-800/60 px-1 py-0.5 text-[9px] text-amber-300"
+                            className="rounded-sm bg-amber-950/80 border border-amber-800/60 px-1 py-0.5 text-[9px] text-amber-300"
                             title={`Solicitado originalmente: ${reqModel}`}
                           >
                             rerouted
@@ -257,7 +257,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                     {/* Provider */}
                     <td className="py-2.5 px-3 align-middle">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded bg-zinc-800/90 px-1.5 py-0.5 text-[10px] text-zinc-300 uppercase">
+                        <span className="rounded-sm bg-zinc-800/90 px-1.5 py-0.5 text-[10px] text-zinc-300 uppercase">
                           {log.provider}
                         </span>
                         {(log.simulated === true || log.provider.toLowerCase() === "mock") && (
@@ -341,13 +341,13 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                   </button>
                 </div>
                 {item.fallback_chain_traversed && item.fallback_chain_traversed.length > 0 && (
-                  <div className="rounded bg-amber-950/30 border border-amber-800/50 p-2 text-amber-200">
+                  <div className="rounded-sm bg-amber-950/30 border border-amber-800/50 p-2 text-amber-200">
                     <span className="font-semibold text-amber-300">Trajetória do Fallback:</span>{" "}
                     {item.fallback_chain_traversed.join(" -> ")}
                   </div>
                 )}
                 {item.error_message && (
-                  <div className="rounded bg-rose-950/30 border border-rose-800/50 p-2 text-rose-300">
+                  <div className="rounded-sm bg-rose-950/30 border border-rose-800/50 p-2 text-rose-300">
                     <span className="font-semibold text-rose-400">Mensagem de Erro:</span> {item.error_message}
                   </div>
                 )}

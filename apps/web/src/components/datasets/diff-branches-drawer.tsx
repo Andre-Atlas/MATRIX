@@ -157,7 +157,7 @@ export function DiffBranchesDrawer({
       aria-modal="true"
       aria-labelledby="diff-drawer-title"
       ref={containerRef}
-      className="fixed inset-0 z-50 flex justify-end bg-black/80 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex justify-end bg-black/80 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -180,7 +180,7 @@ export function DiffBranchesDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close diff drawer"
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             ✕
           </button>
@@ -197,7 +197,7 @@ export function DiffBranchesDrawer({
                 id="base-branch-sel"
                 value={baseBranch}
                 onChange={(e) => setBaseBranch(e.target.value)}
-                className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-400 focus:outline-none"
+                className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.name}>
@@ -212,7 +212,7 @@ export function DiffBranchesDrawer({
               onClick={handleSwap}
               title="Swap base and compare branches"
               aria-label="Swap base and compare branches"
-              className="mt-4 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-xs text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="mt-4 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-zinc-700 bg-zinc-800 text-xs text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               ⇄
             </button>
@@ -225,7 +225,7 @@ export function DiffBranchesDrawer({
                 id="compare-branch-sel"
                 value={compareBranch}
                 onChange={(e) => setCompareBranch(e.target.value)}
-                className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-400 focus:outline-none"
+                className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.name}>
@@ -239,15 +239,15 @@ export function DiffBranchesDrawer({
           {/* Summary counters with semantic WCAG AA badges */}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-3">
             <div className="flex items-center gap-2">
-              <span className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-mono font-medium ${BRANCH_DIFF_STYLE.added.badge}`}>
+              <span className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-xs font-mono font-medium ${BRANCH_DIFF_STYLE.added.badge}`}>
                 <span>+</span>
                 <span>{diffResult?.stats.added ?? addedItems.length} Added</span>
               </span>
-              <span className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-mono font-medium ${BRANCH_DIFF_STYLE.removed.badge}`}>
+              <span className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-xs font-mono font-medium ${BRANCH_DIFF_STYLE.removed.badge}`}>
                 <span>-</span>
                 <span>{diffResult?.stats.removed ?? removedItems.length} Removed</span>
               </span>
-              <span className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-mono font-medium ${BRANCH_DIFF_STYLE.modified.badge}`}>
+              <span className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-xs font-mono font-medium ${BRANCH_DIFF_STYLE.modified.badge}`}>
                 <span>~</span>
                 <span>{diffResult?.stats.modified ?? modifiedItems.length} Modified</span>
               </span>
@@ -256,7 +256,7 @@ export function DiffBranchesDrawer({
             <button
               type="button"
               onClick={() => setShowMergePanel(!showMergePanel)}
-              className={`rounded px-3 py-1 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
+              className={`rounded-sm px-3 py-1 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
             >
               {showMergePanel ? "Hide Merge" : `Merge into ${baseBranch}`}
             </button>
@@ -272,7 +272,7 @@ export function DiffBranchesDrawer({
             </h3>
 
             {mergeSuccess ? (
-              <div className="mt-3 rounded border border-emerald-800/60 bg-emerald-950/40 p-3 text-xs text-emerald-200">
+              <div className="mt-3 rounded-sm border border-emerald-800/60 bg-emerald-950/40 p-3 text-xs text-emerald-200">
                 ✓ Branches merged successfully! The changes are now in {baseBranch}.
               </div>
             ) : (
@@ -285,7 +285,7 @@ export function DiffBranchesDrawer({
                     id="conflict-strategy"
                     value={conflictStrategy}
                     onChange={(e) => setConflictStrategy(e.target.value as "fail" | "ours" | "theirs")}
-                    className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-400 focus:outline-none"
+                    className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                   >
                     <option value="fail">Fail on conflict (recommended / safe)</option>
                     <option value="ours">Keep base changes (ours)</option>
@@ -303,12 +303,12 @@ export function DiffBranchesDrawer({
                     value={mergeMessage}
                     onChange={(e) => setMergeMessage(e.target.value)}
                     disabled={merging}
-                    className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 hover:border-zinc-600 focus:border-emerald-400 focus:outline-none"
+                    className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 hover:border-zinc-600 focus:border-emerald-400 focus:outline-hidden"
                   />
                 </div>
 
                 {error && (
-                  <div role="alert" className="rounded border border-red-800/70 bg-red-950/40 p-2.5 text-xs text-red-200">
+                  <div role="alert" className="rounded-sm border border-red-800/70 bg-red-950/40 p-2.5 text-xs text-red-200">
                     {error}
                   </div>
                 )}
@@ -317,7 +317,7 @@ export function DiffBranchesDrawer({
                   <button
                     type="button"
                     onClick={() => setShowMergePanel(false)}
-                    className="rounded border border-zinc-700 bg-zinc-900 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+                    className="rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
                   >
                     Cancel
                   </button>
@@ -325,7 +325,7 @@ export function DiffBranchesDrawer({
                     type="button"
                     onClick={handleMerge}
                     disabled={merging}
-                    className={`rounded px-3 py-1 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
+                    className={`rounded-sm px-3 py-1 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
                   >
                     {merging ? "Merging…" : "Execute Merge"}
                   </button>
@@ -342,7 +342,7 @@ export function DiffBranchesDrawer({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter changed item keys…"
-            className="w-56 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-400 focus:outline-none"
+            className="w-56 rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-400 focus:outline-hidden"
           />
 
           <div className="flex items-center gap-1">
@@ -386,13 +386,13 @@ export function DiffBranchesDrawer({
                     className={`flex items-center justify-between rounded-lg border border-zinc-800/80 p-3 text-xs ${style.rowClass}`}
                   >
                     <div className="flex items-center gap-2">
-                      <span className={`inline-flex h-5 w-5 items-center justify-center rounded font-mono font-bold ${style.badge}`}>
+                      <span className={`inline-flex h-5 w-5 items-center justify-center rounded-sm font-mono font-bold ${style.badge}`}>
                         {style.prefix}
                       </span>
                       <span className="font-mono text-zinc-100 font-medium">{item.key}</span>
                     </div>
 
-                    <span className={`rounded border px-2 py-0.5 font-mono text-[11px] uppercase ${style.badge}`}>
+                    <span className={`rounded-sm border px-2 py-0.5 font-mono text-[11px] uppercase ${style.badge}`}>
                       {style.label}
                     </span>
                   </li>

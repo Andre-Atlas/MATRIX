@@ -42,7 +42,7 @@ export default async function ComparePage({ searchParams }: { searchParams: SP }
       </nav>
       <PageHeader title="Compare runs" subtitle={`${runs.length} runs · overlaid curves, parameter diff and final metrics`} />
       {(missing.length > 0 || invalid.length > 0 || truncated) && (
-        <p role="status" className="mb-3 rounded border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+        <p role="status" className="mb-3 rounded-sm border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
           {missing.length > 0 && <>Not found: <span className="font-mono">{missing.join(", ")}</span>. </>}
           {invalid.length > 0 && <>Ignored invalid ids: <span className="font-mono">{invalid.join(", ")}</span>. </>}
           {truncated && <>Only the first 20 runs are compared.</>}

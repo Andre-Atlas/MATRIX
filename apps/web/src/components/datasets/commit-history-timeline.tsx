@@ -33,7 +33,7 @@ export function CommitHistoryTimeline({
   };
 
   return (
-    <div className={`rounded-xl border border-zinc-800 bg-zinc-950 p-4 shadow-sm ${className}`}>
+    <div className={`rounded-xl border border-zinc-800 bg-zinc-950 p-4 shadow-xs ${className}`}>
       <div className="mb-4 flex items-center justify-between border-b border-zinc-800 pb-3">
         <div className="flex items-center gap-2">
           <span aria-hidden className="text-zinc-400 font-mono text-sm">⎇</span>
@@ -77,7 +77,7 @@ export function CommitHistoryTimeline({
                         onClick={() => handleCopy(c.id)}
                         title="Click to copy commit hash"
                         aria-label={`Copy hash ${c.id}`}
-                        className="inline-flex items-center gap-1 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-sky-300 hover:bg-zinc-700 hover:text-sky-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                        className="inline-flex items-center gap-1 rounded-sm bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-sky-300 hover:bg-zinc-700 hover:text-sky-200 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-emerald-400"
                       >
                         <span>{c.id.slice(0, 8)}</span>
                         <span className="text-[10px] text-zinc-400">
@@ -86,7 +86,7 @@ export function CommitHistoryTimeline({
                       </button>
 
                       {isHead && (
-                        <span className="rounded bg-emerald-950/70 border border-emerald-800/70 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300 uppercase tracking-wider">
+                        <span className="rounded-sm bg-emerald-950/70 border border-emerald-800/70 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300 uppercase tracking-wider">
                           HEAD
                         </span>
                       )}
@@ -105,7 +105,7 @@ export function CommitHistoryTimeline({
                         <button
                           type="button"
                           onClick={() => setRevertingCommit(c)}
-                          className="rounded border border-amber-800/60 bg-amber-950/40 px-2 py-0.5 text-xs font-medium text-amber-300 hover:bg-amber-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                          className="rounded-sm border border-amber-800/60 bg-amber-950/40 px-2 py-0.5 text-xs font-medium text-amber-300 hover:bg-amber-900/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-400"
                         >
                           Revert
                         </button>
@@ -119,13 +119,13 @@ export function CommitHistoryTimeline({
                     <span className="font-mono text-zinc-400">Items: {c.item_count}</span>
                     <span className="text-zinc-600">·</span>
                     <div className="flex items-center gap-1.5 font-mono">
-                      <span className={`rounded border px-1.5 py-0.2 ${BRANCH_DIFF_STYLE.added.badge}`}>
+                      <span className={`rounded-sm border px-1.5 py-0.2 ${BRANCH_DIFF_STYLE.added.badge}`}>
                         +{added}
                       </span>
-                      <span className={`rounded border px-1.5 py-0.2 ${BRANCH_DIFF_STYLE.removed.badge}`}>
+                      <span className={`rounded-sm border px-1.5 py-0.2 ${BRANCH_DIFF_STYLE.removed.badge}`}>
                         -{removed}
                       </span>
-                      <span className={`rounded border px-1.5 py-0.2 ${BRANCH_DIFF_STYLE.modified.badge}`}>
+                      <span className={`rounded-sm border px-1.5 py-0.2 ${BRANCH_DIFF_STYLE.modified.badge}`}>
                         ~{modified}
                       </span>
                     </div>

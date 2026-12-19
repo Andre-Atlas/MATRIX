@@ -186,12 +186,12 @@ export function LaunchBenchmarkModal({
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descId}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
     >
       <div
         ref={modalRef}
         tabIndex={-1}
-        className="relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-950 p-6 shadow-2xl focus:outline-none"
+        className="relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-950 p-6 shadow-2xl focus:outline-hidden"
       >
         <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <div>
@@ -206,7 +206,7 @@ export function LaunchBenchmarkModal({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="rounded p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded-sm p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <svg
               className="h-4 w-4"
@@ -228,7 +228,7 @@ export function LaunchBenchmarkModal({
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded border border-red-800/70 bg-red-950/40 p-3 text-xs text-red-300"
+            className="mt-4 rounded-sm border border-red-800/70 bg-red-950/40 p-3 text-xs text-red-300"
           >
             {error}
           </div>
@@ -287,7 +287,7 @@ export function LaunchBenchmarkModal({
               value={model}
               onChange={(e) => setModel(e.target.value)}
               placeholder="e.g. meta-llama/Llama-3.1-8B-Instruct"
-              className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder-zinc-500 focus:border-emerald-500 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
               required
             />
             <datalist id="preset-models">
@@ -306,14 +306,14 @@ export function LaunchBenchmarkModal({
               <button
                 type="button"
                 onClick={toggleAllTasks}
-                className="text-[11px] text-emerald-400 hover:text-emerald-300 focus-visible:outline-none focus-visible:underline"
+                className="text-[11px] text-emerald-400 hover:text-emerald-300 focus-visible:outline-hidden focus-visible:underline"
               >
                 {selectedTasks.length === suiteTasks.length
                   ? "Deselect All"
                   : "Select All"}
               </button>
             </div>
-            <div className="mt-1.5 grid max-h-36 grid-cols-2 gap-1.5 overflow-y-auto rounded border border-zinc-800 bg-zinc-900/40 p-2">
+            <div className="mt-1.5 grid max-h-36 grid-cols-2 gap-1.5 overflow-y-auto rounded-sm border border-zinc-800 bg-zinc-900/40 p-2">
               {suiteTasks.length > 0 ? (
                 suiteTasks.map((task) => {
                   const checked = selectedTasks.includes(task.name);
@@ -330,7 +330,7 @@ export function LaunchBenchmarkModal({
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleTask(task.name)}
-                        className="rounded border-zinc-700 bg-zinc-800 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0"
+                        className="rounded-sm border-zinc-700 bg-zinc-800 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0"
                       />
                       <span className="font-mono text-[11px] uppercase">
                         {task.name.replace(/_/g, " ")}
@@ -359,7 +359,7 @@ export function LaunchBenchmarkModal({
                 id="bench-eval-mode"
                 value={evalMode}
                 onChange={(e) => setEvalMode(e.target.value as BenchmarkEvalMode)}
-                className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
               >
                 <option value="generate_until">generate_until (Autoregressive)</option>
                 <option value="loglikelihood">loglikelihood (Choice logits)</option>
@@ -380,7 +380,7 @@ export function LaunchBenchmarkModal({
                 max={32}
                 value={numFewshot}
                 onChange={(e) => setNumFewshot(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 font-mono text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 font-mono text-xs text-zinc-200 focus:border-emerald-500 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
               />
             </div>
           </div>
@@ -414,7 +414,7 @@ export function LaunchBenchmarkModal({
                     setEvalMode("multimodal");
                   }
                 }}
-                className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
               >
                 <option
                   value={realEngineKey}
@@ -444,7 +444,7 @@ export function LaunchBenchmarkModal({
                       max={engines?.limits?.max_samples ?? 50}
                       value={sampleLimit}
                       onChange={(e) => setSampleLimit(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                      className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 font-mono text-xs text-zinc-200"
+                      className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 font-mono text-xs text-zinc-200"
                     />
                   </label>
                   <label className="block text-xs">
@@ -455,7 +455,7 @@ export function LaunchBenchmarkModal({
                       max={engines?.limits?.max_tokens ?? 256}
                       value={maxTokens}
                       onChange={(e) => setMaxTokens(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                      className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 font-mono text-xs text-zinc-200"
+                      className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 font-mono text-xs text-zinc-200"
                     />
                   </label>
                 </div>
@@ -466,7 +466,7 @@ export function LaunchBenchmarkModal({
                       <select
                         value={localApi}
                         onChange={(e) => setLocalApi(e.target.value as "chat" | "completions")}
-                        className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 text-xs text-zinc-200"
+                        className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 text-xs text-zinc-200"
                       >
                         <option value="chat">/v1/chat/completions</option>
                         <option value="completions">/v1/completions</option>
@@ -480,7 +480,7 @@ export function LaunchBenchmarkModal({
                       min={0}
                       value={seed}
                       onChange={(e) => setSeed(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                      className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 font-mono text-xs text-zinc-200"
+                      className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2 py-1.5 font-mono text-xs text-zinc-200"
                     />
                   </label>
                 </div>
@@ -489,7 +489,7 @@ export function LaunchBenchmarkModal({
                     type="checkbox"
                     checked={requireReal}
                     onChange={(e) => setRequireReal(e.target.checked)}
-                    className="rounded border-zinc-700 bg-zinc-800 accent-emerald-500"
+                    className="rounded-sm border-zinc-700 bg-zinc-800 accent-emerald-500"
                   />
                   Require real engine (fail instead of falling back to simulator)
                 </label>
@@ -506,7 +506,7 @@ export function LaunchBenchmarkModal({
                   id="bench-tp"
                   value={tensorParallel}
                   onChange={(e) => setTensorParallel(parseInt(e.target.value, 10) || 1)}
-                  className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
                 >
                   <option value={1}>TP = 1 (1 GPU)</option>
                   <option value={2}>TP = 2 (2 GPUs)</option>
@@ -523,7 +523,7 @@ export function LaunchBenchmarkModal({
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded border border-zinc-700 bg-zinc-800/80 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+              className="rounded-sm border border-zinc-700 bg-zinc-800/80 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-zinc-400"
             >
               Cancel
             </button>

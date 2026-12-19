@@ -69,7 +69,7 @@ export default async function SessionPage({
             <li key={t.trace_id} className="relative">
               <span
                 aria-hidden
-                className={`absolute -left-[25px] top-1 h-2 w-2 rounded-full ring-4 ring-zinc-950 ${
+                className={`absolute left-[-25px] top-1 h-2 w-2 rounded-full ring-4 ring-zinc-950 ${
                   t.status === "error" ? "bg-red-400" : "bg-emerald-400"
                 }`}
               />
@@ -93,7 +93,7 @@ export default async function SessionPage({
               <div className="space-y-1.5">
                 <div className="rounded-md border-l-2 border-sky-500/70 bg-sky-950/20 px-3 py-2">
                   <div className="mb-0.5 text-[10px] uppercase tracking-wider text-zinc-500">user</div>
-                  <p className="whitespace-pre-wrap break-words text-zinc-100">
+                  <p className="whitespace-pre-wrap wrap-break-word text-zinc-100">
                     {t.input_preview ?? <span className="text-zinc-500">(no input captured)</span>}
                   </p>
                 </div>
@@ -105,7 +105,7 @@ export default async function SessionPage({
                   }`}
                 >
                   <div className="mb-0.5 text-[10px] uppercase tracking-wider text-zinc-500">{t.name}</div>
-                  <p className="whitespace-pre-wrap break-words text-zinc-200">
+                  <p className="whitespace-pre-wrap wrap-break-word text-zinc-200">
                     {t.output_preview ?? (
                       <span className={t.status === "error" ? "text-red-300" : "text-zinc-500"}>
                         {t.status === "error" ? "Failed without output — open the trace for details." : "(no output captured)"}

@@ -105,11 +105,11 @@ export default async function ExperimentsPage() {
                   </td>
                   <td className={td}>
                     {e.status === "failed" && e.error ? (
-                      <span className="block max-w-[22rem] truncate font-mono text-xs text-red-300" title={e.error}>
+                      <span className="block max-w-88 truncate font-mono text-xs text-red-300" title={e.error}>
                         {e.error}
                       </span>
                     ) : (
-                      <ScoreChips scores={headline(e.summary)} max={3} labelWidth="max-w-[7rem]" />
+                      <ScoreChips scores={headline(e.summary)} max={3} labelWidth="max-w-28" />
                     )}
                   </td>
                 </tr>

@@ -29,7 +29,7 @@ export function Payload({ text, mime, label }: { text: string; mime?: string | n
   const lines = shown.split("\n").length;
   const pre = (
     <pre
-      className={`max-h-[28rem] overflow-auto whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-xs leading-relaxed ${
+      className={`max-h-112 overflow-auto whitespace-pre-wrap wrap-break-word rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-xs leading-relaxed ${
         json ? "text-emerald-100/90" : "text-zinc-200"
       }`}
     >
@@ -40,8 +40,8 @@ export function Payload({ text, mime, label }: { text: string; mime?: string | n
   const preview = shown.split("\n").slice(0, 6).join("\n").slice(0, 400);
   return (
     <details className="group">
-      <summary className="cursor-pointer list-none rounded focus-visible:outline-2">
-        <pre className="overflow-hidden whitespace-pre-wrap break-words rounded-t border border-zinc-800 bg-zinc-950 p-2 font-mono text-xs text-zinc-300 group-open:hidden">
+      <summary className="cursor-pointer list-none rounded-sm focus-visible:outline-2">
+        <pre className="overflow-hidden whitespace-pre-wrap wrap-break-word rounded-t border border-zinc-800 bg-zinc-950 p-2 font-mono text-xs text-zinc-300 group-open:hidden">
           {preview}…
         </pre>
         <span className="mt-1 inline-block text-xs text-emerald-300 group-open:hidden">
@@ -68,14 +68,14 @@ function Messages({ messages }: { messages: Message[] }) {
         <li key={i} className={`rounded-r border-l-2 px-2.5 py-1.5 ${ROLE_STYLE[m.role] ?? ROLE_STYLE.system}`}>
           <div className="mb-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-400">{m.role}</div>
           {m.content && (
-            <div className="whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-200">
+            <div className="whitespace-pre-wrap wrap-break-word text-xs leading-relaxed text-zinc-200">
               {m.content.length > LONG_CHARS ? <Payload text={m.content} label="message" /> : m.content}
             </div>
           )}
           {m.tool_calls?.map((tc, j) => (
             <pre
               key={j}
-              className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-[11px] text-zinc-200"
+              className="mt-1.5 overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-sm border border-zinc-800 bg-zinc-950 p-2 font-mono text-[11px] text-zinc-200"
             >
               <span className="text-orange-300">{tc.name}</span>
               {"("}
@@ -93,21 +93,21 @@ function Documents({ docs }: { docs: Document[] }) {
   return (
     <ol className="space-y-2">
       {docs.map((d, i) => (
-        <li key={d.id ?? i} className="rounded border border-zinc-800 bg-zinc-900/40 p-2">
+        <li key={d.id ?? i} className="rounded-sm border border-zinc-800 bg-zinc-900/40 p-2">
           <div className="mb-1 flex items-center gap-2 text-xs">
             <Mono className="text-zinc-400">#{i + 1}</Mono>
             <span className="min-w-0 flex-1 truncate font-mono text-zinc-300" title={d.id ?? undefined}>
               {d.id ?? "(no id)"}
             </span>
             {d.score !== null && (
-              <Mono className="rounded bg-zinc-800 px-1.5 text-emerald-300">{d.score.toFixed(3)}</Mono>
+              <Mono className="rounded-sm bg-zinc-800 px-1.5 text-emerald-300">{d.score.toFixed(3)}</Mono>
             )}
           </div>
-          <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-300">{d.content}</p>
+          <p className="whitespace-pre-wrap wrap-break-word text-xs leading-relaxed text-zinc-300">{d.content}</p>
           {Object.keys(d.metadata).length > 0 && (
             <dl className="mt-1.5 flex flex-wrap gap-1">
               {Object.entries(d.metadata).map(([k, v]) => (
-                <div key={k} className="flex rounded bg-zinc-800/80 px-1.5 text-[10px] leading-5">
+                <div key={k} className="flex rounded-sm bg-zinc-800/80 px-1.5 text-[10px] leading-5">
                   <dt className="text-zinc-400">{k}</dt>
                   <dd className="ml-1 font-mono text-zinc-300">{formatValue(v)}</dd>
                 </div>
@@ -136,16 +136,16 @@ function MediaList({ media, spanName }: { media: Media[]; spanName: string }) {
                 <button
                   type="button"
                   onClick={() => setLightboxMedia(m)}
-                  className="group relative block overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 p-1 hover:border-emerald-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 text-left"
+                  className="group relative block overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 p-1 hover:border-emerald-500/80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 text-left"
                 >
-                  <div className="relative inline-block max-h-64 max-w-full overflow-hidden rounded">
+                  <div className="relative inline-block max-h-64 max-w-full overflow-hidden rounded-sm">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={m.url}
                       alt={`Image ${i + 1} attached to ${spanName}${m.mime ? ` (${m.mime})` : ""}`}
                       loading="lazy"
                       decoding="async"
-                      className="max-h-64 max-w-full object-contain rounded bg-zinc-900"
+                      className="max-h-64 max-w-full object-contain rounded-sm bg-zinc-900"
                     />
                     {hasBoxes && (
                       <svg
@@ -173,7 +173,7 @@ function MediaList({ media, spanName }: { media: Media[]; spanName: string }) {
                   <div className="mt-1 flex items-center justify-between px-1 text-[11px] font-mono text-zinc-400">
                     <span>{m.mime ?? "image"}</span>
                     {hasBoxes && (
-                      <span className="rounded bg-sky-950/80 border border-sky-800/80 px-1 text-sky-300">
+                      <span className="rounded-sm bg-sky-950/80 border border-sky-800/80 px-1 text-sky-300">
                         {m.boxes!.length} boxes
                       </span>
                     )}
@@ -197,7 +197,7 @@ function MediaList({ media, spanName }: { media: Media[]; spanName: string }) {
                       Waveform inspect ↗
                     </button>
                   </div>
-                  <audio controls preload="metadata" src={m.url} className="h-9 w-full rounded">
+                  <audio controls preload="metadata" src={m.url} className="h-9 w-full rounded-sm">
                     <a href={m.url} className="text-xs text-emerald-400">Download audio</a>
                   </audio>
                 </div>
@@ -211,7 +211,7 @@ function MediaList({ media, spanName }: { media: Media[]; spanName: string }) {
                 <button
                   type="button"
                   onClick={() => setLightboxMedia(m)}
-                  className="flex items-center gap-2.5 rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-left hover:border-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="flex items-center gap-2.5 rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-left hover:border-emerald-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <span className="text-2xl">📄</span>
                   <div>
@@ -231,7 +231,7 @@ function MediaList({ media, spanName }: { media: Media[]; spanName: string }) {
                 <button
                   type="button"
                   onClick={() => setLightboxMedia(m)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-left hover:border-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-left hover:border-emerald-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <div className="flex items-center justify-between font-mono text-xs">
                     <span className="font-semibold text-amber-300">~ Text Diff Payload</span>
@@ -251,7 +251,7 @@ function MediaList({ media, spanName }: { media: Media[]; spanName: string }) {
                 href={m.url}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-xs text-emerald-300 hover:underline"
+                className="inline-flex items-center gap-1 rounded-sm border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-xs text-emerald-300 hover:underline"
               >
                 <span>📎</span>
                 <span>{m.mime ?? "file"} ↗</span>
@@ -296,7 +296,7 @@ export function SpanPanel({ span, traceStart, readOnly = false }: { span: Span; 
             <KindBadge kind={span.kind} />
             <StatusBadge status={span.status} />
           </div>
-          <h2 className="mt-1.5 break-words font-semibold text-zinc-50">{span.name}</h2>
+          <h2 className="mt-1.5 wrap-break-word font-semibold text-zinc-50">{span.name}</h2>
           <Mono className="text-[11px] text-zinc-400">{span.span_id}</Mono>
         </div>
         <div className="shrink-0">
@@ -305,7 +305,7 @@ export function SpanPanel({ span, traceStart, readOnly = false }: { span: Span; 
       </header>
 
       {span.status === "error" && span.status_message && (
-        <div role="note" className="mx-4 mb-3 rounded border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 font-mono text-xs text-red-200">
+        <div role="note" className="mx-4 mb-3 rounded-sm border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 font-mono text-xs text-red-200">
           {span.status_message}
         </div>
       )}
@@ -394,11 +394,11 @@ export function SpanPanel({ span, traceStart, readOnly = false }: { span: Span; 
                   <span className={e.name === "exception" ? "font-medium text-red-300" : "text-zinc-200"}>{e.name}</span>
                 </div>
                 {Object.keys(e.attributes).length > 0 && (
-                  <dl className="mt-1 space-y-1 rounded border border-zinc-800 bg-zinc-950 p-2">
+                  <dl className="mt-1 space-y-1 rounded-sm border border-zinc-800 bg-zinc-950 p-2">
                     {Object.entries(e.attributes).map(([k, v]) => (
                       <div key={k}>
                         <dt className="font-mono text-[10px] text-zinc-400">{k}</dt>
-                        <dd className="whitespace-pre-wrap break-words font-mono text-[11px] text-zinc-200">
+                        <dd className="whitespace-pre-wrap wrap-break-word font-mono text-[11px] text-zinc-200">
                           {formatValue(v)}
                         </dd>
                       </div>

@@ -198,7 +198,7 @@ export function SweepsListClient({
             <button
               type="button"
               onClick={handleRefresh}
-              className="rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               Refresh
             </button>
@@ -209,7 +209,7 @@ export function SweepsListClient({
                   setFormError(null);
                   setCreateOpen(true);
                 }}
-                className={`rounded px-3.5 py-1.5 text-xs font-semibold shadow-sm ${PRIMARY_BTN_CLASS}`}
+                className={`rounded-sm px-3.5 py-1.5 text-xs font-semibold shadow-xs ${PRIMARY_BTN_CLASS}`}
               >
                 + New Sweep
               </button>
@@ -227,7 +227,7 @@ export function SweepsListClient({
           <button
             type="button"
             onClick={handleRefresh}
-            className="rounded border border-red-700 bg-red-900/50 px-3 py-1 font-medium text-red-100 hover:bg-red-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+            className="rounded-sm border border-red-700 bg-red-900/50 px-3 py-1 font-medium text-red-100 hover:bg-red-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-400"
           >
             Retry
           </button>
@@ -291,7 +291,7 @@ export function SweepsListClient({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter by name, ID, or metric..."
-            className="w-64 rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+            className="w-64 rounded-sm border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
           />
           <label htmlFor="sweep-status-filter" className="sr-only">
             Filter by status
@@ -300,7 +300,7 @@ export function SweepsListClient({
             id="sweep-status-filter"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+            className="rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-hidden"
           >
             <option value="all">All statuses</option>
             <option value="running">Running</option>
@@ -381,7 +381,7 @@ export function SweepsListClient({
                     <td className="px-3.5 py-2.5">
                       <Link
                         href={`/sweeps/${encodeURIComponent(s.id)}`}
-                        className="font-semibold text-emerald-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
+                        className="font-semibold text-emerald-300 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-sm"
                       >
                         {s.name}
                       </Link>
@@ -398,7 +398,7 @@ export function SweepsListClient({
                     </td>
                     <td className="px-3.5 py-2.5 font-mono text-zinc-300">
                       {earlyStop ? (
-                        <span className="rounded border border-violet-700/70 bg-violet-950/50 px-1.5 py-0.5 text-[11px] uppercase text-violet-200">
+                        <span className="rounded-sm border border-violet-700/70 bg-violet-950/50 px-1.5 py-0.5 text-[11px] uppercase text-violet-200">
                           {earlyStop.type} (min {earlyStop.min_iter})
                         </span>
                       ) : (
@@ -407,7 +407,7 @@ export function SweepsListClient({
                     </td>
                     <td className="px-3.5 py-2.5">
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium ${st.badge}`}
+                        className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[11px] font-medium ${st.badge}`}
                       >
                         <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
                         {st.label}
@@ -433,7 +433,7 @@ export function SweepsListClient({
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleStatusChange(s.id, "paused")}
-                              className="rounded border border-amber-700/80 bg-amber-950/50 px-2 py-0.5 text-[11px] font-medium text-amber-200 hover:bg-amber-900/60 disabled:opacity-50"
+                              className="rounded-sm border border-amber-700/80 bg-amber-950/50 px-2 py-0.5 text-[11px] font-medium text-amber-200 hover:bg-amber-900/60 disabled:opacity-50"
                             >
                               Pause
                             </button>
@@ -443,7 +443,7 @@ export function SweepsListClient({
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleStatusChange(s.id, "running")}
-                              className="rounded border border-emerald-700/80 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/60 disabled:opacity-50"
+                              className="rounded-sm border border-emerald-700/80 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/60 disabled:opacity-50"
                             >
                               Resume
                             </button>
@@ -453,7 +453,7 @@ export function SweepsListClient({
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleStatusChange(s.id, "stopped")}
-                              className="rounded border border-red-700/80 bg-red-950/50 px-2 py-0.5 text-[11px] font-medium text-red-200 hover:bg-red-900/60 disabled:opacity-50"
+                              className="rounded-sm border border-red-700/80 bg-red-950/50 px-2 py-0.5 text-[11px] font-medium text-red-200 hover:bg-red-900/60 disabled:opacity-50"
                             >
                               Stop
                             </button>
@@ -475,7 +475,7 @@ export function SweepsListClient({
           role="dialog"
           aria-modal="true"
           aria-labelledby={dialogTitleId}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
           onClick={(e) => {
             if (e.target === e.currentTarget) setCreateOpen(false);
           }}
@@ -489,7 +489,7 @@ export function SweepsListClient({
                 type="button"
                 onClick={() => setCreateOpen(false)}
                 aria-label="Close dialog"
-                className="rounded px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                className="rounded-sm px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
               >
                 ✕
               </button>
@@ -506,7 +506,7 @@ export function SweepsListClient({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. llama3-lora-lr-search"
-                  className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                  className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                 />
               </div>
 
@@ -519,7 +519,7 @@ export function SweepsListClient({
                     id="new-sweep-method"
                     value={method}
                     onChange={(e) => setMethod(e.target.value as "grid" | "random" | "tpe")}
-                    className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                    className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                   >
                     <option value="tpe">TPE (Bayesian)</option>
                     <option value="random">Random</option>
@@ -535,7 +535,7 @@ export function SweepsListClient({
                     required
                     value={metricKey}
                     onChange={(e) => setMetricKey(e.target.value)}
-                    className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                    className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                   />
                 </div>
                 <div>
@@ -546,7 +546,7 @@ export function SweepsListClient({
                     id="new-sweep-goal"
                     value={metricGoal}
                     onChange={(e) => setMetricGoal(e.target.value as "minimize" | "maximize")}
-                    className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                    className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                   >
                     <option value="minimize">Minimize</option>
                     <option value="maximize">Maximize</option>
@@ -566,7 +566,7 @@ export function SweepsListClient({
                     max={10000}
                     value={maxRuns}
                     onChange={(e) => setMaxRuns(e.target.value)}
-                    className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                    className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                   />
                 </div>
                 <div>
@@ -578,19 +578,19 @@ export function SweepsListClient({
                     type="number"
                     value={seed}
                     onChange={(e) => setSeed(e.target.value)}
-                    className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                    className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                   />
                 </div>
               </div>
 
               {/* Early Stopping */}
-              <div className="rounded border border-zinc-800 bg-zinc-900/50 p-3 space-y-2">
+              <div className="rounded-sm border border-zinc-800 bg-zinc-900/50 p-3 space-y-2">
                 <label className="inline-flex items-center gap-2 font-medium text-zinc-200">
                   <input
                     type="checkbox"
                     checked={enableEarlyStop}
                     onChange={(e) => setEnableEarlyStop(e.target.checked)}
-                    className="rounded border-zinc-700 bg-zinc-900 text-emerald-500"
+                    className="rounded-sm border-zinc-700 bg-zinc-900 text-emerald-500"
                   />
                   Enable Early Stopping (ASHA / Hyperband)
                 </label>
@@ -604,7 +604,7 @@ export function SweepsListClient({
                         id="es-type"
                         value={earlyStopType}
                         onChange={(e) => setEarlyStopType(e.target.value as "asha" | "hyperband")}
-                        className="mt-0.5 w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-100"
+                        className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-100"
                       >
                         <option value="asha">ASHA</option>
                         <option value="hyperband">Hyperband</option>
@@ -620,7 +620,7 @@ export function SweepsListClient({
                         min={1}
                         value={minIter}
                         onChange={(e) => setMinIter(e.target.value)}
-                        className="mt-0.5 w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
+                        className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
                       />
                     </div>
                     <div>
@@ -633,7 +633,7 @@ export function SweepsListClient({
                         min={2}
                         value={eta}
                         onChange={(e) => setEta(e.target.value)}
-                        className="mt-0.5 w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
+                        className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
                       />
                     </div>
                   </div>
@@ -657,7 +657,7 @@ export function SweepsListClient({
                   rows={6}
                   value={paramsJson}
                   onChange={(e) => setParamsJson(e.target.value)}
-                  className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 p-2.5 font-mono text-[11px] text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                  className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 p-2.5 font-mono text-[11px] text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
                 />
                 {parsedDraft.validation.errors.length > 0 && (
                   <ul className="mt-1 list-disc pl-4 text-[11px] text-amber-300">
@@ -671,7 +671,7 @@ export function SweepsListClient({
               {formError && (
                 <div
                   role="alert"
-                  className="rounded border border-red-800/70 bg-red-950/40 p-2.5 text-xs text-red-200"
+                  className="rounded-sm border border-red-800/70 bg-red-950/40 p-2.5 text-xs text-red-200"
                 >
                   {formError}
                 </div>
@@ -681,14 +681,14 @@ export function SweepsListClient({
                 <button
                   type="button"
                   onClick={() => setCreateOpen(false)}
-                  className="rounded border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+                  className="rounded-sm border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting || !parsedDraft.validation.valid}
-                  className={`rounded px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
+                  className={`rounded-sm px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
                 >
                   {submitting ? "Creating..." : "Create Sweep"}
                 </button>

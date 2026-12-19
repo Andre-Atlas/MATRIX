@@ -86,7 +86,7 @@ export function ClusterGapList({
             <button
               type="button"
               onClick={() => onSelectCluster && onSelectCluster(null)}
-              className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300 hover:text-zinc-100"
+              className="inline-flex items-center gap-1 rounded-sm border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300 hover:text-zinc-100"
             >
               <span>Clear cluster filter</span>
               <span className="text-zinc-400">✕</span>
@@ -100,7 +100,7 @@ export function ClusterGapList({
               value={gapSeverityFilter}
               onChange={(e) => setGapSeverityFilter(e.target.value)}
               aria-label="Filter gap severity"
-              className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:border-zinc-500 focus:outline-none"
+              className="rounded-sm border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:border-zinc-500 focus:outline-hidden"
             >
               <option value="all">All Severities</option>
               <option value="critical">Critical</option>
@@ -114,7 +114,7 @@ export function ClusterGapList({
               placeholder="Search gaps..."
               value={searchGaps}
               onChange={(e) => setSearchGaps(e.target.value)}
-              className="w-36 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-36 rounded-sm border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
           </div>
         )}
@@ -126,7 +126,7 @@ export function ClusterGapList({
           tabIndex={0}
           role="region"
           aria-label="Clusters summary table"
-          className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="overflow-x-auto focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           <table className="w-full text-left text-xs">
             <thead className="border-b border-zinc-800 bg-zinc-950/40 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -208,7 +208,7 @@ export function ClusterGapList({
                     <td className="px-3 py-3">
                       {health ? (
                         <span
-                          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${health.badge}`}
+                          className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${health.badge}`}
                         >
                           {health.text}
                         </span>
@@ -223,7 +223,7 @@ export function ClusterGapList({
                         {cluster.keywords?.slice(0, 3).map((kw) => (
                           <span
                             key={kw}
-                            className="rounded bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
+                            className="rounded-sm bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
                           >
                             {kw}
                           </span>
@@ -279,13 +279,13 @@ export function ClusterGapList({
                     <div className="flex flex-wrap items-center gap-2">
                       {sev ? (
                         <span
-                          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${sev.badge}`}
+                          className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${sev.badge}`}
                         >
                           <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${sev.dot}`} />
                           {sev.label}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        <span className="inline-flex items-center gap-1 rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                           Severity <span aria-hidden="true">—</span>
                           <span className="sr-only">not reported</span>
                         </span>
@@ -337,7 +337,7 @@ export function ClusterGapList({
                       onClick={() =>
                         onSelectCluster && onSelectCluster(gap.cluster_id)
                       }
-                      className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1 font-mono text-xs text-zinc-200 hover:border-zinc-500 hover:text-white transition-colors"
+                      className="rounded-sm border border-zinc-700 bg-zinc-800 px-3 py-1 font-mono text-xs text-zinc-200 hover:border-zinc-500 hover:text-white transition-colors"
                     >
                       Ver no Projetor →
                     </button>

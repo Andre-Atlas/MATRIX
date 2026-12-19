@@ -128,7 +128,7 @@ export function DatasetStudioClient({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h1 className="truncate font-mono text-base font-semibold text-zinc-50">{dataset.name}</h1>
-            <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
+            <span className="rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
               LakeFS / DVC Zero-Copy
             </span>
           </div>
@@ -161,7 +161,7 @@ export function DatasetStudioClient({
           </a>
           <Link
             href={`/experiments/new?dataset=${encodeURIComponent(dataset.id)}`}
-            className={`h-7 inline-flex items-center rounded px-3 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
+            className={`h-7 inline-flex items-center rounded-sm px-3 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
           >
             New experiment
           </Link>
@@ -226,7 +226,7 @@ export function DatasetStudioClient({
           Add an item above, switch branches, or open a trace span and click &ldquo;Add to dataset&rdquo;.
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 shadow-sm">
+        <div className="overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 shadow-xs">
           <table className="w-full min-w-[1080px] table-fixed">
             <colgroup>
               <col className="w-12" />
@@ -257,7 +257,7 @@ export function DatasetStudioClient({
                   className="align-top hover:bg-zinc-900/60 transition-colors cursor-pointer group"
                   onClick={() => setSelectedItem(it)}
                 >
-                  <td className={`${td} text-right align-top`}>
+                  <td className={`${td} text-right`}>
                     <Mono className="text-zinc-400">{i + 1}</Mono>
                   </td>
 
@@ -268,7 +268,7 @@ export function DatasetStudioClient({
 
                   <td className="px-3 py-2">
                     <pre
-                      className="line-clamp-3 whitespace-pre-wrap break-words font-mono text-xs text-emerald-100/90"
+                      className="line-clamp-3 whitespace-pre-wrap wrap-break-word font-mono text-xs text-emerald-100/90"
                       title={JSON.stringify(it.input, null, 2)}
                     >
                       {inputPreview(it.input, 400)}
@@ -277,7 +277,7 @@ export function DatasetStudioClient({
 
                   <td className="px-3 py-2">
                     {it.expected_output ? (
-                      <p className="line-clamp-3 break-words text-xs text-zinc-200" title={it.expected_output}>
+                      <p className="line-clamp-3 wrap-break-word text-xs text-zinc-200" title={it.expected_output}>
                         {it.expected_output}
                       </p>
                     ) : (
@@ -285,23 +285,23 @@ export function DatasetStudioClient({
                     )}
                   </td>
 
-                  <td className={`${td} text-right align-top`}>
+                  <td className={`${td} text-right`}>
                     <Mono className={it.context.length ? "text-zinc-200" : "text-zinc-400"}>
                       {it.context.length}
                     </Mono>
                   </td>
 
-                  <td className={`${td} align-top`}>
+                  <td className={`${td}`}>
                     <Mono className="text-xs text-zinc-300">{formatTimestamp(it.created_at)}</Mono>
                   </td>
 
-                  <td className={`${td} text-right align-top`} onClick={(e) => e.stopPropagation()}>
+                  <td className={`${td} text-right`} onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1.5">
                       <button
                         type="button"
                         onClick={() => setSelectedItem(it)}
                         title="Inspect multimodal row details"
-                        className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                        className="rounded-sm border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-emerald-400"
                       >
                         Inspect
                       </button>

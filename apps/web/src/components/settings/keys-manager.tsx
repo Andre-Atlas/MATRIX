@@ -111,7 +111,7 @@ export function KeysManager({ projectId, keys }: { projectId: string; keys: ApiK
               aria-label="New API key"
               value={secret.api_key}
               onFocus={(e) => e.currentTarget.select()}
-              className="h-8 min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 font-mono text-xs text-zinc-100"
+              className="h-8 min-w-0 flex-1 rounded-sm border border-zinc-700 bg-zinc-950 px-2 font-mono text-xs text-zinc-100"
             />
             <button type="button" onClick={copy} className={ghostBtn}>
               {copied ? "Copied" : "Copy"}
@@ -158,7 +158,7 @@ export function KeysManager({ projectId, keys }: { projectId: string; keys: ApiK
                 <td className={td}>
                   <span className="flex gap-1">
                     {k.scopes.map((s) => (
-                      <span key={s} className="rounded bg-zinc-800/80 px-1.5 font-mono text-[11px] leading-5 text-zinc-300">
+                      <span key={s} className="rounded-sm bg-zinc-800/80 px-1.5 font-mono text-[11px] leading-5 text-zinc-300">
                         {s}
                       </span>
                     ))}
@@ -168,9 +168,9 @@ export function KeysManager({ projectId, keys }: { projectId: string; keys: ApiK
                 <td className={`${td} font-mono text-xs text-zinc-400`}>{formatWhen(k.last_used_at)}</td>
                 <td className={td}>
                   {k.revoked_at ? (
-                    <span className="rounded border border-red-800/70 bg-red-950/50 px-1.5 text-[11px] text-red-300">revoked</span>
+                    <span className="rounded-sm border border-red-800/70 bg-red-950/50 px-1.5 text-[11px] text-red-300">revoked</span>
                   ) : (
-                    <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 text-[11px] text-emerald-300">active</span>
+                    <span className="rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-1.5 text-[11px] text-emerald-300">active</span>
                   )}
                 </td>
                 <td className={`${td} text-right`}>

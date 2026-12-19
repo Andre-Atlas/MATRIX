@@ -32,7 +32,7 @@ import {
   type Regression,
   type Variant,
 } from "@/lib/types";
-import { EmptyState, Mono, NotEvaluatedBadge, td, th } from "@/components/ui";
+import { EmptyState, Mono, NotEvaluatedBadge, td, th, thPlain } from "@/components/ui";
 import { Payload } from "@/components/trace/span-panel";
 import { CloseOnEscape } from "@/components/evals/close-on-escape";
 import { StatusPoller } from "@/components/evals/status-poller";
@@ -75,7 +75,7 @@ function SummaryTable({ summary, experiment }: { summary: MatrixSummary; experim
       tabIndex={0}
       role="region"
       aria-label="Metrics by variant"
-      className="min-w-0 overflow-x-auto rounded-md border border-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+      className="min-w-0 overflow-x-auto rounded-md border border-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
     >
       <table className="w-full">
         <thead className="border-b border-zinc-800 bg-zinc-900/60">
@@ -223,16 +223,16 @@ function Cell({
   const regressed = cell.regressions.length > 0;
   return (
     <td
-      className={`relative min-w-[13rem] border-l px-2.5 py-2 align-top ${
+      className={`relative min-w-52 border-l px-2.5 py-2 align-top ${
         regressed ? "border-l-2 border-l-red-500 bg-red-950/10" : "border-l-zinc-800/70"
-      } ${selected ? "bg-zinc-800/50 outline outline-1 -outline-offset-1 outline-emerald-500/70" : ""}`}
+      } ${selected ? "bg-zinc-800/50 outline-solid outline-1 -outline-offset-1 outline-emerald-500/70" : ""}`}
     >
       {!r ? (
         <span className="text-xs text-zinc-400">{pending ? "pending…" : "—"}</span>
       ) : (
         <div className="space-y-1.5">
           {regressed && (
-            <div className="rounded border border-red-800/70 bg-red-950/50 px-1.5 py-0.5 text-[10px] leading-4 text-red-200">
+            <div className="rounded-sm border border-red-800/70 bg-red-950/50 px-1.5 py-0.5 text-[10px] leading-4 text-red-200">
               <span className="font-medium uppercase tracking-wider">regressed</span>
               <ul className="font-mono">
                 {cell.regressions.map((x) => (
@@ -242,13 +242,13 @@ function Cell({
             </div>
           )}
           {incomparable.length > 0 && (
-            <div className="rounded border border-amber-600/60 bg-amber-950/50 px-1.5 py-0.5 text-[10px] leading-4 text-amber-100">
+            <div className="rounded-sm border border-amber-600/60 bg-amber-950/50 px-1.5 py-0.5 text-[10px] leading-4 text-amber-100">
               <span className="font-medium uppercase tracking-wider">not comparable</span>
               <span className="block font-mono">{incomparable.join(", ")}</span>
             </div>
           )}
           {r.error ? (
-            <p className="rounded border border-red-900/70 bg-red-950/40 px-1.5 py-1 font-mono text-[11px] text-red-200">{r.error}</p>
+            <p className="rounded-sm border border-red-900/70 bg-red-950/40 px-1.5 py-1 font-mono text-[11px] text-red-200">{r.error}</p>
           ) : r.output ? (
             <details className="group">
               <summary className="cursor-pointer list-none text-xs leading-relaxed text-zinc-200 [&::-webkit-details-marker]:hidden">
@@ -256,7 +256,7 @@ function Cell({
                 <span className="text-[10px] text-zinc-400 group-open:hidden">expand</span>
                 <span className="hidden text-[10px] text-zinc-400 group-open:inline">collapse</span>
               </summary>
-              <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-200">{r.output}</p>
+              <p className="whitespace-pre-wrap wrap-break-word text-xs leading-relaxed text-zinc-200">{r.output}</p>
             </details>
           ) : (
             <span className="text-xs text-zinc-400">(empty output)</span>
@@ -383,7 +383,7 @@ function CellPanel({
               Item #{itemIndex + 1} <Mono className="text-zinc-400">{cell.result?.item_id}</Mono>
             </p>
           </div>
-          <Link href={closeHref} scroll={false} replace className="rounded px-2 py-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100">
+          <Link href={closeHref} scroll={false} replace className="rounded-sm px-2 py-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100">
             Close <span className="text-zinc-400">esc</span>
           </Link>
         </header>
@@ -424,7 +424,7 @@ function CellPanel({
         <section className="border-b border-zinc-800 px-4 py-3">
           <h3 className={sectionTitle}>Output</h3>
           {r?.error && (
-            <p className="mb-2 rounded border border-red-900/70 bg-red-950/40 px-2 py-1 font-mono text-xs text-red-200">{r.error}</p>
+            <p className="mb-2 rounded-sm border border-red-900/70 bg-red-950/40 px-2 py-1 font-mono text-xs text-red-200">{r.error}</p>
           )}
           {r?.output ? <Payload text={r.output} label="output" /> : <p className="text-xs text-zinc-400">No output.</p>}
           {r && (
@@ -463,7 +463,7 @@ function CellPanel({
                 </h3>
                 <ol className="space-y-1.5">
                   {item.context.map((c, i) => (
-                    <li key={i} className="rounded border border-zinc-800 bg-zinc-950/60 p-2 text-xs leading-relaxed text-zinc-300">
+                    <li key={i} className="rounded-sm border border-zinc-800 bg-zinc-950/60 p-2 text-xs leading-relaxed text-zinc-300">
                       <Mono className="mr-1.5 text-zinc-400">#{i + 1}</Mono>
                       {c}
                     </li>
@@ -563,7 +563,7 @@ export default async function ExperimentPage({
         on ? "border-red-800/70 bg-red-950/50 text-red-200" : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:text-zinc-50"
       }`}
     >
-      <span aria-hidden className={`h-2.5 w-2.5 rounded-sm border ${on ? "border-red-400 bg-red-400" : "border-zinc-500"}`} />
+      <span aria-hidden className={`h-2.5 w-2.5 rounded-xs border ${on ? "border-red-400 bg-red-400" : "border-zinc-500"}`} />
       {label}
       <Mono className="text-zinc-400">{count}</Mono>
     </Link>
@@ -653,7 +653,7 @@ export default async function ExperimentPage({
       </header>
 
       {experiment.status === "failed" && experiment.error && (
-        <div role="alert" className="mb-4 rounded border border-red-900/70 bg-red-950/40 px-3 py-2 text-xs">
+        <div role="alert" className="mb-4 rounded-sm border border-red-900/70 bg-red-950/40 px-3 py-2 text-xs">
           <span className="font-medium text-red-300">Experiment failed</span>
           <p className="mt-0.5 font-mono text-sm font-semibold text-red-200">{experiment.error}</p>
         </div>
@@ -680,7 +680,7 @@ export default async function ExperimentPage({
           {incomparable.length > 0 && (
             <section
               aria-label="Cells not comparable with the baseline"
-              className="mb-4 rounded border border-amber-600/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-100"
+              className="mb-4 rounded-sm border border-amber-600/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-100"
             >
               <p className="font-medium">
                 {incomparable.length} {incomparable.length === 1 ? "cell is" : "cells are"} not comparable with the baseline
@@ -762,7 +762,7 @@ export default async function ExperimentPage({
                     <tr>
                       <th className={`${th} sticky left-0 z-10 bg-zinc-900`}>Item</th>
                       {variants.map((v, i) => (
-                        <th key={v} className={`${th} border-l border-zinc-800/70 normal-case tracking-normal`}>
+                        <th key={v} className={`${thPlain} border-l border-zinc-800/70 tracking-normal`}>
                           <span className="flex items-center gap-1.5">
                             <VariantSwatch index={i} />
                             <span className="truncate font-mono text-xs text-zinc-200">{v}</span>
@@ -780,7 +780,7 @@ export default async function ExperimentPage({
                             <Mono className="text-[11px] text-zinc-400">#{idx !== undefined ? idx + 1 : "–"}</Mono>
                             {row.item ? (
                               <>
-                                <p className="line-clamp-3 whitespace-pre-wrap break-words text-xs text-zinc-100" title={inputPreview(row.item.input, 2000)}>
+                                <p className="line-clamp-3 whitespace-pre-wrap wrap-break-word text-xs text-zinc-100" title={inputPreview(row.item.input, 2000)}>
                                   {inputPreview(row.item.input, 240).replace(/^question: /, "")}
                                 </p>
                                 {row.item.expected_output && (

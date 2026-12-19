@@ -13,7 +13,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-xs">
         <div className="mb-5 flex items-center gap-2 text-xs font-semibold tracking-widest text-zinc-300">
-          <span aria-hidden className="h-2 w-2 rounded-sm bg-emerald-400" />
+          <span aria-hidden className="h-2 w-2 rounded-xs bg-emerald-400" />
           MATRIX
         </div>
         <h1 className="mb-1 text-base font-semibold text-zinc-50">Sign in</h1>

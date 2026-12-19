@@ -37,7 +37,7 @@ export function ConfirmButton({
         disabled={disabled}
         onClick={() => setConfirming(true)}
         aria-label={ariaLabel ?? label}
-        className="rounded px-1.5 text-xs text-zinc-500 hover:bg-red-950/50 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
+        className="rounded-sm px-1.5 text-xs text-zinc-500 hover:bg-red-950/50 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
       >
         {label}
       </button>

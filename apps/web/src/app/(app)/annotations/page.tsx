@@ -72,7 +72,7 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
                   <td className={td}>
                     <Link
                       href={`/annotations/${encodeURIComponent(a.id)}`}
-                      className="rounded border border-zinc-700 bg-zinc-900 px-1.5 text-xs leading-5 text-zinc-200 after:absolute after:inset-0 after:content-['']"
+                      className="rounded-sm border border-zinc-700 bg-zinc-900 px-1.5 text-xs leading-5 text-zinc-200 after:absolute after:inset-0 after:content-['']"
                     >
                       {a.reason ?? "no reason"}
                     </Link>

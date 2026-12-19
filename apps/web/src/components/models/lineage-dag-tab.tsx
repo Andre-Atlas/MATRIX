@@ -43,7 +43,7 @@ function LineageNodeCard({ data }: NodeProps<LineageFlowNode>) {
       <Handle
         type="target"
         position={Position.Left}
-        className="!h-2 !w-2 !border-zinc-700 !bg-zinc-400"
+        className="h-2! w-2! border-zinc-700! bg-zinc-400!"
       />
       <div className="flex items-center gap-1.5">
         <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${style.dot}`} />
@@ -60,7 +60,7 @@ function LineageNodeCard({ data }: NodeProps<LineageFlowNode>) {
       <Handle
         type="source"
         position={Position.Right}
-        className="!h-2 !w-2 !border-zinc-700 !bg-zinc-400"
+        className="h-2! w-2! border-zinc-700! bg-zinc-400!"
       />
     </div>
   );
@@ -172,7 +172,7 @@ export function LineageDagTab({
         className="flex h-[440px] items-center justify-center rounded-md border border-zinc-800 bg-zinc-950"
       >
         <div className="space-y-2 text-center">
-          <div className="mx-auto h-4 w-40 animate-pulse rounded bg-zinc-800 motion-reduce:animate-none" />
+          <div className="mx-auto h-4 w-40 animate-pulse rounded-sm bg-zinc-800 motion-reduce:animate-none" />
           <p className="text-xs text-zinc-400">Loading lineage DAG…</p>
         </div>
       </div>
@@ -192,7 +192,7 @@ export function LineageDagTab({
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex h-7 items-center rounded border border-red-700/70 bg-red-900/40 px-2.5 text-xs font-medium text-red-100 hover:bg-red-900/60"
+            className="inline-flex h-7 items-center rounded-sm border border-red-700/70 bg-red-900/40 px-2.5 text-xs font-medium text-red-100 hover:bg-red-900/60"
           >
             Retry
           </button>
@@ -235,7 +235,7 @@ export function LineageDagTab({
             <button
               type="button"
               onClick={() => setSelectedNodeId(null)}
-              className="inline-flex h-7 items-center rounded border border-zinc-700 bg-zinc-900 px-2 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800"
+              className="inline-flex h-7 items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800"
             >
               Clear Highlight
             </button>
@@ -336,7 +336,7 @@ export function LineageDagTab({
                       className="flex min-h-[28px] items-center gap-2 text-left"
                     >
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium ${style.border} ${style.bg} ${style.text}`}
+                        className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[11px] font-medium ${style.border} ${style.bg} ${style.text}`}
                       >
                         <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
                         {style.label}

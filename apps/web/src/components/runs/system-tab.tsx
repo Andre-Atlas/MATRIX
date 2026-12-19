@@ -26,7 +26,7 @@ export function SystemTab({ runId, keys, refreshKey }: { runId: string; keys: Me
       </EmptyState>
     );
   }
-  if (error) return <p role="alert" className="rounded border border-red-900/60 bg-red-950/30 px-3 py-2 text-sm text-red-300">Could not load the telemetry: {error}</p>;
+  if (error) return <p role="alert" className="rounded-sm border border-red-900/60 bg-red-950/30 px-3 py-2 text-sm text-red-300">Could not load the telemetry: {error}</p>;
   if (!data) {
     return (
       <div role="status" className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">

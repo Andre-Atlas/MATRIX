@@ -57,7 +57,7 @@ export function BranchSelector({
           id="branch-select"
           value={activeBranch}
           onChange={(e) => onBranchChange(e.target.value)}
-          className="bg-transparent font-mono text-xs font-medium text-zinc-100 pr-3 py-1 focus:outline-none cursor-pointer"
+          className="bg-transparent font-mono text-xs font-medium text-zinc-100 pr-3 py-1 focus:outline-hidden cursor-pointer"
         >
           {branches.map((b) => (
             <option key={b.id} value={b.name} className="bg-zinc-900 text-zinc-100">
@@ -75,7 +75,7 @@ export function BranchSelector({
           onClick={handleCopySha}
           title={`Click to copy full commit hash (${commitSha})`}
           aria-label={`Copy commit hash ${commitSha}`}
-          className="inline-flex items-center gap-1 font-mono font-medium text-sky-300 hover:text-sky-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+          className="inline-flex items-center gap-1 font-mono font-medium text-sky-300 hover:text-sky-200 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-emerald-400"
         >
           <span>{displaySha}</span>
           <span className="text-[11px] text-zinc-400">{copied ? "✓" : "📋"}</span>
@@ -87,7 +87,7 @@ export function BranchSelector({
         <button
           type="button"
           onClick={() => setShowNewModal(true)}
-          className={`rounded px-2.5 py-1 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
+          className={`rounded-sm px-2.5 py-1 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
         >
           + New Branch
         </button>
@@ -95,7 +95,7 @@ export function BranchSelector({
         <button
           type="button"
           onClick={() => setShowDiffDrawer(true)}
-          className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="inline-flex items-center gap-1 rounded-sm border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           <span>⇄</span>
           <span>Diff Branches</span>
@@ -104,7 +104,7 @@ export function BranchSelector({
         <button
           type="button"
           onClick={onToggleTimeline}
-          className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+          className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
             showTimeline
               ? "border-emerald-700 bg-emerald-950/40 text-emerald-200"
               : "border-zinc-700 bg-zinc-800/80 text-zinc-200 hover:bg-zinc-700"

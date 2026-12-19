@@ -42,13 +42,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="flex min-h-screen">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-zinc-800 focus:px-3 focus:py-1.5"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-sm focus:bg-zinc-800 focus:px-3 focus:py-1.5"
       >
         Skip to content
       </a>
       <aside className="sticky top-0 flex h-screen w-48 shrink-0 flex-col border-r border-zinc-800 bg-zinc-900/60 p-3">
         <div className="mb-3 flex items-center gap-2 px-2 text-xs font-semibold tracking-widest text-zinc-300">
-          <span aria-hidden className="h-2 w-2 rounded-sm bg-emerald-400" />
+          <span aria-hidden className="h-2 w-2 rounded-xs bg-emerald-400" />
           MATRIX
         </div>
         <ProjectSwitcher memberships={me.memberships} activeId={membership?.project.id ?? null} />

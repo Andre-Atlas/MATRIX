@@ -21,7 +21,7 @@ export function KindBadge({ kind, compact = false }: { kind: SpanKind; compact?:
   return (
     <span
       title={kind}
-      className={`inline-flex shrink-0 items-center rounded border border-zinc-700/80 bg-zinc-900 px-1.5 font-mono text-[10px] font-medium leading-4 tracking-wide ${s.text}`}
+      className={`inline-flex shrink-0 items-center rounded-sm border border-zinc-700/80 bg-zinc-900 px-1.5 font-mono text-[10px] font-medium leading-4 tracking-wide ${s.text}`}
     >
       {compact ? s.short : kind}
     </span>
@@ -36,7 +36,7 @@ export function StatusBadge({ status }: { status: "ok" | "error" | "unset" }) {
         ? "border-emerald-800/60 bg-emerald-950/40 text-emerald-300"
         : "border-zinc-700 bg-zinc-900 text-zinc-400";
   return (
-    <span className={`inline-flex items-center gap-1 rounded border px-1.5 text-[11px] leading-4 ${cls}`}>
+    <span className={`inline-flex items-center gap-1 rounded-sm border px-1.5 text-[11px] leading-4 ${cls}`}>
       <span
         aria-hidden
         className={`h-1.5 w-1.5 rounded-full ${status === "error" ? "bg-red-400" : status === "ok" ? "bg-emerald-400" : "bg-zinc-500"}`}
@@ -66,7 +66,7 @@ export function SimulatedBadge({
   return (
     <span
       title={fullLabel}
-      className={`inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/70 bg-amber-950/70 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-amber-200 ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-sm border border-amber-500/70 bg-amber-950/70 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-amber-200 ${className}`}
     >
       <svg
         aria-hidden="true"
@@ -99,7 +99,7 @@ export function NotEvaluatedBadge({
   return (
     <span
       title={reason ? `${label} (${reason})` : label}
-      className={`inline-flex shrink-0 items-center gap-1 rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[11px] font-semibold leading-4 text-zinc-200 ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-sm border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[11px] font-semibold leading-4 text-zinc-200 ${className}`}
     >
       <span aria-hidden="true" className="font-mono text-zinc-400">
         ⊘
@@ -133,7 +133,7 @@ export function EngineProvenanceBadge({
       <span className="inline-flex flex-wrap items-center gap-1.5">
         <SimulatedBadge reason={reason ?? details[0] ?? undefined} className={className} />
         {details.length > 0 && (
-          <span className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+          <span className="rounded-sm border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
             {details.join(" · ")}
           </span>
         )}
@@ -145,7 +145,7 @@ export function EngineProvenanceBadge({
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <span
         title={fullLabel}
-        className={`inline-flex shrink-0 items-center gap-1 rounded border border-emerald-700/70 bg-emerald-950/60 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-emerald-200 ${className}`}
+        className={`inline-flex shrink-0 items-center gap-1 rounded-sm border border-emerald-700/70 bg-emerald-950/60 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-emerald-200 ${className}`}
       >
         <svg
           aria-hidden="true"
@@ -159,7 +159,7 @@ export function EngineProvenanceBadge({
         {details.length > 0 && <span className="sr-only">{` (${details.join(" · ")})`}</span>}
       </span>
       {details.length > 0 && (
-        <span className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+        <span className="rounded-sm border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
           {details.join(" · ")}
         </span>
       )}
@@ -200,7 +200,7 @@ export function InlineErrorAlert({
           type="button"
           onClick={onRetry}
           disabled={retrying}
-          className="inline-flex h-7 shrink-0 items-center rounded border border-red-700/70 bg-red-900/50 px-2.5 text-xs font-medium text-red-100 hover:bg-red-900/75 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+          className="inline-flex h-7 shrink-0 items-center rounded-sm border border-red-700/70 bg-red-900/50 px-2.5 text-xs font-medium text-red-100 hover:bg-red-900/75 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-400"
         >
           {retrying ? "Retrying…" : "Retry"}
         </button>
@@ -219,7 +219,7 @@ export function scoreTone(v: number): string {
 export function ScoreChips({
   scores,
   max = 3,
-  labelWidth = "max-w-[9rem]",
+  labelWidth = "max-w-36",
 }: {
   scores: Record<string, number>;
   max?: number;
@@ -233,7 +233,7 @@ export function ScoreChips({
         <span
           key={k}
           title={`${k}: ${v}`}
-          className="inline-flex items-center gap-1 rounded bg-zinc-800/80 px-1.5 text-[11px] leading-5"
+          className="inline-flex items-center gap-1 rounded-sm bg-zinc-800/80 px-1.5 text-[11px] leading-5"
         >
           <span className={`${labelWidth} truncate text-zinc-400`}>{k}</span>
           <span className={`font-mono tabular-nums ${scoreTone(v)}`}>{formatScore(v)}</span>
@@ -254,7 +254,8 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    // Inside space-y-5/6 the gap comes from the parent, as in Tailwind 3 (where space-y beat mb-4).
+    <header className="mb-4 flex flex-wrap items-end justify-between gap-3 [.space-y-5>&]:mb-5 [.space-y-6>&]:mb-6">
       <div className="min-w-0">
         <h1 className="truncate text-base font-semibold text-zinc-50">{title}</h1>
         {subtitle && <div className="mt-0.5 text-zinc-400">{subtitle}</div>}
@@ -324,7 +325,7 @@ export function Segmented({
 }
 
 export function Skeleton({ className = "" }: { className?: string }) {
-  return <div className={`animate-pulse motion-reduce:animate-none rounded bg-zinc-800/60 ${className}`} />;
+  return <div className={`animate-pulse motion-reduce:animate-none rounded-sm bg-zinc-800/60 ${className}`} />;
 }
 
 export function TableSkeleton({ rows = 8 }: { rows?: number }) {
@@ -340,4 +341,6 @@ export function TableSkeleton({ rows = 8 }: { rows?: number }) {
 }
 
 export const th = "whitespace-nowrap px-3 py-2 text-left text-[11px] font-medium uppercase tracking-wider text-zinc-400";
+/** th without uppercase, for headers that show a key as written (param and metric names). */
+export const thPlain = "whitespace-nowrap px-3 py-2 text-left text-[11px] font-medium tracking-wider text-zinc-400";
 export const td = "whitespace-nowrap px-3 py-1.5 align-middle";

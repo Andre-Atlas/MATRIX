@@ -27,7 +27,7 @@ export function ProvenanceTag({ p }: { p: GatewayProviderStats }) {
   }
   if (kind === "real") {
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+      <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
         Real
       </span>
     );
@@ -46,7 +46,7 @@ export function ProviderMetricsTable({ providers, windowHours, unattributedError
   return (
     <section
       aria-labelledby="gw-provider-metrics-title"
-      className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-sm"
+      className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-xs"
     >
       <h2 id="gw-provider-metrics-title" className="text-base font-semibold text-zinc-100">
         Métricas por provedor

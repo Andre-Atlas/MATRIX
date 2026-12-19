@@ -96,7 +96,7 @@ export function BenchmarkVisualComparison({
             onClick={() => setViewMode("radar")}
             className={`rounded px-2.5 py-1 font-medium transition ${
               viewMode === "radar"
-                ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                ? "bg-zinc-800 text-zinc-100 shadow-xs"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -108,7 +108,7 @@ export function BenchmarkVisualComparison({
             onClick={() => setViewMode("bar")}
             className={`rounded px-2.5 py-1 font-medium transition ${
               viewMode === "bar"
-                ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                ? "bg-zinc-800 text-zinc-100 shadow-xs"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -120,7 +120,7 @@ export function BenchmarkVisualComparison({
             onClick={() => setViewMode("table")}
             className={`rounded px-2.5 py-1 font-medium transition ${
               viewMode === "table"
-                ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                ? "bg-zinc-800 text-zinc-100 shadow-xs"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -137,7 +137,7 @@ export function BenchmarkVisualComparison({
             <div key={run.id} className="inline-flex items-center gap-1.5 font-mono">
               <span
                 aria-hidden="true"
-                className="h-2.5 w-2.5 rounded-sm"
+                className="h-2.5 w-2.5 rounded-xs"
                 style={{ backgroundColor: color }}
               />
               <span className="text-zinc-300 font-medium truncate max-w-[200px]" title={run.target_model}>
@@ -266,7 +266,7 @@ export function BenchmarkVisualComparison({
                           tabIndex={0}
                           role="graphics-symbol"
                           aria-label={`${run.target_model} on ${pt.task}: ${formatPercent(pt.score)}`}
-                          className="cursor-pointer transition-transform hover:scale-125 focus:scale-125 focus:outline-none"
+                          className="cursor-pointer transition-transform hover:scale-125 focus:scale-125 focus:outline-hidden"
                           onMouseEnter={() =>
                             setActiveTooltip({
                               x: pt.x,
@@ -295,7 +295,7 @@ export function BenchmarkVisualComparison({
             {/* Hover Tooltip Overlay */}
             {activeTooltip && (
               <div
-                className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs shadow-lg"
+                className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs shadow-lg"
                 style={{ left: `${activeTooltip.x}px`, top: `${activeTooltip.y}px` }}
               >
                 <div className="font-semibold text-zinc-200">{activeTooltip.task}</div>
@@ -422,7 +422,7 @@ export function BenchmarkVisualComparison({
                           tabIndex={0}
                           role="graphics-symbol"
                           aria-label={`${run.target_model} on ${task.label}: ${formatPercent(score)}`}
-                          className="cursor-pointer transition-all hover:brightness-125 focus:brightness-125 focus:outline-none"
+                          className="cursor-pointer transition-all hover:brightness-125 focus:brightness-125 focus:outline-hidden"
                           onClick={() => onSelectTask?.(run, task.key)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" || e.key === " ") {
@@ -479,7 +479,7 @@ export function BenchmarkVisualComparison({
                         <div className="flex items-center gap-2">
                           <span
                             aria-hidden="true"
-                            className="h-2 w-2 rounded-sm shrink-0"
+                            className="h-2 w-2 rounded-xs shrink-0"
                             style={{ backgroundColor: color }}
                           />
                           <span className="font-mono font-medium truncate max-w-xs">
@@ -502,7 +502,7 @@ export function BenchmarkVisualComparison({
                               <button
                                 type="button"
                                 onClick={() => onSelectTask?.(run, task.key)}
-                                className={`font-semibold hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 rounded px-1 ${scoreTone(
+                                className={`font-semibold hover:underline focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-emerald-400 rounded px-1 ${scoreTone(
                                   score,
                                 )}`}
                                 title={`Click to open breakdown for ${task.label}`}
