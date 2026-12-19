@@ -83,7 +83,7 @@ export function CalibrationForm({ datasets, starterId }: { datasets: Dataset[]; 
         {provider === "ollama" && (
           <label className={label}>
             Model
-            <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="qwen2.5:1.5b" className={`${field} w-44 font-mono normal-case tracking-normal`} />
+            <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="qwen2.5:7b" className={`${field} w-44 font-mono normal-case tracking-normal`} />
           </label>
         )}
         <button type="submit" disabled={busy} className={primaryBtn}>
