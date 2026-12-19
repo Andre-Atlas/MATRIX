@@ -54,6 +54,7 @@ from matrix_server.egress.policy import (
     classify_ip,
     normalize_host,
 )
+from matrix_server.net import no_cookie_jar
 
 logger = logging.getLogger("matrix_server.egress.local_models")
 
@@ -271,38 +272,82 @@ class _LocalClientPool:
 
     The key holds the IP that `check_local_url` validated for this request, so pooling never widens the
     policy: a client only ever dials that IP, and a DNS change yields a new key (a new pinned client).
-    httpx clients are thread-safe; the pool is shared by every thread of the process. Past
-    `_MAX_POOLED_TARGETS` endpoints the oldest entry is dropped (not closed: a request may still be
-    using it; its idle connections expire on their own)."""
+    httpx clients are thread-safe; the pool is shared by every thread and every project of the process,
+    so its clients keep no cookies (`net.no_cookie_jar`, Z1 of cycle 5): a `Set-Cookie` answered to one
+    project's call is never sent with another's.
+
+    Callers hold a client with `acquire` and give it back with `release`. Past `_MAX_POOLED_TARGETS`
+    endpoints the oldest entry leaves the pool: it is closed at once when no request uses it, otherwise
+    when its last request releases it (Z1 of cycle 5), so its sockets never outlive their use."""
 
     def __init__(self) -> None:
         self._clients: OrderedDict[tuple[Any, ...], httpx.Client] = OrderedDict()
+        self._in_use: dict[httpx.Client, int] = {}  # requests holding each client (acquire/release)
         self._lock = threading.Lock()
         self.created = 0  # clients built since start (tests assert reuse)
 
     def get(self, target: EgressTarget, ssl_context: ssl.SSLContext) -> httpx.Client:
+        """The pooled client for `target` without holding it (tests; requests use `acquire`)."""
+        client, evicted = self._get(target, ssl_context, hold=False)
+        self._close(evicted)
+        return client
+
+    def acquire(self, target: EgressTarget, ssl_context: ssl.SSLContext) -> httpx.Client:
+        """The pooled client for `target`, held until `release(client)`."""
+        client, evicted = self._get(target, ssl_context, hold=True)
+        self._close(evicted)
+        return client
+
+    def release(self, client: httpx.Client) -> None:
+        """Gives back a client from `acquire`; closes it if it left the pool and nobody else holds it."""
+        with self._lock:
+            left = self._in_use.get(client, 0) - 1
+            if left > 0:
+                self._in_use[client] = left
+                return
+            self._in_use.pop(client, None)
+            retired = not any(c is client for c in self._clients.values())
+        if retired:
+            client.close()
+
+    def _get(
+        self, target: EgressTarget, ssl_context: ssl.SSLContext, *, hold: bool
+    ) -> tuple[httpx.Client, list[httpx.Client]]:
         scheme = target.url.split(":", 1)[0]
         # The test dialer (`set_dialer_for_tests`) changes where the IP is dialed: part of the key, so a
         # kept connection is never reused for another mapping. None in production.
         dialer = _client_mod._dialer
         dialed = dialer(target.ip, target.port) if dialer is not None else None
         key = (scheme, target.host, target.ip, target.port, dialed, ssl_context)
+        evicted: list[httpx.Client] = []
         with self._lock:
             client = self._clients.get(key)
             if client is not None and not client.is_closed:
                 self._clients.move_to_end(key)
-                return client
-            transport = _PinnedTransport(target, ssl_context, limits=LOCAL_POOL_LIMITS)
-            client = httpx.Client(transport=transport, trust_env=False, follow_redirects=False)
-            self._clients[key] = client
-            self.created += 1
-            while len(self._clients) > _MAX_POOLED_TARGETS:
-                self._clients.popitem(last=False)
-            return client
+            else:
+                transport = _PinnedTransport(target, ssl_context, limits=LOCAL_POOL_LIMITS)
+                client = httpx.Client(
+                    transport=transport, trust_env=False, follow_redirects=False, cookies=no_cookie_jar()
+                )
+                self._clients[key] = client
+                self.created += 1
+                while len(self._clients) > _MAX_POOLED_TARGETS:
+                    _, old = self._clients.popitem(last=False)
+                    if not self._in_use.get(old):
+                        evicted.append(old)  # idle: closed now; a held one is closed by its last release
+            if hold:
+                self._in_use[client] = self._in_use.get(client, 0) + 1
+            return client, evicted
+
+    @staticmethod
+    def _close(clients: list[httpx.Client]) -> None:
+        for client in clients:  # outside the lock: closing drains the client's connection pool
+            client.close()
 
     def _forget_after_fork(self) -> None:
         # A forked child must not share its parent's sockets: it starts with an empty pool.
         self._clients = OrderedDict()
+        self._in_use = {}
         self._lock = threading.Lock()
 
 
@@ -357,7 +402,12 @@ class LocalModelClient(EgressClient):
 
     def _http_client(self, target: EgressTarget) -> tuple[httpx.Client, bool]:
         # Shared and kept open: the TCP connection and the TLS context are reused across calls (R-10).
-        return _LOCAL_POOL.get(target, self._ssl_context), False
+        # Held until `_release_http_client`, so an endpoint pushed out of the pool meanwhile is closed
+        # only once this hop is done.
+        return _LOCAL_POOL.acquire(target, self._ssl_context), False
+
+    def _release_http_client(self, client: httpx.Client, owned: bool) -> None:
+        _LOCAL_POOL.release(client)
 
     def _audit(self, host: str | None, **detail: Any) -> None:
         if self.session_factory is None:

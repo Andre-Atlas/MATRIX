@@ -306,6 +306,11 @@ class EgressClient:
         transport = _PinnedTransport(target, self._ssl_context)
         return httpx.Client(transport=transport, trust_env=False, follow_redirects=False), True
 
+    def _release_http_client(self, client: httpx.Client, owned: bool) -> None:
+        """Called once the hop that `_http_client` served is done: closes a one-shot client."""
+        if owned:
+            client.close()
+
     def _send(
         self, target: EgressTarget, method: str, headers: httpx.Headers, body: bytes | None, deadline: float
     ) -> EgressResponse:
@@ -337,8 +342,7 @@ class EgressClient:
                 finally:
                     resp.close()
             finally:
-                if owned:
-                    client.close()
+                self._release_http_client(client, owned)
         except EgressError as exc:
             exc.host = target.host
             raise

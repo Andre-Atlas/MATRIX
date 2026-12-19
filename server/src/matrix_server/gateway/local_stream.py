@@ -26,7 +26,8 @@ import ssl
 import threading
 import time
 import weakref
-from collections.abc import AsyncIterator, Callable
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import anyio
@@ -42,6 +43,7 @@ from matrix_server.egress.local_models import (
     local_model_client,
 )
 from matrix_server.egress.policy import EgressError, EgressTarget
+from matrix_server.net import no_cookie_jar
 
 MAX_LINE_BYTES = 1_000_000
 
@@ -89,34 +91,73 @@ class _PinnedAsyncTransport(httpx.AsyncHTTPTransport):
         )
 
 
+# Pinned endpoints kept per event loop; past it the least recently used one leaves the pool (Z1 of cycle 5).
+_MAX_STREAM_TARGETS = 32
+
+
 class _StreamClientPool:
     """One `httpx.AsyncClient` per running event loop and pinned endpoint (R-10).
 
     Connections belong to the loop that opened them, so each loop has its own clients (tests start a
-    loop per test; the API process has one). The key holds the validated IP, as in the buffered pool."""
+    loop per test; the API process has one). The key holds the validated IP, as in the buffered pool.
+    The clients keep no cookies (`net.no_cookie_jar`): they carry every project's streams.
+
+    A stream holds its client from `acquire` to `release`. Each loop keeps at most `_MAX_STREAM_TARGETS`
+    endpoints; the least recently used one leaves the pool and is closed at once when idle, otherwise by
+    the release of its last stream (Z1 of cycle 5)."""
 
     def __init__(self) -> None:
-        self._clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[Any, ...], httpx.AsyncClient]] = (
-            weakref.WeakKeyDictionary()
-        )
+        self._clients: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, OrderedDict[tuple[Any, ...], httpx.AsyncClient]
+        ] = weakref.WeakKeyDictionary()
+        self._in_use: dict[httpx.AsyncClient, int] = {}
         self._lock = threading.Lock()
         self.created = 0  # clients built since start (tests assert reuse)
 
-    def get(self, target: EgressTarget, ssl_context: ssl.SSLContext) -> httpx.AsyncClient:
+    async def acquire(self, target: EgressTarget, ssl_context: ssl.SSLContext) -> httpx.AsyncClient:
         loop = asyncio.get_running_loop()
         key = (target.url.split(":", 1)[0], target.host, target.ip, target.port, ssl_context)
+        evicted: list[httpx.AsyncClient] = []
         with self._lock:
-            clients = self._clients.setdefault(loop, {})
+            clients = self._clients.get(loop)
+            if clients is None:
+                clients = self._clients[loop] = OrderedDict()
             client = clients.get(key)
-            if client is None or client.is_closed:
+            if client is not None and not client.is_closed:
+                clients.move_to_end(key)
+            else:
                 client = httpx.AsyncClient(
                     transport=_PinnedAsyncTransport(target, ssl_context, limits=LOCAL_POOL_LIMITS),
                     trust_env=False,
                     follow_redirects=False,
+                    cookies=no_cookie_jar(),
                 )
                 clients[key] = client
                 self.created += 1
-            return client
+                while len(clients) > _MAX_STREAM_TARGETS:
+                    _, old = clients.popitem(last=False)
+                    if not self._in_use.get(old):
+                        evicted.append(old)
+            self._in_use[client] = self._in_use.get(client, 0) + 1
+        for old in evicted:
+            with anyio.CancelScope(shield=True):
+                await old.aclose()
+        return client
+
+    async def release(self, client: httpx.AsyncClient) -> None:
+        """Gives back a client from `acquire`; closes it if it left the pool and no stream holds it."""
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            left = self._in_use.get(client, 0) - 1
+            if left > 0:
+                self._in_use[client] = left
+                return
+            self._in_use.pop(client, None)
+            clients = self._clients.get(loop) or {}
+            retired = not any(c is client for c in clients.values())
+        if retired:
+            with anyio.CancelScope(shield=True):
+                await client.aclose()
 
 
 _STREAM_POOL = _StreamClientPool()
@@ -133,7 +174,8 @@ class LocalStreamError(Exception):
 
 class LocalStream:
     """An open streamed response. Iterate `lines()` once, then `aclose()` (idempotent). The client is
-    closed with the stream only when `owns_client` (a one-off client); a pooled one stays open."""
+    closed with the stream only when `owns_client` (a one-off client); a pooled one is given back
+    through `release` (which closes it only if it left the pool meanwhile)."""
 
     def __init__(
         self,
@@ -144,9 +186,11 @@ class LocalStream:
         deadline: float,
         host: str,
         owns_client: bool = True,
+        release: Callable[[httpx.AsyncClient], Awaitable[None]] | None = None,
     ) -> None:
         self._client = client
         self._owns_client = owns_client
+        self._release = release
         self._response = response
         self._max_bytes = max_bytes
         self._deadline = deadline
@@ -194,6 +238,8 @@ class LocalStream:
             finally:
                 if self._owns_client:
                     await self._client.aclose()
+                elif self._release is not None:
+                    await self._release(self._client)
 
 
 async def open_local_stream(
@@ -235,7 +281,27 @@ async def open_local_stream(
     deadline = time.monotonic() + timeout
     # Pooled client and the process's TLS context: nothing is built per stream (R-10). The idle timeout
     # goes on the request, since the client is shared.
-    aclient = _STREAM_POOL.get(target, client._ssl_context)
+    aclient = await _STREAM_POOL.acquire(target, client._ssl_context)
+    try:
+        return await _send_stream(aclient, target, body, audit, idle_timeout, timeout, deadline, max_bytes, client)
+    except BaseException:
+        # The stream never reached the caller: give the pooled client back (closed if it left the pool).
+        with anyio.CancelScope(shield=True):
+            await _STREAM_POOL.release(aclient)
+        raise
+
+
+async def _send_stream(
+    aclient: httpx.AsyncClient,
+    target: EgressTarget,
+    body: bytes,
+    audit: Callable[..., None],
+    idle_timeout: float,
+    timeout: float,
+    deadline: float,
+    max_bytes: int,
+    client: LocalModelClient,
+) -> LocalStream:
     request_timeout = httpx.Timeout(idle_timeout, connect=min(client.settings.connect_timeout, timeout), pool=1.0)
     headers = {"content-type": "application/json", "accept": "text/event-stream", "accept-encoding": "identity"}
     try:
@@ -248,22 +314,33 @@ async def open_local_stream(
         await anyio.to_thread.run_sync(lambda: audit(target.host, reason="connection_error"))
         raise EgressError("connection_error", "connection failed", host=target.host) from exc
 
-    status = response.status_code
-    if 300 <= status < 400:
-        await response.aclose()
-        await anyio.to_thread.run_sync(lambda: audit(target.host, status=status, reason="redirect_not_allowed"))
-        raise EgressError("redirect_not_allowed", "redirects are not followed when streaming", host=target.host)
-    await anyio.to_thread.run_sync(lambda: audit(target.host, status=status))
-    if not 200 <= status < 300:
-        try:
+    try:
+        status = response.status_code
+        if 300 <= status < 400:
+            await response.aclose()
+            await anyio.to_thread.run_sync(lambda: audit(target.host, status=status, reason="redirect_not_allowed"))
+            raise EgressError("redirect_not_allowed", "redirects are not followed when streaming", host=target.host)
+        await anyio.to_thread.run_sync(lambda: audit(target.host, status=status))
+        if not 200 <= status < 300:
             raw = b""
             async for chunk in response.aiter_raw():
                 raw += chunk
                 if len(raw) > 64_000:
                     break
-        finally:
             await response.aclose()
-        raise LocalStreamError(status, raw[:64_000].decode("utf-8", errors="replace"))
+            raise LocalStreamError(status, raw[:64_000].decode("utf-8", errors="replace"))
+    except BaseException:
+        # The audit row failed or the task was cancelled after the send (Z1 of cycle 5), or the answer is
+        # refused: the response never reaches a caller, so its connection is closed here (idempotent).
+        with anyio.CancelScope(shield=True):
+            await response.aclose()
+        raise
     return LocalStream(
-        aclient, response, max_bytes=max_bytes, deadline=deadline, host=target.host, owns_client=False
+        aclient,
+        response,
+        max_bytes=max_bytes,
+        deadline=deadline,
+        host=target.host,
+        owns_client=False,
+        release=_STREAM_POOL.release,
     )
