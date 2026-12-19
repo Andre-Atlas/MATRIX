@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import importlib.metadata
 import importlib.util
+import math
 import os
 import tempfile
 import threading
@@ -199,9 +200,14 @@ def _task_config(name: str, fixture: str, num_fewshot: int, max_tokens: int, cac
 
 
 def _number(value: Any) -> float | None:
+    """A finite metric value, else None. Z1-L9: NaN/inf (and ints too big for a float) count as absent."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _split_metrics(raw: dict[str, Any]) -> tuple[dict[str, float], dict[str, float]]:
