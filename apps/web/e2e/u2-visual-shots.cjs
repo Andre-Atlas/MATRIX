@@ -62,7 +62,8 @@ const STYLE_PROPS = [
   "border-top-width", "border-bottom-width", "border-left-width", "border-radius", "box-shadow",
   "font-family", "font-size", "font-weight", "line-height", "letter-spacing", "text-transform",
   "margin-top", "margin-bottom", "padding-top", "padding-bottom", "padding-left", "gap",
-  "outline-style", "opacity", "cursor", "display",
+  "outline-style", "opacity", "cursor", "display", "vertical-align", "appearance",
+  "font-feature-settings", "text-align", "background-image",
 ];
 
 async function dumpLayout(page, file) {
@@ -81,7 +82,10 @@ async function dumpLayout(page, file) {
         box: [r.x, r.y + window.scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10),
         style: (() => {
           const cs = getComputedStyle(el);
-          return props.map((p) => cs.getPropertyValue(p));
+          const values = props.map((p) => cs.getPropertyValue(p));
+          // Placeholder color lives on a pseudo-element.
+          const ph = el.matches("input, textarea") ? getComputedStyle(el, "::placeholder").color : "";
+          return [...values, ph];
         })(),
       });
       for (const child of el.children) walk(child, me, depth + 1);
@@ -89,7 +93,7 @@ async function dumpLayout(page, file) {
     walk(document.body, -1, 0);
     return out;
   }, STYLE_PROPS);
-  fs.writeFileSync(file, JSON.stringify({ props: STYLE_PROPS, nodes }));
+  fs.writeFileSync(file, JSON.stringify({ props: [...STYLE_PROPS, "::placeholder color"], nodes }));
 }
 
 async function settle(page) {
