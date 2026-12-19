@@ -310,6 +310,7 @@ class LLMJudge:
             return result
 
     @staticmethod
+    @platform_metrics.never_raise
     def _observe(provider_kind: str, outcome: str, started: float) -> None:
         """Prometheus counts of the call (M1, ciclo 7); the duration covers the model call only."""
         platform_metrics.JUDGE_CALLS.inc(provider=provider_kind, outcome=outcome)

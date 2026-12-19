@@ -89,12 +89,20 @@ class HttpMetricsMiddleware:
             await self.app(scope, receive, send_with_status)
         finally:
             metrics.HTTP_IN_FLIGHT.dec()
-            route = getattr(scope.get("route"), "path", None)
-            route_label = route if isinstance(route, str) and route.startswith("/") else "unmatched"
-            method = metrics.bounded(scope.get("method", ""), metrics.HTTP_METHODS)
-            status_label = str(status) if 100 <= status <= 599 else metrics.OVERFLOW
-            metrics.HTTP_REQUESTS.inc(method=method, route=route_label, status=status_label)
-            metrics.HTTP_DURATION.observe(time.perf_counter() - started, method=method, route=route_label)
+            _record_request(scope, status, time.perf_counter() - started)
+
+
+@metrics.never_raise
+def _record_request(scope: dict, status: int, elapsed: float) -> None:
+    route = getattr(scope.get("route"), "path", None)
+    # 404 and 405 count as `unmatched`: a scan of every route with every method then adds a handful of series,
+    # not one per route (security review of M1).
+    if status in (404, 405) or not (isinstance(route, str) and route.startswith("/")):
+        route = "unmatched"
+    method = metrics.bounded(scope.get("method", ""), metrics.HTTP_METHODS)
+    status_label = str(status) if 100 <= status <= 599 else metrics.OVERFLOW
+    metrics.HTTP_REQUESTS.inc(method=method, route=route, status=status_label)
+    metrics.HTTP_DURATION.observe(elapsed, method=method, route=route)
 
 
 # --------------------------------------------------------------------------- API: job queue
@@ -190,10 +198,11 @@ def install(app: Any, token: str | None, session_factory: sessionmaker[Session],
     queue = JobQueueMetrics(session_factory, dialect)
     app.state.job_queue_metrics = queue
 
+    if token is None:
+        return  # no route at all: every method on /metrics answers 404, as for any unknown path
+
     @app.get("/metrics", include_in_schema=False)
     def prometheus_metrics(request: Request) -> Response:
-        if token is None:
-            return JSONResponse(status_code=404, content={"detail": "Not Found"})
         if not authorized(request.headers.get("authorization"), token):
             return JSONResponse(
                 status_code=401,
@@ -254,6 +263,35 @@ class _WorkerHandler(BaseHTTPRequestHandler):
         return
 
 
+# Connections the worker's `/metrics` serves at once; more are closed at once. A scrape is rare and short, so
+# a client that trickles its request (the read timeout is per read) can hold at most these threads.
+WORKER_MAX_CONNECTIONS = 4
+
+
+class _BoundedHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._slots = threading.BoundedSemaphore(WORKER_MAX_CONNECTIONS)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+
 def start_worker_server(token: str | None, host: str, port: int) -> ThreadingHTTPServer | None:
     """Serve the worker's `/metrics` on `host:port` in a daemon thread. None (nothing listens) without a valid
     token, or when the port cannot be bound: the worker keeps running jobs either way."""
@@ -262,11 +300,10 @@ def start_worker_server(token: str | None, host: str, port: int) -> ThreadingHTT
         return None
     handler = type("WorkerMetricsHandler", (_WorkerHandler,), {"token": token})
     try:
-        server = ThreadingHTTPServer((host, port), handler)
+        server = _BoundedHTTPServer((host, port), handler)
     except OSError as exc:
         log.error("worker /metrics could not listen on %s:%d (%s); metrics stay off", host, port, type(exc).__name__)
         return None
-    server.daemon_threads = True
     threading.Thread(target=server.serve_forever, name="worker-metrics", daemon=True).start()
     log.info("worker /metrics listening on %s:%d", host, server.server_address[1])
     return server

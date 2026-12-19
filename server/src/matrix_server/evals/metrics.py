@@ -242,11 +242,14 @@ def evaluate_case(metrics: list[Metric], case: EvalCase, deps: EvalDeps | None =
                 msg = str(exc)[:200]
                 out[m.name] = MetricResult(None, False, f"error: {type(exc).__name__}: {msg}", {"error": True})
         if (out[m.name].details or {}).get("not_evaluated"):
-            # Prometheus count (M1, ciclo 7): by metric type (a fixed registry) and reason, never by name.
-            platform_metrics.JUDGE_NOT_EVALUATED.inc(
-                metric=platform_metrics.bounded(getattr(m, "type", ""), METRIC_TYPES), reason=reason
-            )
+            _count_not_evaluated(getattr(m, "type", ""), reason)
     return out
+
+
+@platform_metrics.never_raise
+def _count_not_evaluated(metric_type: str, reason: str) -> None:
+    """Prometheus count (M1, ciclo 7): by metric type (a fixed registry) and reason, never by metric name."""
+    platform_metrics.JUDGE_NOT_EVALUATED.inc(metric=platform_metrics.bounded(metric_type, METRIC_TYPES), reason=reason)
 
 
 def _timed_out() -> MetricResult:

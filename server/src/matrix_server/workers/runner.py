@@ -125,6 +125,7 @@ def busy_slots_by_lane() -> dict[str, int]:
     return counts
 
 
+@metrics.never_raise
 def _count_job(kind: str, outcome: str, started: float | None = None) -> None:
     label = metrics.worker_kind_label(kind)
     metrics.WORKER_JOBS.inc(kind=label, outcome=outcome)

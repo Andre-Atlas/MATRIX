@@ -73,6 +73,10 @@ def labels_text(names: tuple[str, ...], values: tuple[str, ...], extra: tuple[tu
 class Metric:
     type = "untyped"
 
+    # Labels kept as they are when the series cap folds a new label set into `other` (e.g. the HTTP status, so
+    # a burst of odd requests can never hide a later 5xx).
+    keep_on_overflow: tuple[str, ...] = ()
+
     def __init__(self, name: str, documentation: str, labelnames: tuple[str, ...] = ()) -> None:
         if not _NAME_RE.match(name):
             raise ValueError(f"invalid metric name {name!r}")
@@ -91,7 +95,7 @@ class Metric:
             raise ValueError(f"{self.name} takes labels {self.labelnames}, got {tuple(labels)}")
         key = tuple(str(labels[n]) for n in self.labelnames)
         if key not in series and len(series) >= MAX_SERIES:
-            return tuple(OVERFLOW for _ in self.labelnames)
+            return tuple(v if n in self.keep_on_overflow else OVERFLOW for n, v in zip(self.labelnames, key, strict=True))
         return key
 
     def header(self) -> list[str]:
@@ -104,10 +108,13 @@ class Metric:
 class Counter(Metric):
     type = "counter"
 
-    def __init__(self, name: str, documentation: str, labelnames: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self, name: str, documentation: str, labelnames: tuple[str, ...] = (), keep_on_overflow: tuple[str, ...] = ()
+    ) -> None:
         if not name.endswith("_total"):
             raise ValueError(f"counter {name!r} must end in _total")
         super().__init__(name, documentation, labelnames)
+        self.keep_on_overflow = tuple(keep_on_overflow)
         self._values: dict[tuple[str, ...], float] = {}
 
     def inc(self, amount: float = 1.0, **labels: object) -> None:
@@ -291,6 +298,7 @@ HTTP_REQUESTS = API.register(Counter(
     "HTTP requests answered by the API, by method, route template (`unmatched` when no route matched) "
     "and status code.",
     ("method", "route", "status"),
+    keep_on_overflow=("method", "status"),
 ))
 HTTP_DURATION = API.register(Histogram(
     "matrix_http_request_duration_seconds",
@@ -402,6 +410,20 @@ def worker_kind_label(kind: object) -> str:
 # --------------------------------------------------------------------------- recording helpers
 
 
+def never_raise(fn: Callable[..., None]) -> Callable[..., None]:
+    """Recording runs inside requests and jobs: a bug in it must never fail them."""
+
+    def wrapper(*args: object, **kwargs: object) -> None:
+        try:
+            fn(*args, **kwargs)
+        except Exception:  # noqa: BLE001 - a lost sample is the lesser loss
+            return
+
+    wrapper.__name__ = getattr(fn, "__name__", "recorder")
+    wrapper.__doc__ = fn.__doc__
+    return wrapper
+
+
 def gateway_endpoint(route: str) -> str:
     if route.endswith("/chat/completions"):
         return "chat"
@@ -410,6 +432,7 @@ def gateway_endpoint(route: str) -> str:
     return OVERFLOW
 
 
+@never_raise
 def record_gateway_log(route: str, provider: str, status: str, latency_ms: float) -> None:
     """One gateway log entry (`GatewayRouter._remember_log`): every request, and every failed attempt of a
     cascade (`ATTEMPT_ERROR`), is logged exactly once."""

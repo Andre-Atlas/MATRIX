@@ -4,11 +4,11 @@ A API e o worker expõem cada um o seu `/metrics` no formato de texto do Prometh
 
 ## Como ligar
 
-- **Desligado por padrão.** Sem `MATRIX_METRICS_TOKEN`, a API responde `404` em `/metrics` (como qualquer caminho desconhecido) e o worker não abre porta nenhuma.
+- **Desligado por padrão.** Sem `MATRIX_METRICS_TOKEN`, a API nem registra a rota: `/metrics` responde `404` em qualquer método, como qualquer caminho desconhecido, e o worker não abre porta nenhuma.
 - **Com o token**, as duas pontas exigem `Authorization: Bearer <token>` e respondem `401` com token ausente ou errado. A comparação é em tempo constante.
 - Token com menos de 16 caracteres conta como não definido: `/metrics` fica desligado e o processo avisa no log. Gere um aleatório, por exemplo `openssl rand -hex 32`.
 - **API:** `GET http://api:8000/metrics`.
-- **Worker:** `GET http://worker:9464/metrics` (`MATRIX_WORKER_METRICS_PORT`, `MATRIX_WORKER_METRICS_HOST`). A porta fica só na rede interna do compose; não é publicada no host.
+- **Worker:** `GET http://worker:9464/metrics` (`MATRIX_WORKER_METRICS_PORT`, `MATRIX_WORKER_METRICS_HOST`, padrão `0.0.0.0` para o Prometheus alcançar o worker pela rede do compose). A porta fica só na rede interna do compose; não é publicada no host. Fora do compose, use `MATRIX_WORKER_METRICS_HOST=127.0.0.1` ou o endereço da rede de monitoramento. O worker atende no máximo 4 conexões ao mesmo tempo e fecha as demais.
 - As respostas vêm com `Cache-Control: no-store`.
 
 Exemplo de scrape no Prometheus:
@@ -35,7 +35,7 @@ Nenhum rótulo leva projeto, chave, usuário, e-mail, nome de modelo, caminho cr
 |---|---|---|---|---|
 | `matrix_process_start_time_seconds` | gauge | — | API e worker | Início do processo (epoch, segundos). |
 | `matrix_metrics_collector_errors_total` | counter | `collector` | API e worker | Scrapes em que uma leitura feita na hora falhou (`job_queue`, `worker_slots`); as séries dela ficaram de fora. |
-| `matrix_http_requests_total` | counter | `method`, `route`, `status` | API | Requisições HTTP por método, modelo de rota (`/api/v1/runs/{run_id}`; `unmatched` quando nenhuma rota casou) e código de status. |
+| `matrix_http_requests_total` | counter | `method`, `route`, `status` | API | Requisições HTTP por método, modelo de rota (`/api/v1/runs/{run_id}`; `unmatched` quando nenhuma rota casou e em toda resposta 404 ou 405) e código de status. Se o limite de séries for atingido, `method` e `status` continuam como vieram, para nenhum 5xx sumir. |
 | `matrix_http_request_duration_seconds` | histogram | `method`, `route` | API | Da chegada ao último byte da resposta (um stream conta até terminar). |
 | `matrix_http_requests_in_flight` | gauge | — | API | Requisições sendo atendidas agora. |
 | `matrix_jobs` | gauge | `kind`, `state` | API | Jobs abertos na fila por tipo e estado: `queued` (pode rodar já), `scheduled` (esperando o `run_after`: espera de nova tentativa ou job periódico do sistema) e `running`. Lido do banco a cada scrape. |

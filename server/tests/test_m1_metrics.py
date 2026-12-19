@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import socket
+import time
 import urllib.error
 import urllib.request
 from datetime import timedelta
@@ -62,6 +64,13 @@ def test_off_without_token_answers_404(tmp_path):
     resp = client.get("/metrics", headers=AUTH)
     assert resp.status_code == 404
     assert resp.json() == client.get("/no-such-path").json()
+
+
+def test_off_route_does_not_exist_for_any_method(tmp_path):
+    client = TestClient(_app(tmp_path, token=None))
+    for method in ("POST", "PUT", "DELETE"):
+        resp = client.request(method, "/metrics")
+        assert resp.status_code == 404 and "allow" not in resp.headers
 
 
 def test_short_token_keeps_it_off(tmp_path):
@@ -123,15 +132,23 @@ def test_http_requests_counted_by_route_template_never_by_path(tmp_path):
     client.get("/health")
     client.get("/health")
     client.get(f"/no-such/{project_id}")
-    client.get(f"/api/v1/projects/{project_id}", headers={"Authorization": f"Bearer {key}"})
+    assert client.get(f"/api/v1/projects/{project_id}/members", headers={"Authorization": f"Bearer {key}"}).status_code not in (404, 405)
     body = client.get("/metrics", headers=AUTH).text
     samples = _samples(body)
     assert metrics.HTTP_REQUESTS.value(method="GET", route="/health", status="200") == before + 2
     assert any('route="unmatched",status="404"' in k for k in samples)
-    assert any('route="/api/v1/projects/{project_id}"' in k for k in samples)
+    assert any('route="/api/v1/projects/{project_id}/members"' in k for k in samples)
     assert 'matrix_http_request_duration_seconds_count{method="GET",route="/health"}' in samples
     # Nothing that identifies a project, a key or the raw path reaches the exposition.
     assert project_id not in body and key not in body and "demo" not in body
+
+
+def test_405_counts_as_unmatched(tmp_path):
+    client = TestClient(_app(tmp_path))
+    before = metrics.HTTP_REQUESTS.value(method="DELETE", route="unmatched", status="405")
+    assert client.delete("/health").status_code == 405
+    assert metrics.HTTP_REQUESTS.value(method="DELETE", route="unmatched", status="405") == before + 1
+    assert metrics.HTTP_REQUESTS.value(method="DELETE", route="/health", status="405") == 0
 
 
 def test_answers_of_the_body_limit_middleware_are_counted(tmp_path):
@@ -370,6 +387,38 @@ def test_worker_server_requires_the_token():
         server.server_close()
 
 
+def test_worker_server_caps_concurrent_connections():
+    server = metrics_http.start_worker_server(TOKEN, "127.0.0.1", 0)
+    assert server is not None
+    port = server.server_address[1]
+    idle = [socket.create_connection(("127.0.0.1", port)) for _ in range(metrics_http.WORKER_MAX_CONNECTIONS)]
+    try:
+        time.sleep(0.3)
+        extra = socket.create_connection(("127.0.0.1", port))
+        extra.settimeout(3)
+        extra.sendall(b"GET /metrics HTTP/1.0\r\n\r\n")
+        try:
+            data = extra.recv(100)
+        except (ConnectionResetError, TimeoutError):
+            data = b""
+        extra.close()
+        assert data == b""  # closed without an answer: every slot is held by the idle clients
+    finally:
+        for conn in idle:
+            conn.close()
+    deadline = time.monotonic() + 5
+    status = None
+    while time.monotonic() < deadline:
+        try:
+            status = _get(f"http://127.0.0.1:{port}/metrics", AUTH)[0]
+            break
+        except (urllib.error.URLError, ConnectionError):
+            time.sleep(0.1)
+    server.shutdown()
+    server.server_close()
+    assert status == 200
+
+
 # --------------------------------------------------------------------------- registry rules and docs
 
 
@@ -389,6 +438,25 @@ def test_series_are_capped():
         counter.inc(kind=f"k{i}")
     assert len(counter._values) == metrics.MAX_SERIES + 1
     assert counter.value(kind="other") == 50
+
+
+def test_overflow_keeps_the_status_so_errors_stay_visible():
+    counter = metrics.Counter("matrix_cap2_total", "x", ("route", "status"), keep_on_overflow=("status",))
+    for i in range(metrics.MAX_SERIES):
+        counter.inc(route=f"/r{i}", status="404")
+    counter.inc(route="/api/v1/runs/{run_id}", status="500")
+    assert counter.value(route="other", status="500") == 1
+    assert metrics.HTTP_REQUESTS.keep_on_overflow == ("method", "status")
+
+
+def test_recorders_never_raise(monkeypatch):
+    def broken(*_a, **_k):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(metrics.GATEWAY_REQUESTS, "inc", broken)
+    metrics.record_gateway_log("/api/v1/gateway/chat/completions", "mock", "DIRECT", 1.0)  # does not raise
+    monkeypatch.setattr(metrics.WORKER_JOBS, "inc", broken)
+    runner._count_job("x.y", "done")
 
 
 def test_histogram_buckets_are_cumulative():
