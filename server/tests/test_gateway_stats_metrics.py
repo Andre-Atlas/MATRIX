@@ -248,3 +248,134 @@ def test_memory_only_gateway_uses_the_same_shape():
     m = next(p for p in out["providers"] if p["name"] == "mock")
     assert m["latency_p50_ms"] == 20.0 and m["simulated"] is True and m["error_rate"] == 0.0
     assert gw_stats.get_gateway_stats(gw, "other")["total_requests"] == 0
+
+
+# --- review fixes (M1-correctness-1..5, M1-spec-1, M1-security-1, M1-database-1) ---
+
+
+def test_fallback_latency_is_not_counted_as_the_provider_latency(app, ctx):
+    """M1-correctness-2: a FALLBACK row's latency_ms includes the failed primaries' time (router logs
+    total_latency_ms), so only DIRECT calls feed the provider percentiles."""
+    pid = ctx["a_id"]
+    _add(app, pid, "anthropic", "DIRECT", 400)
+    _add(app, pid, "anthropic", "FALLBACK", 30400)
+    a = _prov(_get(app, ctx["a"]).json(), "anthropic")
+    assert a["successes"] == 2 and a["availability"] == 1.0
+    assert a["latency_p50_ms"] == 400.0 and a["latency_p99_ms"] == 400.0 and a["latency_samples"] == 1
+
+
+def test_fallback_only_provider_has_null_latency(app, ctx):
+    _add(app, ctx["a_id"], "anthropic", "FALLBACK", 30400)
+    a = _prov(_get(app, ctx["a"]).json(), "anthropic")
+    assert a["successes"] == 1 and a["latency_p50_ms"] is None and a["latency_samples"] == 0
+
+
+def test_response_declares_the_error_scope(app, ctx):
+    """M1-correctness-1: the router logs each failed cascade attempt (`ATTEMPT_ERROR`), so `errors`
+    covers every attempt (see test_gateway_cascade_attempts.py)."""
+    body = _get(app, ctx["a"]).json()
+    assert body["provider_errors_scope"] == "all_attempts"
+
+
+def test_attempt_error_rows_count_per_provider_only(app, ctx):
+    pid = ctx["a_id"]
+    _add(app, pid, "openai", "ATTEMPT_ERROR", 900, simulated=True)
+    _add(app, pid, "anthropic", "FALLBACK", 1000)
+    body = _get(app, ctx["a"]).json()
+    o = _prov(body, "openai")
+    assert (o["requests"], o["successes"], o["errors"], o["availability"]) == (1, 0, 1, 0.0)
+    assert o["latency_samples"] == 0 and o["simulated"] is True
+    assert body["total_requests"] == 1 and body["simulated_requests"] == 0
+    assert body["avg_latency_ms"] == 1000.0 and body["latency_p50_ms"] == 1000.0
+
+
+def test_window_hours_is_the_effective_window_after_retention():
+    """M1-correctness-4."""
+    from matrix_server.gateway.router import GatewayRouter, MockProvider
+
+    gw = GatewayRouter(session_factory=None, retention_days=1)
+    gw.register_provider(MockProvider())
+    out = gw_stats.get_gateway_stats(gw, "p", 72)
+    assert out["window_hours"] == 24
+    start = datetime.fromisoformat(out["window_start"])
+    end = datetime.fromisoformat(out["generated_at"])
+    assert abs((end - start) - timedelta(hours=24)) < timedelta(seconds=1)
+
+
+def test_cache_block_flags_simulated_hits(app, ctx):
+    """M1-correctness-5."""
+    pid = ctx["a_id"]
+    body = _get(app, ctx["a"]).json()
+    assert body["cache"]["simulated"] is None and body["cache"]["simulated_requests"] == 0
+    _add(app, pid, "cache", "CACHE_HIT", 1, cache_hit=True, simulated=True)
+    _add(app, pid, "cache", "CACHE_HIT", 2, cache_hit=True)
+    body = _get(app, ctx["a"]).json()
+    assert body["cache"]["simulated"] is True and body["cache"]["simulated_requests"] == 1
+
+
+def test_cache_block_real_hits_are_not_simulated(app, ctx):
+    _add(app, ctx["a_id"], "cache", "CACHE_HIT", 2, cache_hit=True)
+    assert _get(app, ctx["a"]).json()["cache"]["simulated"] is False
+
+
+def test_providers_endpoint_returns_the_window_metrics(app, ctx):
+    """M1-correctness-3 / M1-spec-1: /gateway/providers carries the same per-provider metrics."""
+    pid = ctx["a_id"]
+    for v in (10, 20, 30):
+        _add(app, pid, "openai", "DIRECT", v)
+    _add(app, pid, "openai", "ERROR", 5)
+    _add(app, pid, "openai", "DIRECT", 999, age_h=48)
+    res = TestClient(app).get("/api/v1/gateway/providers", headers=ctx["a"])
+    assert res.status_code == 200
+    body = res.json()
+    assert body["window_hours"] == 24 and body["window_start"] and body["generated_at"]
+    by = {p["name"]: p for p in body["providers"]}
+    m = by["openai"]["metrics"]
+    assert (m["requests"], m["successes"], m["errors"]) == (4, 3, 1)
+    assert m["error_rate"] == 0.25 and m["availability"] == 0.75
+    assert m["latency_p50_ms"] == 20.0 and m["simulated"] is False
+    idle = by["anthropic"]["metrics"]
+    for field in ("error_rate", "availability", "latency_p50_ms", "latency_p99_ms", "simulated"):
+        assert idle[field] is None
+    wide = TestClient(app).get("/api/v1/gateway/providers", headers=ctx["a"], params={"window_hours": 72}).json()
+    assert {p["name"]: p for p in wide["providers"]}["openai"]["metrics"]["successes"] == 4
+    assert TestClient(app).get("/api/v1/gateway/providers", headers=ctx["a"], params={"window_hours": 0}).status_code == 422
+
+
+def test_cache_key_uses_effective_window_and_one_project_cannot_evict_another(monkeypatch):
+    """M1-security-1: windows past the retention cap share one key; a project's entries are capped so
+    it cannot push other projects' entries out of the shared store."""
+    from matrix_server.gateway.router import GatewayRouter
+
+    monkeypatch.setenv("MATRIX_GATEWAY_STATS_TTL_S", "60")
+    calls: list[tuple[str, int]] = []
+
+    def fake(gateway, project_id, hours):
+        calls.append((project_id, hours))
+        return {"_providers": {}, "cache": {}}
+
+    monkeypatch.setattr(gw_stats, "_aggregate", fake)
+    gw = GatewayRouter(session_factory=None, retention_days=7)
+    gw_stats.get_gateway_stats(gw, "B", 24)
+    for hours in range(168, 721):
+        gw_stats.get_gateway_stats(gw, "A", hours)
+    assert sum(1 for p, _ in calls if p == "A") == 1  # 168..720 all cap to 168 h: one key
+    for hours in range(1, 300):
+        gw_stats.get_gateway_stats(gw, "A", hours)
+    before = sum(1 for p, _ in calls if p == "B")
+    gw_stats.get_gateway_stats(gw, "B", 24)
+    assert sum(1 for p, _ in calls if p == "B") == before == 1  # still cached
+    assert sum(1 for k in gw._stats_cache if k[0] == "A") <= gw_stats._CACHE_MAX_PER_PROJECT
+
+
+def test_no_cache_latency_query_without_cache_rows(app, ctx):
+    """M1-database-1 (partial): empty series are not queried."""
+    from sqlalchemy import event
+
+    _add(app, ctx["a_id"], "openai", "DIRECT", 10)
+    seen: list[str] = []
+    engine = app.state.session_factory.kw["bind"]
+    event.listen(engine, "before_cursor_execute", lambda c, cur, stmt, *a: seen.append(stmt))
+    _get(app, ctx["a"])
+    latency_selects = [s for s in seen if "gateway_requests" in s and "LIMIT" in s.upper()]
+    assert len(latency_selects) == 2  # __all__ + openai; no __cache__ query

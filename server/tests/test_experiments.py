@@ -164,7 +164,9 @@ def test_end_to_end_matrix(env):
         for name, s in r["scores"].items():
             if name in ("faithfulness", "answer_relevancy"):  # judge metrics name the judge used
                 assert set(s) == {"value", "passed", "reason", "details", "judge_kind", "judge_model", "simulated"}
-                assert s["details"] == {"judge": "heuristic"}
+                assert s["details"]["judge"] == "heuristic"
+                # faithfulness also keeps its sentence-level rows (E3 review); nothing else is added
+                assert set(s["details"]) <= {"judge", "statements", "statements_total"}
                 assert (s["judge_kind"], s["judge_model"], s["simulated"]) == ("heuristic", None, True)
             else:
                 assert set(s) == {"value", "passed", "reason"}
@@ -411,7 +413,8 @@ def test_llm_judge_is_labelled_llm(env, monkeypatch):
                                         models=["m"]))
     assert body["summary"]["_meta"]["judge"] == "llm"
     for r in body["results"]:
-        assert r["scores"]["faithfulness"]["details"] == {"judge": "llm"}
+        assert r["scores"]["faithfulness"]["details"]["judge"] == "llm"
+        assert isinstance(r["scores"]["faithfulness"]["details"]["statements"], list)
         assert "details" not in r["scores"]["contains"]
 
 

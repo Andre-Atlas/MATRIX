@@ -2,7 +2,8 @@
 """Valida deploy/compose.yaml sem Docker: depends_on e volumes consistentes, portas só em 127.0.0.1,
 web sem MATRIX_API_KEY e com MATRIX_WEB_ORIGIN obrigatória, nenhum network_mode host, ollama só no
 perfil llm com tag fixa e sem OLLAMA_ORIGINS/OLLAMA_HOST; as variáveis de operador (OPERATOR_VARS) chegam
-a api e worker e toda variável repassada por `${...}` aparece em deploy/.env.example (auditoria P-4).
+a api e worker, toda variável MATRIX_* citada no código chega a eles ou está em NOT_PASSED, e toda variável
+repassada por `${...}` aparece em deploy/.env.example (auditoria P-4).
 `--pins` lista, sem falhar, as imagens sem digest `@sha256:` (auditoria S-7). Requer PyYAML. Saída 1 se algo falhar."""
 
 from __future__ import annotations
@@ -33,7 +34,55 @@ OPERATOR_VARS = (
     "MATRIX_EGRESS_MODE",
     "MATRIX_EGRESS_ALLOW_PRIVATE",
     "MATRIX_EGRESS_ALLOWED_PORTS",
+    "MATRIX_MAX_EXPERIMENT_CELLS",
+    "MATRIX_EXPERIMENT_CONCURRENCY",
+    "MATRIX_JUDGE_BASE_URL",
+    "MATRIX_JUDGE_CELL_TIMEOUT_S",
+    "MATRIX_JUDGE_JOB_TIMEOUT_S",
+    "MATRIX_PRICES_FILE",
+    "MATRIX_ALLOW_PROJECT_CREATION",
+    "MATRIX_MAX_ARTIFACT_BYTES",
+    "MATRIX_PROJECT_QUOTA_BYTES",
+    "MATRIX_SANDBOX_CPUS",
+    "MATRIX_SANDBOX_MEMORY",
+    "MATRIX_SANDBOX_PIDS_LIMIT",
+    "MATRIX_BENCHMARK_ALLOWED_ENV_VARS",
 )
+_INTERNAL = "limite interno: vale o padrão do código; para mudar, acrescente-a ao server-env do compose"
+# Variáveis que o código lê e que o compose deixa de fora de propósito (README: "não repassadas pelo
+# compose"). Toda outra variável MATRIX_* lida pelo código precisa estar no ambiente de api/worker.
+NOT_PASSED: dict[str, str] = {
+    "MATRIX_HOST": "bind do contêiner, fixo na imagem",
+    "MATRIX_PORT": "porta do contêiner, fixa na imagem e no healthcheck",
+    "MATRIX_ENV": "só test/dev liberam o sandbox `fake`; a pilha de produção não o define",
+    "MATRIX_CLICKHOUSE_DATABASE": "banco do ClickHouse da própria pilha",
+    "MATRIX_WORKER_HEALTH_FILE": "arquivo de vida do worker, lido pelo healthcheck da imagem",
+    "MATRIX_WORKER_HEALTH_MAX_AGE": "idade máxima do arquivo de vida, casada com o healthcheck",
+    "MATRIX_WORKER_SHUTDOWN_SECONDS": "precisa ficar abaixo de stop_grace_period do worker; mude os dois juntos",
+    "MATRIX_S3_ACCESS_KEY": "S3 fora do compose (não validado)",
+    "MATRIX_S3_AUTO_CREATE_BUCKET": "S3 fora do compose (não validado)",
+    "MATRIX_S3_BUCKET": "S3 fora do compose (não validado)",
+    "MATRIX_S3_ENDPOINT": "S3 fora do compose (não validado)",
+    "MATRIX_S3_PUBLIC_ENDPOINT": "S3 fora do compose (não validado)",
+    "MATRIX_S3_REGION": "S3 fora do compose (não validado)",
+    "MATRIX_S3_SECRET_KEY": "S3 fora do compose (não validado)",
+    "MATRIX_S3_TRUST_CHECKSUM": "S3 fora do compose (não validado)",
+    "MATRIX_ARTIFACT_URL_TTL_SECONDS": _INTERNAL,
+    "MATRIX_VERIFY_HASH_MAX_BYTES": _INTERNAL,
+    "MATRIX_MAX_BODY_BYTES": _INTERNAL,
+    "MATRIX_MAX_JSON_BODY_BYTES": _INTERNAL,
+    "MATRIX_MAX_ATTRIBUTE_CHARS": _INTERNAL,
+    "MATRIX_MAX_POINTS_PER_KEY": _INTERNAL,
+    "MATRIX_MAX_POINTS_PER_RUN": _INTERNAL,
+    "MATRIX_MAX_NORMALIZED_FACTOR": _INTERNAL,
+    "MATRIX_MAX_DATASET_COMMIT_ITEMS": _INTERNAL,
+    "MATRIX_SESSION_ABSOLUTE_TTL_SECONDS": _INTERNAL,
+    "MATRIX_SESSION_IDLE_TTL_SECONDS": _INTERNAL,
+    "MATRIX_EGRESS_CONNECT_TIMEOUT": _INTERNAL,
+    "MATRIX_EGRESS_MAX_REQUEST_BYTES": _INTERNAL,
+    "MATRIX_GATEWAY_STATS_TTL_S": _INTERNAL,
+}
+_CODE_VAR_RE = re.compile(r"[\"`](MATRIX_[A-Z0-9_]*[A-Z0-9])[\"`]")
 _ENV_ASSIGN_RE = re.compile(r"^#?\s*([A-Z][A-Z0-9_]*)=", re.M)
 _VAR_REF_RE = re.compile(r"\$\{([A-Z][A-Z0-9_]*)")
 
@@ -44,6 +93,15 @@ def unpinned_images(doc: dict) -> list[str]:
         str(svc.get("image")) for svc in (doc.get("services") or {}).values()
         if svc.get("image") and "@sha256:" not in str(svc["image"])
     )
+
+
+def code_env_vars(src: Path) -> set[str]:
+    """Nomes MATRIX_* citados entre aspas no código do servidor (leituras diretas do ambiente e mensagens
+    que mandam o operador usá-los). Os campos das classes de Settings o teste do script cobre importando-as."""
+    names: set[str] = set()
+    for path in src.rglob("*.py"):
+        names |= set(_CODE_VAR_RE.findall(path.read_text(encoding="utf-8")))
+    return names
 
 
 def _env_map(raw: Any) -> dict[str, str]:
@@ -58,7 +116,7 @@ def _env_map(raw: Any) -> dict[str, str]:
     return out
 
 
-def check(doc: dict, env_example: str | None = None) -> list[str]:
+def check(doc: dict, env_example: str | None = None, code_vars: set[str] | None = None) -> list[str]:
     errors: list[str] = []
     services = doc.get("services") or {}
     volumes = set((doc.get("volumes") or {}).keys())
@@ -135,6 +193,8 @@ def check(doc: dict, env_example: str | None = None) -> list[str]:
                 errors.append(f"{svc_name}: falta {key} (variável de operador, P-4)")
             elif f"${{{key}" not in env_map[key]:
                 errors.append(f"{svc_name}: {key} deve vir do ambiente (${{{key}:-padrão}})")
+    for var in sorted((code_vars or set()) - set(api) - set(worker) - set(NOT_PASSED)):
+        errors.append(f"api/worker: o código lê {var}, que não chega ao contêiner (P-4; ou liste em NOT_PASSED)")
     if env_example is not None:
         documented = set(_ENV_ASSIGN_RE.findall(env_example))
         referenced = {v for svc in services.values() for v in _VAR_REF_RE.findall(str(svc.get("environment") or ""))}
@@ -172,7 +232,9 @@ def check(doc: dict, env_example: str | None = None) -> list[str]:
 def main() -> int:
     doc = yaml.safe_load(PATH.read_text())
     example = PATH.parent / ".env.example"
-    errors = check(doc, example.read_text() if example.exists() else None)
+    src = PATH.resolve().parent.parent / "server" / "src"
+    code_vars = code_env_vars(src) if src.is_dir() else None
+    errors = check(doc, example.read_text() if example.exists() else None, code_vars)
     for e in errors:
         print(f"FAIL  {e}")
     if "--pins" in sys.argv:

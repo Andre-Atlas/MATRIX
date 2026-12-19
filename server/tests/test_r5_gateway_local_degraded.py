@@ -41,9 +41,12 @@ def env(monkeypatch, tmp_path):
         application.state.db_engine.dispose()
 
 
-def _rows(application, pid):
+def _rows(application, pid, *, attempts=False):
+    """The request rows; with `attempts=True`, the failed cascade attempt rows (`ATTEMPT_ERROR`, M1)."""
+    status = GatewayRequest.status == "ATTEMPT_ERROR"
     with application.state.session_factory() as db:
-        return db.scalars(select(GatewayRequest).where(GatewayRequest.project_id == pid)).all()
+        q = select(GatewayRequest).where(GatewayRequest.project_id == pid, status if attempts else ~status)
+        return db.scalars(q).all()
 
 
 def _ask(client, headers, model, *, stream):
@@ -65,6 +68,8 @@ def test_buffered_invalid_json_from_the_local_model_is_a_logged_503(env):
     assert resp.status_code == 503 and "invalid JSON" in resp.text
     [row] = _rows(application, pid)
     assert row.status == "ERROR" and row.output_tokens == 0
+    [attempt] = _rows(application, pid, attempts=True)  # the failed local call, counted for ollama
+    assert attempt.provider == "ollama" and attempt.output_tokens == 0 and attempt.cost_usd == 0.0
 
 
 def test_stream_with_a_chunk_that_is_not_json_ends_in_an_error_event_and_an_error_log(env):

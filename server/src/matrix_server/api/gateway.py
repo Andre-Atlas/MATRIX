@@ -218,6 +218,8 @@ class GatewayCacheStats(BaseModel):
     latency_p99_ms: float | None
     latency_samples: int
     latency_sampled: bool
+    simulated: bool | None = None
+    simulated_requests: int = 0
 
 
 class GatewayStatsResponse(BaseModel):
@@ -240,6 +242,7 @@ class GatewayStatsResponse(BaseModel):
     generated_at: str
     simulated_requests: int
     unattributed_errors: int
+    provider_errors_scope: str = "all_attempts"
     cache: GatewayCacheStats
     providers: list[GatewayProviderStats]
 
@@ -255,10 +258,15 @@ class ProviderStatusItem(BaseModel):
     simulated: bool = False
     supports_stream: bool = False
     supports_embeddings: bool = False
+    # M1 (additive): the same window metrics as `GET /gateway/stats` providers[] (null = no data)
+    metrics: GatewayProviderStats | None = None
 
 
 class GatewayProvidersResponse(BaseModel):
     providers: list[ProviderStatusItem]
+    window_hours: int | None = None
+    window_start: str | None = None
+    generated_at: str | None = None
 
 
 class GatewayRoutingRuleItem(BaseModel):
@@ -487,9 +495,22 @@ def get_gateway_stats(
 def get_gateway_providers(
     principal: ViewerAuth,
     gateway: Annotated[GatewayRouter, Depends(get_gateway)],
+    window_hours: Annotated[int, Query(ge=1, le=gateway_stats.MAX_WINDOW_HOURS)] = gateway_stats.DEFAULT_WINDOW_HOURS,
 ) -> dict[str, Any]:
-    """Returns provider health and project-scoped request metrics."""
-    return {"providers": gateway.get_providers_status(project_id=principal.project_id)}
+    """Returns provider health and project-scoped request metrics. Each item's `metrics` holds the
+    window metrics of `GET /gateway/stats` providers[] (p50/p99, error rate, availability, simulated)."""
+    stats = gateway_stats.get_gateway_stats(gateway, principal.project_id, window_hours)
+    by_name = {p["name"]: p for p in stats["providers"]}
+    providers = [
+        {**item, "metrics": by_name.get(item["name"])}
+        for item in gateway.get_providers_status(project_id=principal.project_id)
+    ]
+    return {
+        "providers": providers,
+        "window_hours": stats["window_hours"],
+        "window_start": stats["window_start"],
+        "generated_at": stats["generated_at"],
+    }
 
 
 @router.get("/rules", response_model=GatewayRulesResponse)

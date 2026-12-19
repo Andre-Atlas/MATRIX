@@ -5,6 +5,7 @@ import { cellKey, summarizeMatrix, toSummaryRecord } from "./eval-matrix";
 import { MOCK_RAG_TRACE_ID, mockDb } from "./mock-data";
 import { MOCK_DATASET_VERSIONED_ITEMS } from "./sota-mocks";
 import {
+  type IncomparableCell,
   METRIC_TYPES,
   MODEL_PROVIDERS,
   metricKey,
@@ -36,6 +37,8 @@ type ExperimentRec = {
   startAt: number;
   msPerCell: number;
   failWith?: string;
+  /** A real model judged this run (E3 mock of the real-judge case). Absent: the offline heuristic. */
+  judgeModel?: string;
 };
 
 type Store = {
@@ -107,7 +110,13 @@ const bool = (ok: boolean, reason: string): MetricScore => ({ value: ok ? 1 : 0,
 const JUDGED_METRICS = new Set(["faithfulness", "answer_relevancy", "context_precision", "g_eval"]);
 
 /** The mock has no model behind it: its judged scores are the offline heuristic, i.e. simulated. */
-const HEURISTIC_PROVENANCE = { judge_kind: "heuristic" as const, judge_model: null, simulated: true };
+const HEURISTIC_PROVENANCE: { judge_kind: "llm" | "heuristic"; judge_model: string | null; simulated: boolean } = {
+  judge_kind: "heuristic",
+  judge_model: null,
+  simulated: true,
+};
+const provenanceOf = (rec: ExperimentRec) =>
+  rec.judgeModel ? { judge_kind: "llm" as const, judge_model: rec.judgeModel, simulated: false } : HEURISTIC_PROVENANCE;
 
 // ── simulated runs ───────────────────────────────────────────────────────────────────────
 
@@ -554,6 +563,40 @@ function seed(now: number): Store {
     msPerCell: 7000,
   });
 
+  // Judged by a real model (qwen via Ollama): model badge, sentence statements, one cell the judge could not score.
+  // Its baseline is the heuristic sweep, so its judged cells are not comparable with it.
+  const realVariants = [V2_GPT];
+  const realStart = now - 2 * 3_600_000;
+  const realMetrics = RAG_METRICS.slice(0, 3);
+  store.experiments.push({
+    exp: {
+      id: "exp_real_judge",
+      name: "rag-answer prompt v2 (qwen judge)",
+      dataset_id: MOCK_DATASET_ID,
+      baseline_experiment_id: MOCK_EXPERIMENT_ID,
+      variants: realVariants,
+      metrics: realMetrics,
+      error: null,
+      created_at: iso(realStart - 5000),
+    },
+    all: run(realVariants, realMetrics, () => ({})).map((r, i) => ({
+      ...r,
+      scores: Object.fromEntries(
+        Object.entries(r.scores).map(([k, sc]) => {
+          if (!sc.judge_kind) return [k, sc];
+          const real = { ...sc, judge_kind: "llm" as const, judge_model: "qwen2.5:1.5b", simulated: false };
+          if (i === 1 && k === "faithfulness") {
+            return [k, { ...real, value: null, passed: null, reason: "not evaluated: judge time budget exceeded", not_evaluated: true, details: { not_evaluated: true, statements: [] } }];
+          }
+          return [k, real];
+        }),
+      ),
+    })),
+    startAt: realStart,
+    msPerCell: 5000,
+    judgeModel: "qwen2.5:1.5b",
+  });
+
   // A failed run (bad provider key).
   store.experiments.push({
     exp: {
@@ -620,6 +663,7 @@ function experimentView(rec: ExperimentRec, now = Date.now()): { experiment: Exp
     if (status === "done") finished = rec.startAt + total * rec.msPerCell;
   }
   const results = rec.all.slice(0, done);
+  const prov = provenanceOf(rec);
   const summary =
     status === "queued" || status === "failed"
       ? null
@@ -629,9 +673,9 @@ function experimentView(rec: ExperimentRec, now = Date.now()): { experiment: Exp
             cells_total: total,
             cells_failed: results.filter((r) => r.error).length,
             partial: results.some((r) => r.error),
-            judge: "heuristic" as const,
-            ...HEURISTIC_PROVENANCE,
-            not_evaluated: 0,
+            judge: prov.judge_kind,
+            ...prov,
+            not_evaluated: results.filter((r) => Object.values(r.scores).some((sc) => sc.not_evaluated === true)).length,
           },
         };
   return {
@@ -640,7 +684,7 @@ function experimentView(rec: ExperimentRec, now = Date.now()): { experiment: Exp
       error: rec.failWith ?? rec.exp.error,
       status,
       summary,
-      ...(summary ? HEURISTIC_PROVENANCE : { judge_kind: null, judge_model: null, simulated: null }),
+      ...(summary ? prov : { judge_kind: null, judge_model: null, simulated: null }),
       started_at: now >= rec.startAt ? iso(rec.startAt) : null,
       finished_at: finished !== null ? iso(finished) : null,
     },
@@ -648,9 +692,21 @@ function experimentView(rec: ExperimentRec, now = Date.now()): { experiment: Exp
   };
 }
 
+function incomparableFor(s: Store, rec: ExperimentRec, results: ExperimentResult[]): IncomparableCell[] {
+  const base = s.experiments.find((e) => e.exp.id === rec.exp.baseline_experiment_id);
+  if (!base || !!rec.judgeModel === !!base.judgeModel) return [];
+  return results.flatMap((r) =>
+    Object.entries(r.scores)
+      .filter(([, sc]) => sc.judge_kind)
+      .map(([metric]) => ({ item_id: r.item_id, variant: r.variant, metric })),
+  );
+}
+
 function regressionsFor(s: Store, rec: ExperimentRec, results: ExperimentResult[]): Regression[] {
   const base = s.experiments.find((e) => e.exp.id === rec.exp.baseline_experiment_id);
   if (!base) return [];
+  // Different judge kinds are not comparable: no regression is computed (see incomparableFor).
+  if (!!rec.judgeModel !== !!base.judgeModel) return [];
   const baseResults = experimentView(base).results;
   const byCell = new Map(baseResults.map((r) => [cellKey(r.item_id, r.variant), r]));
   const out: Regression[] = [];
@@ -714,6 +770,7 @@ export function evalGet(p: string): unknown {
       results,
       summary: experiment.summary ?? {},
       regressions: regressionsFor(s, rec, results),
+      regressions_incomparable: incomparableFor(s, rec, results),
     } satisfies ExperimentDetail;
   }
   return undefined;

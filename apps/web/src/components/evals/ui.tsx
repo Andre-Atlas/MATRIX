@@ -115,8 +115,20 @@ export function MetricChip({ name, score, dim = false }: { name: string; score: 
       title={`${name}: ${formatMetricValue(score?.value)} (${verdict})${score?.reason ? ` — ${score.reason}` : ""}${provenanceTitle(score)}`}
       className={`inline-flex items-center gap-1 rounded border px-1 text-[10px] leading-4 ${cls} ${dim ? "opacity-40" : ""}`}
     >
+      {passed !== null && passed !== undefined && (
+        <span aria-hidden className="font-mono">
+          {passed ? "✓" : "✗"}
+        </span>
+      )}
       <span className="max-w-[7rem] truncate">{name}</span>
       <span className="font-mono tabular-nums">{formatMetricValue(score?.value)}</span>
+      <span className="sr-only">{`, ${verdict}${provenanceTitle(score).replace(" · ", ", ")}`}</span>
     </span>
   );
+}
+
+/** Marks trace scores that came from the offline heuristic judge, so a simulated number is not read as a model's. */
+export function SimulatedScoresMark({ names }: { names: string[] | undefined }) {
+  if (!names || names.length === 0) return null;
+  return <SimulatedBadge label="Simulated" reason={`${names.join(", ")}: scored by the heuristic judge, not a model`} />;
 }

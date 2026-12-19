@@ -19,7 +19,10 @@ from sqlalchemy.orm import Session
 SCAN_LOCK_NS = 0x6D78_7363  # "mxsc": open safety scans per project
 
 _STRIPES = 64
-_LOCAL_TIMEOUT = 60.0
+# Short on purpose (about SQLite's own busy timeout): a waiter holds a threadpool thread while it waits,
+# and the holder's commit, which releases the lock, needs a thread from the same pool. A long wait lets a
+# burst of waiters fill the pool and starve that commit until every one of them times out.
+_LOCAL_TIMEOUT = 5.0
 _local: dict[int, list[threading.Lock]] = {}
 _registry_lock = threading.Lock()
 _HELD = "matrix_keyed_xact_locks"

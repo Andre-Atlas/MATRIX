@@ -116,3 +116,83 @@ def test_unpinned_images_report(doc):
     pinned["services"]["postgres"]["image"] = "pgvector/pgvector:pg16@sha256:" + "a" * 64
     assert "pgvector/pgvector:pg16@sha256:" + "a" * 64 not in check_compose.unpinned_images(pinned)
     assert not any("@sha256:" in i for i in check_compose.unpinned_images(pinned))
+
+
+def _code_env_vars() -> set[str]:
+    """Every MATRIX_* variable the server reads: the fields of its settings classes (with their prefixes)
+    plus the names it reads from the environment directly (quoted literals in server/src)."""
+    from pydantic_settings import BaseSettings
+
+    import matrix_server.config
+    import matrix_server.egress.local_models
+    import matrix_server.egress.policy
+    import matrix_server.gateway.local_catalog
+    import matrix_server.gateway.local_gate  # noqa: F401 - registers the settings classes
+
+    def subclasses(cls):
+        for sub in cls.__subclasses__():
+            yield sub
+            yield from subclasses(sub)
+
+    names = check_compose.code_env_vars(ROOT / "server" / "src")
+    for cls in subclasses(BaseSettings):
+        prefix = cls.model_config.get("env_prefix", "")
+        if cls.__module__.startswith("matrix_server.") and prefix.startswith("MATRIX_"):
+            names |= {prefix + field.upper() for field in cls.model_fields}
+    return names
+
+
+def test_every_variable_the_code_reads_is_passed_or_explicitly_left_out(doc):
+    """R3-spec-1 (P-4): the operator list is derived from the code, not hand-picked, so a variable the
+    code reads (and an API error may name) cannot silently miss the closed compose environment."""
+    services = doc["services"]
+    passed = set(services["api"]["environment"]) | set(services["worker"]["environment"])
+    missing = sorted(v for v in _code_env_vars() - passed if v not in check_compose.NOT_PASSED)
+    assert not missing, missing
+
+
+def test_left_out_variables_are_really_left_out_and_still_exist(doc):
+    services = doc["services"]
+    passed = set(services["api"]["environment"]) | set(services["worker"]["environment"])
+    assert not (set(check_compose.NOT_PASSED) & passed)
+    assert all(reason.strip() for reason in check_compose.NOT_PASSED.values())
+    stale = sorted(set(check_compose.NOT_PASSED) - _code_env_vars())
+    assert not stale, stale
+
+
+@pytest.mark.parametrize(
+    "var",
+    ["MATRIX_MAX_EXPERIMENT_CELLS", "MATRIX_EXPERIMENT_CONCURRENCY", "MATRIX_JUDGE_BASE_URL",
+     "MATRIX_PRICES_FILE", "MATRIX_ALLOW_PROJECT_CREATION", "MATRIX_PROJECT_QUOTA_BYTES"],
+)
+def test_operator_variables_named_by_the_readme_reach_api_and_worker(doc, var):
+    assert var in check_compose.OPERATOR_VARS
+    for svc in ("api", "worker"):
+        assert f"${{{var}" in str(doc["services"][svc]["environment"].get(var, "")), (svc, var)
+
+
+def test_script_flags_a_code_variable_missing_from_compose(doc):
+    errors = check_compose.check(doc, code_vars={"MATRIX_SOMETHING_NEW"})
+    assert any("MATRIX_SOMETHING_NEW" in e for e in errors)
+
+
+def test_new_compose_defaults_match_the_code(doc):
+    from matrix_server.config import Settings
+    from matrix_server.evals import runner
+
+    env = doc["services"]["api"]["environment"]
+
+    def default(var: str) -> str:
+        return env[var].split(":-", 1)[1].rstrip("}")
+
+    fields = Settings.model_fields
+    assert int(default("MATRIX_MAX_EXPERIMENT_CELLS")) == runner.DEFAULT_MAX_CELLS
+    assert int(default("MATRIX_EXPERIMENT_CONCURRENCY")) == runner.DEFAULT_CONCURRENCY
+    assert float(default("MATRIX_JUDGE_CELL_TIMEOUT_S")) == runner.DEFAULT_JUDGE_CELL_TIMEOUT_S
+    assert float(default("MATRIX_JUDGE_JOB_TIMEOUT_S")) == runner.DEFAULT_JUDGE_JOB_TIMEOUT_S
+    assert default("MATRIX_ALLOW_PROJECT_CREATION") == str(fields["allow_project_creation"].default).lower()
+    assert int(default("MATRIX_MAX_ARTIFACT_BYTES")) == fields["max_artifact_bytes"].default
+    assert int(default("MATRIX_PROJECT_QUOTA_BYTES")) == fields["project_quota_bytes"].default
+    assert float(default("MATRIX_SANDBOX_CPUS")) == fields["sandbox_cpus"].default
+    assert default("MATRIX_SANDBOX_MEMORY") == fields["sandbox_memory"].default
+    assert int(default("MATRIX_SANDBOX_PIDS_LIMIT")) == fields["sandbox_pids_limit"].default

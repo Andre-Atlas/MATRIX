@@ -49,6 +49,10 @@ MAX_CONCURRENCY = 32
 MAX_CELL_ERROR_CHARS = 500
 DEFAULT_MAX_CELLS = 5000
 MAX_FAILURE_REASON_CHARS = 200
+# Faithfulness `details.statements` kept in a cell score (E3 review): at most this many rows, each text
+# field cut to this length; `details.statements_total` says how many there were when rows were dropped.
+MAX_STORED_STATEMENTS = 50
+MAX_STATEMENT_CHARS = 1000
 # Metric types scored by the judge: their cell scores carry `details.judge` (heuristic|llm).
 JUDGE_METRIC_TYPES = frozenset({"faithfulness", "answer_relevancy", "context_precision", "g_eval"})
 # Reserved summary key for experiment-level facts (cells_total, cells_failed, partial, judge);
@@ -356,6 +360,27 @@ def _score_dict(result: Any) -> dict[str, Any]:
     return {"value": _clean_number(result.value), "passed": result.passed, "reason": storable_text(result.reason)}
 
 
+def _stored_details(kind: str | None, details: dict[str, Any]) -> dict[str, Any]:
+    """`{"judge": kind}` plus the metric's `statements` (faithfulness), capped for storage."""
+    out: dict[str, Any] = {"judge": kind}
+    statements = details.get("statements")
+    if not isinstance(statements, list):
+        return out
+    rows = []
+    for row in statements[:MAX_STORED_STATEMENTS]:
+        if not isinstance(row, dict):
+            continue
+        rows.append({
+            "statement": (storable_text(str(row.get("statement") or "")) or "")[:MAX_STATEMENT_CHARS],
+            "supported": bool(row.get("supported")),
+            "reason": (storable_text(str(row.get("reason") or "")) or "")[:MAX_STATEMENT_CHARS],
+        })
+    out["statements"] = rows
+    if len(statements) > MAX_STORED_STATEMENTS:
+        out["statements_total"] = len(statements)
+    return out
+
+
 def run_cell(
     item: dict[str, Any],
     variant: ResolvedVariant,
@@ -413,7 +438,10 @@ def run_cell(
                 if details.get("error"):
                     reason = storable_text(f"not evaluated: judge {results[m.name].reason}") or ""
                     cell.scores[m.name] = {"value": None, "passed": None, "reason": reason}
-                cell.scores[m.name].update(provenance, details={"judge": provenance["judge_kind"]})
+                stored = {"judge": provenance["judge_kind"]} if details.get("error") else _stored_details(
+                    provenance["judge_kind"], details
+                )
+                cell.scores[m.name].update(provenance, details=stored)
                 if details.get("not_evaluated") or details.get("error"):
                     cell.scores[m.name]["not_evaluated"] = True
     return cell

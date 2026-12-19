@@ -251,8 +251,8 @@ export type MetricSpec = {
   threshold?: number | null;
 };
 
-export type ModelProvider = "openai" | "anthropic" | "fake";
-export const MODEL_PROVIDERS: ModelProvider[] = ["openai", "anthropic", "fake"];
+export type ModelProvider = "openai" | "anthropic" | "ollama" | "fake";
+export const MODEL_PROVIDERS: ModelProvider[] = ["openai", "anthropic", "ollama", "fake"];
 
 export type PromptRef =
   | { name: string; version: number }

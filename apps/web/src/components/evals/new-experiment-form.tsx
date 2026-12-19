@@ -94,7 +94,7 @@ const row = (r: Partial<VariantRow>): VariantRow => ({
   ...r,
 });
 
-const DEFAULT_MODEL: Record<ModelProvider, string> = { openai: "gpt-4o-mini", anthropic: "claude-haiku-4.5", fake: "echo" };
+const DEFAULT_MODEL: Record<ModelProvider, string> = { openai: "gpt-4o-mini", anthropic: "claude-haiku-4.5", ollama: "qwen2.5:1.5b", fake: "echo" };
 
 function promptTag(r: VariantRow): string {
   if (r.mode === "registry") return `${r.promptName || "prompt"} v${r.promptVersion || "?"}`;

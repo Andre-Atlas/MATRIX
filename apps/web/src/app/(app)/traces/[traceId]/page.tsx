@@ -4,6 +4,7 @@ import { apiGet, isNotFound } from "@/lib/api";
 import { formatCost, formatDuration, formatTimestamp, formatTokens } from "@/lib/format";
 import { agentGraph, traceBounds, waterfallRows } from "@/lib/trace-tree";
 import type { TraceDetail } from "@/lib/types";
+import { SimulatedScoresMark } from "@/components/evals/ui";
 import { EmptyState, KindBadge, Mono, ScoreChips, StatusBadge } from "@/components/ui";
 import { AnnotateButton } from "@/components/annotations/annotate-button";
 import { AgentGraph } from "@/components/trace/agent-graph";
@@ -82,6 +83,7 @@ async function traceBody({ traceId, sp }: { traceId: string; sp: SP }) {
         </dl>
         <div className="ml-auto flex items-center gap-3">
           <ScoreChips scores={trace.scores} max={6} />
+          <SimulatedScoresMark names={trace.simulated_scores} />
           <AnnotateButton traceId={trace.trace_id} />
         </div>
       </header>
