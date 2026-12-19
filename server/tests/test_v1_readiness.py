@@ -178,7 +178,7 @@ def test_cache_get_computes_the_semantic_key_outside_the_lock(monkeypatch):
     assert cache.get("m", [{"role": "user", "content": "Hello  there"}]) is None
     assert len(held) >= 2 and not any(held)
     cache.set("m", [{"role": "user", "content": "Hello there"}], 0.7, {"usage": {}})
-    assert cache.get("m", [{"role": "user", "content": "hello   THERE"}], temperature=0.7) is not None
+    assert cache.get("m", [{"role": "user", "content": "Hello   there"}], temperature=0.7) is not None  # Z1-L15: case kept
 
 
 def _rand_vectors(n, dim, seed):

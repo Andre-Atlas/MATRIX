@@ -275,8 +275,8 @@ def test_gateway_cache_semantic_matching():
     model = "gpt-4o"
 
     orig_messages = [{"role": "user", "content": "Tell me a joke about robots."}]
-    # Equivalent query with extra whitespace and casing
-    sem_messages = [{"role": "user", "content": "  tell me a   joke about robots.  "}]
+    # Equivalent query with extra whitespace (casing is kept: Z1-L15)
+    sem_messages = [{"role": "user", "content": "  Tell me a   joke about robots.  "}]
 
     cache.set(
         model=model,
