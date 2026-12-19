@@ -24,7 +24,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -219,20 +219,29 @@ def not_evaluated_alert_settings() -> tuple[float, int, float]:
     return rate, min_samples, window
 
 
-def check_not_evaluated_rate(session: Session, project_id: str, online_eval_id: str) -> Alert | None:
-    """Alert when the eval's share of spans the judge could not score passes the limit (J3).
+def _recent_alert(session: Session, project_id: str, online_eval_id: str, since: datetime) -> bool:
+    """An alert of this eval (not of a rule) in the window: served by `ix_alerts_project_id`."""
+    return session.scalars(
+        select(Alert.id).where(
+            Alert.project_id == project_id,
+            Alert.online_eval_id == online_eval_id,
+            Alert.rule_id.is_(None),
+            Alert.created_at >= since,
+        ).limit(1)
+    ).first() is not None
 
-    Over the window: not-evaluated records against those records plus the eval's scores. Fires only from
-    `min_samples` spans on, and at most once per window per eval (a newer alert of this eval in the
-    window is enough). The message carries counts only, never the judge's text. Flushed in the caller's
-    transaction (the job commits it with the record)."""
-    limit, min_samples, window = not_evaluated_alert_settings()
-    since = utcnow() - timedelta(seconds=window)
-    ev = session.scalars(
-        select(OnlineEval).where(OnlineEval.id == online_eval_id, OnlineEval.project_id == project_id)
-    ).first()
-    if ev is None:
-        return None
+
+def _count_window(
+    session: Session, project_id: str, online_eval_id: str, name: str, since: datetime
+) -> tuple[int, int]:
+    """(not-evaluated records, scores) of the eval in the window.
+
+    The records use `uq_online_eval_not_evaluated_span` (project, eval, ...) and filter the window on
+    those rows. The scores have no index that bounds the window: `uq_scores_dedup` (project, dedup_key)
+    only narrows to the project, because a `LIKE 'online:<eval>:%'` prefix uses a btree neither on
+    PostgreSQL with a non-C collation nor on SQLite (case-insensitive LIKE). This runs only when no alert
+    is in the window (`check_not_evaluated_rate`); an index on (project_id, name, created_at) would bound
+    it (Z1 of cycle 5: recommendation, no migration here)."""
     missed = session.scalar(
         select(func.count(OnlineEvalNotEvaluated.id)).where(
             OnlineEvalNotEvaluated.project_id == project_id,
@@ -243,23 +252,35 @@ def check_not_evaluated_rate(session: Session, project_id: str, online_eval_id: 
     scored = session.scalar(
         select(func.count(Score.id)).where(
             Score.project_id == project_id,
-            Score.name == ev.name,
+            Score.name == name,
             Score.dedup_key.like(ONLINE_PREFIX + online_eval_id + ":%"),  # a read: no counter to bump
             Score.created_at >= since,
         )
     ) or 0
+    return int(missed), int(scored)
+
+
+def check_not_evaluated_rate(session: Session, project_id: str, online_eval_id: str) -> Alert | None:
+    """Alert when the eval's share of spans the judge could not score passes the limit (J3).
+
+    Over the window: not-evaluated records against those records plus the eval's scores. Fires only from
+    `min_samples` spans on, and at most once per window per eval (a newer alert of this eval in the
+    window is enough, and it is looked up before anything is counted). The message carries counts only,
+    never the judge's text. Flushed in the caller's transaction (the job commits it with the record)."""
+    limit, min_samples, window = not_evaluated_alert_settings()
+    since = utcnow() - timedelta(seconds=window)
+    ev = session.scalars(
+        select(OnlineEval).where(OnlineEval.id == online_eval_id, OnlineEval.project_id == project_id)
+    ).first()
+    if ev is None:
+        return None
+    # The cheap check first: with an alert of this eval already in the window nothing is raised, so the
+    # counts (the score count has no index on the window, see `_count_window`) are not run at all.
+    if _recent_alert(session, project_id, online_eval_id, since):
+        return None
+    missed, scored = _count_window(session, project_id, online_eval_id, ev.name, since)
     total = missed + scored
     if total < min_samples or missed / total < limit:
-        return None
-    recent = session.scalars(
-        select(Alert.id).where(
-            Alert.project_id == project_id,
-            Alert.online_eval_id == online_eval_id,
-            Alert.rule_id.is_(None),
-            Alert.created_at >= since,
-        )
-    ).first()
-    if recent is not None:
         return None
     hours = window / 3600
     alert = Alert(

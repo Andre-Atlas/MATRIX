@@ -21,8 +21,8 @@ O item usa `input` (pergunta), `expected_output` (referência) e `context` (trec
 
 ### `POST /api/v1/judge/calibration-sets/starter` (member)
 Cria no projeto o conjunto inicial em rascunho (`judge-calibration-starter`, 24 casos, rótulos escritos pelo Claude) com um commit no branch `main`.
-- `201 {dataset_id, commit_id, case_count, draft: true, created: true}`
-- `200` com `created: false` quando o projeto já tem o conjunto (devolve a versão atual).
+- `201 {dataset_id, commit_id, case_count, draft: true, starter: true, created: true}`. Cada item leva a marca `metadata.calibration_starter = {name, version}`.
+- `200` com `created: false` quando o projeto já tem um dataset com esse nome (devolve a versão atual). `starter` diz se a versão tem a marca; `draft` é calculado pelos casos (`metadata.calibration.draft`), nunca pelo nome: um dataset do usuário com o mesmo nome e sem casos em rascunho sai `draft: false` (Z1 do ciclo 5).
 
 ## 2. Calibrações
 
@@ -36,8 +36,8 @@ type Calibration = {
   metrics: JudgeMetric[];
   judge_requested: { provider: "ollama" | "fake"; name: string | null } | null;
   judge_kind: "llm" | "heuristic" | null;   // null até rodar
-  judge_model: string | null;
-  prompt_hash: string | null;           // SHA-256 do que o juiz recebe (ADR-019 §3)
+  judge_model: string | null;           // o modelo que o servidor disse ter usado; sem resposta, o pedido
+  prompt_hash: string | null;           // SHA-256 do que o juiz recebe, com o embedder se houver answer_relevancy (ADR-019 §3)
   simulated: boolean | null;            // true sempre com a heurística
   summary: (Record<JudgeMetric, MetricAgreement> & { _meta: SummaryMeta }) | null;
   created_by: string | null;
@@ -55,12 +55,14 @@ type MetricAgreement = {
   mean_ms_per_case: number | null;
   simulated: boolean;
 };
-type SummaryMeta = { cases: number; pairs_total: number; draft_cases: number; invalid_labels: number; embedder: string | null };
+type SummaryMeta = { cases: number; pairs_total: number; draft_cases: number; invalid_labels: number;
+  embedder: string | null };            // "Tipo:modelo" com o modelo resolvido (OllamaEmbedder: MATRIX_LOCAL_EMBED_MODEL)
 type CaseRow = {
   item_key: string; metric: JudgeMetric;
   human: number; judge: number | null;
   not_evaluated: boolean; error: boolean;
-  ms: number; reason: string;           // motivo do juiz, até 200 caracteres
+  ms: number; reason: string;           // texto do servidor (ex.: "score 4/5"), até 200 caracteres; nunca o texto do juiz
+  judge_text?: string;                  // justificativa do juiz (G-Eval), saneada: até 280 caracteres, sem links nem controles
   abs_error?: number; human_band?: number; judge_band?: number; // só quando judge != null
 };
 ```
@@ -75,7 +77,7 @@ Corpo (campos extras são recusados):
 - `201 {id, status: "queued"}` e um job `judge.calibrate`.
 - `404` dataset de outro projeto ou inexistente; commit que não é deste dataset.
 - `422` dataset sem commit; versão sem caso rotulado; métrica pedida sem rótulo; mais de 500 itens; `provider` fora de `ollama`/`fake`; campo desconhecido.
-- `429` `{detail: {code: "calibration_quota_exceeded", message, limit}}` com 2 calibrações em fila ou rodando no projeto; `429 job_quota_exceeded` pela cota geral de jobs.
+- `429` `{detail: {code: "calibration_quota_exceeded", message, limit}}` com 2 calibrações em fila ou rodando no projeto; `429 job_quota_exceeded` pela cota geral de jobs. A contagem e a criação correm sob um lock por projeto (`storage/locks.py`, `CALIBRATION_LOCK_NS`); `503` quando o lock não sai a tempo (só SQLite).
 
 ### `GET /api/v1/judge/calibrations?limit=50&dataset_id=` (viewer)
 `{items: Calibration[]}` sem `cases`, mais novas primeiro (`limit` de 1 a 200).
@@ -84,4 +86,4 @@ Corpo (campos extras são recusados):
 `Calibration` com `cases`. `404` fora do projeto.
 
 ## 3. Job `judge.calibrate`
-Payload `{calibration_id}`. Roda em sequência os pares rotulados, ordenados por `item_key`, com os prazos do ADR-018. Calibração `done` é pulada. Se todas as chamadas do juiz falharem, a calibração termina `failed` com `"all N judge calls failed: <motivo>"` (sem nova tentativa). Erro sistêmico: a calibração volta a `queued` e o job tenta de novo; na última tentativa vira `failed`. Lease perdido: nada é gravado.
+Payload `{calibration_id}`. Roda em sequência os pares rotulados, ordenados por `item_key`, com os prazos do ADR-018. Calibração `done` é pulada. Se todas as chamadas do juiz falharem, a calibração termina `failed` com `"all N judge calls failed: <motivo>"` (sem nova tentativa). Erro sistêmico: a calibração volta a `queued` e o job tenta de novo; na última tentativa vira `failed`. Se o juiz já tinha sido chamado, a linha `judge.calls` da auditoria é gravada numa sessão à parte, porque a transação do job é desfeita (Z1 do ciclo 5). Lease perdido: nada é gravado.

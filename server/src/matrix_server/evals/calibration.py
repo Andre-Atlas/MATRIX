@@ -39,6 +39,7 @@ __all__ = [
     "CaseRow",
     "band",
     "calibrate",
+    "embedder_identity",
     "judge_prompt_hash",
     "mean_absolute_error",
     "parse_case",
@@ -60,6 +61,9 @@ MAX_CRITERIA_CHARS = 2_000
 MAX_REASON_CHARS = 200
 # A rank correlation over fewer pairs than this is noise; it is reported as None.
 MIN_PAIRS = 3
+# Metrics whose value also depends on the embedder (same set as `evals.runner.EMBEDDER_METRIC_TYPES`; not
+# imported from there because this module stays free of the database layer).
+EMBEDDER_METRICS = frozenset({"answer_relevancy"})
 
 
 # --------------------------------------------------------------------------- cases
@@ -236,13 +240,32 @@ def _prompt_material(judge: Any) -> dict[str, Any]:
     }
 
 
-def judge_prompt_hash(judge: Any) -> str | None:
+def embedder_identity(embedder: Any) -> dict[str, Any] | None:
+    """What decides the embedder's vectors: its type, the model it really asks for (for `OllamaEmbedder`
+    with `model=None`, the operator's `MATRIX_LOCAL_EMBED_MODEL`, via `resolved_model()`) and, for the
+    hashing embedder, its dimension. None without an embedder."""
+    if embedder is None:
+        return None
+    resolve = getattr(embedder, "resolved_model", None)
+    model = resolve() if callable(resolve) else getattr(embedder, "model", None)
+    out: dict[str, Any] = {"type": type(embedder).__name__, "model": model or None}
+    dim = getattr(embedder, "dim", None)
+    if isinstance(dim, int):
+        out["dim"] = dim
+    return out
+
+
+def judge_prompt_hash(judge: Any, embedder: Any = None, metric_types: Iterable[str] = ()) -> str | None:
     """SHA-256 of what the judge is asked (system message, step prompts, request parameters, retries)
-    plus the default G-Eval criteria; for the heuristic, of its thresholds. The model name is not part
-    of it (`judge_model` is stored next to it). None without a judge."""
+    plus the default G-Eval criteria; for the heuristic, of its thresholds. When `metric_types` holds a
+    metric that also depends on the embedder (`answer_relevancy`), the embedder's identity is part of it
+    too (`embedder_identity`): the same prompts with another embedding model give other numbers. The
+    judge's model name is not part of it (`judge_model` is stored next to it). None without a judge."""
     if judge is None:
         return None
-    material = {"judge": _prompt_material(judge), "default_g_eval_criteria": DEFAULT_G_EVAL_CRITERIA}
+    material: dict[str, Any] = {"judge": _prompt_material(judge), "default_g_eval_criteria": DEFAULT_G_EVAL_CRITERIA}
+    if EMBEDDER_METRICS.intersection(metric_types):
+        material["embedder"] = embedder_identity(embedder)
     blob = json.dumps(material, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()
 
@@ -262,6 +285,8 @@ class CaseRow:
     error: bool
     ms: float
     reason: str
+    # The judge's own words (G-Eval justification), sanitized: never in `reason` (Z1 of cycle 5).
+    judge_text: str | None = None
 
     @property
     def scored(self) -> bool:
@@ -278,6 +303,8 @@ class CaseRow:
             "ms": round(self.ms, 3),
             "reason": self.reason,
         }
+        if self.judge_text:
+            out["judge_text"] = self.judge_text
         if self.judge is not None:
             out["abs_error"] = round(abs(self.judge - self.human), 6)
             out["human_band"] = band(self.human)
@@ -340,6 +367,7 @@ def calibrate(
                 error=bool(details.get("error")),
                 ms=max(elapsed_ms, 0.0),
                 reason=(result.reason or "")[:MAX_REASON_CHARS],
+                judge_text=details.get("judge_text") or None,
             ))
     return rows
 

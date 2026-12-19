@@ -17,6 +17,7 @@ from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
 SCAN_LOCK_NS = 0x6D78_7363  # "mxsc": open safety scans per project
+CALIBRATION_LOCK_NS = 0x6D78_6A63  # "mxjc": open judge calibrations per project
 
 _STRIPES = 64
 # Short on purpose (about SQLite's own busy timeout): a waiter holds a threadpool thread while it waits,
