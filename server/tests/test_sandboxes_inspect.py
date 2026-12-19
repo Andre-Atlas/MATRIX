@@ -369,9 +369,51 @@ def test_untrusted_frames_are_validated(env):
     run, ts = _execute(env, run_id, FakeDocker(hostile))
     by_key = {t.task_key: t for t in ts}
     assert set(by_key) == {"t1", "t2"}
-    assert by_key["t1"].score == 0.0 and by_key["t1"].input_tokens == 0 and by_key["t1"].status == "failed"
+    # Z1-L7: a score outside [0, 1] is a scorer error, not a failed answer
+    assert by_key["t1"].score == 0.0 and by_key["t1"].input_tokens == 0 and by_key["t1"].status == "error"
+    assert by_key["t1"].scorer_details["invalid_score"] is True and "invalid score" in by_key["t1"].error
     assert by_key["t2"].status == "error" and len(by_key["t2"].error) == 2000
     assert run.engine_info["protocol_errors"] == 4 and run.engine_info["metrics"] == {}
+
+
+@pytest.mark.parametrize("bad", [None, float("nan"), float("inf"), -0.5, 1.5, "1.0", True])
+def test_invalid_score_is_an_error_outside_the_pass_rate(env, bad):
+    """Z1-L7: missing/NaN/out-of-range score -> `error` with its reason, not counted as reprovação."""
+
+    def one_bad(c):
+        spec = c.recv()
+        first, second = spec["samples"]
+        score = {} if bad is None else {"value": bad}
+        c.send({"t": "sample", "id": first["id"], "score": score, "usage": {}, "messages": []})
+        c.send({"t": "sample", "id": second["id"], "score": {"value": 1.0}, "usage": {}, "messages": []})
+        c.send({"t": "done", "inspect_version": "0.3.293", "status": "success"})
+        return 0
+
+    run_id = _run_row(env["factory"], env["project"])
+    run, ts = _execute(env, run_id, FakeDocker(one_bad))
+    by_key = {t.task_key: t for t in ts}
+    bad_t = by_key["t1"]
+    assert bad_t.status == "error" and bad_t.error.startswith("Inspect scorer returned an invalid score")
+    assert "incorrect" not in bad_t.error
+    assert bad_t.scorer_details["invalid_score"] is True and bad_t.scorer_details["value"] is None
+    assert by_key["t2"].status == "passed" and by_key["t2"].scorer_details["invalid_score"] is False
+    assert run.status == "completed" and (run.total_tasks, run.passed_tasks) == (2, 1)
+    assert run.pass_rate == 1.0  # 1 passed / 1 validly scored sample
+    assert run.engine_info["invalid_scores"] == 1
+
+
+def test_all_invalid_scores_leave_no_pass_rate(env):
+    def all_bad(c):
+        spec = c.recv()
+        for s in spec["samples"]:
+            c.send({"t": "sample", "id": s["id"], "score": {"value": float("nan")}})
+        c.send({"t": "done", "inspect_version": "0.3.293", "status": "success"})
+        return 0
+
+    run_id = _run_row(env["factory"], env["project"])
+    run, ts = _execute(env, run_id, FakeDocker(all_bad))
+    assert {t.status for t in ts} == {"error"} and run.passed_tasks == 0
+    assert run.pass_rate is None and run.engine_info["invalid_scores"] == 2
 
 
 def test_oversized_frame_is_dropped_and_flagged(env, monkeypatch):

@@ -685,9 +685,11 @@ def _transcript_from_frame(
     frame: dict[str, Any], *, project_id: str, run_id: str, scorer: str
 ) -> tuple[SandboxTaskTranscript, int]:
     score_frame = frame.get("score") if isinstance(frame.get("score"), dict) else {}
-    score = _finite_number(score_frame.get("value"))
-    if score is None or not 0.0 <= score <= 1.0:
-        score = 0.0
+    raw_score = _finite_number(score_frame.get("value"))
+    # Z1-L7: a missing, non-finite or out-of-range score says nothing about the model's answer. It is
+    # an `error` of the scorer, not a reprovação, and stays out of the pass-rate denominator.
+    invalid_score = raw_score is None or not 0.0 <= raw_score <= 1.0
+    score = 0.0 if invalid_score else raw_score
     usage = frame.get("usage") if isinstance(frame.get("usage"), dict) else {}
 
     def _int(v: Any) -> int:
@@ -696,13 +698,18 @@ def _transcript_from_frame(
     in_tok, out_tok = _int(usage.get("input_tokens")), _int(usage.get("output_tokens"))
     sample_error = _cut(frame.get("error"), 2000)
     limit = _cut(frame.get("limit"), 64)
-    if sample_error:
+    if sample_error or invalid_score:
         status = "error"
     elif score >= 1.0:
         status = "passed"
     else:
         status = "failed"
     error = sample_error or (f"limit exceeded: {limit}" if limit else None)
+    if error is None and invalid_score:
+        error = (
+            "Inspect scorer returned an invalid score (missing, non-finite or outside [0, 1]); "
+            "the sample is not counted as failed"
+        )
     if error is None and status == "failed":
         error = "Inspect scorer marked the answer incorrect"
 
@@ -728,7 +735,8 @@ def _transcript_from_frame(
         scorer_details={
             "engine": "inspect",
             "scorer": scorer,
-            "value": score,
+            "value": None if invalid_score else score,
+            "invalid_score": invalid_score,
             "raw": _cut(score_frame.get("raw"), 64),
             "answer": _cut(score_frame.get("answer"), 2000),
             "explanation": _cut(score_frame.get("explanation"), 2000),
@@ -768,13 +776,20 @@ def _finalize(
             run.error = clean_text(error[:2000]) if error else None
         total = len(transcripts)
         passed = sum(1 for t in transcripts if t.status == "passed")
+        # Z1-L7: samples whose score was invalid are scorer errors, not reprovações: out of the denominator.
+        invalid_scores = sum(
+            1 for t in transcripts if isinstance(t.scorer_details, dict) and t.scorer_details.get("invalid_score")
+        )
+        scored = total - invalid_scores
         run.total_tasks = total
         run.passed_tasks = passed
         # F-8: only a run that ended `completed` (every planned sample answered) has a pass rate.
-        run.pass_rate = (passed / total) if (total and run.status == "completed") else None
+        run.pass_rate = (passed / scored) if (scored > 0 and run.status == "completed") else None
         planned = engine_info.get("planned_tasks")
         if isinstance(planned, int) and planned > 0:
             engine_info = {**engine_info, "coverage": round(total / planned, 4)}
+        if invalid_scores:
+            engine_info = {**engine_info, "invalid_scores": invalid_scores}
         run.total_tokens = tokens
         run.total_cost_usd = 0.0  # local model: no paid API involved (ADR-016)
         run.simulated = False
