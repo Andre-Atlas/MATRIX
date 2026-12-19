@@ -52,7 +52,7 @@ def reap(session: Session, job: Job) -> None:
     reaped = service.reap_stale_runs(session)
     if reaped:
         log.info("runs.reaper: %d run(s) marked failed (%s)", reaped, service.LOST_HEARTBEAT)
-    purged = job_retention.purge_finished_jobs(session)  # P-9: the job table's retention rides on the reaper
+    purged = job_retention.purge_until_empty(session)  # P-9 and D1: the job table's retention rides on the reaper
     if purged:
         log.info("runs.reaper: %d finished job(s) past their retention deleted", purged)
 

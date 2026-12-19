@@ -106,15 +106,20 @@ def open_job_count(session: Session, project_id: str, kinds: frozenset[str] = QU
     )
 
 
-def _claimable(now: datetime, lease_seconds: float, kinds: list[str] | None):
+def _claimable_branches(now: datetime, lease_seconds: float, kinds: list[str] | None):
+    """The two kinds of claimable job: queued and due, or running with an expired lease and attempts left."""
     cutoff = now - timedelta(seconds=lease_seconds)
-    cond = or_(
+    branches = (
         and_(Job.status == "queued", Job.run_after <= now),
         and_(Job.status == "running", Job.locked_at < cutoff, Job.attempts < Job.max_attempts),
     )
     if kinds:
-        cond = and_(cond, Job.kind.in_(kinds))
-    return cond
+        return tuple(and_(branch, Job.kind.in_(kinds)) for branch in branches)
+    return branches
+
+
+def _claimable(now: datetime, lease_seconds: float, kinds: list[str] | None):
+    return or_(*_claimable_branches(now, lease_seconds, kinds))
 
 
 LEASE_EXPIRED_ERROR = "lease expired after last attempt"
@@ -212,15 +217,23 @@ def _claim_postgres(
         projects = _fair_projects(session, now, lease_seconds, kinds)
     for project_id in projects:
         with session.begin():
-            job = session.scalars(
-                select(Job)
-                .where(_claimable(now, lease_seconds, kinds), Job.project_id == project_id)
-                .order_by(Job.created_at)
-                .limit(1)
-                .with_for_update(skip_locked=True)
-            ).first()
-            if job is None:
+            # One query per branch (R-9, D1): the queued one is a range scan of `ix_jobs_queued_project_created`
+            # that stops at the first row; an `OR` of the two made PostgreSQL sort the project's whole queue.
+            # The oldest candidate wins; the other stays locked only until this short transaction commits.
+            candidates = [
+                session.scalars(
+                    select(Job)
+                    .where(branch, Job.project_id == project_id)
+                    .order_by(Job.created_at)
+                    .limit(1)
+                    .with_for_update(skip_locked=True)
+                ).first()
+                for branch in _claimable_branches(now, lease_seconds, kinds)
+            ]
+            found = [c for c in candidates if c is not None]
+            if not found:
                 continue
+            job = min(found, key=lambda c: (c.created_at, c.id))
             job.status = "running"
             job.locked_by = worker_id
             job.locked_at = now

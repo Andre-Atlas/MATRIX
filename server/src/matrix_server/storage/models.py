@@ -376,6 +376,24 @@ class OnlineEvalNotEvaluated(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class OnlineEvalStats(Base):
+    """Running counts of one online eval (D1, revision 0014): what `GET /online-evals` shows, read in one indexed
+    lookup instead of a pass over every online score of the project. Written only through
+    `storage.online_eval_stats.bump`, in the same transaction as the score or "not evaluated" row it counts, so
+    the counts commit or roll back with it; `recount()` rebuilds them from the rows."""
+
+    __tablename__ = "online_eval_stats"
+
+    online_eval_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("online_evals.id", ondelete="CASCADE"), primary_key=True
+    )
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    scored: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    scored_simulated: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    not_evaluated: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class Alert(Base):
     __tablename__ = "alerts"
 
@@ -399,10 +417,43 @@ class Job(Base):
     """Background job (ADR-003). Status: queued|running|done|failed. See `storage.jobs`."""
 
     __tablename__ = "jobs"
-    __table_args__ = (Index("ix_jobs_status_run_after", "status", "run_after"),)
+    __table_args__ = (
+        Index("ix_jobs_status_run_after", "status", "run_after"),
+        # D1 (revision 0014). Leads with `project_id`, so it also serves what `ix_jobs_project_id` did (the
+        # per-project quota count); `max(locked_at)` per project is the claim's "least recently served" (S-2).
+        Index("ix_jobs_project_locked_at", "project_id", "locked_at"),
+        # R-9: the claim's queued branch takes the oldest queued job of one project: a range scan that stops at the
+        # first row instead of sorting the queue (`storage.jobs._claim_postgres` queries each branch apart).
+        Index(
+            "ix_jobs_queued_project_created",
+            "project_id",
+            "created_at",
+            postgresql_where=text("status = 'queued'"),
+            sqlite_where=text("status = 'queued'"),
+        ),
+        # Retention (`storage.job_retention`): only finished jobs, by end time; a cancelled job may have no
+        # `finished_at` and is found by `created_at` under `finished_at IS NULL`.
+        Index(
+            "ix_jobs_finished_purge",
+            "status",
+            "finished_at",
+            "created_at",
+            postgresql_where=text("status IN ('done', 'cancelled', 'failed')"),
+            sqlite_where=text("status IN ('done', 'cancelled', 'failed')"),
+        ),
+        # The same for finished jobs with no `finished_at` (cancelled ones), ordered by `created_at`: PostgreSQL does
+        # not take `finished_at IS NULL` as an equality for the order of the index above.
+        Index(
+            "ix_jobs_unfinished_purge",
+            "status",
+            "created_at",
+            postgresql_where=text("finished_at IS NULL AND status IN ('done', 'cancelled', 'failed')"),
+            sqlite_where=text("finished_at IS NULL AND status IN ('done', 'cancelled', 'failed')"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
-    project_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False)
     kind: Mapped[str] = mapped_column(String(50), nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
