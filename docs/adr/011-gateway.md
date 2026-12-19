@@ -18,3 +18,6 @@ Status: aceito · 2026-11-10
 - O gateway roda no processo da API (não há processo `matrix-gateway` separado ainda).
 - SSE: o gateway repassa os chunks do provedor sem buffer, reserializados (o upstream não injeta campos SSE), fecha com um chunk de `usage` + `x_matrix` e `[DONE]`; detecta a desconexão do cliente e fecha o upstream. Nenhuma conexão de banco fica aberta durante o stream. Contrato: `docs/atlas/2026-11-27-ciclo-local/contracts/l2-gateway.md`.
 - Provedor local `ollama` (ADR-016): chamadas com buffer por `egress.local_model_client`; streaming por `gateway/local_stream.py`, que usa a mesma validação (`check_local_url` sobre a lista congelada do cliente), fixa a conexão no IP validado, não segue redirecionamentos e grava a mesma auditoria `egress.request`.
+
+## Atualização (G1, ciclo 9, 2026-12)
+- Nome de modelo `matrix/<modelo do registry>@<alias>` (ou `@<versão>`): o gateway resolve pela S1 para a tag servida no Ollama local e chama só o provedor `ollama`. Sem fallback (404 se não existe, 409 se a versão não está servida). Cache de resolução curto por projeto, limpo em toda mudança de alias, ligação ou modelo. Detalhes em `docs/serving.md`.

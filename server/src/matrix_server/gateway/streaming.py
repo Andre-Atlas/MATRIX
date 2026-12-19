@@ -222,6 +222,7 @@ class GatewayStream:
         self.simulated = simulated
         self.warnings = list(warnings or [])
         self.fallback = fallback
+        self.served: dict[str, Any] | None = None  # `x_matrix.served` of a registry reference (G1, ciclo 9)
         self._prompt_est = prompt_tokens_estimate
         self._finalize = finalize
         self._sanitize = sanitize
@@ -241,6 +242,8 @@ class GatewayStream:
         out: dict[str, Any] = {"simulated": self.simulated, "provider": self.provider_name, "cache": "BYPASS"}
         if self.warnings:
             out["warnings"] = self.warnings
+        if self.served is not None:
+            out["served"] = self.served
         out.update(extra)
         return out
 

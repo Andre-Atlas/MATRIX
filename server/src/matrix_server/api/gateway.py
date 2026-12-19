@@ -135,7 +135,12 @@ class ChatMessage(BaseModel):
 
 
 class ChatCompletionRequest(BaseModel):
-    model: str = Field(default="gpt-4o", max_length=200, pattern=_NO_CONTROL, description="LLM model identifier")
+    model: str = Field(
+        default="gpt-4o",
+        max_length=200,
+        pattern=_NO_CONTROL,
+        description="LLM model identifier; 'matrix/<registered model>@<alias>' calls the version the alias points to",
+    )
     messages: list[ChatMessage] = Field(..., min_length=1, description="List of messages")
     temperature: FiniteFloat = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: FiniteInt | None = Field(default=None, ge=1)
@@ -155,7 +160,7 @@ class ChatCompletionRequest(BaseModel):
 
 class EmbeddingsRequest(BaseModel):
     model: str = Field(
-        default="local", max_length=200, pattern=_NO_CONTROL, description="'local', 'ollama/<name>' or a remote model"
+        default="local", max_length=200, pattern=_NO_CONTROL, description="'local', 'ollama/<name>', 'matrix/<registered model>@<alias>' or a remote model"
     )
     input: str | list[str] = Field(..., description="Text or list of texts (1 to 256)")
     provider: str | None = Field(
@@ -323,7 +328,15 @@ class GatewayLogsResponse(BaseModel):
     total: int
 
 
-def _routing_headers(response_headers: Any, *, cache: str, provider: str, simulated: bool, warnings: list) -> None:
+def _routing_headers(
+    response_headers: Any,
+    *,
+    cache: str,
+    provider: str,
+    simulated: bool,
+    warnings: list,
+    served: dict[str, Any] | None = None,
+) -> None:
     response_headers["x-matrix-cache"] = cache
     response_headers["x-matrix-provider"] = provider
     response_headers["x-matrix-simulated"] = "true" if simulated else "false"
@@ -331,6 +344,11 @@ def _routing_headers(response_headers: Any, *, cache: str, provider: str, simula
         # warnings carry client-supplied parameter names: printable ASCII only, bounded
         text = ", ".join(str(w) for w in warnings)
         response_headers["x-matrix-warnings"] = "".join(ch for ch in text if 32 <= ord(ch) < 127)[:1000]
+    if served:
+        # `matrix/<model>@<alias>` (G1, ciclo 9): the version and the local tag that answered (ASCII by
+        # construction: an int and an Ollama model name)
+        response_headers["x-matrix-served-version"] = str(served.get("version"))
+        response_headers["x-matrix-served-model"] = str(served.get("model"))[:200]
 
 
 @router.post("/chat/completions", response_model=None)
@@ -358,7 +376,12 @@ async def chat_completions(
         )
         headers: dict[str, str] = {}
         _routing_headers(
-            headers, cache="BYPASS", provider=stream.provider_name, simulated=stream.simulated, warnings=stream.warnings
+            headers,
+            cache="BYPASS",
+            provider=stream.provider_name,
+            simulated=stream.simulated,
+            warnings=stream.warnings,
+            served=stream.served,
         )
         return GatewaySSEResponse(stream, headers=headers)
 
@@ -381,6 +404,7 @@ async def chat_completions(
         provider=provider_name,
         simulated=bool(x_matrix.get("simulated", False)),
         warnings=x_matrix.get("warnings") or [],
+        served=x_matrix.get("served"),
     )
     return result
 
@@ -392,7 +416,8 @@ async def embeddings(
     caller: CallerAuth,
     gateway: Annotated[GatewayRouter, Depends(get_gateway)],
 ) -> dict[str, Any]:
-    """OpenAI-compatible embeddings (`local` / `ollama/<name>` -> local server, else `openai`)."""
+    """OpenAI-compatible embeddings (`local` / `ollama/<name>` / `matrix/<model>@<alias>` -> local server,
+    else `openai`)."""
     inputs = [payload.input] if isinstance(payload.input, str) else list(payload.input)
     extra = {k: v for k, v in (("dimensions", payload.dimensions), ("encoding_format", payload.encoding_format),
                                ("user", payload.user)) if v is not None}
@@ -411,6 +436,7 @@ async def embeddings(
         provider=provider_name,
         simulated=bool(x_matrix.get("simulated", False)),
         warnings=x_matrix.get("warnings") or [],
+        served=x_matrix.get("served"),
     )
     return result
 

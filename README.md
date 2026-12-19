@@ -176,6 +176,7 @@ que falha quando o código passa a ler uma variável `MATRIX_*` que não está e
 | `MATRIX_SANDBOX_INSPECT_IMAGE` | `matrix-sandbox-inspect:0.3.293` | Só se você construiu a imagem do Inspect com outra tag (e a listou em `MATRIX_SANDBOX_IMAGES`) |
 | `MATRIX_GATEWAY_LOCAL_MODELS` | vazio | Modelos locais extras do gateway (separados por vírgula; `*-cloud` é sempre recusado) |
 | `MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS`, `MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS` | `300`, `120` | Prazo total de uma chamada ao modelo local e espera máxima entre dois trechos de um stream |
+| `MATRIX_GATEWAY_SERVED_REF_CACHE_SECONDS` | `2` | Quanto tempo o gateway guarda a resolução de `matrix/<modelo>@<alias>` (limpa em toda promoção; `0` desliga). Ver `docs/serving.md` |
 | `MATRIX_LOCAL_BENCHMARK_MODELS` | vazio | Modelos extras que um benchmark local pode usar (precisam estar baixados no servidor de modelo) |
 | `MATRIX_BENCHMARK_DATA_DIR` | vazio | Desligado. Diretório com dados no formato das fixtures (`<fixture>/test.jsonl`) para os benchmarks reais; o servidor nunca baixa datasets (ADR-017, adendo B1) |
 | `MATRIX_DATA_SET_MAX_FILES`, `MATRIX_DATA_SET_MAX_PROJECT_FILES` | `100000`, `500000` | Arquivos por versão de data-set e linhas de manifesto por projeto somando todas as versões (413 acima; apagar data-sets libera) |
