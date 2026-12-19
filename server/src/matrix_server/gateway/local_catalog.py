@@ -35,6 +35,7 @@ class GatewayLocalSettings(BaseSettings):
     local_models: str = ""  # extra allowed local model names, comma separated
     local_timeout_seconds: float = 300.0  # CPU inference is slow: generous total deadline
     local_stream_idle_seconds: float = 120.0  # max wait between two stream chunks
+    served_ref_cache_seconds: float = 2.0  # `matrix/<model>@<alias>` resolutions (G1, ciclo 9); 0 = no cache
 
 
 def _strip_latest(name: str) -> str:
