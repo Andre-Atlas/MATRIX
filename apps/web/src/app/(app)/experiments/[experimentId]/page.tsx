@@ -4,17 +4,16 @@ import { isDotParam } from "@/lib/path-segment";
 import { apiGet, isNotFound } from "@/lib/api";
 import {
   cellKey,
+  columnProvenance,
   experimentProvenance,
   incomparableMap,
   inputPreview,
   isNotEvaluated,
   matrixRows,
-  metricProvenance,
   regressionMap,
   scoreProvenance,
   summaryMeta,
   summarizeMatrix,
-  type JudgeProvenance,
   type MatrixCell,
   type MatrixSummary,
 } from "@/lib/eval-matrix";
@@ -66,16 +65,11 @@ function regressionText(r: Regression): string {
   return r.errored ? `${text} (cell error)` : text;
 }
 
-function SummaryTable({
-  summary,
-  experiment,
-  provenance,
-}: {
-  summary: MatrixSummary;
-  experiment: Experiment;
-  provenance: Record<string, JudgeProvenance | null>;
-}) {
+function SummaryTable({ summary, experiment }: { summary: MatrixSummary; experiment: Experiment }) {
   const byLabel = new Map(experiment.variants.map((v) => [v.label, v]));
+  // Provenance per variant × metric (Z1-M9): one badge in the header when the whole column shares it,
+  // otherwise one badge per cell.
+  const columns = Object.fromEntries(summary.metrics.map((m) => [m, columnProvenance(summary, m)]));
   return (
     <div className="min-w-0 overflow-x-auto rounded-md border border-zinc-800">
       <table className="w-full">
@@ -85,9 +79,19 @@ function SummaryTable({
             {summary.metrics.map((m) => (
               <th key={m} className={`${th} text-right`}>
                 {m}
-                {provenance[m] && (
+                {columns[m] && columns[m] !== "per-cell" && (
                   <div className="mt-1 flex justify-end normal-case tracking-normal">
-                    <JudgeBadge provenance={provenance[m]} />
+                    <JudgeBadge provenance={columns[m]} />
+                  </div>
+                )}
+                {columns[m] === "per-cell" && (
+                  <div className="mt-1 text-right text-[11px] font-normal normal-case tracking-normal text-zinc-300">
+                    judge differs per variant
+                  </div>
+                )}
+                {summary.mixed_provenance[m] && (
+                  <div className="mt-1 text-right text-[11px] font-normal normal-case tracking-normal text-amber-200">
+                    real and simulated means: not ranked
                   </div>
                 )}
               </th>
@@ -108,7 +112,7 @@ function SummaryTable({
                     <span className="font-mono text-xs text-zinc-100">{v}</span>
                   </div>
                   {meta && (
-                    <div className="pl-3.5 text-[11px] text-zinc-500">
+                    <div className="pl-3.5 text-[11px] text-zinc-400">
                       {promptLabel(meta)} · {meta.model.provider}/{meta.model.name}
                     </div>
                   )}
@@ -160,6 +164,11 @@ function SummaryTable({
                       {c.simulated_excluded > 0 && (
                         <div className="text-[11px] text-amber-200">{c.simulated_excluded} simulated left out of the mean</div>
                       )}
+                      {columns[m] === "per-cell" && c.provenance && (
+                        <div className="mt-0.5 flex justify-end">
+                          <JudgeBadge provenance={c.provenance} />
+                        </div>
+                      )}
                     </td>
                   );
                 })}
@@ -206,7 +215,7 @@ function Cell({
       } ${selected ? "bg-zinc-800/50 outline outline-1 -outline-offset-1 outline-emerald-500/70" : ""}`}
     >
       {!r ? (
-        <span className="text-xs text-zinc-600">{pending ? "pending…" : "—"}</span>
+        <span className="text-xs text-zinc-400">{pending ? "pending…" : "—"}</span>
       ) : (
         <div className="space-y-1.5">
           {regressed && (
@@ -231,15 +240,15 @@ function Cell({
             <details className="group">
               <summary className="cursor-pointer list-none text-xs leading-relaxed text-zinc-200 [&::-webkit-details-marker]:hidden">
                 <span className="line-clamp-3 group-open:hidden">{r.output}</span>
-                <span className="text-[10px] text-zinc-500 group-open:hidden">expand</span>
-                <span className="hidden text-[10px] text-zinc-500 group-open:inline">collapse</span>
+                <span className="text-[10px] text-zinc-400 group-open:hidden">expand</span>
+                <span className="hidden text-[10px] text-zinc-400 group-open:inline">collapse</span>
               </summary>
               <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-200">{r.output}</p>
             </details>
           ) : (
-            <span className="text-xs text-zinc-600">(empty output)</span>
+            <span className="text-xs text-zinc-400">(empty output)</span>
           )}
-          <div className="flex gap-2 font-mono text-[10px] tabular-nums text-zinc-500">
+          <div className="flex gap-2 font-mono text-[10px] tabular-nums text-zinc-400">
             <span>{r.latency_ms !== null ? formatDuration(r.latency_ms) : "—"}</span>
             <span>{r.cost_usd !== null ? formatCost(r.cost_usd) : "—"}</span>
             {r.output_tokens !== null && <span>{formatTokens(r.output_tokens)} tok</span>}
@@ -357,12 +366,12 @@ function CellPanel({
               <VariantSwatch index={variantIndex} />
               <h2 className="truncate font-mono text-sm font-semibold text-zinc-50">{cell.variant}</h2>
             </div>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              Item #{itemIndex + 1} <Mono className="text-zinc-600">{cell.result?.item_id}</Mono>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Item #{itemIndex + 1} <Mono className="text-zinc-400">{cell.result?.item_id}</Mono>
             </p>
           </div>
           <Link href={closeHref} scroll={false} replace className="rounded px-2 py-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100">
-            Close <span className="text-zinc-600">esc</span>
+            Close <span className="text-zinc-400">esc</span>
           </Link>
         </header>
 
@@ -404,7 +413,7 @@ function CellPanel({
           {r?.error && (
             <p className="mb-2 rounded border border-red-900/70 bg-red-950/40 px-2 py-1 font-mono text-xs text-red-200">{r.error}</p>
           )}
-          {r?.output ? <Payload text={r.output} label="output" /> : <p className="text-xs text-zinc-500">No output.</p>}
+          {r?.output ? <Payload text={r.output} label="output" /> : <p className="text-xs text-zinc-400">No output.</p>}
           {r && (
             <dl className="mt-2 grid grid-cols-4 gap-2 text-xs">
               {[
@@ -414,7 +423,7 @@ function CellPanel({
                 ["Tokens out", r.output_tokens !== null ? formatTokens(r.output_tokens) : "—"],
               ].map(([k, v]) => (
                 <div key={k}>
-                  <dt className="text-[10px] uppercase tracking-wider text-zinc-500">{k}</dt>
+                  <dt className="text-[10px] uppercase tracking-wider text-zinc-400">{k}</dt>
                   <dd className="font-mono tabular-nums text-zinc-200">{v}</dd>
                 </div>
               ))}
@@ -437,12 +446,12 @@ function CellPanel({
             {item.context.length > 0 && (
               <section className="px-4 py-3">
                 <h3 className={sectionTitle}>
-                  Context <span className="font-mono text-zinc-600">{item.context.length}</span>
+                  Context <span className="font-mono text-zinc-400">{item.context.length}</span>
                 </h3>
                 <ol className="space-y-1.5">
                   {item.context.map((c, i) => (
                     <li key={i} className="rounded border border-zinc-800 bg-zinc-950/60 p-2 text-xs leading-relaxed text-zinc-300">
-                      <Mono className="mr-1.5 text-zinc-500">#{i + 1}</Mono>
+                      <Mono className="mr-1.5 text-zinc-400">#{i + 1}</Mono>
                       {c}
                     </li>
                   ))}
@@ -451,7 +460,7 @@ function CellPanel({
             )}
           </>
         ) : (
-          <p className="px-4 py-3 text-xs text-zinc-500">This item is no longer in the dataset.</p>
+          <p className="px-4 py-3 text-xs text-zinc-400">This item is no longer in the dataset.</p>
         )}
       </aside>
     </>
@@ -494,11 +503,10 @@ export default async function ExperimentPage({
 
   const variants = experiment.variants.map((v) => v.label);
   const metricNames = experiment.metrics.map(metricKey);
-  const summary = summarizeMatrix(results, experiment.metrics, variants);
+  const summary = summarizeMatrix(results, experiment.metrics, variants, experiment.summary);
   const regMap = regressionMap(regressions);
   const incMap = incomparableMap(incomparable);
   const provenance = experimentProvenance(experiment, results);
-  const metricJudges = Object.fromEntries(metricNames.map((m) => [m, metricProvenance(results, m)]));
   const notEvaluatedTotal = summaryMeta(experiment.summary)?.not_evaluated ?? 0;
   const focusMetric = sp.metric && metricNames.includes(sp.metric) ? sp.metric : null;
   const filters = { onlyFailures: sp.failures === "1", onlyRegressions: sp.regressions === "1", metric: focusMetric };
@@ -544,13 +552,13 @@ export default async function ExperimentPage({
     >
       <span aria-hidden className={`h-2.5 w-2.5 rounded-sm border ${on ? "border-red-400 bg-red-400" : "border-zinc-500"}`} />
       {label}
-      <Mono className="text-zinc-500">{count}</Mono>
+      <Mono className="text-zinc-400">{count}</Mono>
     </Link>
   );
 
   return (
     <div>
-      <nav aria-label="Breadcrumb" className="mb-1 text-xs text-zinc-500">
+      <nav aria-label="Breadcrumb" className="mb-1 text-xs text-zinc-400">
         <Link href="/experiments" className="hover:text-zinc-200">
           Experiments
         </Link>{" "}
@@ -567,7 +575,7 @@ export default async function ExperimentPage({
         </div>
         <dl className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
           <div className="flex items-baseline gap-1.5">
-            <dt className="text-zinc-500">Dataset</dt>
+            <dt className="text-zinc-400">Dataset</dt>
             <dd>
               <Link href={`/datasets/${encodeURIComponent(experiment.dataset_id)}`} className="font-mono text-emerald-300 hover:underline">
                 {dataset?.dataset.name ?? experiment.dataset_id}
@@ -576,7 +584,7 @@ export default async function ExperimentPage({
           </div>
           {experiment.baseline_experiment_id && (
             <div className="flex items-baseline gap-1.5">
-              <dt className="text-zinc-500">Baseline</dt>
+              <dt className="text-zinc-400">Baseline</dt>
               <dd>
                 <Link
                   href={`/experiments/${encodeURIComponent(experiment.baseline_experiment_id)}`}
@@ -588,22 +596,22 @@ export default async function ExperimentPage({
             </div>
           )}
           <div className="flex items-baseline gap-1.5">
-            <dt className="text-zinc-500">Cells</dt>
+            <dt className="text-zinc-400">Cells</dt>
             <dd className="font-mono tabular-nums">
               {results.length}/{total}
             </dd>
           </div>
           <div className="flex items-baseline gap-1.5">
-            <dt className="text-zinc-500">Created</dt>
+            <dt className="text-zinc-400">Created</dt>
             <dd className="font-mono tabular-nums">{formatTimestamp(experiment.created_at)}</dd>
           </div>
           {experiment.finished_at && (
             <div className="flex items-baseline gap-1.5">
-              <dt className="text-zinc-500">Finished</dt>
+              <dt className="text-zinc-400">Finished</dt>
               <dd className="font-mono tabular-nums">
                 {formatTimestamp(experiment.finished_at)}
                 {experiment.started_at && (
-                  <span className="text-zinc-500">
+                  <span className="text-zinc-400">
                     {" "}
                     ({formatDuration(Date.parse(experiment.finished_at) - Date.parse(experiment.started_at))})
                   </span>
@@ -613,7 +621,7 @@ export default async function ExperimentPage({
           )}
           {experiment.baseline_experiment_id && (
             <div className="flex items-baseline gap-1.5">
-              <dt className="text-zinc-500">Regressions</dt>
+              <dt className="text-zinc-400">Regressions</dt>
               <dd className={`font-mono tabular-nums ${regressions.length ? "text-red-300" : "text-emerald-300"}`}>
                 {regressions.length}
               </dd>
@@ -621,7 +629,7 @@ export default async function ExperimentPage({
           )}
           {experiment.baseline_experiment_id && incomparable.length > 0 && (
             <div className="flex items-baseline gap-1.5">
-              <dt className="text-zinc-500">Not comparable</dt>
+              <dt className="text-zinc-400">Not comparable</dt>
               <dd className="font-mono tabular-nums text-amber-200">{incomparable.length}</dd>
             </div>
           )}
@@ -686,7 +694,7 @@ export default async function ExperimentPage({
           )}
 
           <section aria-label="Summary" className="mb-5 grid gap-4 min-[1800px]:grid-cols-[minmax(0,1fr)_600px]">
-            <SummaryTable summary={summary} experiment={experiment} provenance={metricJudges} />
+            <SummaryTable summary={summary} experiment={experiment} />
             <div className="w-full max-w-[600px] rounded-md border border-zinc-800 bg-zinc-900/40 p-3">
               <h2 className="mb-1 text-[11px] font-medium uppercase tracking-wider text-zinc-400">Variant means</h2>
               <VariantChart summary={summary} />
@@ -717,7 +725,7 @@ export default async function ExperimentPage({
                   </Link>
                 ))}
               </nav>
-              <span className="ml-auto font-mono text-xs text-zinc-500">
+              <span className="ml-auto font-mono text-xs text-zinc-400">
                 {rows.length}/{allRows.length} items
               </span>
             </div>
@@ -756,22 +764,22 @@ export default async function ExperimentPage({
                       return (
                         <tr key={row.item_id}>
                           <th scope="row" className="sticky left-0 z-10 bg-zinc-950 px-3 py-2 text-left align-top font-normal">
-                            <Mono className="text-[11px] text-zinc-500">#{idx !== undefined ? idx + 1 : "–"}</Mono>
+                            <Mono className="text-[11px] text-zinc-400">#{idx !== undefined ? idx + 1 : "–"}</Mono>
                             {row.item ? (
                               <>
                                 <p className="line-clamp-3 whitespace-pre-wrap break-words text-xs text-zinc-100" title={inputPreview(row.item.input, 2000)}>
                                   {inputPreview(row.item.input, 240).replace(/^question: /, "")}
                                 </p>
                                 {row.item.expected_output && (
-                                  <p className="mt-1 line-clamp-2 text-[11px] text-zinc-500" title={row.item.expected_output}>
-                                    <span className="text-zinc-600">expected </span>
+                                  <p className="mt-1 line-clamp-2 text-[11px] text-zinc-400" title={row.item.expected_output}>
+                                    <span className="text-zinc-400">expected </span>
                                     {row.item.expected_output}
                                   </p>
                                 )}
-                                <Mono className="mt-1 block text-[10px] text-zinc-600">{row.item.context.length} ctx</Mono>
+                                <Mono className="mt-1 block text-[10px] text-zinc-400">{row.item.context.length} ctx</Mono>
                               </>
                             ) : (
-                              <p className="text-xs text-zinc-600">(item deleted)</p>
+                              <p className="text-xs text-zinc-400">(item deleted)</p>
                             )}
                           </th>
                           {row.cells.map((cell) => (

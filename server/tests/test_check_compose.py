@@ -213,3 +213,20 @@ def test_new_compose_defaults_match_the_code(doc):
     assert float(default("MATRIX_SANDBOX_CPUS")) == fields["sandbox_cpus"].default
     assert default("MATRIX_SANDBOX_MEMORY") == fields["sandbox_memory"].default
     assert int(default("MATRIX_SANDBOX_PIDS_LIMIT")) == fields["sandbox_pids_limit"].default
+
+
+def test_server_image_leaves_code_root_owned():
+    """Z1-L12: the service user may write only to its own directories, never to /app itself (it could
+    rename src, .venv or migrations). A default SQLite database lives in a writable directory of its own."""
+    text = (ROOT / "server/Dockerfile").read_text()
+    chowned = [
+        path
+        for line in text.replace("\\\n", " ").splitlines()
+        for part in line.split("&&")
+        if part.strip().startswith("chown")
+        for path in part.split()[2:]
+    ]
+    assert chowned and set(chowned) <= {"/app/artifacts", "/app/data"}, chowned
+    assert "/app" not in chowned
+    assert 'MATRIX_DATABASE_URL="sqlite:////app/data/' in text
+    assert "USER matrix" in text

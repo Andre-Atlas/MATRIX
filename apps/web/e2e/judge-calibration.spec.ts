@@ -31,8 +31,8 @@ test.describe("judge calibration (J4)", () => {
     await expect(page.getByRole("heading", { name: "Judge calibration" })).toBeVisible();
     const byModel = page.getByRole("region", { name: "Agreement by judge model" });
     await expect(byModel.getByRole("columnheader", { name: /Spearman/ })).toBeVisible();
-    await expect(byModel.getByLabel("Judge: real model qwen2.5:1.5b").first()).toBeVisible();
-    await expect(byModel.getByLabel(/^Simulated · heuristic judge/).first()).toBeVisible();
+    await expect(byModel.getByTitle("Judge: real model qwen2.5:1.5b").first()).toBeVisible();
+    await expect(byModel.getByTitle(/^Simulated · heuristic judge/).first()).toBeVisible();
     await expect(page.getByLabel("Draft set: labels not reviewed by a person yet").first()).toBeVisible();
     const runs = page.getByRole("region", { name: "Calibrations" });
     await expect(runs.getByText("failed").first()).toBeVisible();

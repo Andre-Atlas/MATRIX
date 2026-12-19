@@ -28,15 +28,15 @@ test.describe("judge provenance (E3)", () => {
 
   test("experiments list: model judge with its name, and simulated heuristic judge", async ({ page }) => {
     await page.goto("/experiments");
-    await expect(page.getByLabel("Judge: real model qwen2.5:1.5b").first()).toBeVisible();
-    await expect(page.getByLabel(/^Simulated · heuristic judge/).first()).toBeVisible();
+    await expect(page.getByTitle("Judge: real model qwen2.5:1.5b").first()).toBeVisible();
+    await expect(page.getByTitle(/^Simulated · heuristic judge/).first()).toBeVisible();
     await noSeriousAxeViolations(page);
   });
 
   test("real-judge experiment: badge, not-evaluated cell, not comparable and the RAG triad with sentences", async ({ page }) => {
     await page.goto("/experiments/exp_real_judge");
     const header = page.getByRole("heading", { name: "rag-answer prompt v2 (qwen judge)" }).locator("xpath=ancestor::header");
-    await expect(header.getByLabel("Judge: real model qwen2.5:1.5b")).toBeVisible();
+    await expect(header.getByTitle("Judge: real model qwen2.5:1.5b")).toBeVisible();
     await expect(page.getByText("not evaluated").first()).toBeVisible();
     await expect(page.getByText("not comparable").first()).toBeVisible();
     await noSeriousAxeViolations(page);
@@ -44,7 +44,7 @@ test.describe("judge provenance (E3)", () => {
     await page.getByRole("link", { name: /^Inspect / }).first().click();
     const panel = page.getByRole("complementary", { name: "Cell detail" });
     const triad = panel.getByRole("region", { name: "RAG triad" });
-    await expect(triad.getByLabel("Judge: real model qwen2.5:1.5b").first()).toBeVisible();
+    await expect(triad.getByTitle("Judge: real model qwen2.5:1.5b").first()).toBeVisible();
     await expect(triad.getByText(/Sentence by sentence/)).toBeVisible();
     await noSeriousAxeViolations(page);
   });
@@ -52,8 +52,8 @@ test.describe("judge provenance (E3)", () => {
   test("heuristic experiment: simulated badge and no sentence-by-sentence block", async ({ page }) => {
     await page.goto("/experiments");
     await page.getByRole("link", { name: "rag-answer prompt v2 sweep" }).click();
-    await expect(page.getByLabel(/^Simulated · heuristic judge/).first()).toBeVisible();
-    await expect(page.getByLabel("Judge: real model qwen2.5:1.5b")).toHaveCount(0);
+    await expect(page.getByTitle(/^Simulated · heuristic judge/).first()).toBeVisible();
+    await expect(page.getByTitle("Judge: real model qwen2.5:1.5b")).toHaveCount(0);
     await page.getByRole("link", { name: /^Inspect / }).first().click();
     await expect(page.getByRole("complementary", { name: "Cell detail" })).toBeVisible();
     await expect(page.getByText(/Sentence by sentence/)).toHaveCount(0);
@@ -64,7 +64,7 @@ test.describe("judge provenance (E3)", () => {
     await page.goto("/annotations");
     const section = page.getByRole("region", { name: "Online evals" });
     await expect(section.getByRole("columnheader", { name: "Not evaluated" })).toBeVisible();
-    await expect(section.getByLabel(/^Judge: real model/).first()).toBeVisible();
+    await expect(section.getByTitle(/^Judge: real model/).first()).toBeVisible();
     await noSeriousAxeViolations(page);
   });
 });

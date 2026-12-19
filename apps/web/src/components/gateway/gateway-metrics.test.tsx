@@ -44,6 +44,43 @@ describe("GatewayMetrics", () => {
   });
 });
 
+describe("GatewayMetrics (K0: Z1-M8 and Z1-L16)", () => {
+  const busy: GatewayStats = {
+    ...EMPTY, total_requests: 10, latency_p50_ms: 100, latency_p99_ms: 300, avg_latency_ms: 120,
+    unattributed_errors: 1,
+    providers: [prov({ name: "ollama", successes: 9, errors: 2 })],
+  };
+
+  it("labels provider outcomes as attempts, not requests", () => {
+    const { container } = render(<GatewayMetrics stats={busy} />);
+    expect(screen.getByText("Tentativas ok").nextElementSibling!.textContent).toBe("9");
+    expect(screen.getByText("Tentativas com erro").nextElementSibling!.textContent).toBe("3");
+    expect(screen.getByText(/Tentativas por provedor, sem o cache/)).toBeTruthy();
+    expect(container.textContent).not.toMatch(/\bSucesso\b/);
+  });
+
+  it("labels fallbacks with min(window, 24h) and shows — when the field is missing", () => {
+    const { rerender } = render(<GatewayMetrics stats={{ ...busy, window_hours: 1, fallback_events_24h: 3 }} />);
+    expect(screen.getByText("Fallbacks 1h").nextElementSibling!.textContent).toBe("3");
+    rerender(<GatewayMetrics stats={{ ...busy, window_hours: 168, fallback_events_24h: 3 }} />);
+    expect(screen.getByText("Fallbacks 24h")).toBeTruthy();
+    rerender(<GatewayMetrics stats={{ ...busy, fallback_events_24h: undefined }} />);
+    expect(screen.getByText("Fallbacks 24h").nextElementSibling!.textContent).toBe("—");
+  });
+
+  it("marks simulated cache hits on the cache card", () => {
+    const cache = { ...EMPTY.cache!, hits: 4, requests: 10, hit_rate: 0.4, simulated: true, simulated_requests: 1 };
+    render(<GatewayMetrics stats={{ ...busy, cache }} />);
+    expect(screen.getByTitle("Real + simulado (1 de 4 acertos repetiram resposta simulada)")).toBeTruthy();
+  });
+
+  it("does not call the window real when the server sends no simulation fields", () => {
+    const { container } = render(<GatewayMetrics stats={{ ...busy, simulated_requests: undefined }} />);
+    expect(screen.getByText(/Origem das chamadas/).textContent).toContain("—");
+    expect(container.textContent).not.toMatch(/Real \+ simulado/);
+  });
+});
+
 describe("ProviderMetricsTable", () => {
   it("renders nulls as 'sem dados' and marks real, simulated and mixed providers", () => {
     render(

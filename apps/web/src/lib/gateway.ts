@@ -416,12 +416,13 @@ export function formatLatencyOrNull(ms: number | null | undefined): string | nul
   return formatLatencyMs(ms);
 }
 
-export type MetricsProvenance = "none" | "real" | "simulated" | "mixed";
+export type MetricsProvenance = "none" | "unknown" | "real" | "simulated" | "mixed";
 
 /**
  * Whether a provider's (or the whole window's) numbers came from real calls, simulated calls, or a mix.
  * `simulated` is the server flag (true if any call was simulated, null without calls); the count tells
- * "all simulated" from "mixed".
+ * "all simulated" from "mixed". With neither field there is no evidence either way: "unknown", never "real"
+ * (Z1-L16).
  */
 export function metricsProvenance(
   requests: number,
@@ -429,10 +430,16 @@ export function metricsProvenance(
   simulated?: boolean | null,
 ): MetricsProvenance {
   if (!requests || simulated === null) return "none";
-  const sim = simulatedRequests ?? 0;
-  if (sim > 0 && sim < requests) return "mixed";
-  if (sim >= requests || simulated === true) return "simulated";
+  if (simulatedRequests == null && simulated == null) return "unknown";
+  if (simulatedRequests == null) return simulated ? "simulated" : "real";
+  if (simulatedRequests > 0 && simulatedRequests < requests) return "mixed";
+  if (simulatedRequests >= requests || simulated === true) return "simulated";
   return "real";
+}
+
+/** Hours that `fallback_events_24h` covers: the window, capped at 24h (the server counts window ∩ last 24h). */
+export function fallbackWindowHours(windowHours: number): number {
+  return Math.min(windowHours, 24);
 }
 
 /** Totals over `providers[]` plus the errors that had no provider. */

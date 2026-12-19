@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { MatrixSummary } from "@/lib/eval-matrix";
 import { variantColor } from "./ui";
 
@@ -11,8 +12,13 @@ function short(m: string, max: number): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-/** Grouped bars of variant means per metric (0..1), plain SVG. */
+/**
+ * Grouped bars of variant means per metric (0..1), plain SVG. Each bar carries its own variant × metric
+ * provenance: a simulated mean is drawn hatched with an amber outline and says "simulated" in its title,
+ * and no bar is marked best when a column mixes real and simulated means (Z1-M9).
+ */
 export function VariantChart({ summary }: { summary: MatrixSummary }) {
+  const patternId = `vc-sim-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const metrics = summary.metrics.filter((m) => summary.variants.some((v) => summary.cells[v][m].mean !== null));
   if (!metrics.length) return null;
   const nv = summary.variants.length;
@@ -24,6 +30,10 @@ export function VariantChart({ summary }: { summary: MatrixSummary }) {
   const groupW = plotW / metrics.length;
   const barW = Math.max(3, Math.min(14, (groupW - 10) / nv - 2));
   const y = (v: number) => pad.t + plotH * (1 - v);
+  const simulatedBars = metrics.some((m) =>
+    summary.variants.some((v) => summary.cells[v][m].mean !== null && summary.cells[v][m].provenance?.simulated === true),
+  );
+  const mixedColumns = metrics.filter((m) => summary.mixed_provenance?.[m]);
 
   return (
     <figure className="min-w-0">
@@ -33,10 +43,16 @@ export function VariantChart({ summary }: { summary: MatrixSummary }) {
         aria-label="Mean score per metric for each variant"
         className="h-auto w-full"
       >
+        <defs>
+          <pattern id={patternId} width={4} height={4} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width={4} height={4} fill="#18181b" fillOpacity={0} />
+            <line x1={0} y1={0} x2={0} y2={4} stroke="#18181b" strokeWidth={2} strokeOpacity={0.55} />
+          </pattern>
+        </defs>
         {[0, 0.25, 0.5, 0.75, 1].map((t) => (
           <g key={t}>
             <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} stroke={t === 0 ? "#52525b" : "#27272a"} strokeWidth={1} />
-            <text x={pad.l - 5} y={y(t) + 3} textAnchor="end" fontSize={9} fill="#71717a" fontFamily="ui-monospace, monospace">
+            <text x={pad.l - 5} y={y(t) + 3} textAnchor="end" fontSize={9} fill="#a1a1aa" fontFamily="ui-monospace, monospace">
               {t.toFixed(t === 0 || t === 1 ? 0 : 2)}
             </text>
           </g>
@@ -48,22 +64,34 @@ export function VariantChart({ summary }: { summary: MatrixSummary }) {
           return (
             <g key={m}>
               {summary.variants.map((v, vi) => {
-                const mean = summary.cells[v][m].mean;
+                const cell = summary.cells[v][m];
+                const mean = cell.mean;
                 if (mean === null) return null;
                 const best = summary.best[m]?.includes(v);
+                const simulated = cell.provenance?.simulated === true;
+                const bx = x0 + vi * (barW + 2);
+                const by = y(Math.max(0, Math.min(1, mean)));
+                const bh = Math.max(1, plotH * Math.max(0, Math.min(1, mean)));
                 return (
-                  <rect
-                    key={v}
-                    x={x0 + vi * (barW + 2)}
-                    y={y(Math.max(0, Math.min(1, mean)))}
-                    width={barW}
-                    height={Math.max(1, plotH * Math.max(0, Math.min(1, mean)))}
-                    rx={1.5}
-                    fill={variantColor(vi)}
-                    opacity={best ? 1 : 0.6}
-                  >
-                    <title>{`${v} · ${m}: ${mean.toFixed(2)}`}</title>
-                  </rect>
+                  <g key={v} data-simulated={simulated ? "true" : undefined}>
+                    <rect
+                      x={bx}
+                      y={by}
+                      width={barW}
+                      height={bh}
+                      rx={1.5}
+                      fill={variantColor(vi)}
+                      opacity={best ? 1 : 0.6}
+                      stroke={simulated ? "#fbbf24" : undefined}
+                      strokeWidth={simulated ? 1 : undefined}
+                      strokeDasharray={simulated ? "2 1.5" : undefined}
+                    >
+                      <title>{`${v} · ${m}: ${mean.toFixed(2)}${simulated ? " (simulated)" : ""}${best ? " (best)" : ""}`}</title>
+                    </rect>
+                    {simulated && (
+                      <rect x={bx} y={by} width={barW} height={bh} rx={1.5} fill={`url(#${patternId})`} pointerEvents="none" />
+                    )}
+                  </g>
                 );
               })}
               <text
@@ -87,7 +115,11 @@ export function VariantChart({ summary }: { summary: MatrixSummary }) {
             <span className="font-mono">{v}</span>
           </span>
         ))}
-        <span className="text-zinc-600">solid = best in column</span>
+        <span className="text-zinc-400">solid = best in column</span>
+        {simulatedBars && <span className="text-amber-200">hatched, dashed outline = simulated mean</span>}
+        {mixedColumns.length > 0 && (
+          <span className="text-amber-200">not ranked (real and simulated): {mixedColumns.join(", ")}</span>
+        )}
       </figcaption>
     </figure>
   );

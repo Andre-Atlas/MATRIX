@@ -17,6 +17,14 @@ function Cell({ value }: { value: string | null }) {
 export function ProvenanceTag({ p }: { p: GatewayProviderStats }) {
   const kind = metricsProvenance(p.requests, p.simulated_requests, p.simulated);
   if (kind === "none") return <span className="italic text-zinc-400">sem chamadas</span>;
+  if (kind === "unknown") {
+    return (
+      <span className="text-zinc-400">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">origem não informada</span>
+      </span>
+    );
+  }
   if (kind === "real") {
     return (
       <span className="inline-flex items-center gap-1 rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
