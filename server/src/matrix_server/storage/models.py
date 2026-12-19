@@ -192,6 +192,11 @@ class Experiment(Base):
     baseline_experiment_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("experiments.id", ondelete="SET NULL"), nullable=True
     )
+    # Set on an experiment created by `POST /experiments/{id}/rejudge` (J1, ciclo 8): the experiment whose
+    # stored outputs it scores again with the current judge. Its run calls no variant.
+    rejudged_from_experiment_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("experiments.id", ondelete="SET NULL"), nullable=True
+    )
     variants: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     metrics: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")

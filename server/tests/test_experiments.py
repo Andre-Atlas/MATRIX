@@ -192,7 +192,8 @@ def test_end_to_end_matrix(env):
     listed = env["client"].get("/api/v1/experiments", headers=env["auth"]).json()["items"]
     assert listed[0]["id"] == exp_id and listed[0]["summary"] == {**body["summary"], "_meta": meta}
     assert set(listed[0]) == {"id", "name", "dataset_id", "status", "created_at", "finished_at", "summary",
-                              "judge_kind", "judge_model", "simulated"}
+                              "judge_kind", "judge_model", "simulated", "rejudged_from_experiment_id"}
+    assert listed[0]["rejudged_from_experiment_id"] is None
 
 
 def test_baseline_regressions(env):

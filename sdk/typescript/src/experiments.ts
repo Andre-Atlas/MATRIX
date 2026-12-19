@@ -43,6 +43,8 @@ export interface ExperimentSummary extends JudgeProvenance {
   created_at: string | null;
   finished_at: string | null;
   summary: Record<string, unknown> | null;
+  /** Set on an experiment made by `rejudge`: the one whose outputs it scored again (absent before ciclo 8). */
+  rejudged_from_experiment_id?: string | null;
 }
 
 export interface Experiment extends ExperimentSummary {
@@ -65,12 +67,33 @@ export interface ExperimentResult {
   scores: Record<string, Record<string, unknown>>;
 }
 
+/**
+ * Why a cell was not compared with its baseline: `judge_model` (two judge models, e.g. a 1.5b baseline
+ * against a 7b run) or `simulated` (the offline heuristic against a model). Absent from older servers,
+ * which only marked the latter. Rejudging the baseline makes them comparable.
+ */
+export type IncomparableReason = "judge_model" | "simulated" | (string & {});
+
+export interface IncomparableCell {
+  item_id: string;
+  variant: string;
+  metric: string;
+  reason?: IncomparableReason;
+}
+
 export interface ExperimentDetail {
   experiment: Experiment;
   results: ExperimentResult[];
   summary: Record<string, unknown>;
   regressions: Record<string, unknown>[];
-  regressions_incomparable: Record<string, unknown>[];
+  regressions_incomparable: IncomparableCell[];
+}
+
+export interface RejudgeOptions {
+  /** Default: the source's name with " (rejudged)". */
+  name?: string;
+  /** Default: the source's baseline; `null` for none. */
+  baselineExperimentId?: string | null;
 }
 
 const FINISHED = new Set(["done", "failed"]);
@@ -92,6 +115,21 @@ export class ExperimentsClient {
     };
     if (spec.baselineExperimentId !== undefined) json.baseline_experiment_id = spec.baselineExperimentId;
     return this.#http.request("POST", "/api/v1/experiments", { json });
+  }
+
+  /**
+   * Scores a finished experiment's stored outputs again with the judge the server has now, as a new
+   * experiment (the variants are not called again; the source is left as it was). Returns the new
+   * experiment's `{id, status, rejudged_from_experiment_id}`; `waitFor` it like any other.
+   */
+  async rejudge(
+    experimentId: string,
+    options: RejudgeOptions = {},
+  ): Promise<{ id: string; status: ExperimentStatus; rejudged_from_experiment_id: string }> {
+    const json: Record<string, unknown> = {};
+    if (options.name !== undefined) json.name = options.name;
+    if (options.baselineExperimentId !== undefined) json.baseline_experiment_id = options.baselineExperimentId;
+    return this.#http.request("POST", `/api/v1/experiments/${seg(experimentId)}/rejudge`, { json });
   }
 
   async list(): Promise<ExperimentSummary[]> {

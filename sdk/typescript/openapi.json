@@ -3138,6 +3138,69 @@
         ]
       }
     },
+    "/api/v1/experiments/{experiment_id}/rejudge": {
+      "post": {
+        "description": "Score a finished experiment's stored outputs again with the current judge, as a new experiment.\n\nThe new experiment copies the variants and metrics, points at the source in\n`rejudged_from_experiment_id`, and its run calls no variant (same outputs, latency and cost); its\nprovenance names the judge configured now. The source experiment is left as it was.",
+        "operationId": "rejudge_experiment_api_v1_experiments__experiment_id__rejudge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Rejudge Experiment Api V1 Experiments  Experiment Id  Rejudge Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rejudge Experiment",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
     "/api/v1/prompts": {
       "get": {
         "operationId": "list_prompts_api_v1_prompts_get",
