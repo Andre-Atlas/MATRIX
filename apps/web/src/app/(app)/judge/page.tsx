@@ -35,7 +35,7 @@ export default async function JudgeCalibrationPage() {
 
       {data.items.length === 0 ? (
         <EmptyState title="No calibrations yet">
-          Create the draft starter set, or label a dataset with <code className="font-mono">metadata.calibration</code>, commit it and calibrate.
+          Create the starter set, or label a dataset with <code className="font-mono">metadata.calibration</code>, commit it and calibrate.
         </EmptyState>
       ) : (
         <>

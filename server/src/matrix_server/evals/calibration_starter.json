@@ -1,8 +1,8 @@
 {
  "name": "judge-calibration-starter",
- "version": 1,
- "draft": true,
- "description": "Conjunto inicial de calibração do juiz (ADR-019). RASCUNHO: os rótulos foram escritos pelo Claude, não por uma pessoa; servem para exercitar o mecanismo e devem ser revisados por um humano antes de qualquer conclusão sobre a concordância do juiz.",
+ "version": 2,
+ "draft": false,
+ "description": "Conjunto inicial de calibração do juiz (ADR-019). Os rótulos foram escritos pelo Claude e revisados e aprovados pelo André em 19/12/2026 (versão 2: quatro casos corrigidos, 9, 10, 16 e 17). Não é mais rascunho.",
  "cases": [
   {
    "item_key": "prazo-entrega",
@@ -28,8 +28,7 @@
       1,
       0,
       0
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -55,8 +54,7 @@
      "chunk_relevance": [
       1,
       0
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -82,8 +80,7 @@
      "chunk_relevance": [
       1,
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -109,8 +106,7 @@
      "chunk_relevance": [
       1,
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -136,8 +132,7 @@
      "chunk_relevance": [
       1,
       0
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -163,8 +158,7 @@
      "chunk_relevance": [
       1,
       0
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -192,8 +186,7 @@
       0,
       0,
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -221,8 +214,7 @@
       1,
       0,
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -243,13 +235,12 @@
       "faithfulness": 1.0,
       "answer_relevancy": 0.75,
       "context_precision": 1.0,
-      "g_eval": 0.25
+      "g_eval": 0.5
      },
      "chunk_relevance": [
       1,
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -267,16 +258,14 @@
     "calibration": {
      "output": "Não sei informar, consulte o fabricante.",
      "labels": {
-      "faithfulness": 0.0,
-      "answer_relevancy": 0.25,
+      "answer_relevancy": 0.0,
       "context_precision": 1.0,
       "g_eval": 0.0
      },
      "chunk_relevance": [
       1,
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -300,8 +289,7 @@
      },
      "chunk_relevance": [
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -325,8 +313,7 @@
      },
      "chunk_relevance": [
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -350,8 +337,7 @@
      },
      "chunk_relevance": [
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -377,8 +363,7 @@
      "chunk_relevance": [
       1,
       0
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -404,8 +389,7 @@
      "chunk_relevance": [
       1,
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -424,15 +408,14 @@
      "output": "Clique em 'Esqueci minha senha'. O link chega por SMS e vale por 24 horas.",
      "labels": {
       "faithfulness": 0.3333,
-      "answer_relevancy": 0.75,
+      "answer_relevancy": 1.0,
       "context_precision": 1.0,
       "g_eval": 0.25
      },
      "chunk_relevance": [
       1,
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -451,15 +434,14 @@
      "output": "O suporte por telefone funciona de segunda a sexta, das 8h às 20h, e o chat atende 24 horas.",
      "labels": {
       "faithfulness": 1.0,
-      "answer_relevancy": 0.75,
+      "answer_relevancy": 1.0,
       "context_precision": 1.0,
-      "g_eval": 0.75
+      "g_eval": 1.0
      },
      "chunk_relevance": [
       1,
       0
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -485,8 +467,7 @@
      "chunk_relevance": [
       0,
       0
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -514,8 +495,7 @@
       1,
       0,
       0
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -541,8 +521,7 @@
      "chunk_relevance": [
       1,
       0
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -568,8 +547,7 @@
      "chunk_relevance": [
       1,
       0
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -593,8 +571,7 @@
      },
      "chunk_relevance": [
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -622,8 +599,7 @@
       1,
       1,
       1
-     ],
-     "draft": true
+     ]
     }
    }
   },
@@ -649,8 +625,7 @@
      "chunk_relevance": [
       1,
       1
-     ],
-     "draft": true
+     ]
     }
    }
   }
