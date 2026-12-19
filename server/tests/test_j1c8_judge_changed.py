@@ -79,8 +79,11 @@ def test_heuristic_on_both_sides_and_unjudged_metrics_still_compare():
     base = [_row("1", 0.9, kind="heuristic", model=None)]
     current = [_row("1", 0.2, kind="heuristic", model=None)]
     assert [r["metric"] for r in eval_runner.find_regressions(base, current)] == ["f"]
-    plain = lambda v: SimpleNamespace(item_id="1", variant="v", output="o", error=None,  # noqa: E731
-                                      scores={"contains": {"value": v, "passed": v == 1.0}})
+
+    def plain(v):
+        return SimpleNamespace(item_id="1", variant="v", output="o", error=None,
+                               scores={"contains": {"value": v, "passed": v == 1.0}})
+
     assert [r["metric"] for r in eval_runner.find_regressions([plain(1.0)], [plain(0.0)])] == ["contains"]
     assert eval_runner.find_incomparable([plain(1.0)], [plain(0.0)]) == []
 
