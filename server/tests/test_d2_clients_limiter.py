@@ -311,9 +311,9 @@ async def _drive(application, headers: dict, body: dict, *, disconnect: asyncio.
 
     async def send(message):
         sent.append(message)
-        if first_chunk is not None and message["type"] == "http.response.body":
-            if message.get("body", b"").startswith(b"data:"):
-                first_chunk.set()
+        is_data = message["type"] == "http.response.body" and message.get("body", b"").startswith(b"data:")
+        if first_chunk is not None and is_data:
+            first_chunk.set()
 
     await asyncio.wait_for(application(scope, receive, send), timeout=20)
     return sent
