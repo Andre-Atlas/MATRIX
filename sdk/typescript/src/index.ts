@@ -35,6 +35,15 @@ export {
   type RejudgeOptions,
   type Variant,
 } from "./experiments.js";
+export {
+  ModelsClient,
+  type BenchmarkRun,
+  type BenchmarkTaskResult,
+  type EvaluateOptions,
+  type Evaluation,
+  type EvaluationHandle,
+  type ServedModel,
+} from "./models.js";
 export { TracesClient, type NewScore, type TraceListQuery } from "./traces.js";
 export {
   SPAN_KIND,

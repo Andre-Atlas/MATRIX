@@ -163,6 +163,21 @@ def _validate_metrics(metrics: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return metrics
 
 
+def validate_experiment_prompt(db: Session, project_id: str, prompt: Any) -> dict[str, Any]:
+    """One experiment prompt (`{template, type}` or `{name, version}`), for callers outside this API (A1)."""
+    try:
+        return _validate_prompt(db, project_id, 0, prompt)
+    except HTTPException as exc:
+        raise _bad(str(exc.detail).replace("variants[0].prompt", "prompt")) from exc
+
+
+def validate_experiment_metrics(metrics: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Experiment metric specs, for callers outside this API (A1)."""
+    if not metrics or len(metrics) > MAX_METRICS:
+        raise _bad(f"metrics must hold 1 to {MAX_METRICS} metric specs")
+    return _validate_metrics(metrics)
+
+
 def _provenance(summary: dict[str, Any] | None) -> dict[str, Any]:
     """Experiment-level `{judge_kind, judge_model, simulated}`; None until it ran. Experiments run
     before E2 only stored `_meta.judge`."""

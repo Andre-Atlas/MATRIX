@@ -901,6 +901,8 @@ def test_lineage_traversal_with_sweep_node_and_model_version(env):
 
 
 def test_evaluate_model_version_creates_benchmark_run_and_executes_via_worker(env):
+    """A version without `serving` is not silently simulated (A1, ciclo 9): 409. The simulation is only the
+    labelled demo mode, which still runs through the worker and links the benchmark to the version."""
     client: TestClient = env["client"]
     member_a = env["member_a"]
     viewer_a = env["viewer_a"]
@@ -910,14 +912,25 @@ def test_evaluate_model_version_creates_benchmark_run_and_executes_via_worker(en
     mid = _create_model(client, member_a, "eval-model")["id"]
     mv = _create_version(client, member_a, mid)
 
+    refused = client.post(
+        f"/api/v1/mlops/models/{mid}/versions/1/evaluate",
+        headers=member_a,
+        json={"dataset_id": ds["id"], "name": "mv1-eval"},
+    )
+    assert refused.status_code == 409, refused.text
+    assert "not served" in refused.json()["detail"]
+    with factory() as db:
+        assert db.scalars(select(BenchmarkRun).where(BenchmarkRun.model_version_id == mv["id"])).first() is None
+
     resp = client.post(
         f"/api/v1/mlops/models/{mid}/versions/1/evaluate",
         headers=member_a,
-        json={"dataset_id": ds["id"], "name": "mv1-eval", "metrics": [{"name": "exact_match"}]},
+        json={"dataset_id": ds["id"], "name": "mv1-eval", "demo": True},
     )
     assert resp.status_code == 202, resp.text
     body = resp.json()
     assert body["status"] == "queued"
+    assert body["mode"] == "demo" and body["label"].startswith("demo:") and body["served"] is None
     assert body["job_id"]
     bm_id = body["benchmark_run_id"]
     assert bm_id

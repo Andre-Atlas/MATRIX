@@ -1,10 +1,11 @@
-/** `MatrixClient` and `init()`: one API key, one endpoint, the four modules and tracing. */
+/** `MatrixClient` and `init()`: one API key, one endpoint, the modules and tracing. */
 
 import { DataSetsClient } from "./data-sets.js";
 import { DatasetsClient } from "./datasets.js";
 import { MatrixError } from "./errors.js";
 import { ExperimentsClient } from "./experiments.js";
 import { type FetchLike, HttpClient } from "./http.js";
+import { ModelsClient } from "./models.js";
 import { PromptsClient } from "./prompts.js";
 import { TracesClient, type NewScore } from "./traces.js";
 import { setupTracing, type Tracing, type TracingOptions } from "./tracing.js";
@@ -34,6 +35,7 @@ export class MatrixClient {
   readonly datasets: DatasetsClient;
   readonly dataSets: DataSetsClient;
   readonly experiments: ExperimentsClient;
+  readonly models: ModelsClient;
   readonly traces: TracesClient;
   tracing: Tracing | undefined;
 
@@ -49,6 +51,7 @@ export class MatrixClient {
     this.datasets = new DatasetsClient(this.http);
     this.dataSets = new DataSetsClient(this.http);
     this.experiments = new ExperimentsClient(this.http);
+    this.models = new ModelsClient(this.http);
     this.traces = new TracesClient(this.http);
   }
 

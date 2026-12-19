@@ -28,6 +28,11 @@ SDK_PATH_PREFIXES = (
     "/api/v1/data-sets",
     "/api/v1/experiments",
 )
+# Single routes the SDK uses outside those prefixes (A1, ciclo 9: `models.evaluate` and its benchmark run).
+SDK_EXACT_PATHS = (
+    "/api/v1/models/{model_id}/versions/{version}/evaluate",
+    "/api/v1/benchmarks/runs/{run_id}",
+)
 
 
 def _refs(node: Any, out: set[str]) -> None:
@@ -46,7 +51,7 @@ def sdk_subset(spec: dict[str, Any]) -> dict[str, Any]:
     paths = {
         path: item
         for path, item in spec["paths"].items()
-        if any(path == p or path.startswith(p + "/") for p in SDK_PATH_PREFIXES)
+        if path in SDK_EXACT_PATHS or any(path == p or path.startswith(p + "/") for p in SDK_PATH_PREFIXES)
     }
     schemas = spec.get("components", {}).get("schemas", {})
     keep: set[str] = set()

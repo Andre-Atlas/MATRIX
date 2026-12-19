@@ -237,14 +237,20 @@ def test_end_to_end_mlops_flow_and_deduplication(env):
     assert run_lineage.status_code == 200
     assert len(run_lineage.json()["nodes"]) >= 4
 
-    # 8. Evaluate model version
+    # 8. Evaluate model version: not served, so refused (A1); the labelled demo still queues
     eval_resp = client.post(
         f"/api/v1/mlops/models/{model_id}/versions/1/evaluate",
         headers=hdrs,
-        json={"dataset_id": dataset_id, "metrics": [{"name": "exact_match"}]},
+        json={"dataset_id": dataset_id, "metrics": [{"type": "contains"}]},
+    )
+    assert eval_resp.status_code == 409
+    eval_resp = client.post(
+        f"/api/v1/mlops/models/{model_id}/versions/1/evaluate",
+        headers=hdrs,
+        json={"dataset_id": dataset_id, "demo": True},
     )
     assert eval_resp.status_code == 202
-    assert eval_resp.json()["status"] == "queued"
+    assert eval_resp.json()["status"] == "queued" and eval_resp.json()["mode"] == "demo"
 
 
 def test_sweep_ask_and_tell_with_early_stopping(env):
