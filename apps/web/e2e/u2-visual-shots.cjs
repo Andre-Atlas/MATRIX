@@ -76,7 +76,9 @@ async function dumpLayout(page, file) {
       out.push({
         tag: el.tagName.toLowerCase(),
         cls: typeof el.className === "string" ? el.className : "",
-        text: (el.childElementCount === 0 ? el.textContent || "" : "").trim().slice(0, 40),
+        text: (el.matches("input, select, textarea") ? `value=${el.value}` : el.childElementCount === 0 ? el.textContent || "" : "")
+          .trim()
+          .slice(0, 40),
         parent,
         depth,
         box: [r.x, r.y + window.scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10),
