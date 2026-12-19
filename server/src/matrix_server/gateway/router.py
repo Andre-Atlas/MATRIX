@@ -1768,6 +1768,7 @@ class GatewayRouter:
 
         not_configured_errors: list[ProviderNotConfiguredError] = []
         other_errors: list[str] = []
+        busy_errors: list[ProviderBusyError] = []
         attempt = 0
         for provider_name, upstream_model in streamable:
             prov = self.providers[provider_name]
@@ -1793,6 +1794,8 @@ class GatewayRouter:
             except Exception as exc:  # noqa: BLE001 - fallback to the next provider
                 if not isinstance(exc, ProviderExecutionError) or exc.trips_circuit_breaker:
                     cb.record_failure()
+                if isinstance(exc, ProviderBusyError):  # the local gate is full (D2): 429, not 503
+                    busy_errors.append(exc)
                 sanitized = sanitize_provider_error(exc)
                 other_errors.append(f"{provider_name}: {sanitized}")
                 attempt += 1
@@ -1838,6 +1841,7 @@ class GatewayRouter:
             not_configured_errors=not_configured_errors,
             other_errors=other_errors,
             latency_ms=(time.monotonic() - req_start) * 1000.0,
+            busy_errors=busy_errors,
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
