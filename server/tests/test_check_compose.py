@@ -320,6 +320,12 @@ def test_rule_files_are_mounted_where_the_config_reads_them(doc):
          "depender de prometheus"),
         (lambda d: d["services"]["web"]["environment"].update(MATRIX_METRICS_TOKEN="${MATRIX_METRICS_TOKEN:-}"),
          "só em api e worker"),
+        (lambda d: d["services"]["prometheus"].update(env_file=["../deploy/.env"]), "env_file"),
+        (lambda d: d["services"]["prometheus"].update(healthcheck={"test": ["CMD", "echo", "$MATRIX_METRICS_TOKEN"]}),
+         "só em api e worker"),
+        (lambda d: d["services"]["backup-status"]["volumes"].__setitem__(
+            0, {"type": "bind", "source": "./observability/textfile", "target": "/textfile"}), ":ro"),
+        (lambda d: d["services"]["backup-status"]["volumes"].__setitem__(0, "/srv/textfile:/textfile"), ":ro"),
     ],
 )
 def test_observability_rules(doc, mutate, needle):
@@ -337,6 +343,9 @@ def test_observability_rules(doc, mutate, needle):
         (lambda c: c["scrape_configs"][1].pop("authorization"), "credentials_file"),
         (lambda c: c["scrape_configs"][2].update(bearer_token="x" * 32), "bearer_token"),
         (lambda c: c.update(scrape_configs=c["scrape_configs"][1:]), "falta o job matrix-api"),
+        (lambda c: c["scrape_configs"][0].pop("follow_redirects"), "follow_redirects"),
+        (lambda c: c.update(remote_write=[{"url": "https://x", "basic_auth": {"username": "u", "password": "p"}}]),
+         "password"),
     ],
 )
 def test_prometheus_config_rules(mutate, needle):

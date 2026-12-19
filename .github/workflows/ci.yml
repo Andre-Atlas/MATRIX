@@ -594,16 +594,21 @@ jobs:
 
           test "$($dc exec -T prometheus cat /run/secrets/matrix_metrics_token)" = "$token"   # the secret is the token
           leaked=0
+          found() { if grep -F -- "$token" "$1" >/dev/null; then echo "token in $2" >&2; leaked=1; fi; }
           $dc logs --no-color > "$RUNNER_TEMP/p1-logs.txt" 2>&1
-          if grep -qF "$token" "$RUNNER_TEMP/p1-logs.txt"; then echo "token in the service logs" >&2; leaked=1; fi
+          found "$RUNNER_TEMP/p1-logs.txt" "the service logs"
           for svc in prometheus backup-status; do
-            if docker inspect "$($dc ps -q "$svc")" | grep -qF "$token"; then echo "token in the $svc container" >&2; leaked=1; fi
+            cid=$($dc ps -q "$svc"); test -n "$cid"
+            docker inspect "$cid" > "$RUNNER_TEMP/p1-$svc.json"
+            found "$RUNNER_TEMP/p1-$svc.json" "the $svc container"
           done
-          if prom status/config | grep -qF "$token"; then echo "token in Prometheus /config" >&2; leaked=1; fi
-          for image in $(docker inspect -f '{{.Image}}' $($dc ps -q) | sort -u); do
-            if { docker image inspect "$image"; docker history --no-trunc "$image"; } | grep -qF "$token"; then
-              echo "token in image $image" >&2; leaked=1
-            fi
+          prom status/config > "$RUNNER_TEMP/p1-config.json"
+          found "$RUNNER_TEMP/p1-config.json" "Prometheus /config"
+          images=$(docker inspect -f '{{.Image}}' $($dc ps -q) | sort -u); test -n "$images"
+          for image in $images; do
+            docker image inspect "$image" > "$RUNNER_TEMP/p1-image.txt"
+            docker history --no-trunc "$image" >> "$RUNNER_TEMP/p1-image.txt"
+            found "$RUNNER_TEMP/p1-image.txt" "image $image"
           done
           test "$leaked" = 0
       - name: Build server image (no push)

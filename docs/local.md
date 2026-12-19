@@ -226,8 +226,9 @@ A prova roda no job `deploy` do CI a cada push: stack do compose com dados do `v
 
 O `/metrics` da API e do worker ([`docs/metrics.md`](metrics.md)) fica desligado sem `MATRIX_METRICS_TOKEN`. O perfil `observability` sobe um Prometheus que lê os dois e avalia regras de alerta. É opcional: nada depende dele.
 
-1. Gere um token e ponha no `deploy/.env` (no mínimo 16 caracteres; mais curto, o `/metrics` fica desligado):
+1. Gere um token e ponha no `deploy/.env` (no mínimo 16 caracteres; mais curto, o `/metrics` fica desligado). Um `deploy/.env` antigo pode não ter a linha `MATRIX_METRICS_TOKEN=`; sem ela (nem no shell), o compose recusa subir o `prometheus`. Os comandos abaixo acrescentam a linha se faltar e trocam o valor:
    ```bash
+   grep -q '^MATRIX_METRICS_TOKEN=' deploy/.env || echo 'MATRIX_METRICS_TOKEN=' >> deploy/.env
    sed -i.bak "s/^MATRIX_METRICS_TOKEN=.*/MATRIX_METRICS_TOKEN=$(openssl rand -hex 32)/" deploy/.env && rm deploy/.env.bak
    ```
 2. Suba a stack com o perfil (recria `api` e `worker` se o token mudou):
@@ -238,7 +239,7 @@ O `/metrics` da API e do worker ([`docs/metrics.md`](metrics.md)) fica desligado
 
 **Onde o token fica.** A `api` e o `worker` recebem `MATRIX_METRICS_TOKEN` pelo ambiente, como desde a M1. O Prometheus recebe só um arquivo, `/run/secrets/matrix_metrics_token`, que o compose monta a partir da mesma variável (o `secret` `matrix_metrics_token` do `compose.yaml`). O token não está no ambiente do contêiner do Prometheus, nem em `deploy/observability/prometheus.yml`, nem em imagem nenhuma, e o Prometheus não o escreve no log nem o mostra em `/config` (lá aparece só o caminho do arquivo). Para trocar o token: mude o `deploy/.env` e rode o `up -d` do passo 2 (recria os três).
 
-**O que sobe.** `prometheus` (porta `9090` só em `127.0.0.1`, sem login: não a publique fora da máquina; guarda 15 dias ou 2 GB no volume `prometheus-data`, que o `make backup` não copia) e `backup-status`, um node-exporter com todos os coletores desligados exceto o de arquivo de texto, sem porta no host. Ele serve só a hora do último `make backup` que terminou, que o [`scripts/backup.py`](../scripts/backup.py) grava em `deploy/observability/textfile/matrix_backup.prom` (ignorado pelo git). Não há Alertmanager: o alerta aparece na página de alertas, não chega por e-mail nem chat.
+**O que sobe.** `prometheus` (porta `9090` só em `127.0.0.1`, sem login: não a publique fora da máquina; guarda 15 dias ou 2 GB no volume `prometheus-data`, que o `make backup` não copia) e `backup-status`, um node-exporter com todos os coletores desligados exceto o de arquivo de texto, sem porta no host. Ele serve só a hora do último `make backup` que terminou, que o [`scripts/backup.py`](../scripts/backup.py) grava em `deploy/observability/textfile/matrix_backup.prom` (ignorado pelo git). Não há Alertmanager: o alerta aparece na página de alertas, não chega por e-mail nem chat. A porta `9090` não tem login: qualquer processo desta máquina lê as métricas por ali (rotas, tipos de job e contagens; nenhum projeto, chave ou usuário, como diz o `docs/metrics.md`), e os outros contêineres da rede do compose alcançam `prometheus:9090` e `backup-status:9100`.
 
 **Regras** ([`deploy/observability/rules/matrix.rules.yml`](../deploy/observability/rules/matrix.rules.yml), com testes em `matrix.rules.test.yml`):
 
@@ -256,7 +257,8 @@ O `not_evaluated` é contado por resultado e as chamadas por chamada ao modelo; 
 Conferir as regras sem subir nada:
 ```bash
 docker run --rm --entrypoint promtool -v "$PWD/deploy/observability:/obs:ro" \
-  prom/prometheus:v3.17.0 test rules /obs/rules/matrix.rules.test.yml
+  prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c \
+  test rules /obs/rules/matrix.rules.test.yml
 ```
 
 A prova roda no job `deploy` do CI: `promtool check config`, `check rules` e `test rules`; a stack com o perfil, os três alvos `UP`, as regras carregadas, a hora de um backup chegando ao Prometheus, e o token procurado (e não achado) nos logs de todos os serviços, no `docker inspect` do Prometheus e nas camadas das imagens.

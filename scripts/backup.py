@@ -574,9 +574,11 @@ def write_backup_status(finished_at: float, total_bytes: int, status_dir: Path =
         status_dir.mkdir(parents=True, exist_ok=True)
         tmp.unlink(missing_ok=True)  # sobra de uma gravação interrompida; O_EXCL não segue link nem reaproveita
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
+        os.fchmod(fd, 0o644)  # o node-exporter roda como nobody; o arquivo não tem nada secreto (ignora o umask)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(backup_status_text(finished_at, total_bytes))
-        os.chmod(tmp, 0o644)  # o node-exporter roda como nobody; o arquivo não tem nada secreto
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(tmp, status_dir / STATUS_FILE)
     except OSError as exc:
         log(f"AVISO: não gravei {status_dir / STATUS_FILE} ({exc}); o alerta de backup velho não vai saber deste")

@@ -14,6 +14,7 @@ rule_files:
 
 scrape_configs:
   - job_name: matrix-api
+    follow_redirects: false  # the Authorization header would follow a redirect to another host
     authorization:
       type: Bearer
       credentials_file: /run/secrets/matrix_metrics_token
@@ -22,6 +23,7 @@ scrape_configs:
 
   # Not published on the host: port 9464 exists only on the compose network (M1).
   - job_name: matrix-worker
+    follow_redirects: false
     authorization:
       type: Bearer
       credentials_file: /run/secrets/matrix_metrics_token

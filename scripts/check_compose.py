@@ -255,12 +255,17 @@ def check_observability(doc: dict) -> list[str]:
         svc = services[name] or {}
         if svc.get("profiles") != ["observability"]:
             errors.append(f"{name} deve restringir-se a profiles: ['observability']")
-        if svc.get("environment"):
-            errors.append(f"{name}: sem environment (o token do /metrics só chega como secret, P1)")
+        for key in ("environment", "env_file"):
+            if svc.get(key):
+                errors.append(f"{name}: sem {key} (o token do /metrics só chega como secret, P1)")
         for vol in svc.get("volumes") or []:
-            text = str(vol) if isinstance(vol, str) else ""
-            if text.startswith(".") and not text.endswith(":ro"):
-                errors.append(f"{name}: montagem de config precisa ser só leitura (:ro): {vol}")
+            if isinstance(vol, dict):
+                bind, read_only = vol.get("type") == "bind", bool(vol.get("read_only"))
+            else:
+                bind = not str(vol).split(":")[0].replace("_", "").replace("-", "").isalnum()
+                read_only = str(vol).endswith(":ro")
+            if bind and not read_only:
+                errors.append(f"{name}: montagem do host precisa ser só leitura (:ro): {vol}")
         for other, other_svc in services.items():
             deps = (other_svc or {}).get("depends_on") or []
             if name in (deps if isinstance(deps, list) else deps.keys()):
@@ -277,7 +282,8 @@ def check_observability(doc: dict) -> list[str]:
     for name, svc in services.items():
         if name in ("api", "worker"):
             continue
-        if "MATRIX_METRICS_TOKEN" in str((svc or {}).get("environment") or "") + str((svc or {}).get("command") or ""):
+        rest = {k: v for k, v in (svc or {}).items() if k != "secrets"}
+        if "MATRIX_METRICS_TOKEN" in str(rest):
             errors.append(f"{name}: MATRIX_METRICS_TOKEN só em api e worker (o Prometheus lê o secret)")
     return errors
 
@@ -293,11 +299,12 @@ def check_prometheus_config(cfg: dict) -> list[str]:
             errors.append(f"prometheus.yml: falta o job {job}")
         elif not auth.get("credentials_file", "").startswith("/run/secrets/"):
             errors.append(f"prometheus.yml: {job} precisa de authorization.credentials_file em /run/secrets/")
-    for name, job in jobs.items():
-        text = str(job)
-        for key in ("'credentials'", "'bearer_token'", "'password'"):
-            if key in text:
-                errors.append(f"prometheus.yml: {name} tem {key.strip(chr(39))} no próprio arquivo; use um *_file")
+        if job in jobs and jobs[job].get("follow_redirects") is not False:
+            errors.append(f"prometheus.yml: {job} precisa de follow_redirects: false (o token seguiria o redirect)")
+    text = str(cfg)  # scrape, remote_write/read, alerting e global: nenhum segredo no próprio arquivo
+    for key in ("'credentials'", "'bearer_token'", "'password'"):
+        if key in text:
+            errors.append(f"prometheus.yml: {key.strip(chr(39))} no próprio arquivo; use um *_file")
     return errors
 
 
