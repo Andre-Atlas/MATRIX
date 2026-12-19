@@ -12,7 +12,12 @@ from test_j1_judge_calibration import _calibrate, _drain, _starter, db_url, env,
 from matrix_server.api import judge_calibrations
 from matrix_server.evals.judge import LLMJudge
 from matrix_server.evals.metrics import EvalDeps
-from matrix_server.evals.providers import FakeProvider, HashingEmbedder, OllamaEmbedder
+from matrix_server.evals.providers import (
+    DEFAULT_LOCAL_JUDGE_MODEL,
+    FakeProvider,
+    HashingEmbedder,
+    OllamaEmbedder,
+)
 from matrix_server.storage.locks import CALIBRATION_LOCK_NS, LockTimeout
 from matrix_server.storage.models import AuditLog, DatasetCommitItem
 from matrix_server.workers import calibration_handlers
@@ -136,12 +141,12 @@ def test_an_unmarked_set_with_draft_cases_is_still_draft(env):  # noqa: F811
 def test_calibration_records_the_served_model_and_the_resolved_embedder(env, fake):  # noqa: F811
     fake.default_reply = json.dumps({"statements": ["a"], "verdict": 1, "reason": "ok", "questions": ["q"],
                                      "steps": ["s"], "reasoning": "r", "score": 4})
-    fake.served_model = "qwen2.5:1.5b-instruct-q4_K_M"
+    fake.served_model = "qwen2.5:7b-instruct-q4_K_M"
     starter = _starter(env)
     with_emb = _calibrate(env, dataset_id=starter["dataset_id"], metrics=["answer_relevancy", "g_eval"],
                           judge={"provider": "ollama"})
     assert with_emb["status"] == "done"
-    assert with_emb["judge_model"] == "qwen2.5:1.5b-instruct-q4_K_M"
+    assert with_emb["judge_model"] == "qwen2.5:7b-instruct-q4_K_M"
     # `OllamaEmbedder()` has no model of its own: the one it asks for comes from MATRIX_LOCAL_EMBED_MODEL.
     assert with_emb["summary"]["_meta"]["embedder"] == "OllamaEmbedder:all-minilm"
     assert with_emb["summary"]["answer_relevancy"]["pairs"] > 0
@@ -149,7 +154,7 @@ def test_calibration_records_the_served_model_and_the_resolved_embedder(env, fak
     assert without["prompt_hash"] != with_emb["prompt_hash"]  # the embedder is hashed only with answer_relevancy
     with env["client"].app.state.session_factory() as s:  # the audit row keeps the requested model
         rows = list(s.scalars(select(AuditLog).where(AuditLog.action == "judge.calls")))
-    assert rows and all(r.detail["model"] == "qwen2.5:1.5b" for r in rows)
+    assert rows and all(r.detail["model"] == DEFAULT_LOCAL_JUDGE_MODEL for r in rows)
 
 
 def test_handler_names_the_resolved_embedder_and_prefers_the_served_model(monkeypatch):
