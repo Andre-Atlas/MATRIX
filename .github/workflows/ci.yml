@@ -70,6 +70,53 @@ jobs:
           uv run alembic upgrade head
           uv run alembic check
 
+  # T2 (ciclo 5): the whole Alembic chain from an empty database, up, down to base and up again, on both engines,
+  # with the schema checked against the models at head each time (`alembic check`).
+  migrations:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, postgres]
+    defaults:
+      run:
+        working-directory: server
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: matrix
+          POSTGRES_PASSWORD: matrix
+          POSTGRES_DB: matrix_migrations
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U matrix" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: Alembic up, down and up from an empty ${{ matrix.db }} database
+        env:
+          DB: ${{ matrix.db }}
+        run: |
+          set -euo pipefail
+          if [ "$DB" = sqlite ]; then
+            export MATRIX_DATABASE_URL="sqlite:///$RUNNER_TEMP/chain.db"
+          else
+            export MATRIX_DATABASE_URL="postgresql+psycopg://matrix:matrix@localhost:5432/matrix_migrations"
+          fi
+          tables() {
+            uv run python -c 'import os, sqlalchemy as sa; from matrix_server.storage.db import make_engine; print(" ".join(sorted(sa.inspect(make_engine(os.environ["MATRIX_DATABASE_URL"])).get_table_names())))'
+          }
+          test -z "$(tables)"
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run alembic downgrade base
+          test "$(tables)" = "alembic_version"
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run alembic current | grep -q '(head)'
+
   server-s3:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci-s3')
     runs-on: ubuntu-latest

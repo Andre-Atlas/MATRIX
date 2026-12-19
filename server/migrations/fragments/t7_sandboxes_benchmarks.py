@@ -12,6 +12,8 @@ Requires revision 0008 (tables created in 0007).
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import sqlalchemy as sa
@@ -48,6 +50,20 @@ def _strip_api_key(raw: Any) -> tuple[dict[str, Any] | None, bool]:
     return cleaned, True
 
 
+class _Skip:
+    def alter_column(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+@contextmanager
+def _sandbox_runs_batch(bind: sa.Connection) -> Iterator[Any]:
+    if bind.dialect.name == "sqlite" and bind.exec_driver_sql("PRAGMA foreign_keys").scalar():
+        yield _Skip()
+        return
+    with op.batch_alter_table("sandbox_runs") as batch_op:
+        yield batch_op
+
+
 def upgrade() -> None:
     bind = op.get_bind()
     for table in TABLES:
@@ -56,17 +72,19 @@ def upgrade() -> None:
             sa.Column("simulated", sa.Boolean(), nullable=False, server_default=sa.false()),
         )
 
-    if bind.dialect.name != "sqlite":
-        op.alter_column(
-            "sandbox_runs",
+    # Batch mode (T2, ciclo 5): on PostgreSQL it emits the same ALTER COLUMN statements; on SQLite it copies the
+    # table, so a database built from zero there matches the models too (`alembic check`). The copy drops
+    # `sandbox_runs`, which would cascade to `sandbox_task_transcripts` with foreign keys enforced, so on SQLite it
+    # only runs when they are off (as `env.py` sets them); otherwise the lengths stay as they were (SQLite ignores them).
+    with _sandbox_runs_batch(bind) as batch_op:
+        batch_op.alter_column(
             "status",
             existing_type=sa.String(length=16),
             type_=sa.String(length=24),
             existing_nullable=False,
             existing_server_default="queued",
         )
-        op.alter_column(
-            "sandbox_runs",
+        batch_op.alter_column(
             "runner_backend",
             existing_type=sa.String(length=32),
             type_=sa.String(length=32),
@@ -123,9 +141,8 @@ def downgrade() -> None:
             "WHERE status = 'sandbox_unavailable' OR length(status) > 16"
         )
     )
-    if bind.dialect.name != "sqlite":
-        op.alter_column(
-            "sandbox_runs",
+    with _sandbox_runs_batch(bind) as batch_op:
+        batch_op.alter_column(
             "runner_backend",
             existing_type=sa.String(length=32),
             type_=sa.String(length=32),
@@ -133,8 +150,7 @@ def downgrade() -> None:
             existing_server_default="docker",
             server_default="local_sandbox",
         )
-        op.alter_column(
-            "sandbox_runs",
+        batch_op.alter_column(
             "status",
             existing_type=sa.String(length=24),
             type_=sa.String(length=16),
