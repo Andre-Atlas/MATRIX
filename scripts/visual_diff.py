@@ -253,13 +253,15 @@ def main() -> int:
             fh.writelines(f"| {name} | {what} |\n" for name, what in rows)
             fh.write(f"\n{len(changed)} of {len(rows)} screen(s) differ. Images: artifact `telas-principais`.\n")
     if os.environ.get("GITHUB_ACTIONS"):
-        body = "%0A".join(line.replace("%", "%25") for line in lines) if lines else "no screenshots"
+        # GitHub keeps 4 KB of an annotation: list only the screens that differ, each line cut short.
+        short = [line[:300] for line in lines if ": identical" not in line]
+        body = "%0A".join(line.replace("%", "%25") for line in short) if short else "all screens identical"
         print(f"::notice title=Visual diff ({len(changed)} of {len(rows)} screens differ)::{body}")
         if styles:
-            shown = "%0A".join(x.replace("%", "%25") for x in styles[:200])
+            shown = "%0A".join(x[:300].replace("%", "%25") for x in styles[:40])
             print(f"::notice title=Computed styles that differ ({len(styles)})::{shown}")
         if TEXT_DIFFS:
-            shown = "%0A".join(x.replace("%", "%25") for x in TEXT_DIFFS)
+            shown = "%0A".join(x[:200].replace("%", "%25") for x in TEXT_DIFFS)
             print(f"::notice title=Text that differs (content, not style)::{shown}")
     return 0
 
