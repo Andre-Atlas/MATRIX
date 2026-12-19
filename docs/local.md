@@ -198,6 +198,12 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
   export DYLD_LIBRARY_PATH="$(brew --prefix libomp)/lib:${DYLD_LIBRARY_PATH:-}"
   ```
 
+- **macOS: processo com xgboost, lightgbm e sklearn juntos (resíduo do V3, T3 do ciclo 5)**
+  O conflito entre duas runtimes OpenMP (libomp do Homebrew no xgboost/lightgbm, libomp embutido no sklearn) apareceu só nos testes do SDK e foi contornado com `OMP_NUM_THREADS=1` no `conftest.py` do SDK. Em 2026-12-19 uma sonda no Mac (sklearn `RandomForest` com `n_jobs=4`, xgboost, lightgbm e xgboost de novo, no mesmo processo, 3 execuções) terminou sem falha, com e sem `OMP_NUM_THREADS=1`. O servidor não importa xgboost nem lightgbm; só o SDK os usa. Se um processo seu importar os três e travar, exporte `OMP_NUM_THREADS=1` antes de iniciá-lo.
+
+- **`make verify-local` e o juiz padrão dos testes**
+  O `verify-local` exporta `MATRIX_LOCAL_MODEL_ENDPOINTS` e `MATRIX_LOCAL_LLM_URL` para os testes ao vivo, e com isso o juiz padrão vira o Ollama. Os módulos que testam o juiz heurístico padrão limpam essas variáveis (fixture `_no_ambient_local_model` em `server/tests/conftest.py`); um módulo novo desse tipo entra na lista `_NEEDS_NO_AMBIENT_MODEL`.
+
 - **macOS (OrbStack / Docker Desktop) e sandboxes com `--network none`**
   Em kernels LinuxKit / OrbStack, interfaces virtuais inativas podem aparecer em `/sys/class/net` além de `lo` mesmo com `--network none`. Os testes de isolamento (`server/tests/test_sandboxes_api.py`) filtram interfaces por `operstate != 'down'` para verificar que nenhuma interface de rede ativa existe além de `lo`. Se o daemon Docker não responder no Mac, confirme que o OrbStack ou Docker Desktop está aberto e com pelo menos 6 GB de RAM alocados.
 
