@@ -97,17 +97,21 @@ def test_heartbeat_renews_only_own_running_job(factory):
 def test_long_job_keeps_its_lease_and_runs_once(factory, scratch_kinds):
     calls = []
 
+    # The job runs three lease lengths; the heartbeat (every third of the lease) keeps it. A 0.4 s lease let a
+    # heartbeat that waited behind the other worker's SQLite writes on a loaded CI runner miss its window, and the
+    # other worker then took the expired lease, as it should (CI of PR #31): 1 s keeps the test about the renewal.
     @runner.register("slow")
     def slow(session, job):
         calls.append(job.attempts)
-        time.sleep(1.2)
+        time.sleep(3.0)
 
     scratch_kinds.append("slow")
     job_id = _enqueue(factory, "slow")
 
     def work(name):
-        for _ in range(5):
-            runner.run_once(factory, name, lease_seconds=0.4)
+        until = time.monotonic() + 4.0
+        while time.monotonic() < until:
+            runner.run_once(factory, name, lease_seconds=1.0)
             time.sleep(0.1)
 
     threads = [threading.Thread(target=work, args=(f"w{i}",)) for i in range(2)]
