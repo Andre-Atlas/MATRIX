@@ -44,6 +44,7 @@ from matrix_server.storage.db import (
     make_engine,
     make_session_factory,
 )
+from matrix_server.storage.db_roles import superuser_warning
 from matrix_server.storage.jobs import JobQuotaExceeded
 from matrix_server.storage.spans import build_span_store
 
@@ -121,6 +122,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     engine = make_engine(settings.database_url)
     init_db(engine)  # dev/tests; production runs `alembic upgrade head` first (create_all is then a no-op)
+    if warning := superuser_warning(engine):  # Ciclo 6, B1 (audit S-6): the API should not run as superuser
+        logger.warning(warning)
     app.state.db_engine = engine
     app.state.session_factory = make_session_factory(engine)
     app.state.span_store = build_span_store(settings)

@@ -203,3 +203,20 @@ def admin(argv: list[str] | None = None) -> None:
     finally:
         session.close()
         engine.dispose()
+
+
+def db_roles() -> None:
+    """`matrix-db-roles` (Ciclo 6, B1): connected as the schema owner (MATRIX_MIGRATION_DATABASE_URL), create or
+    update the application role of MATRIX_DATABASE_URL and grant it row access. Run after `alembic upgrade
+    head`; idempotent. Without the owner URL, or with both URLs on the same role, it only warns and exits 0."""
+    from matrix_server.config import Settings
+    from matrix_server.storage.db_roles import RoleSetupError, provision_app_role
+
+    settings = Settings()
+    try:
+        result = provision_app_role(settings.migration_database_url, settings.database_url)
+    except RoleSetupError as exc:
+        _fail(str(exc))
+    prefix = "warning" if result.status == "skipped" else "db-roles"
+    for note in result.notes:
+        print(f"{prefix}: {note}", file=sys.stderr if result.status == "skipped" else sys.stdout)

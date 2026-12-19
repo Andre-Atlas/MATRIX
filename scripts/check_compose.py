@@ -4,6 +4,8 @@ web sem MATRIX_API_KEY e com MATRIX_WEB_ORIGIN obrigatória, nenhum network_mode
 perfil llm com tag fixa e sem OLLAMA_ORIGINS/OLLAMA_HOST; as variáveis de operador (OPERATOR_VARS) chegam
 a api e worker, toda variável MATRIX_* citada no código chega a eles ou está em NOT_PASSED, e toda variável
 repassada por `${...}` aparece em deploy/.env.example (auditoria P-4).
+Avisos (não falham, Ciclo 6 B1, auditoria S-6): sem MATRIX_MIGRATION_DATABASE_URL em nenhum serviço, com ela
+em api/worker, ou com api/worker conectando como o superusuário do contêiner do PostgreSQL.
 `--pins` lista as imagens sem digest `@sha256:` (auditoria S-7); o teste do repositório exige que não haja nenhuma. Requer PyYAML. Saída 1 se algo falhar."""
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ _INTERNAL = "limite interno: vale o padrão do código; para mudar, acrescente-a
 # Variáveis que o código lê e que o compose deixa de fora de propósito (README: "não repassadas pelo
 # compose"). Toda outra variável MATRIX_* lida pelo código precisa estar no ambiente de api/worker.
 NOT_PASSED: dict[str, str] = {
+    "MATRIX_MIGRATION_DATABASE_URL": "URL da dona do schema (B1): só o serviço migrate a recebe, nunca api/worker",
     "MATRIX_HOST": "bind do contêiner, fixo na imagem",
     "MATRIX_PORT": "porta do contêiner, fixa na imagem e no healthcheck",
     "MATRIX_ENV": "só test/dev liberam o sandbox `fake`; a pilha de produção não o define",
@@ -233,6 +236,31 @@ def check(doc: dict, env_example: str | None = None, code_vars: set[str] | None 
     return errors
 
 
+def warnings(doc: dict) -> list[str]:
+    """Banco sem superusuário (Ciclo 6, B1; auditoria S-6). Só avisos: sem a URL de migração o comportamento
+    antigo (Alembic e aplicação na mesma role) continua funcionando."""
+    found: list[str] = []
+    services = doc.get("services") or {}
+    envs = {name: _env_map((svc or {}).get("environment")) for name, svc in services.items()}
+    if not any("MATRIX_MIGRATION_DATABASE_URL" in env for env in envs.values()):
+        found.append(
+            "nenhum serviço define MATRIX_MIGRATION_DATABASE_URL: Alembic e aplicação usam a mesma role do banco"
+        )
+    pg_user = _env_map((services.get("postgres") or {}).get("environment")).get("POSTGRES_USER", "")
+    for name in ("api", "worker"):
+        env = envs.get(name, {})
+        if "MATRIX_MIGRATION_DATABASE_URL" in env:
+            found.append(
+                f"{name}: recebe MATRIX_MIGRATION_DATABASE_URL (a senha da dona do schema); deixe-a só no migrate"
+            )
+        url = env.get("MATRIX_DATABASE_URL", "")
+        if pg_user and re.search(rf"://{re.escape(pg_user)}[:@]", url):
+            found.append(
+                f"{name}: MATRIX_DATABASE_URL conecta como '{pg_user}', o superusuário do contêiner do PostgreSQL"
+            )
+    return found
+
+
 def main() -> int:
     doc = yaml.safe_load(PATH.read_text())
     example = PATH.parent / ".env.example"
@@ -241,6 +269,8 @@ def main() -> int:
     errors = check(doc, example.read_text() if example.exists() else None, code_vars)
     for e in errors:
         print(f"FAIL  {e}")
+    for w in warnings(doc):
+        print(f"WARN  {w}")
     if "--pins" in sys.argv:
         for image in unpinned_images(doc):
             print(f"INFO  sem digest: {image}")

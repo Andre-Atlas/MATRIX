@@ -1,4 +1,4 @@
-// Pure helpers for the G0 session cookies. No Next imports, so the middleware (edge), route
+// Pure helpers for the G0 session cookies. No Next imports, so the proxy (src/proxy.ts), route
 // handlers and Server Components share them. The session token only ever lives in the HttpOnly
 // session cookie (`__Host-matrix_session` in production, `matrix_session` in dev): it is read server-side and never handed to client components.
 

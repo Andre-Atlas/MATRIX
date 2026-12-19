@@ -230,3 +230,45 @@ def test_server_image_leaves_code_root_owned():
     assert "/app" not in chowned
     assert 'MATRIX_DATABASE_URL="sqlite:////app/data/' in text
     assert "USER matrix" in text
+
+
+# --- B1 (Ciclo 6, audit S-6): PostgreSQL without superuser for api and worker --------------------------------
+
+
+def test_repository_compose_has_no_database_role_warnings(doc):
+    assert check_compose.warnings(doc) == []
+
+
+def test_migrate_service_runs_before_api_and_holds_the_owner_url_alone(doc):
+    services = doc["services"]
+    migrate = services["migrate"]
+    assert migrate["restart"] == "no"
+    assert "alembic upgrade head" in " ".join(migrate["command"]) and "matrix-db-roles" in " ".join(migrate["command"])
+    assert "MATRIX_MIGRATION_DATABASE_URL" in migrate["environment"]
+    assert services["api"]["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    assert "alembic" not in " ".join(services["api"]["command"])
+    for svc in ("api", "worker"):
+        url = services[svc]["environment"]["MATRIX_DATABASE_URL"]
+        assert url == migrate["environment"]["MATRIX_DATABASE_URL"]
+        assert "matrix${POSTGRES_APP_PASSWORD:+_app}" in url
+
+
+def test_old_single_role_compose_still_passes_and_warns(doc):
+    """Without the second URL nothing breaks (the check passes) and check_compose warns."""
+    d = copy.deepcopy(doc)
+    d["services"].pop("migrate")
+    d["services"]["api"]["depends_on"].pop("migrate")
+    superuser_url = "postgresql+psycopg://matrix:${POSTGRES_PASSWORD:?x}@postgres:5432/matrix"
+    d["services"]["api"]["environment"]["MATRIX_DATABASE_URL"] = superuser_url
+    d["services"]["worker"]["environment"]["MATRIX_DATABASE_URL"] = superuser_url
+    assert check_compose.check(d) == []
+    found = check_compose.warnings(d)
+    assert any("nenhum serviço define MATRIX_MIGRATION_DATABASE_URL" in w for w in found), found
+    assert any(w.startswith("api:") and "superusuário" in w for w in found), found
+    assert any(w.startswith("worker:") and "superusuário" in w for w in found), found
+
+
+def test_owner_url_reaching_the_api_warns(doc):
+    d = copy.deepcopy(doc)
+    d["services"]["api"]["environment"]["MATRIX_MIGRATION_DATABASE_URL"] = "${X:-}"
+    assert any(w.startswith("api:") and "MATRIX_MIGRATION_DATABASE_URL" in w for w in check_compose.warnings(d))
