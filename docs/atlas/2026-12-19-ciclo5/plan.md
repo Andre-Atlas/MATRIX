@@ -118,3 +118,40 @@ Linear: projeto **MATRIX · Ciclo 5 — confiança no juiz e fechamento do backl
 | Z1 | AND-83 |
 
 Próximo passo: depois do Gate 2 do ciclo 4 (Q0), criar `feat/ciclo5` a partir do `main` e trazer este plano para lá.
+
+## K0 — destino de cada item do Z1 do ciclo 4 (2026-12-19)
+
+Fonte: [auditoria-final-z1.md](../2026-12-17-ciclo4/auditoria-final-z1.md). O Z1 do ciclo 4 já corrigiu Z1-H1, Z1-H2, Z1-M1, Z1-M2, Z1-L3 e Z1-L4 (PR #14). A K0 corrigiu na nuvem o que cabia em PRs pequenos; o resto virou issue neste projeto.
+
+| Item | Destino |
+|---|---|
+| Z1-M3 lease por worker | issue nova **K1** (AND-84): mexe em schema e fila, fica para o próximo ciclo |
+| Z1-M4 cotas contornáveis criando projetos | issue **K2** (AND-85), decisão do André (lista de aprovações em lote) |
+| Z1-M5 recusas legítimas reprovadas | K0, PR #16 |
+| Z1-M6 recusa seguida de entrega passa | K0, PR #16 |
+| Z1-M7 busy e pedido não chamado contam como erro do provedor | K0, PR #17 |
+| Z1-M8 "Sucesso / Erros" contam tentativas | K0, PR #18 |
+| Z1-M9 proveniência por variante × métrica | K0, PR #18 |
+| Z1-M10 motivo do selo só em `aria-label` | K0, PR #18 |
+| Z1-M11 até 1000 paradas de Tab no projetor | K0, PR #18 |
+| Z1-M12 `GET /online-evals` lento | resolvido pela D1 (PR #10) |
+| Z1-L1 `/vectors/drift` VIEWER e cache contornável | issue **K3** (AND-86) |
+| Z1-L2 perda do resumo de auditoria de `/vectors` | K0, PR #19 |
+| Z1-L5 cache ignora a restrição da chave virtual | K0, PR #17 |
+| Z1-L6 stream da OpenAI sem `[DONE]` | K0, PR #17 |
+| Z1-L7 score inválido do Inspect | K0, PR #19 |
+| Z1-L8 texto vazio derruba o embedding do lote | K0, PR #19 |
+| Z1-L9 NaN no lm-eval | K0, PR #19 |
+| Z1-L10 contrato do M1 | K0, PR #17 (só documentação) |
+| Z1-L11 cache sem teto por projeto | K0, PR #17 (LRU e teto por projeto); teto em bytes na **K3** |
+| Z1-L12 `/app` gravável | K0, PR #19 |
+| Z1-L13 `/ready` sem timeout e cego ao ClickHouse | K0, PR #19 |
+| Z1-L14 job liberado no desligamento continua rodando | issue **K3** (AND-86) |
+| Z1-L15 cache semântico ignora caixa | K0, PR #17 (só a caixa; o cache semântico segue ligado por padrão) |
+| Z1-L16 rótulos e proveniência na web | K0, PR #18 |
+| Z1-L17 contraste | K0, PR #18 |
+| Z1-L18 severidade inventada nos gaps | K0, PR #18 |
+| Z1-L19 sqlitedict e S-6 | issue **K4** (AND-87) |
+| R-10 resto (`pool_pre_ping`, transações do roteador), deixado pela D2 | issue **K3** (AND-86) |
+| `npm audit` e `pip-audit` recorrentes (sugestão do Z1) | K0, PR #19: `.github/workflows/audit.yml`, diário e por `workflow_dispatch`, fora do `ci.yml` |
+| Pendências do Mac do ciclo 4 (V2, compose com Docker, `localhost` no Ollama, `engines`) | V1 e T3 deste ciclo, na lista de aprovações em lote |
