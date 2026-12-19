@@ -19,6 +19,7 @@ from matrix_server.domain.spans import SpanKind
 from matrix_server.egress.local_models import (
     aggregate_success_audit,
     get_local_model_settings,
+    log_unrecorded_successes,
     resolve_local_model_base_url,
 )
 from matrix_server.gateway.local_gate import local_model_gate
@@ -273,7 +274,8 @@ def _record_embed_summary(request: Request, principal: Principal, route: str, re
         session.commit()
     except Exception:
         session.rollback()
-        logger.warning("could not record the vectors.embed audit summary", exc_info=True)
+        # Z1-L2: those calls have no audit row of their own; losing the summary is not a mere warning.
+        log_unrecorded_successes(requests, action="vectors.embed", project_id=principal.project_id, route=route)
     finally:
         session.close()
 
