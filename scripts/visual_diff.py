@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -25,18 +26,76 @@ from PIL import Image, ImageChops
 THRESHOLD = 16
 
 
+def _color(value: str) -> tuple[float, ...] | None:
+    """Parse a computed color (rgb, rgba, oklab, color(srgb)) to sRGB 0-255 plus alpha."""
+    v = value.strip()
+    nums = [float(x) for x in re.findall(r"-?[\d.]+(?:e-?\d+)?", v)]
+    if v.startswith(("rgb(", "rgba(")) and len(nums) >= 3:
+        return (*nums[:3], nums[3] if len(nums) > 3 else 1.0)
+    if v.startswith("color(srgb") and len(nums) >= 3:
+        return (*(n * 255 for n in nums[:3]), nums[3] if len(nums) > 3 else 1.0)
+    if v.startswith("oklab(") and len(nums) >= 3:
+        lab_l, lab_a, lab_b = nums[:3]
+        l_ = (lab_l + 0.3963377774 * lab_a + 0.2158037573 * lab_b) ** 3
+        m_ = (lab_l - 0.1055613458 * lab_a - 0.0638541728 * lab_b) ** 3
+        s_ = (lab_l - 0.0894841775 * lab_a - 1.2914855480 * lab_b) ** 3
+        lin = (
+            4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+            -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+            -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_,
+        )
+
+        def enc(x: float) -> float:
+            x = min(1.0, max(0.0, x))
+            return 255 * (12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055)
+
+        return (*(enc(x) for x in lin), nums[3] if len(nums) > 3 else 1.0)
+    return None
+
+
+def _same(prop: str, a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if "color" in prop:
+        ca, cb = _color(a), _color(b)
+        if ca and cb:
+            if ca[3] == 0 and cb[3] == 0:
+                return True
+            return all(abs(x - y) <= 2 for x, y in zip(ca[:3], cb[:3])) and abs(ca[3] - cb[3]) <= 0.01
+    return False
+
+
+def _load(path: Path) -> tuple[list[str], list[dict]]:
+    data = json.loads(path.read_text())
+    if isinstance(data, list):
+        return [], data
+    return data["props"], data["nodes"]
+
+
+STYLE_DIFFS: dict[tuple[str, str, str, str], set[str]] = {}
+
+
 def layout_causes(base_file: Path, head_file: Path, limit: int = 4) -> list[str]:
-    """Innermost elements whose size changed, from the *.layout.json dumps of u2-visual-shots.cjs."""
+    """Innermost elements whose size changed, from the *.layout.json dumps of u2-visual-shots.cjs.
+
+    Also records, in STYLE_DIFFS, every computed style that differs between base and head.
+    """
     if not base_file.exists() or not head_file.exists():
         return []
-    a = json.loads(base_file.read_text())
-    b = json.loads(head_file.read_text())
+    props, a = _load(base_file)
+    _, b = _load(head_file)
     n = min(len(a), len(b))
     for i in range(n):
         if a[i]["tag"] != b[i]["tag"] or a[i]["parent"] != b[i]["parent"]:
             n = i
             break
     notes = [] if n == len(a) == len(b) else [f"DOM differs after element {n} ({len(a)} -> {len(b)} elements)"]
+    screen = head_file.name.replace(".layout.json", "")
+    for i in range(n):
+        for j, prop in enumerate(props):
+            va, vb = a[i]["style"][j], b[i]["style"][j]
+            if not _same(prop, va, vb):
+                STYLE_DIFFS.setdefault((prop, va, vb, b[i]["cls"][:120]), set()).add(screen)
     changed = [abs(a[i]["box"][2] - b[i]["box"][2]) >= 1 or abs(a[i]["box"][3] - b[i]["box"][3]) >= 1 for i in range(n)]
     inner = [False] * n
     for i in range(n - 1, -1, -1):
@@ -103,6 +162,14 @@ def main() -> int:
     print("\n".join(lines))
     print(f"\n{len(rows)} screen(s), {len(changed)} with differences")
 
+    styles = [
+        f"{prop}: {va} -> {vb} on class \"{cls}\" ({len(scr)} screen(s), e.g. {sorted(scr)[0]})"
+        for (prop, va, vb, cls), scr in sorted(STYLE_DIFFS.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    ]
+    if styles:
+        print(f"\nComputed styles that differ ({len(styles)}):")
+        print("\n".join(styles))
+
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
@@ -112,6 +179,9 @@ def main() -> int:
     if os.environ.get("GITHUB_ACTIONS"):
         body = "%0A".join(line.replace("%", "%25") for line in lines) if lines else "no screenshots"
         print(f"::notice title=Visual diff ({len(changed)} of {len(rows)} screens differ)::{body}")
+        if styles:
+            shown = "%0A".join(x.replace("%", "%25") for x in styles[:80])
+            print(f"::notice title=Computed styles that differ ({len(styles)})::{shown}")
     return 0
 
 

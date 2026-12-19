@@ -254,7 +254,8 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    // Inside space-y-5/6 the gap comes from the parent, as in Tailwind 3 (where space-y beat mb-4).
+    <header className="mb-4 flex flex-wrap items-end justify-between gap-3 [.space-y-5>&]:mb-5 [.space-y-6>&]:mb-6">
       <div className="min-w-0">
         <h1 className="truncate text-base font-semibold text-zinc-50">{title}</h1>
         {subtitle && <div className="mt-0.5 text-zinc-400">{subtitle}</div>}

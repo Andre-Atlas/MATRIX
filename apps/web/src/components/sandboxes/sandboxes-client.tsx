@@ -660,7 +660,7 @@ export function SandboxesClient({
                     </td>
 
                     {/* Started (UTC) */}
-                    <td className={`${tableTd} font-mono text-[11px] text-zinc-400`}>
+                    <td className={`${tableTd} font-mono text-zinc-400`}>
                       {formatTimestamp(r.started_at || r.created_at)}
                     </td>
 

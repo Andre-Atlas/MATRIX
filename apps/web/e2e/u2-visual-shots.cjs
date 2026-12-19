@@ -56,9 +56,17 @@ async function launchBrowser() {
   }
 }
 
-// Box of every element in DOM order, so a diff can name the element whose size changed.
+// Box and computed style of every element in DOM order, so a diff can name the element that changed.
+const STYLE_PROPS = [
+  "color", "background-color", "border-top-color", "border-bottom-color", "border-left-color",
+  "border-top-width", "border-bottom-width", "border-left-width", "border-radius", "box-shadow",
+  "font-family", "font-size", "font-weight", "line-height", "letter-spacing", "text-transform",
+  "margin-top", "margin-bottom", "padding-top", "padding-bottom", "padding-left", "gap",
+  "outline-style", "opacity", "cursor", "display",
+];
+
 async function dumpLayout(page, file) {
-  const nodes = await page.evaluate(() => {
+  const nodes = await page.evaluate((props) => {
     const out = [];
     const walk = (el, parent, depth) => {
       if (out.length >= 6000) return;
@@ -71,13 +79,17 @@ async function dumpLayout(page, file) {
         parent,
         depth,
         box: [r.x, r.y + window.scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10),
+        style: (() => {
+          const cs = getComputedStyle(el);
+          return props.map((p) => cs.getPropertyValue(p));
+        })(),
       });
       for (const child of el.children) walk(child, me, depth + 1);
     };
     walk(document.body, -1, 0);
     return out;
-  });
-  fs.writeFileSync(file, JSON.stringify(nodes));
+  }, STYLE_PROPS);
+  fs.writeFileSync(file, JSON.stringify({ props: STYLE_PROPS, nodes }));
 }
 
 async function settle(page) {
