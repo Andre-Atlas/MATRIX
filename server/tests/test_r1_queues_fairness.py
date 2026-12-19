@@ -369,8 +369,10 @@ def test_system_and_follow_up_jobs_do_not_count_against_the_quota(factory):
 
 def test_the_counted_kinds_are_the_routes_job_kinds():
     from matrix_server.safety.service import JOB_KIND as SCAN_KIND
+    from matrix_server.workers.calibration_handlers import CALIBRATE_JOB
 
-    assert {"benchmark.run", "mlops.evaluate", "sandbox.run", "experiment.run", SCAN_KIND} == set(jobs.QUOTA_KINDS)
+    assert {"benchmark.run", "mlops.evaluate", "sandbox.run", "experiment.run", SCAN_KIND,
+            CALIBRATE_JOB} == set(jobs.QUOTA_KINDS)
 
 
 def test_routes_answer_429_past_the_open_jobs_quota(tmp_path):
