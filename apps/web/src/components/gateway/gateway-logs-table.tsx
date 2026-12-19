@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { GatewayLogEntry, GatewayLogStatus } from "@/lib/types";
 import { SimulatedBadge } from "@/components/ui";
+import { formatClock } from "@/lib/format";
 import {
   filterGatewayLogs,
   formatLatencyMs,
@@ -205,12 +206,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
 
                     {/* Timestamp */}
                     <td className="py-2.5 px-3 align-middle text-zinc-400 whitespace-nowrap text-[11px]">
-                      {new Date(log.timestamp).toLocaleTimeString("en-US", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        second: "2-digit",
-                        hour12: false,
-                      })}
+                      {formatClock(log.timestamp).slice(0, 8)}
                     </td>
 
                     {/* Route & Request ID */}

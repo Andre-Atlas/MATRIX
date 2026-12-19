@@ -224,3 +224,26 @@ describe("GatewayLogsTable simulated badge", () => {
     expect(screen.getByText("Simulated")).toBeTruthy();
   });
 });
+
+describe("GatewayLogsTable timestamp", () => {
+  it("shows the time in UTC whatever the browser time zone (no hydration mismatch)", () => {
+    const original = process.env.TZ;
+    process.env.TZ = "America/Sao_Paulo";
+    try {
+      const logs: GatewayLogEntry[] = [
+        {
+          id: "gw-tz-1",
+          timestamp: "2026-12-19T17:54:52Z",
+          provider: "ollama",
+          status: "DIRECT",
+          latency_ms: 12,
+        },
+      ];
+      render(<GatewayLogsTable logs={logs} />);
+      expect(screen.getByText("17:54:52")).toBeTruthy();
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  });
+});
