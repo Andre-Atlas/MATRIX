@@ -21,12 +21,14 @@ DONE = {
     "judge_kind": "llm",
     "judge_model": "qwen2.5:1.5b",
     "prompt_hash": "ph",
-    "simulated": False,
+    # The LLM judged with the lexical embedder: faithfulness (needs the embedder) is simulated, G-Eval not.
+    "simulated": True,
     "summary": {
         "faithfulness": {"labeled": 12, "pairs": 11, "not_evaluated": 1, "not_evaluated_rate": 0.083333,
                          "errors": 0, "not_applicable": 0, "spearman": 0.71, "weighted_kappa": 0.64,
-                         "mae": 0.18, "mean_ms_per_case": 820.5},
-        "g_eval": {"labeled": 12, "pairs": 12, "spearman": None, "weighted_kappa": None, "mae": 0.3},
+                         "mae": 0.18, "mean_ms_per_case": 820.5, "simulated": True},
+        "g_eval": {"labeled": 12, "pairs": 12, "spearman": None, "weighted_kappa": None, "mae": 0.3,
+                   "simulated": False},
         "_meta": {"judge_calls": 24},
     },
     "created_by": "u1",
@@ -62,12 +64,14 @@ def test_get_reads_agreement_provenance_and_cases():
     c, seen = _client({("GET", "/api/v1/judge/calibrations/cal_1"): DONE})
     cal = c.calibrations.get("cal_1")
     assert isinstance(cal, Calibration) and cal.done and cal.finished
-    assert (cal.judge_kind, cal.judge_model, cal.simulated, cal.prompt_hash) == ("llm", "qwen2.5:1.5b", False, "ph")
+    assert (cal.judge_kind, cal.judge_model, cal.simulated, cal.prompt_hash) == ("llm", "qwen2.5:1.5b", True, "ph")
     assert cal.set.draft and cal.set.case_count == 24 and cal.set.commit_id == "c_1"
     faith = cal.agreement["faithfulness"]
     assert isinstance(faith, MetricAgreement)
     assert (faith.pairs, faith.not_evaluated, faith.spearman, faith.weighted_kappa) == (11, 1, 0.71, 0.64)
     assert cal.agreement["g_eval"].spearman is None  # too few distinct values: no number, not 0
+    # Each metric carries its own provenance (Z1 do ciclo 5).
+    assert (faith.simulated, cal.agreement["g_eval"].simulated) == (True, False)
     assert "_meta" not in cal.agreement and cal.meta == {"judge_calls": 24}
     assert len(cal.cases) == 3 and cal.cases[1].judge is None and cal.cases[1].not_evaluated
     assert cal.raw["prompt_hash"] == "ph"
@@ -91,11 +95,39 @@ def test_create_sends_only_the_allowed_judge_fields():
                                 judge_provider="ollama", judge_model="qwen2.5:7b", name="try 7b")
     assert (cal.id, cal.status, cal.finished) == ("cal_2", "queued", False)
     assert cal.agreement == {} and cal.cases == [] and cal.simulated is None
+    # The bare {id, status} answer says nothing about the set: nothing is made up (Z1 do ciclo 5).
+    assert (cal.set.dataset_id, cal.set.case_count, cal.set.draft) == (None, None, None)
     assert json.loads(seen[0].content) == {
         "dataset_id": "ds_1", "commit_id": "c_1", "metrics": ["faithfulness"], "name": "try 7b",
         "judge": {"provider": "ollama", "name": "qwen2.5:7b"},
     }
     c._http.close()
+
+
+def test_metric_simulated_absent_stays_none():
+    cal = Calibration.from_api({"id": "c", "status": "done", "summary": {"g_eval": {"labeled": 2}}})
+    assert cal.agreement["g_eval"].simulated is None
+
+
+def test_set_fields_the_server_left_out_stay_none():
+    cal = Calibration.from_api({"id": "c", "status": "done", "set": {"dataset_id": "ds_1", "commit_id": "c_1"}})
+    assert cal.set.draft is None and cal.set.case_count is None and cal.set.dataset_id == "ds_1"
+    assert Calibration(id="c", status="queued").set.draft is None
+
+
+def test_case_without_human_label_is_none_and_skipped_by_divergent():
+    case = CalibrationCase.from_api({"item_key": "x", "metric": "g_eval", "judge": 0.4})
+    assert case.human is None
+    assert Calibration(id="c", status="done", cases=[case]).divergent() == []
+
+
+def test_divergent_leaves_out_exact_agreement_and_uses_a_strict_threshold():
+    agree = CalibrationCase.from_api({"item_key": "a", "metric": "g_eval", "human": 0.5, "judge": 0.5})
+    off = CalibrationCase.from_api({"item_key": "o", "metric": "g_eval", "human": 0.2, "judge": 0.7, "abs_error": 0.5})
+    cal = Calibration(id="c", status="done", cases=[agree, off])
+    assert cal.divergent() == [off]
+    assert cal.divergent(min_abs_error=0.5) == []  # strictly greater than the threshold
+    assert cal.divergent(min_abs_error=0.49) == [off]
 
 
 def test_create_with_the_configured_judge_sends_no_judge():
@@ -143,6 +175,12 @@ def test_starter_set_is_a_draft():
     assert starter == StarterSet(dataset_id="ds_s", commit_id="c_s", case_count=24, draft=True, created=True)
     assert seen[0].method == "POST"
     c._http.close()
+
+
+def test_starter_set_missing_fields_stay_none_not_the_text_none():
+    starter = StarterSet.from_api({"dataset_id": "ds_s"})
+    assert starter.commit_id is None and starter.commit_id != "None"
+    assert (starter.case_count, starter.draft, starter.created) == (None, None, None)
 
 
 def test_calibrations_client_is_shared():
