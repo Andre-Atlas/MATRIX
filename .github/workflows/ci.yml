@@ -226,15 +226,18 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:8123/ping && exit 0; sleep 2; done
           echo "ClickHouse did not become ready" >&2
           exit 1
-      - name: Sync server & SDK environments and apply migrations
+      # B1 (Ciclo 6, audit S-6): migrations as the schema owner (the service's superuser), then `matrix-db-roles`
+      # creates `matrix_app`; verify_mvp and the E2E run API and worker as that role, without superuser.
+      - name: Sync server & SDK environments, apply migrations as the owner and create the application role
         env:
-          MATRIX_DATABASE_URL: postgresql+psycopg://matrix:matrix@localhost:5432/matrix
+          MATRIX_MIGRATION_DATABASE_URL: postgresql+psycopg://matrix:matrix@localhost:5432/matrix
+          MATRIX_DATABASE_URL: postgresql+psycopg://matrix_app:matrix-app-ci@localhost:5432/matrix
         run: |
-          (cd server && uv sync --frozen && uv run alembic upgrade head)
+          (cd server && uv sync --frozen && uv run alembic upgrade head && uv run matrix-db-roles)
           (cd sdk/python && uv sync --frozen)
-      - name: verify_mvp (7 criteria against real databases)
+      - name: verify_mvp (7 criteria against real databases, API and worker as matrix_app)
         env:
-          MATRIX_DATABASE_URL: postgresql+psycopg://matrix:matrix@localhost:5432/matrix
+          MATRIX_DATABASE_URL: postgresql+psycopg://matrix_app:matrix-app-ci@localhost:5432/matrix
           MATRIX_CLICKHOUSE_URL: http://localhost:8123
           MATRIX_CLICKHOUSE_DATABASE: matrix_demo
         run: uv run --project server python scripts/verify_mvp.py
@@ -246,7 +249,7 @@ jobs:
           npm run build
       - name: Playwright reconciliation E2E (--trace off)
         env:
-          E2E_DATABASE_URL: postgresql+psycopg://matrix:matrix@localhost:5432/matrix
+          E2E_DATABASE_URL: postgresql+psycopg://matrix_app:matrix-app-ci@localhost:5432/matrix
           E2E_SPAN_STORE: clickhouse
           MATRIX_CLICKHOUSE_URL: http://localhost:8123
           MATRIX_CLICKHOUSE_DATABASE: matrix_demo
@@ -324,8 +327,33 @@ jobs:
           docker compose -f deploy/compose.yaml config --quiet
           docker compose -f deploy/compose.yaml --profile dev config --quiet
           rm -f deploy/.env
-      - name: Compose file checks (ports, volumes, depends_on)
-        run: python3 -m pip install pyyaml==6.0.3 && python3 scripts/check_compose.py
+      - name: Compose file checks (ports, volumes, depends_on; no database role warning, B1)
+        run: |
+          set -o pipefail
+          python3 -m pip install pyyaml==6.0.3
+          python3 scripts/check_compose.py | tee "$RUNNER_TEMP/check_compose.out"
+          if grep -q '^WARN' "$RUNNER_TEMP/check_compose.out"; then echo "check_compose warned" >&2; exit 1; fi
+      # B1 (Ciclo 6, audit S-6): the real `migrate` service on a fresh volume. First as an existing install
+      # (no POSTGRES_APP_PASSWORD: one role, a warning), then with it on the same volume: `matrix_app` is created
+      # without superuser and can read rows but not change the schema.
+      - name: Compose migrate service, without then with POSTGRES_APP_PASSWORD (B1)
+        run: |
+          set -euo pipefail
+          cp deploy/.env.example deploy/.env
+          sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-owner-pw/; s/^POSTGRES_APP_PASSWORD=.*/POSTGRES_APP_PASSWORD=/' deploy/.env
+          dc="docker compose -p matrix-b1 -f deploy/compose.yaml"
+          trap '$dc down -v >/dev/null 2>&1 || true; rm -f deploy/.env' EXIT
+          $dc run --rm --build migrate 2>&1 | tee "$RUNNER_TEMP/migrate-1.out"
+          grep -q "use the same role ('matrix')" "$RUNNER_TEMP/migrate-1.out"
+          sed -i 's/^POSTGRES_APP_PASSWORD=.*/POSTGRES_APP_PASSWORD=ci-app-pw/' deploy/.env
+          $dc run --rm migrate 2>&1 | tee "$RUNNER_TEMP/migrate-2.out"
+          grep -q "created role 'matrix_app'" "$RUNNER_TEMP/migrate-2.out"
+          app_psql() { $dc exec -T -e PGPASSWORD=ci-app-pw postgres psql -h localhost -U matrix_app -d matrix -v ON_ERROR_STOP=1 -Atc "$1"; }
+          test "$(app_psql "SELECT current_user || ' ' || rolsuper::text || rolcreaterole::text || rolcreatedb::text FROM pg_roles WHERE rolname = current_user")" = "matrix_app falsefalsefalse"
+          app_psql "SELECT count(*) FROM users" >/dev/null
+          if app_psql "CREATE TABLE b1_intruder (id int)" 2>/dev/null; then echo "matrix_app created a table" >&2; exit 1; fi
+          $dc run --rm migrate 2>&1 | tee "$RUNNER_TEMP/migrate-3.out"   # idempotent on the next up
+          grep -q "role 'matrix_app' set to" "$RUNNER_TEMP/migrate-3.out"
       - name: Build server image (no push)
         run: docker build -t matrix-server:ci server
       - name: Build web image (no push)

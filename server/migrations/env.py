@@ -1,4 +1,5 @@
-"""Alembic environment: URL from MATRIX_DATABASE_URL, metadata from matrix_server.storage.models."""
+"""Alembic environment: URL from MATRIX_MIGRATION_DATABASE_URL (the schema owner, Ciclo 6 B1) or, when unset,
+MATRIX_DATABASE_URL; metadata from matrix_server.storage.models."""
 
 from logging.config import fileConfig
 
@@ -16,7 +17,10 @@ target_metadata = Base.metadata
 
 
 def _database_url() -> str:
-    return config.get_main_option("sqlalchemy.url") or Settings().database_url
+    if url := config.get_main_option("sqlalchemy.url"):
+        return url
+    settings = Settings()
+    return settings.migration_database_url or settings.database_url
 
 
 def run_migrations_offline() -> None:
