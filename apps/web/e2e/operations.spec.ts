@@ -63,7 +63,7 @@ test.describe("operations screen (W1)", () => {
     await login(page, "carla@example.com", "carla-password-123");
     await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Operations" })).toHaveCount(0);
     await page.goto("/operations");
-    await expect(page.getByRole("alert")).toContainText("403");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("403");
     await expect(page.getByRole("region", { name: "API" })).toHaveCount(0);
     await noAxeViolations(page);
   });
