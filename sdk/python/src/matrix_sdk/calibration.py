@@ -238,7 +238,8 @@ class Calibration:
 
 @dataclass(frozen=True)
 class StarterSet:
-    """The draft starter set: labels written by Claude, to be reviewed by a person before they count.
+    """The starter set of 24 cases: labels written by Claude, reviewed by a person from version 2 on
+    (`draft` False). A project that created it before keeps its first version, which is still a draft.
     A field the server did not send is None (a missing commit is never the text "None")."""
 
     dataset_id: str
@@ -317,6 +318,6 @@ class CalibrationsClient:
         return Calibration.from_api(res)
 
     def create_starter_set(self) -> StarterSet:
-        """Create (or return, if the project has it) the draft starter set of 24 cases."""
+        """Create (or return, if the project has it) the starter set of 24 cases."""
         res = self._client._request("POST", "/api/v1/judge/calibration-sets/starter")
         return StarterSet.from_api(res)

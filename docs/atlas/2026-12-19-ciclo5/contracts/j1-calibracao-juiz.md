@@ -20,8 +20,8 @@ type JudgeMetric = "faithfulness" | "answer_relevancy" | "context_precision" | "
 O item usa `input` (pergunta), `expected_output` (referência) e `context` (trechos) como nos experimentos. `metadata.item_key` dá a chave estável do caso no commit. Rótulo fora de 0..1, não numérico ou de métrica desconhecida não entra (contado em `summary._meta.invalid_labels`).
 
 ### `POST /api/v1/judge/calibration-sets/starter` (member)
-Cria no projeto o conjunto inicial em rascunho (`judge-calibration-starter`, 24 casos, rótulos escritos pelo Claude) com um commit no branch `main`.
-- `201 {dataset_id, commit_id, case_count, draft: true, starter: true, created: true}`. Cada item leva a marca `metadata.calibration_starter = {name, version}`.
+Cria no projeto o conjunto inicial (`judge-calibration-starter`, 24 casos, rótulos escritos pelo Claude; da versão 2 em diante revisados pelo André, sem rascunho) com um commit no branch `main`.
+- `201 {dataset_id, commit_id, case_count, draft, starter: true, created: true}`, com `draft` calculado pelos casos do arquivo (`false` na versão 2). Cada item leva a marca `metadata.calibration_starter = {name, version}`.
 - `200` com `created: false` quando o projeto já tem um dataset com esse nome (devolve a versão atual). `starter` diz se a versão tem a marca; `draft` é calculado pelos casos (`metadata.calibration.draft`), nunca pelo nome: um dataset do usuário com o mesmo nome e sem casos em rascunho sai `draft: false` (Z1 do ciclo 5).
 
 ## 2. Calibrações

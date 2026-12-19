@@ -107,11 +107,13 @@ def test_prompt_hash_names_what_the_judge_is_asked():
     assert len(heuristic) == 64 and cal.judge_prompt_hash(None) is None
 
 
-def test_starter_set_is_a_labeled_draft_with_dozens_of_cases_per_metric():
+def test_starter_set_is_reviewed_and_labeled_with_dozens_of_cases_per_metric():
     doc = json.loads(STARTER.read_text(encoding="utf-8"))
-    assert doc["draft"] is True and "não por uma pessoa" in doc["description"]
+    # Version 2: the labels Claude wrote were reviewed and approved by André (AND-79, 19/12/2026).
+    assert doc["version"] == 2 and doc["draft"] is False and "revisados" in doc["description"]
     cases = [cal.parse_case(c) for c in doc["cases"]]
-    assert all(c is not None and c.draft and not c.invalid_labels for c in cases)
+    assert all(c is not None and not c.draft and not c.invalid_labels for c in cases)
+    assert all("draft" not in raw["metadata"]["calibration"] for raw in doc["cases"])
     assert len({c.item_key for c in cases}) == len(cases)
     for metric in cal.CALIBRATION_METRICS:
         labels = [c.labels[metric] for c in cases if metric in c.labels]
@@ -171,9 +173,26 @@ def _starter_pairs() -> int:
     return sum(len(c["metadata"]["calibration"]["labels"]) for c in doc["cases"])
 
 
+def _starter_labeled(metric: str) -> int:
+    """Cases of the starter set with a human label for `metric` (a case may leave a metric unlabeled)."""
+    doc = json.loads(STARTER.read_text(encoding="utf-8"))
+    return sum(metric in c["metadata"]["calibration"]["labels"] for c in doc["cases"])
+
+
+def test_starter_set_carries_the_review_of_and_79():
+    """The four labels André changed on 19/12/2026 (AND-79); the other 20 cases were kept as written."""
+    doc = json.loads(STARTER.read_text(encoding="utf-8"))
+    labels = {c["item_key"]: c["metadata"]["calibration"]["labels"] for c in doc["cases"]}
+    assert labels["pagamento-incompleto"]["g_eval"] == 0.5
+    assert "faithfulness" not in labels["evasiva"] and labels["evasiva"]["answer_relevancy"] == 0.0
+    assert labels["senha-reset-prazo-errado"]["answer_relevancy"] == 1.0
+    assert labels["horario-suporte"]["answer_relevancy"] == 1.0 and labels["horario-suporte"]["g_eval"] == 1.0
+    assert _starter_labeled("faithfulness") == 23 and _starter_pairs() == 95
+
+
 def test_heuristic_calibration_is_always_simulated_and_carries_provenance(env):
     starter = _starter(env)
-    assert starter["created"] is True and starter["draft"] is True and starter["case_count"] == 24
+    assert starter["created"] is True and starter["draft"] is False and starter["case_count"] == 24
     again = _starter(env)  # idempotent by name
     assert again["created"] is False and again["dataset_id"] == starter["dataset_id"]
     assert again["commit_id"] == starter["commit_id"]
@@ -185,14 +204,14 @@ def test_heuristic_calibration_is_always_simulated_and_carries_provenance(env):
     assert out["prompt_hash"] == cal.judge_prompt_hash(HeuristicJudge(), HashingEmbedder(), cal.CALIBRATION_METRICS)
     assert out["prompt_hash"] != cal.judge_prompt_hash(HeuristicJudge())
     assert out["set"] == {"dataset_id": starter["dataset_id"], "commit_id": starter["commit_id"],
-                          "tree_hash": out["set"]["tree_hash"], "draft": True, "case_count": 24}
+                          "tree_hash": out["set"]["tree_hash"], "draft": False, "case_count": 24}
     assert len(out["set"]["tree_hash"]) == 64
     assert out["metrics"] == list(cal.CALIBRATION_METRICS)
     for metric in cal.CALIBRATION_METRICS:
         entry = out["summary"][metric]
-        assert entry["simulated"] is True and entry["labeled"] == 24
+        assert entry["simulated"] is True and entry["labeled"] == _starter_labeled(metric)
         assert set(entry) >= {"pairs", "spearman", "weighted_kappa", "mae", "not_evaluated_rate", "mean_ms_per_case"}
-    assert out["summary"]["_meta"]["draft_cases"] == 24 and out["summary"]["_meta"]["embedder"] == "HashingEmbedder"
+    assert out["summary"]["_meta"]["draft_cases"] == 0 and out["summary"]["_meta"]["embedder"] == "HashingEmbedder"
     assert len(out["cases"]) == _starter_pairs()
     case = out["cases"][0]
     assert {"item_key", "metric", "human", "judge", "not_evaluated", "error", "ms", "reason"} <= set(case)
@@ -244,7 +263,7 @@ def test_unparseable_judge_output_is_not_evaluated_never_imputed(env, fake):
     assert out["status"] == "done" and out["metrics"] == ["faithfulness", "g_eval"]
     for metric in ("faithfulness", "g_eval"):
         entry = out["summary"][metric]
-        assert entry["pairs"] == 0 and entry["not_evaluated"] == entry["labeled"] == 24
+        assert entry["pairs"] == 0 and entry["not_evaluated"] == entry["labeled"] == _starter_labeled(metric)
         assert entry["not_evaluated_rate"] == 1.0
         assert entry["spearman"] is None and entry["weighted_kappa"] is None and entry["mae"] is None
     assert all(c["judge"] is None and c["not_evaluated"] for c in out["cases"])

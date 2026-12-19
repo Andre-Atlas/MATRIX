@@ -97,14 +97,14 @@ def test_the_open_calibration_count_runs_under_the_project_lock(env, monkeypatch
 def test_the_starter_set_is_recognized_by_its_mark_not_its_name(env):  # noqa: F811
     client = env["client"]
     starter = _starter(env)
-    assert starter["created"] is True and starter["starter"] is True and starter["draft"] is True
+    assert starter["created"] is True and starter["starter"] is True and starter["draft"] is False
     with client.app.state.session_factory() as s:
         metas = list(s.scalars(select(DatasetCommitItem.metadata_).where(
             DatasetCommitItem.commit_id == starter["commit_id"])))
     assert metas and all(m[judge_calibrations.STARTER_MARK]["name"] == judge_calibrations.STARTER_SET_NAME
                          for m in metas)
     again = _starter(env)
-    assert again["created"] is False and again["starter"] is True and again["draft"] is True
+    assert again["created"] is False and again["starter"] is True and again["draft"] is False
 
 
 def test_a_member_dataset_with_the_starter_name_is_not_draft(env):  # noqa: F811
