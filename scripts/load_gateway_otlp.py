@@ -339,8 +339,8 @@ async def one_request(client, scenario: str, headers: dict[str, str], samples: S
         else:
             content = "always the same prompt" if scenario == "chat-hit" else f"miss {uuid.uuid4()}"
             body = {
-                "model": "gpt-4o-mini",
-                "provider": "mock",
+                "model": CHAT_MODEL,
+                "provider": CHAT_PROVIDER,
                 "messages": [{"role": "user", "content": content}],
             }
             resp = await client.post(CHAT_ROUTE, json=body, headers=headers)
