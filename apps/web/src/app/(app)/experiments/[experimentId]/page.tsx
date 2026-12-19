@@ -690,7 +690,7 @@ export default async function ExperimentPage({
                 <JudgeBadge provenance={experimentProvenance(baseline)} />
                 <span>this run</span>
                 <JudgeBadge provenance={provenance} />
-                <span>— real and simulated scores do not compare, so no regression was computed for them. This is not &ldquo;no regression&rdquo;.</span>
+                <span>— scores from different judges (real against simulated, or another judge model) do not compare, so no regression was computed for them. This is not &ldquo;no regression&rdquo;.</span>
               </p>
               <details className="mt-1">
                 <summary className="cursor-pointer text-amber-200 hover:underline">Show cells</summary>
