@@ -55,7 +55,10 @@ def test_no_proxy_star_and_no_proxy_vars(monkeypatch):
 
 def test_custom_transport_is_used_as_is():
     t = httpx.MockTransport(lambda r: httpx.Response(200))
-    assert client_kwargs(t) == {"transport": t, "trust_env": False}
+    kwargs = client_kwargs(t)
+    jar = kwargs.pop("cookies")  # a jar that keeps no cookie (Z1 of cycle 5)
+    assert jar._policy.allowed_domains() == ()
+    assert kwargs == {"transport": t, "trust_env": False}
 
 
 def test_provider_call_bypasses_proxy_and_leaves_environment_untouched(proxy_env):
