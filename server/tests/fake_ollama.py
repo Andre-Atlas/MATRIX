@@ -31,6 +31,7 @@ class FakeOllama:
         self.released = threading.Event()  # set on teardown: ends the slow replies still waiting
         self.fail_status: int | None = None
         self.on_chat: Callable[[], None] | None = None
+        self.served_model: str | None = None  # the model name the chat answers carry (default: the one asked)
         self.url = ""
 
     def chats(self) -> list[dict[str, Any]]:
@@ -78,7 +79,7 @@ def _handler(fake: FakeOllama):
                     return
                 content = fake.replies.pop(0) if fake.replies else fake.default_reply
                 self._reply(200, {
-                    "model": body.get("model"),
+                    "model": fake.served_model or body.get("model"),
                     "message": {"role": "assistant", "content": content},
                     "done": True,
                     "prompt_eval_count": 11,

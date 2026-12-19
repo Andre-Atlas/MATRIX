@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { VectorProjector } from "./vector-projector";
 import { ClusterGapList } from "./cluster-gap-list";
+import { DriftMonitor } from "./drift-monitor";
 import { adaptVectorsData, filterKnowledgeGaps, gapSeverity } from "@/lib/vectors";
 import type { KnowledgeGap, VectorPoint } from "@/lib/types";
 
@@ -85,5 +86,60 @@ describe("knowledge gap severity (Z1-L18)", () => {
     expect(badge.textContent).toBe("Severity —not reported");
     expect(screen.queryByText("Warning Gap")).toBeNull();
     expect(screen.getByRole("option", { name: "Not reported (—)" })).toBeTruthy();
+  });
+});
+
+describe("knowledge gap frequency (Z1 do ciclo 5)", () => {
+  it("stays null when the server sends none and reads — instead of a made-up 1", () => {
+    const { projection } = adaptVectorsData({ points: [], gaps: [{ id: "a", cluster_id: "0" }, { id: "b", cluster_id: "0", frequency: 7 }] }, {});
+    expect(projection.gaps.map((g: KnowledgeGap) => g.frequency)).toEqual([null, 7]);
+
+    render(<ClusterGapList clusters={[]} gaps={projection.gaps} />);
+    fireEvent.click(screen.getByRole("button", { name: /Knowledge Gaps/ }));
+    expect(screen.getByText("queries sem resposta: sem dado")).toBeTruthy();
+    expect(screen.getByText("7 queries sem resposta")).toBeTruthy();
+    expect(screen.queryByText(/^1 queries sem resposta/)).toBeNull();
+  });
+});
+
+describe("drift status from the server only (Z1 do ciclo 5)", () => {
+  // The server's real format (vectors/drift.py): flat metrics, drift_level for the JSD, thresholds for the JSD.
+  const serverDrift = {
+    status: "warning",
+    simulated: true,
+    metrics: { jsd: 0.12, psi: 0.9, centroid_drift: 0.5, drift_level: "warning" },
+    thresholds: { healthy_max: 0.1, warning_max: 0.25 },
+  };
+
+  it("takes the JSD status and thresholds from the server and leaves PSI/centroid without a status", () => {
+    const { drift } = adaptVectorsData({ points: [] }, serverDrift);
+    expect(drift.status).toBe("warning");
+    expect(drift.metrics.overall_status).toBe("warning");
+    expect(drift.metrics.jensen_shannon).toMatchObject({ value: 0.12, threshold_warning: 0.1, threshold_critical: 0.25, status: "warning" });
+    // PSI 0.9 would be "critical" under a made-up 0.25 limit; the server sends no PSI threshold.
+    expect(drift.metrics.psi).toMatchObject({ value: 0.9, threshold_warning: null, threshold_critical: null, status: null });
+    expect(drift.metrics.centroid_cosine).toMatchObject({ value: 0.5, threshold_warning: null, threshold_critical: null, status: null });
+  });
+
+  it("uses the server's thresholds, not its own, when there is no drift_level", () => {
+    const { drift } = adaptVectorsData({ points: [] }, { metrics: { jsd: 0.2 }, thresholds: { healthy_max: 0.3, warning_max: 0.5 } });
+    expect(drift.metrics.jensen_shannon.status).toBe("healthy");
+    expect(drift.status).toBeNull();
+  });
+
+  it("shows a missing metric as — (null), never 0 and healthy", () => {
+    const { drift } = adaptVectorsData({ points: [] }, { metrics: { jsd: 0.02 } });
+    expect(drift.metrics.psi).toMatchObject({ value: null, status: null });
+    expect(drift.metrics.centroid_cosine).toMatchObject({ value: null, status: null });
+    expect(drift.metrics.jensen_shannon).toMatchObject({ value: 0.02, status: null });
+    expect(drift.status).toBeNull();
+    expect(drift.metrics.overall_status).toBeNull();
+
+    render(<DriftMonitor driftData={drift} />);
+    const psi = screen.getByRole("heading", { name: "Population Stability Index (PSI)" }).closest("div.rounded-lg")!;
+    expect(psi.textContent).toContain("—");
+    expect(psi.textContent).toContain("status not reported");
+    expect(psi.textContent).toContain("No threshold from the server");
+    expect(psi.textContent).not.toMatch(/Healthy|0\.000/);
   });
 });

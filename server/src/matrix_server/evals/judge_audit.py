@@ -10,6 +10,7 @@ judge's answers goes into the row. The heuristic judge calls nothing and writes 
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -18,6 +19,8 @@ from matrix_server import audit
 from matrix_server.evals.judge import LLMJudge
 
 AUDIT_ACTION = "judge.calls"
+
+log = logging.getLogger(__name__)
 
 
 def judge_calls(deps: Any) -> tuple[int, int]:
@@ -47,3 +50,20 @@ def record_judge_calls(session: Session, project_id: str, deps: Any, *, job_kind
     audit.record(session, action=AUDIT_ACTION, project_id=project_id, actor_kind="system", target=target,
                  detail=detail)
     return True
+
+
+def record_judge_calls_aside(session: Session, project_id: str, deps: Any, *, job_kind: str,
+                             target: str) -> bool:
+    """Commit the `judge.calls` row in a side session on `session`'s engine, for a unit of judge work that
+    failed after calling the model (its own transaction is rolled back, so the row would go with it).
+
+    Call it after `session.rollback()` (SQLite locking). Never raises: the job's own error is the one to
+    report, and a missing audit row is logged instead."""
+    if audit_detail(deps, job_kind=job_kind) is None:
+        return False
+    try:
+        with Session(bind=session.get_bind()) as side, side.begin():
+            return record_judge_calls(side, project_id, deps, job_kind=job_kind, target=target)
+    except Exception as exc:  # noqa: BLE001 - must not hide the job's failure
+        log.error("judge audit row for %s not recorded: %s", target, type(exc).__name__)
+        return False

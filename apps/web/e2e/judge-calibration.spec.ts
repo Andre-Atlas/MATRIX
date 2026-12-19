@@ -15,9 +15,10 @@ async function login(page: Page) {
   await page.waitForURL((u) => !new URL(u).pathname.startsWith("/projects"));
 }
 
+// Z1 do ciclo 5: `moderate` violations fail too, not only serious and critical ones.
 async function noSeriousAxeViolations(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
-  const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  const bad = violations.filter((v) => v.impact === "moderate" || v.impact === "serious" || v.impact === "critical");
   expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 
@@ -33,7 +34,9 @@ test.describe("judge calibration (J4)", () => {
     await expect(byModel.getByRole("columnheader", { name: /Spearman/ })).toBeVisible();
     await expect(byModel.getByTitle("Judge: real model qwen2.5:1.5b").first()).toBeVisible();
     await expect(byModel.getByTitle(/^Simulated · heuristic judge/).first()).toBeVisible();
-    await expect(page.getByLabel("Draft set: labels not reviewed by a person yet").first()).toBeVisible();
+    // The badge's reason is sr-only text now (no aria-label on a role-less span).
+    await expect(page.getByText("Draft set: labels not reviewed by a person yet", { exact: true }).first()).toBeAttached();
+    await expect(page.getByText("Draft labels", { exact: true }).first()).toBeVisible();
     const runs = page.getByRole("region", { name: "Calibrations" });
     await expect(runs.getByText("failed").first()).toBeVisible();
     await noSeriousAxeViolations(page);
@@ -47,7 +50,8 @@ test.describe("judge calibration (J4)", () => {
     await expect(page.getByRole("region", { name: "Agreement per metric" }).getByRole("rowheader").first()).toBeVisible();
     const divergence = page.getByRole("region", { name: "Where judge and human disagree" });
     await expect(divergence.getByRole("table")).toBeVisible();
-    await expect(divergence.getByText("not evaluated").first()).toBeVisible();
+    // The badge itself (exact text), not the judge's reason that also says "not evaluated".
+    await expect(divergence.getByText("Not evaluated", { exact: true }).first()).toBeVisible();
     await noSeriousAxeViolations(page);
 
     await page.getByRole("navigation", { name: "Filter disagreements by metric" }).getByRole("link", { name: "g_eval" }).click();

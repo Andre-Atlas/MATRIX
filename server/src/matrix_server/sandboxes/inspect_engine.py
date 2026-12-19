@@ -686,17 +686,20 @@ def _transcript_from_frame(
 ) -> tuple[SandboxTaskTranscript, int]:
     score_frame = frame.get("score") if isinstance(frame.get("score"), dict) else {}
     raw_score = _finite_number(score_frame.get("value"))
-    # Z1-L7: a missing, non-finite or out-of-range score says nothing about the model's answer. It is
-    # an `error` of the scorer, not a reprovação, and stays out of the pass-rate denominator.
-    invalid_score = raw_score is None or not 0.0 <= raw_score <= 1.0
-    score = 0.0 if invalid_score else raw_score
+    sample_error = _cut(frame.get("error"), 2000)
+    # Z1-L7: on a sample that ran without error, a missing, non-finite or out-of-range score says
+    # nothing about the model's answer. It is an `error` of the scorer, not a reprovação, and stays out
+    # of the pass-rate denominator. A sample with `error` (fail_on_error=False: timeout, refused call,
+    # ...) has no score because the model failed; it stays in the denominator as a non-pass (Z1, AND-83).
+    bad_score = raw_score is None or not 0.0 <= raw_score <= 1.0
+    invalid_score = not sample_error and bad_score
+    score = 0.0 if bad_score else raw_score
     usage = frame.get("usage") if isinstance(frame.get("usage"), dict) else {}
 
     def _int(v: Any) -> int:
         return int(v) if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2**31 else 0
 
     in_tok, out_tok = _int(usage.get("input_tokens")), _int(usage.get("output_tokens"))
-    sample_error = _cut(frame.get("error"), 2000)
     limit = _cut(frame.get("limit"), 64)
     if sample_error or invalid_score:
         status = "error"
@@ -735,7 +738,7 @@ def _transcript_from_frame(
         scorer_details={
             "engine": "inspect",
             "scorer": scorer,
-            "value": None if invalid_score else score,
+            "value": None if bad_score else score,
             "invalid_score": invalid_score,
             "raw": _cut(score_frame.get("raw"), 64),
             "answer": _cut(score_frame.get("answer"), 2000),
@@ -777,6 +780,7 @@ def _finalize(
         total = len(transcripts)
         passed = sum(1 for t in transcripts if t.status == "passed")
         # Z1-L7: samples whose score was invalid are scorer errors, not reprovações: out of the denominator.
+        # Samples with a model `error` are not flagged `invalid_score` and stay in it (Z1 do ciclo 5).
         invalid_scores = sum(
             1 for t in transcripts if isinstance(t.scorer_details, dict) and t.scorer_details.get("invalid_score")
         )

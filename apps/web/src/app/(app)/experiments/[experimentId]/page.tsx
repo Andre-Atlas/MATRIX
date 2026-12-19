@@ -135,7 +135,15 @@ function SummaryTable({ summary, experiment }: { summary: MatrixSummary; experim
                         </div>
                       ) : (
                         <div className={`font-mono text-sm tabular-nums ${best ? "text-emerald-200" : "text-zinc-200"}`}>
-                          {formatMetricValue(c.mean)}
+                          {c.mean === null ? (
+                            // No value and nothing "not evaluated": the dash, never "n/a" (Z1 do ciclo 5).
+                            <>
+                              <span aria-hidden className="text-zinc-400">—</span>
+                              <span className="sr-only">no mean</span>
+                            </>
+                          ) : (
+                            formatMetricValue(c.mean)
+                          )}
                           {best && <span className="sr-only"> (best)</span>}
                         </div>
                       )}
@@ -328,7 +336,7 @@ function MetricDetail({ spec, score }: { spec: MetricSpec; score: MetricScore | 
       {notEvaluated && (
         <p className="mt-0.5 text-[11px] text-zinc-400">The judge could not score this cell. It is not counted as 0 nor as passed.</p>
       )}
-      {!notEvaluated && statements && spec.type === "faithfulness" && provenance?.kind === "llm" && !provenance.simulated && <Statements statements={statements} />}
+      {!notEvaluated && statements && spec.type === "faithfulness" && provenance?.kind === "llm" && provenance.simulated === false && <Statements statements={statements} />}
     </li>
   );
 }

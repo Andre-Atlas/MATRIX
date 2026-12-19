@@ -117,6 +117,23 @@ describe("experiment detail", () => {
     expect(screen.getAllByText("not comparable").length).toBeGreaterThan(0);
   });
 
+  it("shows — for a summary cell with no mean and nothing not evaluated, never n/a (Z1 do ciclo 5)", async () => {
+    apiGetMock.mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/v1/experiments/")) {
+        const d = detail();
+        // A metric no result scored: no mean and no not-evaluated cell.
+        d.experiment.metrics = [...d.experiment.metrics, { type: "contains", params: { value: "x" } } as never];
+        return d;
+      }
+      if (path.startsWith("/api/v1/datasets/")) return dataset;
+      return { items: [] };
+    });
+    render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e1" }), searchParams: Promise.resolve({}) }));
+    const summary = within(screen.getByRole("region", { name: "Summary" })).getByRole("table");
+    expect(within(summary).getAllByText("no mean").length).toBeGreaterThan(0);
+    expect(summary.textContent).not.toContain("n/a");
+  });
+
   it("never renders a not-evaluated cell as 0 or as passed", async () => {
     wire();
     render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e1" }), searchParams: Promise.resolve({}) }));
@@ -242,6 +259,14 @@ describe("review fixes (E3 findings)", () => {
     expect(container.querySelector(".text-zinc-600")).toBeNull();
   });
 
+  it("Z1 do ciclo 5: the not-evaluated alert's message is real text, not only a title", () => {
+    const alert = { id: "a1", rule_id: null, online_eval_id: "oe1", trace_id: null, message: "42% of spans not evaluated in the last hour", created_at: "2026-12-19T01:00:00Z" };
+    render(<OnlineNotEvaluated stats={{ scored: 10, scored_simulated: 0, not_evaluated: 7, not_evaluated_rate: 0.42 }} alert={alert} />);
+    const link = screen.getByRole("link", { name: /Alert: too many not evaluated/ });
+    const sr = link.querySelector(".sr-only")!;
+    expect(sr.textContent).toContain("42% of spans not evaluated in the last hour");
+  });
+
   it("E3-design-1 and E3-react-2: an online eval without a model does not call 'server default' a model name", () => {
     render(
       <OnlineEvalsSection
@@ -331,5 +356,15 @@ describe("provenance per variant × metric on the experiment page (K0: Z1-M9, Z1
     const badge = screen.getByTitle("Judge: real model qwen2.5:1.5b");
     expect(badge.getAttribute("aria-label")).toBeNull();
     expect(badge.querySelector(".sr-only")!.textContent).toBe("Judge: real model qwen2.5:1.5b");
+  });
+});
+
+describe("judgeTextTitle (Z1 do ciclo 5)", () => {
+  it("marks the judge's justification as model output and skips it when absent", async () => {
+    const { judgeTextTitle } = await import("./ui");
+    expect(judgeTextTitle({ value: 0.8, passed: true, reason: "score 4/5", details: { judge_text: "fluent" } })).toBe(
+      " · judge's text (model output): fluent",
+    );
+    expect(judgeTextTitle({ value: 0.8, passed: true, reason: "score 4/5" })).toBe("");
   });
 });

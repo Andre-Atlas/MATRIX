@@ -40,7 +40,8 @@ export function CalibrationForm({ datasets, starterId }: { datasets: Dataset[]; 
     e.preventDefault();
     if (!datasetId) return setError("Pick a dataset with labeled cases.");
     const body: Record<string, unknown> = { dataset_id: datasetId };
-    if (provider) body.judge = model.trim() ? { provider, name: model.trim() } : { provider };
+    // A model name only goes with the local model: the heuristic takes none (and the server may refuse it).
+    if (provider) body.judge = provider === "ollama" && model.trim() ? { provider, name: model.trim() } : { provider };
     void run(async () => {
       await proxy("POST", "judge/calibrations", body);
       return "Calibration queued.";

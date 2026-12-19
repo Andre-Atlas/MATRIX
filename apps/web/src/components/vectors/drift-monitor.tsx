@@ -28,8 +28,17 @@ const STATUS_BADGE_STYLE: Record<DriftMetricStatus, { text: string; bg: string; 
   },
 };
 
-function DriftStatusBadge({ status }: { status: DriftMetricStatus }) {
-  const s = STATUS_BADGE_STYLE[status] ?? STATUS_BADGE_STYLE.healthy;
+function DriftStatusBadge({ status }: { status: DriftMetricStatus | null }) {
+  const s = status ? STATUS_BADGE_STYLE[status] : undefined;
+  if (!s) {
+    // No status from the server (no threshold, or the metric was not sent): a dash, never "Healthy".
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-xs font-medium text-zinc-400">
+        <span aria-hidden>—</span>
+        <span className="sr-only">status not reported</span>
+      </span>
+    );
+  }
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-medium ${s.bg} ${s.text}`}
@@ -46,18 +55,23 @@ function ThresholdBar({
   thresholdCritical,
   status,
 }: {
-  value: number;
-  thresholdWarning: number;
-  thresholdCritical: number;
-  status: DriftMetricStatus;
+  value: number | null;
+  thresholdWarning: number | null;
+  thresholdCritical: number | null;
+  status: DriftMetricStatus | null;
 }) {
-  const maxScale = Math.max(thresholdCritical * 1.5, value * 1.2, 0.25);
-  const percentValue = Math.min(100, Math.max(0, (value / maxScale) * 100));
+  if (thresholdWarning === null || thresholdCritical === null) {
+    // The server sends no threshold for this metric: no made-up scale or limits.
+    return <p className="mt-2.5 text-[11px] text-zinc-400">No threshold from the server: status —</p>;
+  }
+  const v = value ?? 0;
+  const maxScale = Math.max(thresholdCritical * 1.5, v * 1.2, 0.25);
+  const percentValue = value === null ? 0 : Math.min(100, Math.max(0, (value / maxScale) * 100));
   const percentWarn = Math.min(100, Math.max(0, (thresholdWarning / maxScale) * 100));
   const percentCrit = Math.min(100, Math.max(0, (thresholdCritical / maxScale) * 100));
 
   const barColor =
-    status === "critical" ? "bg-red-500" : status === "warning" ? "bg-amber-400" : "bg-emerald-400";
+    status === "critical" ? "bg-red-500" : status === "warning" ? "bg-amber-400" : status === "healthy" ? "bg-emerald-400" : "bg-zinc-500";
 
   return (
     <div className="mt-2.5">

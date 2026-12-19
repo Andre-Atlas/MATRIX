@@ -46,6 +46,8 @@ export function NotEvaluatedAlert({ alert }: { alert: Alert }) {
     >
       <span aria-hidden>▲</span>
       <span>Alert: too many not evaluated</span>
+      {/* The alert's own message is real text for screen readers, not only a mouse tooltip (Z1 do ciclo 5). */}
+      {alert.message ? <span className="sr-only">{` (${alert.message})`}</span> : null}
     </Link>
   );
 }

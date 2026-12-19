@@ -5,7 +5,9 @@ lost connection reuse and let httpx read the proxy variables itself (`trust_env=
 client per event loop is kept for the whole process and built from `net.async_client_kwargs()`:
 `trust_env=False`, the operator's proxy read explicitly (sanitised `NO_PROXY`) and certificates from
 `SSL_CERT_FILE`/`SSL_CERT_DIR`. A client holds connections bound to the loop that opened them, so
-each running loop gets its own (tests start a new loop per test; production has one).
+each running loop gets its own (tests start a new loop per test; production has one). The client is
+shared by every project, so it keeps no cookies (`net.no_cookie_jar`, Z1 of cycle 5): a `Set-Cookie`
+answered to one project's call is never sent with another's.
 
 Local model servers (ADR-016) never go through this pool: they are reached only through
 `egress.local_model_client` (non-streaming) or `gateway.local_stream` (streaming, same policy).

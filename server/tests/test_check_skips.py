@@ -31,6 +31,23 @@ def test_safety_real_ollama_skip_is_allowed_only_there_and_only_with_that_reason
     assert check_skips.unexpected(f"{wrong_file}\n{wrong_reason}") == [wrong_file, wrong_reason]
 
 
+def test_an_ollama_skip_located_in_the_helper_is_not_allowed():
+    """Z1 do Ciclo 5: `require_ollama` now reports the calling test; a skip located in the helper would hide
+    which file skipped, so it no longer passes."""
+    helper = [
+        "SKIPPED [2] tests/ollama_helpers.py:45: Ollama not available",
+        "SKIPPED [1] tests/ollama_helpers.py:50: Ollama model not available",
+    ]
+    assert check_skips.unexpected("\n".join(helper)) == helper
+    callers = (
+        "SKIPPED [1] tests/test_e2_ollama_live.py:20: Ollama model not available\n"
+        "SKIPPED [1] tests/test_vectors_drift.py:960: Ollama not available"
+    )
+    assert check_skips.unexpected(callers) == []
+    elsewhere = "SKIPPED [1] tests/test_runs_api.py:10: Ollama not available"
+    assert check_skips.unexpected(elsewhere) == [elsewhere]
+
+
 def test_other_skip_fails_even_next_to_s3():
     out = f"{S3}\nSKIPPED [1] tests/test_x.py:5: needs postgres\nSKIPPED tests/test_y.py:9: unconditional skip"
     assert check_skips.unexpected(out) == [

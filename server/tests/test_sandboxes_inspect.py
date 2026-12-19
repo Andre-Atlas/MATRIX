@@ -416,6 +416,35 @@ def test_all_invalid_scores_leave_no_pass_rate(env):
     assert run.pass_rate is None and run.engine_info["invalid_scores"] == 2
 
 
+def test_sample_error_is_not_an_invalid_score():
+    """Z1 do ciclo 5: a sample with `error` has no score, but that is a model error, not a scorer error."""
+    transcript, _ = engine_mod._transcript_from_frame(
+        {"id": "t1", "score": {}, "error": "ModelTimeout"}, project_id="p", run_id="r", scorer="match"
+    )
+    assert transcript.status == "error" and transcript.error == "ModelTimeout"
+    assert transcript.scorer_details["invalid_score"] is False
+
+
+def test_model_errors_stay_in_the_pass_rate_denominator(env):
+    """Z1 do ciclo 5: 9 model errors and 1 correct answer is a 10% pass rate, not 100%."""
+
+    def nine_errors(c):
+        spec = c.recv()
+        first, *rest = spec["samples"]
+        c.send({"t": "sample", "id": first["id"], "score": {"value": 1.0}, "usage": {}, "messages": []})
+        for s in rest:
+            c.send({"t": "sample", "id": s["id"], "score": {}, "error": "ModelTimeout", "usage": {}})
+        c.send({"t": "done", "inspect_version": "0.3.293", "status": "success"})
+        return 0
+
+    run_id = _run_row(env["factory"], env["project"])
+    run, ts = _execute(env, run_id, FakeDocker(nine_errors), tasks=_tasks(10))
+    assert sorted(t.status for t in ts) == ["error"] * 9 + ["passed"]
+    assert run.status == "completed" and (run.total_tasks, run.passed_tasks) == (10, 1)
+    assert run.pass_rate == pytest.approx(0.1)
+    assert "invalid_scores" not in run.engine_info
+
+
 def test_oversized_frame_is_dropped_and_flagged(env, monkeypatch):
     monkeypatch.setattr(engine_mod, "MAX_FRAME_BYTES", 4096)
 

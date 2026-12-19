@@ -7,8 +7,13 @@ by Claude and not reviewed by a person is a draft (`set.draft`): its numbers say
 not whether it agrees with people.
 
 `client.calibrations.create(...)` only queues the job (`status="queued"`); poll `get(id)` until the
-status is `done` or `failed`. Every field the server may leave out is optional here, and `raw` keeps the
-response untouched for anything not modelled.
+status is `done` or `failed`. Every field the server may leave out is optional here and stays `None`
+when it does (never a made-up `""`, `0` or `False`), and `raw` keeps the response untouched for anything
+not modelled.
+
+Real and simulated (ADR-018): `Calibration.simulated` is true when *any* metric was simulated (the
+heuristic judge, or an LLM judge with the lexical embedder for the metrics that need it). Read each
+metric's own `MetricAgreement.simulated` before comparing or averaging agreements.
 """
 
 from __future__ import annotations
@@ -43,16 +48,27 @@ def _int(value: Any) -> int | None:
     return None if value is None else int(value)
 
 
-def _gap(case: CalibrationCase) -> float:
+def _bool(value: Any) -> bool | None:
+    return None if value is None else bool(value)
+
+
+def _gap(case: CalibrationCase) -> float | None:
+    """Absolute judge-human error, or None when one side is missing."""
     if case.abs_error is not None:
         return case.abs_error
-    return abs((case.judge if case.judge is not None else case.human) - case.human)
+    if case.judge is None or case.human is None:
+        return None
+    return abs(case.judge - case.human)
 
 
 @dataclass(frozen=True)
 class MetricAgreement:
     """Agreement of one metric. `pairs` counts the cases the judge gave a value for; the rest are
-    `not_evaluated`, `errors` or `not_applicable` and stay out of rho, kappa and MAE."""
+    `not_evaluated`, `errors` or `not_applicable` and stay out of rho, kappa and MAE.
+
+    `simulated` is this metric's own provenance (True: heuristic judge or lexical embedder; False: a
+    real model judged it; None: the server did not say). Never compare a simulated agreement with a
+    real one as if both measured the model."""
 
     metric: str
     labeled: int = 0
@@ -65,6 +81,7 @@ class MetricAgreement:
     weighted_kappa: float | None = None
     mae: float | None = None
     mean_ms_per_case: float | None = None
+    simulated: bool | None = None
 
     @classmethod
     def from_api(cls, metric: str, d: dict[str, Any]) -> MetricAgreement:
@@ -80,22 +97,24 @@ class MetricAgreement:
             weighted_kappa=_float(d.get("weighted_kappa")),
             mae=_float(d.get("mae")),
             mean_ms_per_case=_float(d.get("mean_ms_per_case")),
+            simulated=_bool(d.get("simulated")),
         )
 
 
 @dataclass(frozen=True)
 class CalibrationCase:
     """One labeled (case, metric): the human label next to what the judge said (`judge` is None when
-    it gave no value)."""
+    it gave no value; `human` is None when the server sent no label, never a made-up 0)."""
 
     item_key: str
     metric: str
-    human: float
+    human: float | None = None
     judge: float | None = None
     not_evaluated: bool = False
     error: bool = False
     ms: float | None = None
     reason: str = ""
+    judge_text: str | None = None  # the judge's justification, cleaned by the server: model output, not a verdict
     abs_error: float | None = None
     human_band: int | None = None
     judge_band: int | None = None
@@ -105,12 +124,13 @@ class CalibrationCase:
         return cls(
             item_key=str(d.get("item_key", "")),
             metric=str(d.get("metric", "")),
-            human=float(d.get("human") or 0.0),
+            human=_float(d.get("human")),
             judge=_float(d.get("judge")),
             not_evaluated=bool(d.get("not_evaluated")),
             error=bool(d.get("error")),
             ms=_float(d.get("ms")),
             reason=str(d.get("reason") or ""),
+            judge_text=d.get("judge_text") if isinstance(d.get("judge_text"), str) else None,
             abs_error=_float(d.get("abs_error")),
             human_band=_int(d.get("human_band")),
             judge_band=_int(d.get("judge_band")),
@@ -119,23 +139,26 @@ class CalibrationCase:
 
 @dataclass(frozen=True)
 class CalibrationSet:
-    """The pinned set version: dataset, commit and its content hash."""
+    """The pinned set version: dataset, commit and its content hash. Fields the server did not send
+    (e.g. the bare `{id, status}` answer of `create()`) stay None: `draft=None` means "not known", not
+    "reviewed by a person"."""
 
-    dataset_id: str
+    dataset_id: str | None = None
     commit_id: str | None = None
     tree_hash: str | None = None
-    draft: bool = False
-    case_count: int = 0
+    draft: bool | None = None
+    case_count: int | None = None
 
     @classmethod
     def from_api(cls, d: dict[str, Any] | None) -> CalibrationSet:
         d = d or {}
+        dataset_id = d.get("dataset_id")
         return cls(
-            dataset_id=str(d.get("dataset_id", "")),
+            dataset_id=None if dataset_id is None else str(dataset_id),
             commit_id=d.get("commit_id"),
             tree_hash=d.get("tree_hash"),
-            draft=bool(d.get("draft")),
-            case_count=int(d.get("case_count") or 0),
+            draft=_bool(d.get("draft")),
+            case_count=_int(d.get("case_count")),
         )
 
 
@@ -145,7 +168,7 @@ class Calibration:
     status: str
     name: str | None = None
     error: str | None = None
-    set: CalibrationSet = field(default_factory=lambda: CalibrationSet(dataset_id=""))
+    set: CalibrationSet = field(default_factory=CalibrationSet)
     metrics: list[str] = field(default_factory=list)
     judge_requested: dict[str, Any] | None = None
     judge_kind: str | None = None
@@ -170,10 +193,15 @@ class Calibration:
         return self.status in ("done", "failed")
 
     def divergent(self, metric: str | None = None, *, min_abs_error: float = 0.0) -> list[CalibrationCase]:
-        """Cases the judge scored, largest disagreement first (needs a calibration read with `get`)."""
-        rows = [c for c in self.cases if c.judge is not None and (metric is None or c.metric == metric)]
-        rows = [c for c in rows if _gap(c) >= min_abs_error]
-        return sorted(rows, key=lambda c: -_gap(c))
+        """Cases the judge scored whose error is strictly greater than `min_abs_error`, largest first
+        (needs a calibration read with `get`). With the default 0.0, exact agreements are left out."""
+        gaps = [
+            (c, _gap(c))
+            for c in self.cases
+            if c.judge is not None and (metric is None or c.metric == metric)
+        ]
+        rows = [(c, g) for c, g in gaps if g is not None and g > min_abs_error]
+        return [c for c, _ in sorted(rows, key=lambda x: -x[1])]
 
     @classmethod
     def from_api(cls, d: dict[str, Any]) -> Calibration:
@@ -210,22 +238,26 @@ class Calibration:
 
 @dataclass(frozen=True)
 class StarterSet:
-    """The draft starter set: labels written by Claude, to be reviewed by a person before they count."""
+    """The draft starter set: labels written by Claude, to be reviewed by a person before they count.
+    A field the server did not send is None (a missing commit is never the text "None")."""
 
     dataset_id: str
-    commit_id: str
-    case_count: int
-    draft: bool
-    created: bool
+    commit_id: str | None
+    case_count: int | None
+    draft: bool | None
+    created: bool | None
+    starter: bool | None = None  # carries the starter mark (a user dataset with the same name does not)
 
     @classmethod
     def from_api(cls, d: dict[str, Any]) -> StarterSet:
+        commit_id = d.get("commit_id")
         return cls(
             dataset_id=str(d["dataset_id"]),
-            commit_id=str(d["commit_id"]),
-            case_count=int(d.get("case_count") or 0),
-            draft=bool(d.get("draft", True)),
-            created=bool(d.get("created")),
+            commit_id=None if commit_id is None else str(commit_id),
+            case_count=_int(d.get("case_count")),
+            draft=_bool(d.get("draft")),
+            created=_bool(d.get("created")),
+            starter=_bool(d.get("starter")),
         )
 
 

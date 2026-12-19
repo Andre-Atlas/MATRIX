@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { isDotParam } from "@/lib/path-segment";
 import { apiGet, isNotFound } from "@/lib/api";
 import { flattenParams, paramText } from "@/lib/runs/params";
 import { formatBytes, formatMetric, runDuration, shortCommit } from "@/lib/runs/format";
@@ -38,6 +39,7 @@ async function load<T>(path: string): Promise<T> {
 
 export default async function RunPage({ params, searchParams }: Props) {
   const { id } = await params;
+  if (isDotParam(id)) notFound(); // `.`/`..` would call another API path (Z1 do ciclo 5)
   const sp = await searchParams;
   const tab: Tab = (TABS.find((t) => t.id === sp.tab)?.id ?? "overview") as Tab;
   const base = `/api/v1/runs/${encodeURIComponent(id)}`;

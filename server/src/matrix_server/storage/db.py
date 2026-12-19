@@ -50,10 +50,31 @@ def _normalize_url(url: str) -> str:
 # minutes. A `connect_timeout` in the URL's query wins over this default.
 POSTGRES_CONNECT_TIMEOUT_SECONDS = 5
 
+# libpq settings that bound a connection already open (Z1 of cycle 5): `connect_timeout` only covers the
+# connect, so a database that stops answering on a pooled connection held `/ready` and any query for
+# the OS TCP timeout (minutes). TCP keepalives notice a silent peer after idle + interval * count
+# seconds, and `tcp_user_timeout` (milliseconds) drops a connection whose sent data stays unacknowledged.
+# A value set in the URL's query wins over each default.
+POSTGRES_CONNECTION_DEFAULTS: dict[str, int] = {
+    "connect_timeout": POSTGRES_CONNECT_TIMEOUT_SECONDS,
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+    "tcp_user_timeout": 30_000,
+}
+
+
+def postgres_connect_args(url: str) -> dict[str, int]:
+    """`POSTGRES_CONNECTION_DEFAULTS` minus the parameters the URL's query already sets."""
+    query = make_url(url).query
+    return {name: value for name, value in POSTGRES_CONNECTION_DEFAULTS.items() if name not in query}
+
 
 def make_engine(url: str, pool_size: int | None = None) -> Engine:
     """`pool_size` (PostgreSQL only): connections kept in the pool, e.g. sized from the worker's slots.
-    PostgreSQL connections get `connect_timeout` (`POSTGRES_CONNECT_TIMEOUT_SECONDS`) unless the URL sets one."""
+    PostgreSQL connections get `connect_timeout` (`POSTGRES_CONNECT_TIMEOUT_SECONDS`), TCP keepalives and
+    `tcp_user_timeout` (`POSTGRES_CONNECTION_DEFAULTS`), each unless the URL sets it."""
     url = _normalize_url(url)
     if make_url(url).get_backend_name() == "sqlite":
         engine = create_engine(url, connect_args={"check_same_thread": False})
@@ -66,8 +87,10 @@ def make_engine(url: str, pool_size: int | None = None) -> Engine:
 
         return engine
     kwargs: dict[str, Any] = {"pool_pre_ping": True}
-    if make_url(url).get_backend_name() == "postgresql" and "connect_timeout" not in make_url(url).query:
-        kwargs["connect_args"] = {"connect_timeout": POSTGRES_CONNECT_TIMEOUT_SECONDS}
+    if make_url(url).get_backend_name() == "postgresql":
+        connect_args = postgres_connect_args(url)
+        if connect_args:
+            kwargs["connect_args"] = connect_args
     if pool_size is not None:
         kwargs.update(pool_size=pool_size, max_overflow=5)
     return create_engine(url, **kwargs)

@@ -42,6 +42,12 @@ export function ExperimentStatusBadge({ status }: { status: ExperimentStatus }) 
  * simulated when the metric also needed the embedder and it was the lexical one (ADR-018 §3): then the model
  * did judge, and the badge says so instead of calling it the heuristic judge (Z1-L16).
  */
+/** The judge's own justification (`details.judge_text`, cleaned by the server), marked as model output. */
+export function judgeTextTitle(score: MetricScore | null | undefined): string {
+  const text = score?.details?.judge_text;
+  return typeof text === "string" && text ? ` · judge's text (model output): ${text}` : "";
+}
+
 export function simulatedJudgeText(p: JudgeProvenance): { label: string; reason: string } {
   if (p.kind === "llm") {
     const who = p.model ? `model ${p.model}` : "a model (name not recorded)";
@@ -59,6 +65,25 @@ export function simulatedJudgeText(p: JudgeProvenance): { label: string; reason:
  */
 export function JudgeBadge({ provenance, className = "" }: { provenance: JudgeProvenance | null; className?: string }) {
   if (!provenance) return null;
+  if (provenance.simulated === null) {
+    // The server did not say whether this LLM score is real or simulated: neither label is claimed.
+    const who = provenance.model ? `model ${provenance.model}` : "a model (name not recorded)";
+    const full = `Judge: ${who}; real or simulated not reported by the server`;
+    return (
+      <span
+        title={full}
+        className={`inline-flex shrink-0 items-center gap-1 rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-zinc-200 ${className}`}
+      >
+        <span aria-hidden="true" className="font-mono text-zinc-400">
+          ?
+        </span>
+        <span aria-hidden="true" className="max-w-[16rem] truncate">
+          {provenance.model ? `Judge · ${provenance.model} · real/simulated —` : "Judge · real/simulated —"}
+        </span>
+        <span className="sr-only">{full}</span>
+      </span>
+    );
+  }
   if (provenance.simulated) {
     const { label: text, reason } = simulatedJudgeText(provenance);
     return <SimulatedBadge label={text} reason={reason} className={className} />;
@@ -93,14 +118,16 @@ export function PartialBadge({ meta }: { meta: { cells_failed: number; cells_tot
 function provenanceTitle(score: MetricScore | undefined): string {
   const p = scoreProvenance(score);
   if (!p) return "";
+  if (p.simulated === null) return ` · judged by ${p.model ?? "a model"} (real or simulated not reported)`;
   if (!p.simulated) return ` · judged by ${p.model ?? "a model"}`;
   return p.kind === "llm"
     ? ` · simulated (${p.model ?? "a model"} judged with the lexical embedder)`
     : " · simulated (heuristic judge)";
 }
 
+/** A metric value with 2 decimals, or "—" when there is none (never a made-up or "n/a" value). */
 export function formatMetricValue(v: number | null | undefined): string {
-  return typeof v === "number" && Number.isFinite(v) ? v.toFixed(2) : "n/a";
+  return typeof v === "number" && Number.isFinite(v) ? v.toFixed(2) : "—";
 }
 
 /** Green pass / red fail / grey n/a. Shows the value with 2 decimals. A cell the judge could not score reads "not evaluated", never 0 or pass. */
@@ -129,7 +156,7 @@ export function MetricChip({ name, score, dim = false }: { name: string; score: 
   const verdict = passed === true ? "pass" : passed === false ? "fail" : "n/a";
   return (
     <span
-      title={`${name}: ${formatMetricValue(score?.value)} (${verdict})${score?.reason ? ` — ${score.reason}` : ""}${provenanceTitle(score)}`}
+      title={`${name}: ${formatMetricValue(score?.value)} (${verdict})${score?.reason ? ` — ${score.reason}` : ""}${judgeTextTitle(score)}${provenanceTitle(score)}`}
       className={`inline-flex items-center gap-1 rounded border px-1 text-[10px] leading-4 ${cls} ${dim ? "opacity-40" : ""}`}
     >
       {passed !== null && passed !== undefined && (

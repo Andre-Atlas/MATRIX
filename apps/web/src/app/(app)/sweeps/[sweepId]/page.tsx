@@ -1,4 +1,5 @@
 import { notFound, unstable_rethrow } from "next/navigation";
+import { isDotParam } from "@/lib/path-segment";
 import { apiGet, isNotFound } from "@/lib/api";
 import type { CanonicalSweepDetail } from "@/lib/types";
 import { SweepDetailClient } from "@/components/sweeps/sweep-detail-client";
@@ -11,6 +12,7 @@ export default async function SweepDetailPage({
   params: Promise<{ sweepId: string }>;
 }) {
   const { sweepId } = await params;
+  if (isDotParam(sweepId)) notFound(); // `.`/`..` would call another API path (Z1 do ciclo 5)
   let detail: CanonicalSweepDetail | null = null;
   let initialError: string | null = null;
 

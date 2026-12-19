@@ -1,4 +1,7 @@
 import logging
+import threading
+import time
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -48,6 +51,56 @@ logger = logging.getLogger(__name__)
 
 # `/ready` must answer before the orchestrator's probe gives up (compose: 3 s): ClickHouse gets this long.
 READY_CLICKHOUSE_TIMEOUT_SECONDS = 2.0
+# The database check runs alongside the ClickHouse ping and gets as long (Z1 of cycle 5): a database that
+# stops answering on a connection already open (where `connect_timeout` does not apply) makes `/ready`
+# answer 503 in time instead of hanging. On PostgreSQL the `SELECT 1` also carries a statement timeout.
+READY_DATABASE_TIMEOUT_SECONDS = 2.0
+READY_POSTGRES_STATEMENT_TIMEOUT_MS = 1500
+# Database checks that may still be running at once (a stuck one keeps its slot until the driver gives
+# up, bounded by the TCP keepalive / tcp_user_timeout settings of `make_engine`). Past it `/ready`
+# answers 503 at once instead of starting one more thread.
+READY_MAX_PENDING_DATABASE_CHECKS = 4
+
+
+class _DatabaseCheck:
+    """`SELECT 1` in a daemon thread of its own, so `/ready` waits for it at most a deadline."""
+
+    def __init__(self, session_factory: Any, dialect: str, slots: threading.BoundedSemaphore) -> None:
+        self._session_factory = session_factory
+        self._dialect = dialect
+        self._slots = slots
+        self._done = threading.Event()
+        self._error: BaseException | None = None
+        self.started = False
+
+    def start(self) -> None:
+        if not self._slots.acquire(blocking=False):
+            self._error = TimeoutError("earlier readiness checks are still waiting for the database")
+            self._done.set()
+            return
+        self.started = True
+        threading.Thread(target=self._run, name="matrix-ready-db", daemon=True).start()
+
+    def _run(self) -> None:
+        try:
+            with self._session_factory() as session:
+                if self._dialect == "postgresql":
+                    # Per transaction only: the pooled connection keeps its own setting afterwards.
+                    session.execute(text(f"SET LOCAL statement_timeout = {int(READY_POSTGRES_STATEMENT_TIMEOUT_MS)}"))
+                session.execute(text("SELECT 1"))
+        except BaseException as exc:  # noqa: BLE001 - reported to the waiting request
+            self._error = exc
+        finally:
+            self._slots.release()
+            self._done.set()
+
+    def wait(self, deadline: float) -> str | None:
+        """None when the check passed, otherwise the failure's kind (`timeout` or the error's type)."""
+        if not self._done.wait(max(deadline - time.monotonic(), 0.0)):
+            return "timeout"
+        if self._error is not None:
+            return type(self._error).__name__
+        return None
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -84,19 +137,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    ready_db_slots = threading.BoundedSemaphore(READY_MAX_PENDING_DATABASE_CHECKS)
+
     @app.get("/ready")
     def ready() -> JSONResponse:
         """Readiness (audit P-5): `SELECT 1` on the database and, when spans live in ClickHouse, its `/ping`
-        (audit Z1-L13), both with short connection timeouts. `/health` stays pure liveness. Public, so it
+        (audit Z1-L13), both with short connection timeouts. The database check has its own deadline
+        (`READY_DATABASE_TIMEOUT_SECONDS`, Z1 of cycle 5): past it the answer is 503. `/health` stays pure liveness. Public, so it
         names the dependencies and their state only, never the error. Sync: runs in the thread pool."""
         dependencies: dict[str, str] = {}
-        try:
-            with app.state.session_factory() as session:
-                session.execute(text("SELECT 1"))
-            dependencies["database"] = "ok"
-        except Exception as exc:  # noqa: BLE001 - any failure means "not ready"
-            logger.warning("readiness: database unavailable (%s)", type(exc).__name__)
-            dependencies["database"] = "unavailable"
+        engine = getattr(app.state, "db_engine", None)
+        dialect = engine.dialect.name if engine is not None else ""
+        check = _DatabaseCheck(app.state.session_factory, dialect, ready_db_slots)
+        db_deadline = time.monotonic() + READY_DATABASE_TIMEOUT_SECONDS
+        check.start()  # runs while ClickHouse is pinged below
+        clickhouse: str | None = None
         if settings.span_store == "clickhouse":
             ping = getattr(app.state.span_store, "ping", None)
             try:
@@ -105,7 +160,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 reachable = False
             if not reachable:
                 logger.warning("readiness: ClickHouse span store unreachable")
-            dependencies["clickhouse"] = "ok" if reachable else "unavailable"
+            clickhouse = "ok" if reachable else "unavailable"
+        failure = check.wait(db_deadline)
+        if failure is not None:
+            logger.warning("readiness: database unavailable (%s)", failure)
+        dependencies["database"] = "ok" if failure is None else "unavailable"
+        if clickhouse is not None:
+            dependencies["clickhouse"] = clickhouse
         ready_ = all(state == "ok" for state in dependencies.values())
         return JSONResponse(
             status_code=200 if ready_ else 503,

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { isDotParam } from "@/lib/path-segment";
 import { apiGet, isNotFound } from "@/lib/api";
 import { formatClock, formatCost, formatDuration, formatTimestamp, formatTokens } from "@/lib/format";
 import type { SessionDetail } from "@/lib/types";
@@ -17,6 +18,7 @@ export default async function SessionPage({
   searchParams: Promise<{ cursor?: string; o?: string }>;
 }) {
   const { sessionId } = await params;
+  if (isDotParam(sessionId)) notFound(); // `.`/`..` would call another API path (Z1 do ciclo 5)
   const sp = await searchParams;
   // `o` is how many turns precede this page, so numbering continues across pages.
   const offset = Math.max(0, Number.parseInt(sp.o ?? "0", 10) || 0);

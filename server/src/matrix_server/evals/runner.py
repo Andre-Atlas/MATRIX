@@ -590,8 +590,11 @@ def _failure_reason(error: str | None) -> str:
     return text
 
 
-def run_experiment(session: Session, exp: Experiment) -> None:
-    """Compute every (item, variant) cell and upsert results + summary in `session` (no commit)."""
+def run_experiment(session: Session, exp: Experiment, on_deps: Callable[[EvalDeps], None] | None = None) -> None:
+    """Compute every (item, variant) cell and upsert results + summary in `session` (no commit).
+
+    `on_deps` gets the judge deps as soon as they are built, so a caller can audit the judge's calls
+    when the run fails afterwards (its transaction, and the audit row in it, is rolled back)."""
     items = session.scalars(
         select(DatasetItem)
         .where(DatasetItem.dataset_id == exp.dataset_id, DatasetItem.project_id == exp.project_id)
@@ -609,6 +612,8 @@ def run_experiment(session: Session, exp: Experiment) -> None:
             f"experiment has {len(items) * len(variants)} cells (items x variants); the limit is {max_cells()}"
         )
     deps = build_eval_deps()
+    if on_deps is not None:
+        on_deps(deps)
     snapshots = [
         {"id": i.id, "input": i.input or {}, "expected_output": i.expected_output, "context": i.context or []}
         for i in items
