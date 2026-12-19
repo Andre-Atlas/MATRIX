@@ -1,4 +1,4 @@
-import type { DriftMetricStatus, DriftMetrics, KnowledgeGap, VectorCluster, VectorPoint, VectorPointType } from "./types";
+import type { DriftMetricStatus, DriftMetrics, KnowledgeGap, KnowledgeGapSeverity, VectorCluster, VectorPoint, VectorPointType } from "./types";
 
 export type VectorFilterOptions = {
   clusterId?: string | "all";
@@ -144,7 +144,17 @@ export function evaluateOverallDrift(
   return "healthy";
 }
 
-/** Filters knowledge gaps by search query or severity. */
+const GAP_SEVERITIES: ReadonlyArray<KnowledgeGapSeverity> = ["critical", "warning", "low"];
+
+/** A gap severity the server sent, or null when it sent none (or an unknown value). */
+export function gapSeverity(raw: unknown): KnowledgeGapSeverity | null {
+  return GAP_SEVERITIES.includes(raw as KnowledgeGapSeverity) ? (raw as KnowledgeGapSeverity) : null;
+}
+
+/** Severity filter value for gaps whose severity was not reported. */
+export const GAP_SEVERITY_NONE = "none";
+
+/** Filters knowledge gaps by search query or severity (`"none"` keeps the gaps without one). */
 export function filterKnowledgeGaps(
   gaps: KnowledgeGap[],
   filter: { clusterId?: string; severity?: string; search?: string } = {},
@@ -154,8 +164,9 @@ export function filterKnowledgeGaps(
     if (filter.clusterId && filter.clusterId !== "all" && gap.cluster_id !== filter.clusterId) {
       return false;
     }
-    if (filter.severity && filter.severity !== "all" && gap.severity !== filter.severity) {
-      return false;
+    if (filter.severity && filter.severity !== "all") {
+      const sev = gap.severity ?? GAP_SEVERITY_NONE;
+      if (sev !== filter.severity) return false;
     }
     if (q) {
       const matchTopic = gap.missing_topic.toLowerCase().includes(q);
@@ -236,7 +247,8 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
       cluster_name: p.cluster_name || `Cluster ${p.cluster_id ?? 0}`,
       missing_topic: p.missing_topic || p.label || "Uncovered topic",
       query_text: p.query_text || p.preview || null,
-      severity: p.severity || "warning",
+      // The server sends no severity today: keep null ("—") instead of inventing "warning" (Z1-L18).
+      severity: gapSeverity(p.severity),
       frequency: freq,
       unanswered_query_count: freq,
       suggested_action: action,

@@ -29,7 +29,10 @@ interface VectorProjectorProps {
   clusters: VectorCluster[];
   selectedClusterId?: string | null;
   onClusterSelect?: (clusterId: string | null) => void;
-  /** Provenance of the projection: the server marks hash-embedding (demo) projections as simulated. */
+  /**
+   * Provenance of the projection, exactly as the server sent it (`projection.simulated/engine/embedding`):
+   * the server marks hash-embedding (demo) projections as simulated. A missing field reads "—".
+   */
   simulated?: boolean;
   engine?: string;
   embedding?: string;
@@ -119,7 +122,7 @@ export function VectorProjector({
   clusters,
   selectedClusterId: externalClusterId,
   onClusterSelect,
-  simulated = false,
+  simulated,
   engine,
   embedding,
   totalPoints,
@@ -214,6 +217,36 @@ export function VectorProjector({
     return coordsMap;
   }, [points]);
 
+  // Roving tabindex (Z1-M11): the scatter plot is one Tab stop. The point that holds it moves with the
+  // arrow keys (Home/End jump to the ends); Enter or Space inspects it. The data table stays the full list.
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const pointRefs = useRef(new Map<string, SVGGElement>());
+  const navigable = useMemo(
+    () => filteredPoints.filter((p) => projectedData.has(p.id)),
+    [filteredPoints, projectedData],
+  );
+  const rovingId = navigable.some((p) => p.id === focusId) ? focusId : (navigable[0]?.id ?? null);
+  const moveFocus = (fromId: string, key: string): boolean => {
+    const idx = navigable.findIndex((p) => p.id === fromId);
+    if (idx < 0) return false;
+    const last = navigable.length - 1;
+    const next =
+      key === "ArrowRight" || key === "ArrowDown"
+        ? Math.min(idx + 1, last)
+        : key === "ArrowLeft" || key === "ArrowUp"
+          ? Math.max(idx - 1, 0)
+          : key === "Home"
+            ? 0
+            : key === "End"
+              ? last
+              : null;
+    if (next === null) return false;
+    const id = navigable[next].id;
+    setFocusId(id);
+    pointRefs.current.get(id)?.focus();
+    return true;
+  };
+
   // Point counts for summary
   const queryCount = useMemo(() => points.filter((p) => p.type === "query").length, [points]);
   const docCount = useMemo(() => points.filter((p) => p.type === "document").length, [points]);
@@ -297,12 +330,23 @@ export function VectorProjector({
           {projectionMode === "3d" && reducedMotion && (
             <span className="text-[11px] text-zinc-400">Reduced motion: camera moves without animation.</span>
           )}
-          {engine && (
-            <span className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
-              {[engine, embedding].filter(Boolean).join(" · ")}
+          <span
+            className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300"
+            title="engine · embedding"
+          >
+            <span className="sr-only">Engine </span>
+            {engine || "—"}
+            <span aria-hidden="true"> · </span>
+            <span className="sr-only">, embedding </span>
+            {embedding || "—"}
+          </span>
+          {simulated === true && <SimulatedBadge reason="hash embedding, not a real model" />}
+          {simulated === undefined && (
+            <span className="text-[11px] text-zinc-400">
+              Simulated: <span aria-hidden="true">—</span>
+              <span className="sr-only">not reported by the server</span>
             </span>
           )}
-          {simulated && <SimulatedBadge reason="hash embedding, not a real model" />}
         </div>
 
         {/* Right Controls: Filters & Search */}
@@ -507,7 +551,7 @@ export function VectorProjector({
         <svg
           className="h-full w-full"
           role="group"
-          aria-label="Vector embedding projection scatter plot"
+          aria-label="Vector embedding projection scatter plot. One Tab stop: arrow keys move between points, Enter inspects; the data table below lists every point."
           viewBox="0 0 800 500"
           preserveAspectRatio="xMidYMid meet"
           onMouseDown={handleMouseDown}
@@ -624,11 +668,18 @@ export function VectorProjector({
               return (
                 <g
                   key={point.id}
-                  tabIndex={0}
+                  ref={(el) => {
+                    if (el) pointRefs.current.set(point.id, el);
+                    else pointRefs.current.delete(point.id);
+                  }}
+                  tabIndex={point.id === rovingId ? 0 : -1}
                   role="button"
                   aria-label={`${point.type}: ${point.label}${point.cluster_name ? ` (${point.cluster_name})` : ""}`}
                   className="cursor-pointer transition-transform focus:outline-none"
-                  onFocus={() => setHoveredPoint(point)}
+                  onFocus={() => {
+                    setFocusId(point.id);
+                    setHoveredPoint(point);
+                  }}
                   onBlur={() => setHoveredPoint(null)}
                   onMouseEnter={() => setHoveredPoint(point)}
                   onMouseLeave={() => setHoveredPoint(null)}
@@ -641,6 +692,9 @@ export function VectorProjector({
                       e.preventDefault();
                       e.stopPropagation();
                       setActivePoint(point);
+                    } else if (moveFocus(point.id, e.key)) {
+                      e.preventDefault();
+                      e.stopPropagation();
                     }
                   }}
                 >

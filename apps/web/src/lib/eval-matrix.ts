@@ -67,6 +67,11 @@ export type MetricCell = {
   not_evaluated: number;
   /** Heuristic results left out of mean/pass_rate because real (model-judged) ones exist. */
   simulated_excluded: number;
+  /**
+   * Who judged the values behind this variant × metric: the server's `summary[variant][metric]` provenance
+   * when it sends one, else derived from the scores that entered the mean. Null for unjudged metrics.
+   */
+  provenance: JudgeProvenance | null;
 };
 
 export type VariantPerf = { count: number; errors: number; latency_mean: number | null; cost_total: number };
@@ -75,8 +80,13 @@ export type MatrixSummary = {
   variants: string[];
   metrics: string[];
   cells: Record<string, Record<string, MetricCell>>;
-  /** metric → variants with the highest mean (ties kept). Empty when there is nothing to compare. */
+  /**
+   * metric → variants with the highest mean (ties kept). Empty when there is nothing to compare, and when
+   * the means come from different provenances (a real mean is never ranked against a simulated one).
+   */
   best: Record<string, string[]>;
+  /** metric → true when its variant means mix real and simulated provenance (so no "best" is marked). */
+  mixed_provenance: Record<string, boolean>;
   perf: Record<string, VariantPerf>;
 };
 
@@ -89,10 +99,49 @@ function variantOrder(results: ExperimentResult[], variants?: string[]): string[
   return out;
 }
 
+/** Provenance of the scores that entered one mean (same rule as the server's `_aggregate`). */
+function poolProvenance(scores: MetricScore[]): JudgeProvenance | null {
+  const ps = scores.map(scoreProvenance).filter((p): p is JudgeProvenance => p !== null);
+  if (!ps.length) return null;
+  const kinds = new Set(ps.map((p) => p.kind));
+  const models = new Set(ps.map((p) => p.model));
+  const simulated = ps.every((p) => p.simulated);
+  // Mixed kinds only survive when no real value exists; the simulated side then decides the label.
+  const kind = kinds.size === 1 ? ps[0].kind : simulated ? "heuristic" : "llm";
+  return { kind, model: models.size === 1 ? ps[0].model : null, simulated };
+}
+
+/**
+ * The server's provenance for `summary[variant][metric]`, when it sends one with a judge kind (E2 on).
+ * Null otherwise: no aggregate, an unjudged metric, an older server, or `judge_kind: null` (mixed kinds),
+ * in which cases the caller derives it from the cell scores.
+ */
+export function serverCellProvenance(
+  summary: ExperimentSummary | null | undefined,
+  variant: string,
+  metric: string,
+): (JudgeProvenance & { simulated_excluded: number | null }) | null {
+  if (variant === SUMMARY_META_KEY) return null;
+  const agg = (summary?.[variant] as Record<string, MetricAggregate> | undefined)?.[metric];
+  if (!agg || typeof agg !== "object" || !isKind(agg.judge_kind)) return null;
+  return {
+    kind: agg.judge_kind,
+    model: agg.judge_model ?? null,
+    simulated: typeof agg.simulated === "boolean" ? agg.simulated : agg.judge_kind === "heuristic",
+    simulated_excluded: typeof agg.simulated_excluded === "number" ? agg.simulated_excluded : null,
+  };
+}
+
+/** Provenance class used to decide whether two means can be ranked against each other. */
+const provenanceClass = (p: JudgeProvenance | null): "none" | "real" | "simulated" =>
+  p === null ? "none" : p.simulated ? "simulated" : "real";
+
 export function summarizeMatrix(
   results: ExperimentResult[],
   metrics: (MetricSpec | string)[],
   variants?: string[],
+  /** The experiment's server summary: its per variant × metric provenance wins over the derived one. */
+  serverSummary?: ExperimentSummary | null,
 ): MatrixSummary {
   const names = metrics.map((m) => (typeof m === "string" ? m : metricKey(m)));
   const order = variantOrder(results, variants);
@@ -113,12 +162,14 @@ export function summarizeMatrix(
       const scored = mixed ? real : all;
       const values = scored.map((s) => s.value).filter((x): x is number => typeof x === "number");
       const verdicts = scored.map((s) => s.passed).filter((p): p is boolean => typeof p === "boolean");
+      const server = serverCellProvenance(serverSummary, v, m);
       cells[v][m] = {
         mean: mean(values),
         pass_rate: verdicts.length ? verdicts.filter(Boolean).length / verdicts.length : null,
         n: values.length,
         not_evaluated: all.filter(isNotEvaluated).length,
-        simulated_excluded: mixed ? fake.length : 0,
+        simulated_excluded: server?.simulated_excluded ?? (mixed ? fake.length : 0),
+        provenance: server ? { kind: server.kind, model: server.model, simulated: server.simulated } : poolProvenance(scored),
       };
     }
     const lat = rs.map((r) => r.latency_ms).filter((x): x is number => typeof x === "number");
@@ -131,9 +182,12 @@ export function summarizeMatrix(
   }
 
   const best: MatrixSummary["best"] = {};
+  const mixedProvenance: MatrixSummary["mixed_provenance"] = {};
   for (const m of names) {
     const scored = order.filter((v) => cells[v][m].mean !== null);
-    if (scored.length < 2) {
+    const classes = new Set(scored.map((v) => provenanceClass(cells[v][m].provenance)));
+    mixedProvenance[m] = classes.has("simulated") && classes.size > 1;
+    if (scored.length < 2 || mixedProvenance[m]) {
       best[m] = [];
       continue;
     }
@@ -142,7 +196,22 @@ export function summarizeMatrix(
     best[m] = winners.length === scored.length ? [] : winners;
   }
 
-  return { variants: order, metrics: names, cells, best, perf };
+  return { variants: order, metrics: names, cells, best, mixed_provenance: mixedProvenance, perf };
+}
+
+const sameProvenance = (a: JudgeProvenance, b: JudgeProvenance) =>
+  a.kind === b.kind && a.model === b.model && a.simulated === b.simulated;
+
+/**
+ * The one provenance shared by every variant of a metric column (shown once in its header), or "per-cell"
+ * when the variants differ (each cell then shows its own badge). Null when no cell was judged.
+ */
+export function columnProvenance(summary: MatrixSummary, metric: string): JudgeProvenance | "per-cell" | null {
+  const ps = summary.variants
+    .map((v) => summary.cells[v]?.[metric]?.provenance ?? null)
+    .filter((p): p is JudgeProvenance => p !== null);
+  if (!ps.length) return null;
+  return ps.every((p) => sameProvenance(p, ps[0])) ? ps[0] : "per-cell";
 }
 
 export const SUMMARY_META_KEY = "_meta";
