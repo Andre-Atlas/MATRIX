@@ -191,6 +191,46 @@ def test_database_names_from_the_manifest_or_the_environment_are_validated(monke
         backup.ch_database()
 
 
+# --- Ciclo 8 P1 (AND-103): the time of the last backup that finished, for the stale-backup alert ---
+
+
+def test_backup_status_text_is_prometheus_text_format():
+    text = backup.backup_status_text(1766150000.25, 12345)
+    lines = text.splitlines()
+    assert "matrix_backup_last_success_timestamp_seconds 1766150000.250" in lines
+    assert "matrix_backup_last_size_bytes 12345" in lines
+    assert "# TYPE matrix_backup_last_success_timestamp_seconds gauge" in lines
+    assert text.endswith("\n")
+    assert "/" not in text.replace("# HELP", "")  # no path of the backup leaks into the metric
+
+
+def test_write_backup_status_is_atomic_and_world_readable(tmp_path):
+    status_dir = tmp_path / "textfile"
+    (status_dir).mkdir()
+    (status_dir / f".{backup.STATUS_FILE}.tmp").write_text("leftover of an interrupted write")
+    assert backup.write_backup_status(100.0, 7, status_dir)
+    target = status_dir / backup.STATUS_FILE
+    assert "matrix_backup_last_size_bytes 7" in target.read_text()
+    assert oct(target.stat().st_mode & 0o777) == "0o644"
+    assert sorted(p.name for p in status_dir.iterdir()) == [backup.STATUS_FILE]
+    assert backup.write_backup_status(200.0, 8, status_dir)  # replaces the previous one
+    assert "matrix_backup_last_success_timestamp_seconds 200.000" in target.read_text()
+
+
+def test_write_backup_status_never_fails_the_backup(tmp_path, capsys):
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("")
+    assert backup.write_backup_status(1.0, 1, blocker / "textfile") is False
+    assert "AVISO" in capsys.readouterr().out
+
+
+def test_status_dir_is_the_one_backup_status_mounts():
+    compose = (ROOT / "deploy" / "compose.yaml").read_text()
+    assert "./observability/textfile:/textfile:ro" in compose
+    assert backup.STATUS_DIR == ROOT / "deploy" / "observability" / "textfile"
+    assert (backup.STATUS_DIR / ".gitignore").exists()
+
+
 def test_ch_restore_skips_the_insert_of_an_empty_table(tmp_path, monkeypatch):
     """clickhouse-client refuses an INSERT with no data (NO_DATA_TO_INSERT): an empty table is only a CREATE."""
     ddl = "CREATE TABLE matrix.spans (`id` String) ENGINE = MergeTree ORDER BY id"
@@ -211,63 +251,3 @@ def test_ch_restore_skips_the_insert_of_an_empty_table(tmp_path, monkeypatch):
     monkeypatch.setattr(backup, "ch_count", lambda compose, db, table, engine: 1)
     backup.ch_restore(FakeCompose(), tmp_path, section, "matrix", "matrix_before")
     assert len(sent) == 1
-
-
-# --------------------------------------------------------------------------- W1 (Ciclo 7): the backup marker
-
-
-def test_backup_marker_sql_quotes_everything_and_keeps_only_plain_detail():
-    sql = backup.backup_marker_sql("x'; DROP TABLE users; --", "2026-12-19T13:00:00Z", {"a": "it's", "b": [1], "n": 3})
-    assert "DROP TABLE users" not in sql  # an odd folder name becomes the generic target
-    assert "'backup'" in sql
-    assert "it''s" in sql and '"b"' not in sql and '"n": 3' in sql
-    assert sql.count("platform.backup") == 2
-    good = backup.backup_marker_sql("20261219T130000Z", "2026-12-19T13:00:00Z", {})
-    assert "'20261219T130000Z'" in good and "project_id IS NULL" in good
-
-
-def test_counts_leave_the_backup_markers_out(monkeypatch):
-    answers = {backup._PG_COUNTS: "audit_log|7\nusers|2", backup._PG_MARKERS: "3"}
-    monkeypatch.setattr(backup, "_psql", lambda compose, sql, database=backup.PG_DATABASE: answers[sql])
-    assert backup.pg_counts(object()) == {"audit_log": 4, "users": 2}
-
-
-def test_a_failed_marker_only_warns(monkeypatch, tmp_path, capsys):
-    def broken(*_a, **_k):
-        raise backup.BackupError("psql gone")
-
-    monkeypatch.setattr(backup, "_psql", broken)
-    backup.record_backup(object(), tmp_path, "", {"files": {"postgres.dump": {"bytes": 10}}})
-    captured = capsys.readouterr()
-    assert "não ficou registrado" in captured.err + captured.out
-
-
-PG_URL = __import__("os").environ.get("MATRIX_TEST_DATABASE_URL")
-
-
-@pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
-def test_marker_lands_once_and_feeds_the_metric():
-    """The INSERT the script sends to psql, run on a real PostgreSQL, is what the API's gauge reads."""
-    from sqlalchemy import func, select, text
-
-    from matrix_server import metrics_http
-    from matrix_server.storage.db import Base, init_db, make_engine, make_session_factory
-    from matrix_server.storage.models import AuditLog
-
-    eng = make_engine(PG_URL)
-    Base.metadata.drop_all(eng)
-    init_db(eng)
-    try:
-        sql = backup.backup_marker_sql("20261219T130000Z", "2026-12-19T13:00:00Z", {"bytes": 123, "format": 1})
-        with eng.begin() as conn:
-            conn.execute(text(sql))
-            conn.execute(text(backup.backup_marker_sql("20261219T130000Z", "2026-12-19T14:00:00Z", {})))
-        factory = make_session_factory(eng)
-        with factory() as s:
-            assert s.execute(select(func.count()).select_from(AuditLog)).scalar_one() == 1
-            row = s.execute(select(AuditLog)).scalar_one()
-            assert row.actor_kind == "system" and row.project_id is None and row.detail == {"bytes": 123, "format": 1}
-        assert metrics_http._last_backup(factory, "postgresql") == pytest.approx(1797685200.0)
-    finally:
-        Base.metadata.drop_all(eng)
-        eng.dispose()

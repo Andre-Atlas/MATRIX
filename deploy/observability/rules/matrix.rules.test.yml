@@ -1,0 +1,120 @@
+# Unit tests of matrix.rules.yml: `promtool test rules matrix.rules.test.yml` (CI `deploy` job).
+# promtool starts at t=0, so a backup timestamp below zero stands for "long ago".
+rule_files:
+  - matrix.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="matrix-worker", instance="worker:9464"}'
+        values: '0x20'
+      - series: 'up{job="matrix-api", instance="api:8000"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MatrixScrapeDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: matrix-worker, instance: "worker:9464"}
+            exp_annotations:
+              summary: "Prometheus não lê matrix-worker há 5 minutos"
+              description: "Serviço parado, MATRIX_METRICS_TOKEN vazio ou diferente entre a API/worker e o Prometheus (401/404)."
+
+  - interval: 1m
+    input_series:
+      - series: 'matrix_jobs_oldest_queued_age_seconds{kind="benchmark.run"}'
+        values: '700x20'
+      - series: 'matrix_jobs_oldest_queued_age_seconds{kind="online_eval.score"}'
+        values: '30x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: MatrixQueueStalled
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: MatrixQueueStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, kind: benchmark.run}
+            exp_annotations:
+              summary: "Fila parada: job benchmark.run pronto para rodar há mais de 10 minutos"
+              description: "O job queued mais antigo de benchmark.run espera 11m 40s. Veja se o worker está de pé e com vagas livres."
+
+  - interval: 1m
+    input_series:
+      - series: 'matrix_http_requests_total{method="GET", route="/api/v1/runs", status="500"}'
+        values: '0+60x20'
+      - series: 'matrix_http_requests_total{method="GET", route="/api/v1/runs", status="200"}'
+        values: '0+600x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MatrixApi5xxHigh
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Mais de 5% das respostas da API são 5xx"
+              description: "9.091% das respostas dos últimos 5 minutos foram 5xx. Veja os logs da api."
+
+  # A single 5xx among few requests: above 5%, but below the floor of 5 errors in 5 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'matrix_http_requests_total{method="GET", route="/ready", status="503"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'matrix_http_requests_total{method="GET", route="/ready", status="200"}'
+        values: '0+2x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MatrixApi5xxHigh
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'matrix_judge_not_evaluated_total{metric="faithfulness", reason="timeout"}'
+        values: '0+1x120'
+      - series: 'matrix_judge_calls_total{provider="ollama", outcome="ok"}'
+        values: '0+2x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: MatrixJudgeNotEvaluatedHigh
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Juiz deixou mais de 20% dos resultados como not_evaluated na última hora"
+              description: "Razão not_evaluated / chamadas do juiz: 50%. Veja matrix_judge_not_evaluated_total por reason (timeout, parse_error, no_output) e se o modelo do juiz está carregado."
+
+  - interval: 1m
+    input_series:
+      - series: 'matrix_backup_last_success_timestamp_seconds'
+        values: '-100000x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: MatrixBackupStale
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "O último backup que terminou tem mais de 26 horas"
+              description: "Último make backup que terminou há 1d 4h 16m 40s. Rode make backup."
+      - eval_time: 30m
+        alertname: MatrixBackupMissing
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'matrix_backup_last_success_timestamp_seconds'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: MatrixBackupStale
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="matrix-backup", instance="backup-status:9100"}'
+        values: '1x150'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: MatrixBackupMissing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Nenhum backup registrado"
+              description: "Nenhum make backup terminou desde que deploy/observability/textfile/ existe, ou o backup-status está parado. Rode make backup."

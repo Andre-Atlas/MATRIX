@@ -25,8 +25,6 @@ matrix_jobs{kind="runs.reaper",state="scheduled"} 1
 # TYPE matrix_jobs_oldest_queued_age_seconds gauge
 matrix_jobs_oldest_queued_age_seconds{kind="experiment.run"} 42
 matrix_jobs_oldest_queued_age_seconds{kind="online_eval.score"} 412
-# TYPE matrix_backup_last_success_timestamp_seconds gauge
-matrix_backup_last_success_timestamp_seconds ${nowSeconds - 5 * HOUR - 12 * 60}
 # TYPE matrix_gateway_requests_total counter
 matrix_gateway_requests_total{endpoint="chat",provider="ollama",outcome="direct"} 412
 matrix_gateway_requests_total{endpoint="chat",provider="cache",outcome="cache_hit"} 97
@@ -65,6 +63,17 @@ matrix_worker_slots_busy{lane="system"} 0
 `;
 }
 
+/** The status file `make backup` writes (scripts/backup.py, backup_status_text). */
+export function mockBackupStatus(nowSeconds: number): string {
+  return `# HELP matrix_backup_last_success_timestamp_seconds When the last make backup that finished ended (epoch).
+# TYPE matrix_backup_last_success_timestamp_seconds gauge
+matrix_backup_last_success_timestamp_seconds ${(nowSeconds - 5 * HOUR - 12 * 60).toFixed(3)}
+# HELP matrix_backup_last_size_bytes Total bytes of the files of the last make backup that finished.
+# TYPE matrix_backup_last_size_bytes gauge
+matrix_backup_last_size_bytes 48213504
+`;
+}
+
 export function mockOperationsInput(now: Date): OpsInput {
   const seconds = Math.floor(now.getTime() / 1000);
   return {
@@ -72,5 +81,6 @@ export function mockOperationsInput(now: Date): OpsInput {
     ready: { status: "ready", dependencies: { database: "ok", clickhouse: "ok" } },
     api: { state: "ok", text: mockApiMetrics(seconds) },
     worker: { state: "ok", text: mockWorkerMetrics(seconds) },
+    backup: { state: "ok", text: mockBackupStatus(seconds) },
   };
 }

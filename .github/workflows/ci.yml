@@ -426,6 +426,7 @@ jobs:
           cp deploy/.env.example deploy/.env
           docker compose -f deploy/compose.yaml config --quiet
           docker compose -f deploy/compose.yaml --profile dev config --quiet
+          docker compose -f deploy/compose.yaml --profile observability config --quiet
           rm -f deploy/.env
       - name: Compose file checks (ports, volumes, depends_on; no database role warning, B1)
         run: |
@@ -534,6 +535,95 @@ jobs:
           test "$(s3_probe get)" = "$object_before"
           uv run --project server python scripts/verify_mvp.py
           $dc up -d --wait api worker
+      # P1 (Ciclo 8, AND-103): Prometheus in the `observability` profile. promtool on the config and on the alert
+      # rules (with their unit tests), then the real stack: api, worker and backup-status scraped, the rules loaded,
+      # the time of a backup written by scripts/backup.py reaching Prometheus, and the /metrics token in none of the
+      # service logs, the prometheus and backup-status containers, Prometheus' /config or the image layers.
+      - name: Prometheus profile, alert rules and the metrics token (P1)
+        run: |
+          set -euo pipefail
+          prom_image=$(python3 -c 'import yaml; print(yaml.safe_load(open("deploy/compose.yaml"))["services"]["prometheus"]["image"])')
+          printf 'placeholder-token-for-promtool' > "$RUNNER_TEMP/p1-dummy-token"
+          promtool() {
+            docker run --rm --entrypoint promtool \
+              -v "$PWD/deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+              -v "$PWD/deploy/observability/rules:/etc/prometheus/rules:ro" \
+              -v "$RUNNER_TEMP/p1-dummy-token:/run/secrets/matrix_metrics_token:ro" \
+              "$prom_image" "$@"
+          }
+          promtool check config /etc/prometheus/prometheus.yml
+          promtool check rules /etc/prometheus/rules/matrix.rules.yml
+          promtool test rules /etc/prometheus/rules/matrix.rules.test.yml
+
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          cp deploy/.env.example deploy/.env
+          sed -i -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-owner-pw/' \
+            -e 's/^POSTGRES_APP_PASSWORD=.*/POSTGRES_APP_PASSWORD=ci-app-pw/' \
+            -e 's/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=ci-ch-pw/' \
+            -e 's|^MATRIX_WEB_ORIGIN=.*|MATRIX_WEB_ORIGIN=http://localhost:3000|' \
+            -e "s/^MATRIX_METRICS_TOKEN=.*/MATRIX_METRICS_TOKEN=$token/" deploy/.env
+          dc="docker compose -p matrix-p1 -f deploy/compose.yaml --profile observability"
+          status_file=deploy/observability/textfile/matrix_backup.prom
+          trap '$dc down -v >/dev/null 2>&1 || true; rm -f deploy/.env "$status_file"' EXIT
+          rm -f "$status_file"
+          $dc up -d --build --wait api worker prometheus backup-status
+
+          prom() { curl -fsS --get "http://127.0.0.1:9090/api/v1/$1" ${2:+--data-urlencode "$2"}; }
+          scalar() { prom query "query=$1" | python3 -c 'import json, sys; r = json.load(sys.stdin)["data"]["result"]; print(int(float(r[0]["value"][1])) if r else 0)'; }
+          for i in $(seq 1 40); do
+            [ "$(scalar 'sum(up{job=~"matrix-.*"})')" = 3 ] && break
+            sleep 3
+          done
+          if [ "$(scalar 'sum(up{job=~"matrix-.*"})')" != 3 ]; then
+            prom targets | python3 -c 'import json, sys; [print(t["labels"]["job"], t["health"], t["lastError"]) for t in json.load(sys.stdin)["data"]["activeTargets"]]'
+            exit 1
+          fi
+          test "$(scalar 'count(matrix_process_start_time_seconds)')" = 2   # real samples from api and worker
+          prom rules | python3 -c '
+          import json, sys
+          rules = [r for g in json.load(sys.stdin)["data"]["groups"] for r in g["rules"]]
+          names = {r["name"] for r in rules}
+          want = {"MatrixScrapeDown", "MatrixQueueStalled", "MatrixApi5xxHigh", "MatrixJudgeNotEvaluatedHigh",
+                  "MatrixBackupStale", "MatrixBackupMissing"}
+          assert want <= names, names
+          bad = [(r["name"], r.get("lastError")) for r in rules if r["health"] not in ("ok", "unknown")]
+          assert not bad, bad
+          print(len(rules), "rules loaded")'
+
+          python3 - <<'PY'
+          import importlib.util, time
+          spec = importlib.util.spec_from_file_location("matrix_backup", "scripts/backup.py")
+          backup = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(backup)
+          assert backup.write_backup_status(time.time(), 1234)
+          PY
+          for i in $(seq 1 20); do
+            [ "$(scalar 'count(matrix_backup_last_success_timestamp_seconds)')" = 1 ] && break
+            sleep 3
+          done
+          test "$(scalar 'count(matrix_backup_last_success_timestamp_seconds)')" = 1
+          test "$(scalar '(time() - max(matrix_backup_last_success_timestamp_seconds)) < bool 300')" = 1
+
+          test "$($dc exec -T prometheus cat /run/secrets/matrix_metrics_token)" = "$token"   # the secret is the token
+          leaked=0
+          found() { if grep -F -- "$token" "$1" >/dev/null; then echo "token in $2" >&2; leaked=1; fi; }
+          $dc logs --no-color > "$RUNNER_TEMP/p1-logs.txt" 2>&1
+          found "$RUNNER_TEMP/p1-logs.txt" "the service logs"
+          for svc in prometheus backup-status; do
+            cid=$($dc ps -q "$svc"); test -n "$cid"
+            docker inspect "$cid" > "$RUNNER_TEMP/p1-$svc.json"
+            found "$RUNNER_TEMP/p1-$svc.json" "the $svc container"
+          done
+          prom status/config > "$RUNNER_TEMP/p1-config.json"
+          found "$RUNNER_TEMP/p1-config.json" "Prometheus /config"
+          images=$(docker inspect -f '{{.Image}}' $($dc ps -q) | sort -u); test -n "$images"
+          for image in $images; do
+            docker image inspect "$image" > "$RUNNER_TEMP/p1-image.txt"
+            docker history --no-trunc "$image" >> "$RUNNER_TEMP/p1-image.txt"
+            found "$RUNNER_TEMP/p1-image.txt" "image $image"
+          done
+          test "$leaked" = 0
       - name: Build server image (no push)
         run: docker build -t matrix-server:ci server
       - name: Build web image (no push)

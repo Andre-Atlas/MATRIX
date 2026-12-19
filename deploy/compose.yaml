@@ -255,19 +255,78 @@ services:
       MATRIX_WEB_TRUST_FORWARDED_FOR: ${MATRIX_WEB_TRUST_FORWARDED_FOR:-0}
       MATRIX_TRUSTED_PROXY_HEADER: ${MATRIX_TRUSTED_PROXY_HEADER:-}
       MATRIX_INSECURE_COOKIES: ${MATRIX_INSECURE_COOKIES:-}  # 1 only for local plain HTTP
-      # Operations screen (W1, ciclo 7): the web reads the /metrics of the api and the worker with the same
-      # token, on the server side only. Empty = the screen shows readiness only.
+      # Operations screen (W1, ciclo 7): the web's server reads the /metrics of the api and the worker with the
+      # same token; it never reaches the browser. From the environment like api and worker (not the secret, which
+      # would stop `make up` on a deploy/.env without the line). Empty = the screen shows readiness only.
       MATRIX_METRICS_TOKEN: ${MATRIX_METRICS_TOKEN:-}
       MATRIX_WORKER_METRICS_URL: http://worker:${MATRIX_WORKER_METRICS_PORT:-9464}/metrics
+      # Last backup: the status file `make backup` writes (the same one backup-status serves), read-only.
+      MATRIX_BACKUP_STATUS_DIR: /run/matrix-backup-status
+    volumes:
+      - ./observability/textfile:/run/matrix-backup-status:ro
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
       api:
         condition: service_healthy
 
+  # Optional Prometheus (Ciclo 8 P1, AND-103; docs/local.md, "Observabilidade: Prometheus e alertas"):
+  # `docker compose --profile observability up -d`. Scrapes the /metrics of api and worker (docs/metrics.md) with
+  # MATRIX_METRICS_TOKEN, which reaches it only as the file /run/secrets/matrix_metrics_token (the secret below):
+  # not in its environment, not in deploy/observability/, not in an image. Alert rules in
+  # deploy/observability/rules/; firing alerts at http://127.0.0.1:9090/alerts (no Alertmanager).
+  # Nothing depends on it.
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+      - --web.listen-address=0.0.0.0:9090
+    ports:
+      - "127.0.0.1:9090:9090"
+    secrets:
+      - matrix_metrics_token
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      start_period: 20s
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # Time of the last `make backup` that finished, for the stale-backup alert: scripts/backup.py writes
+  # deploy/observability/textfile/matrix_backup.prom and this node-exporter serves only that file (every other
+  # collector off, nothing of the host). Port 9100 only on the compose network, read by the prometheus above.
+  backup-status:
+    profiles: ["observability"]
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+    restart: unless-stopped
+    command:
+      - --collector.disable-defaults
+      - --collector.textfile
+      - --collector.textfile.directory=/textfile
+      - --web.disable-exporter-metrics
+      - --web.listen-address=:9100
+    volumes:
+      - ./observability/textfile:/textfile:ro
+
+secrets:
+  # The /metrics token as a file for prometheus, from MATRIX_METRICS_TOKEN in deploy/.env (empty = /metrics off,
+  # and the matrix-api/matrix-worker targets show down with MatrixScrapeDown).
+  matrix_metrics_token:
+    environment: MATRIX_METRICS_TOKEN
+
 volumes:
   artifacts-data:
   clickhouse-data:
   ollama-data:
   postgres-data:
+  prometheus-data:
   rustfs-data:

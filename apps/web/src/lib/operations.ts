@@ -1,6 +1,7 @@
-// W1 (Ciclo 7): the operations screen, read from the API's `/ready` and the Prometheus `/metrics` of the API and
-// the worker (M1). Pure helpers: parse the exposition, sum it into one summary, judge what needs attention. The
-// fetching (server only, with MATRIX_METRICS_TOKEN) lives in `operations-fetch.ts`.
+// W1 (Ciclo 7): the operations screen, read from the API's `/ready`, the Prometheus `/metrics` of the API and
+// the worker (M1) and the backup status file that `make backup` writes for the backup-status exporter (P1 of
+// Ciclo 8, `deploy/observability/textfile/matrix_backup.prom`). Pure helpers: parse the exposition, sum it into one
+// summary, judge what needs attention. The fetching (server only, with MATRIX_METRICS_TOKEN) lives in `operations-fetch.ts`.
 // Names and labels: docs/metrics.md. A value the servers did not report stays null and the screen shows "—".
 
 export type Sample = { name: string; labels: Record<string, string>; value: number };
@@ -18,6 +19,9 @@ export type OpsInput = {
   ready: Readiness;
   api: { state: SourceState; text: string | null };
   worker: { state: SourceState; text: string | null };
+  /** The backup status file: `off` when its folder is not mounted here, `ok` with `text: null` when no backup
+   * has written it yet. */
+  backup: { state: "ok" | "off" | "unreachable"; text: string | null };
 };
 
 export type LaneSlots = { lane: string; total: number | null; busy: number | null };
@@ -52,7 +56,7 @@ export type OpsSummary = {
     oldestKind: string | null;
     byKind: KindQueue[];
   };
-  backup: { lastAt: string | null; ageSeconds: number | null };
+  backup: { source: "ok" | "off" | "unreachable"; lastAt: string | null; ageSeconds: number | null; sizeBytes: number | null };
   gateway: { requests: number | null; errors: number | null; attemptErrors: number | null; cacheHits: number | null };
   judge: {
     calls: number | null;
@@ -62,7 +66,7 @@ export type OpsSummary = {
     notEvaluatedByReason: { reason: string; count: number }[];
   };
   otlp: { spans: number | null; capacity: number | null; rejected: number | null; dropped: number | null };
-  /** Scrapes in which a collector of the servers (job queue, backup, worker slots) failed. */
+  /** Scrapes in which a collector of the servers (job queue, worker slots) failed. */
   collectorErrors: number | null;
 };
 
@@ -199,8 +203,10 @@ export function summarize(input: OpsInput): OpsSummary {
   }
   const slots = [...lanes.values()].sort((a, b) => a.lane.localeCompare(b.lane));
 
-  // Backup.
-  const backupTs = sumOf(api, "matrix_backup_last_success_timestamp_seconds");
+  // Backup (the status file of `make backup`).
+  const backupSamples = input.backup.state === "ok" && input.backup.text ? parsePrometheus(input.backup.text) : [];
+  const backupTs = sumOf(backupSamples, "matrix_backup_last_success_timestamp_seconds");
+  const backupSize = sumOf(backupSamples, "matrix_backup_last_size_bytes");
   const lastAt = backupTs !== null && Number.isFinite(backupTs) && backupTs > 0 ? new Date(backupTs * 1000).toISOString() : null;
 
   // Gateway and judge run in both processes: their counters add up.
@@ -247,8 +253,10 @@ export function summarize(input: OpsInput): OpsSummary {
       byKind,
     },
     backup: {
+      source: input.backup.state,
       lastAt,
       ageSeconds: lastAt && Number.isFinite(now) ? Math.max(0, now / 1000 - (backupTs as number)) : null,
+      sizeBytes: lastAt && backupSize !== null && Number.isFinite(backupSize) ? backupSize : null,
     },
     gateway: {
       requests: both("matrix_gateway_requests_total"),
@@ -291,9 +299,9 @@ export function queueTone(ageSeconds: number | null): Tone {
   return ageSeconds >= QUEUE_WAIT_WARN_SECONDS ? "warn" : "ok";
 }
 
-/** No backup recorded is a warning, not unknown: the metric was read and there is none. */
+/** No backup recorded is a warning, not unknown: the status folder was read and holds none. */
 export function backupTone(summary: OpsSummary): Tone {
-  if (summary.api.metrics !== "ok") return "unknown";
+  if (summary.backup.source !== "ok") return "unknown";
   const age = summary.backup.ageSeconds;
   if (age === null) return "warn";
   if (age >= BACKUP_ERROR_SECONDS) return "error";
@@ -339,6 +347,19 @@ export function formatAge(seconds: number | null): string {
   if (s < 3600) return `${Math.floor(s / 60)} min`;
   if (s < 86_400) return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`;
   return `${Math.floor(s / 86_400)} d ${Math.floor((s % 86_400) / 3600)} h`;
+}
+
+/** Bytes as "512 B", "3.4 MB", "1.2 GB". */
+export function formatBytes(n: number | null): string {
+  if (n === null || !Number.isFinite(n) || n < 0) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = n;
+  let i = 0;
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  return i === 0 ? `${Math.round(v)} B` : `${v.toFixed(1)} ${units[i]}`;
 }
 
 /** Counts as integers with thin grouping ("12 345"); null as "—". */

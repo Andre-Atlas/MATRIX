@@ -7,6 +7,7 @@ import {
   backupTone,
   countTone,
   formatAge,
+  formatBytes,
   formatCount,
   queueTone,
   type OpsSummary,
@@ -106,7 +107,7 @@ function MetricsNotice({ s }: { s: OpsSummary }) {
   let text: string;
   if (api === "off") {
     text =
-      "The platform metrics are off, so only the API's readiness is shown. Set the same MATRIX_METRICS_TOKEN (16 characters or more) on the api, worker and web services to see the queue, the worker slots, the last backup and the error counts.";
+      "The platform metrics are off, so only the API's readiness is shown. Set the same MATRIX_METRICS_TOKEN (16 characters or more) on the api, worker and web services to see the queue, the worker slots and the error counts.";
   } else if (api === "denied" || worker === "denied") {
     text = "The API or the worker refused the metrics token: the web's MATRIX_METRICS_TOKEN must be the same value the api and the worker use.";
   } else if (api === "unreachable") {
@@ -248,9 +249,17 @@ export function OperationsView({ s }: { s: OpsSummary }) {
           <Card
             title="Last backup"
             footer={
-              <>
-                Taken with <Mono className="text-zinc-300">make backup</Mono>; see docs/local.md.
-              </>
+              s.backup.source === "off" ? (
+                <>
+                  The backup status folder is not mounted here (<Mono className="text-zinc-300">MATRIX_BACKUP_STATUS_DIR</Mono>).
+                </>
+              ) : s.backup.source === "unreachable" ? (
+                "The backup status file could not be read."
+              ) : (
+                <>
+                  Taken with <Mono className="text-zinc-300">make backup</Mono>; see docs/local.md.
+                </>
+              )
             }
             status={
               <Pill tone={bt}>
@@ -264,6 +273,7 @@ export function OperationsView({ s }: { s: OpsSummary }) {
             <Row label="Age">
               <Age s={s.backup.ageSeconds} />
             </Row>
+            <Row label="Size">{s.backup.sizeBytes === null ? <Missing /> : formatBytes(s.backup.sizeBytes)}</Row>
           </Card>
         </div>
       </section>

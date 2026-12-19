@@ -13,7 +13,8 @@ Fase W1 do Ciclo 7. Tela **Operations** na web, só para `admin` e `owner` do pr
 ## Como os dados chegam
 
 - O servidor da web lê `/ready`, o `/metrics` da API e o do worker (`MATRIX_WORKER_METRICS_URL`, no compose `http://worker:9464/metrics`) com o mesmo `MATRIX_METRICS_TOKEN`. O token fica no servidor da web; nenhum componente de cliente recebe os dados crus nem o token. Cada fonte tem 3 s.
-- **Último backup:** não havia onde a stack o enxergasse (a pasta `backups/` fica no host, com permissão 0700). Agora o `make backup` grava no fim uma linha `platform.backup` (sem projeto, ator `system`) no log de auditoria, e a restauração grava de novo a do backup restaurado. A API expõe a mais nova em `matrix_backup_last_success_timestamp_seconds` (coletor `backup`, lido a cada scrape). As linhas `platform.backup` ficam fora das contagens do manifesto, para `backup-verify LIVE=1` e a restauração continuarem batendo.
+- **Último backup:** a primeira versão deste PR gravava o backup no log de auditoria e o expunha no `/metrics` da API. A P1 do Ciclo 8 (PR #51) entrou antes com o mesmo nome de métrica, vindo de um arquivo (`deploy/observability/textfile/matrix_backup.prom`, servido pelo `backup-status`). Para não ter duas fontes nem duas séries com o mesmo nome no Prometheus, a W1 passou a ler esse mesmo arquivo: o compose monta a pasta só para leitura no `web` (`MATRIX_BACKUP_STATUS_DIR`). Funciona com ou sem o perfil `observability`. Sem a pasta, o cartão diz "Unknown"; com a pasta e sem arquivo, "None recorded".
+- **Token no `web`:** a P1 deixou o `check_compose` recusar `MATRIX_METRICS_TOKEN` fora de `api` e `worker` (o Prometheus lê por `secret`). O `web` também lê o `/metrics`, então passou a ser permitido. Pelo `secret` seria mais fechado, mas o compose recusa subir um serviço cujo `secret` vem de uma variável ausente, e o `web` está no perfil padrão: um `deploy/.env` sem a linha `MATRIX_METRICS_TOKEN=` (anterior à M1) pararia o `make up`. O token fica no ambiente do `web`, como já fica no da `api` e do `worker`; o teste do `check_compose` agora usa outro serviço (`migrate`) para provar a recusa.
 
 ## Itens do Z1 do Ciclo 6 que vieram para cá
 
@@ -29,9 +30,10 @@ Fase W1 do Ciclo 7. Tela **Operations** na web, só para `admin` e `owner` do pr
 
 ## Testes
 
-- Vitest: `lib/operations.test.ts` (parser, soma entre API e worker, "nada informado" contra "zero", alertas, formatos) e `components/operations/operations-view.test.tsx` (tela completa, "—", métricas desligadas, token recusado, sem backup). Suíte inteira: 701 testes.
+- Vitest: `lib/operations.test.ts` (parser, soma entre API e worker, "nada informado" contra "zero", alertas, formatos) e `components/operations/operations-view.test.tsx` (tela completa, "—", métricas desligadas, token recusado, sem backup). 
 - Playwright + axe (`e2e/operations.spec.ts`, no job `e2e`): dono abre pelo menu e vê os quatro blocos; viewer não vê a entrada nem os números; axe com WCAG 2.2 AA e best-practice, contando `moderate`.
-- Servidor: gauge do último backup em SQLite e PostgreSQL, scrape que sobrevive a uma leitura que falha, documentação em sincronia; SQL do registro do backup contra PostgreSQL real e contagens sem as linhas `platform.backup`.
+- `lib/operations-fetch.test.ts`: o token vai só para a API e o worker (o `/ready` não recebe), token curto deixa tudo desligado, 401 vira "Token refused", leitura do arquivo de backup (sem pasta, sem arquivo, arquivo grande demais).
+- `test_check_compose.py`: o token continua recusado em qualquer serviço fora de `api`, `worker` e `web`.
 
 ## Fora desta fase
 

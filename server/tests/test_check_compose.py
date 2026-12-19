@@ -274,3 +274,83 @@ def test_owner_url_reaching_the_api_warns(doc):
     d = copy.deepcopy(doc)
     d["services"]["api"]["environment"]["MATRIX_MIGRATION_DATABASE_URL"] = "${X:-}"
     assert any(w.startswith("api:") and "MATRIX_MIGRATION_DATABASE_URL" in w for w in check_compose.warnings(d))
+
+
+# --- Ciclo 8 P1 (AND-103): Prometheus in the `observability` profile, the /metrics token only as a secret file ---
+
+
+def _prom_config():
+    return yaml.safe_load((ROOT / "deploy" / "observability" / "prometheus.yml").read_text())
+
+
+def test_observability_services_shape(doc):
+    prom, status = doc["services"]["prometheus"], doc["services"]["backup-status"]
+    assert prom["profiles"] == status["profiles"] == ["observability"]
+    assert prom["ports"] == ["127.0.0.1:9090:9090"]
+    assert "ports" not in status and "environment" not in prom and "environment" not in status
+    assert prom["secrets"] == ["matrix_metrics_token"]
+    assert doc["secrets"]["matrix_metrics_token"] == {"environment": "MATRIX_METRICS_TOKEN"}
+    assert all("@sha256:" in s["image"] for s in (prom, status))
+    assert check_compose.check_prometheus_config(_prom_config()) == []
+
+
+def test_rule_files_are_mounted_where_the_config_reads_them(doc):
+    cfg = _prom_config()
+    assert cfg["rule_files"] == ["/etc/prometheus/rules/*.rules.yml"]
+    assert "./observability/rules:/etc/prometheus/rules:ro" in doc["services"]["prometheus"]["volumes"]
+    rules = yaml.safe_load((ROOT / "deploy" / "observability" / "rules" / "matrix.rules.yml").read_text())
+    names = {r["alert"] for g in rules["groups"] for r in g["rules"]}
+    assert {"MatrixQueueStalled", "MatrixApi5xxHigh", "MatrixJudgeNotEvaluatedHigh", "MatrixBackupStale"} <= names
+
+
+@pytest.mark.parametrize(
+    "mutate, needle",
+    [
+        (lambda d: d["services"]["prometheus"].pop("profiles"), "observability"),
+        (lambda d: d["services"]["backup-status"].update(profiles=["dev"]), "observability"),
+        (lambda d: d["services"]["prometheus"].update(environment={"MATRIX_METRICS_TOKEN": "${MATRIX_METRICS_TOKEN:-}"}),
+         "secret"),
+        (lambda d: d["services"]["prometheus"].update(ports=["9090:9090"]), "127.0.0.1"),
+        (lambda d: d["services"]["backup-status"].update(ports=["127.0.0.1:9100:9100"]), "não publica"),
+        (lambda d: d["services"]["prometheus"].update(secrets=[]), "falta o secret"),
+        (lambda d: d["secrets"]["matrix_metrics_token"].update(environment="OTHER"), "environment"),
+        (lambda d: d["services"]["prometheus"]["volumes"].__setitem__(0, "./observability/prometheus.yml:/etc/p.yml"),
+         ":ro"),
+        (lambda d: d["services"]["api"].update(depends_on={"prometheus": {"condition": "service_started"}}),
+         "depender de prometheus"),
+        # web reads /metrics for its Operations screen (W1); any other service must not get the token
+        (lambda d: d["services"]["migrate"]["environment"].update(MATRIX_METRICS_TOKEN="${MATRIX_METRICS_TOKEN:-}"),
+         "só em api, worker e web"),
+        (lambda d: d["services"]["prometheus"].update(env_file=["../deploy/.env"]), "env_file"),
+        (lambda d: d["services"]["prometheus"].update(healthcheck={"test": ["CMD", "echo", "$MATRIX_METRICS_TOKEN"]}),
+         "só em api, worker e web"),
+        (lambda d: d["services"]["backup-status"]["volumes"].__setitem__(
+            0, {"type": "bind", "source": "./observability/textfile", "target": "/textfile"}), ":ro"),
+        (lambda d: d["services"]["backup-status"]["volumes"].__setitem__(0, "/srv/textfile:/textfile"), ":ro"),
+    ],
+)
+def test_observability_rules(doc, mutate, needle):
+    d = copy.deepcopy(doc)
+    mutate(d)
+    errors = check_compose.check(d)
+    assert any(needle in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    "mutate, needle",
+    [
+        (lambda c: c["scrape_configs"][0].update(authorization={"type": "Bearer", "credentials": "x" * 32}),
+         "credentials_file"),
+        (lambda c: c["scrape_configs"][1].pop("authorization"), "credentials_file"),
+        (lambda c: c["scrape_configs"][2].update(bearer_token="x" * 32), "bearer_token"),
+        (lambda c: c.update(scrape_configs=c["scrape_configs"][1:]), "falta o job matrix-api"),
+        (lambda c: c["scrape_configs"][0].pop("follow_redirects"), "follow_redirects"),
+        (lambda c: c.update(remote_write=[{"url": "https://x", "basic_auth": {"username": "u", "password": "p"}}]),
+         "password"),
+    ],
+)
+def test_prometheus_config_rules(mutate, needle):
+    cfg = _prom_config()
+    mutate(cfg)
+    errors = check_compose.check_prometheus_config(cfg)
+    assert any(needle in e for e in errors), errors

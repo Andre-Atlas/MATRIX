@@ -2,7 +2,7 @@
 import React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { mockApiMetrics, mockWorkerMetrics } from "@/lib/mock-operations";
+import { mockApiMetrics, mockBackupStatus, mockWorkerMetrics } from "@/lib/mock-operations";
 import { summarize, type OpsInput } from "@/lib/operations";
 import { OperationsView } from "./operations-view";
 
@@ -14,6 +14,7 @@ const input = (over: Partial<OpsInput> = {}): OpsInput => ({
   ready: { status: "ready", dependencies: { database: "ok", clickhouse: "ok" } },
   api: { state: "ok", text: mockApiMetrics(NOW_S) },
   worker: { state: "ok", text: mockWorkerMetrics(NOW_S) },
+  backup: { state: "ok", text: mockBackupStatus(NOW_S) },
   ...over,
 });
 
@@ -29,6 +30,7 @@ describe("OperationsView", () => {
     const backup = screen.getByRole("region", { name: "Last backup" });
     expect(within(backup).getByText("2026-12-19 10:48")).toBeTruthy();
     expect(within(backup).getByText("5 h 12 min")).toBeTruthy();
+    expect(within(backup).getByText("48.2 MB")).toBeTruthy();
     expect(screen.getByText("A online_eval.score job has waited 6 min to run.")).toBeTruthy();
     const kinds = screen.getByRole("table", { name: "Open jobs by kind" });
     expect(within(kinds).getByRole("rowheader", { name: "online_eval.score" })).toBeTruthy();
@@ -50,14 +52,21 @@ describe("OperationsView", () => {
     expect(within(dropped).getByText("not reported")).toBeTruthy();
   });
 
-  it("with the metrics off, keeps readiness and explains how to turn them on", () => {
-    render(<OperationsView s={summarize(input({ api: { state: "off", text: null }, worker: { state: "off", text: null } }))} />);
+  it("with the metrics off and no backup folder, keeps readiness and explains how to turn them on", () => {
+    render(
+      <OperationsView
+        s={summarize(
+          input({ api: { state: "off", text: null }, worker: { state: "off", text: null }, backup: { state: "off", text: null } }),
+        )}
+      />,
+    );
     expect(screen.getByRole("note").textContent).toMatch(/MATRIX_METRICS_TOKEN/);
     expect(within(screen.getByRole("region", { name: "API" })).getByText("Ready")).toBeTruthy();
     expect(screen.getByText("Not enough data to tell")).toBeTruthy();
     const backup = screen.getByRole("region", { name: "Last backup" });
     expect(within(backup).getByText("Unknown")).toBeTruthy();
-    expect(within(backup).getAllByText("not reported")).toHaveLength(2);
+    expect(within(backup).getAllByText("not reported")).toHaveLength(3);
+    expect(backup.textContent).toMatch(/MATRIX_BACKUP_STATUS_DIR/);
     const queued = screen.getByText("ready to run").parentElement as HTMLElement;
     expect(queued.textContent).toContain("—");
     // no number is made up anywhere
@@ -73,8 +82,7 @@ describe("OperationsView", () => {
   });
 
   it("says when no backup was ever recorded", () => {
-    const text = mockApiMetrics(NOW_S).replace(/matrix_backup_last_success_timestamp_seconds \d+\n/, "");
-    render(<OperationsView s={summarize(input({ api: { state: "ok", text } }))} />);
+    render(<OperationsView s={summarize(input({ backup: { state: "ok", text: null } }))} />);
     expect(within(screen.getByRole("region", { name: "Last backup" })).getByText("None recorded")).toBeTruthy();
     expect(screen.getByText("No backup has been recorded yet.")).toBeTruthy();
   });

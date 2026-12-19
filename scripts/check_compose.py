@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Valida deploy/compose.yaml sem Docker: depends_on e volumes consistentes, portas só em 127.0.0.1,
 web sem MATRIX_API_KEY e com MATRIX_WEB_ORIGIN obrigatória, nenhum network_mode host, ollama só no
-perfil llm com tag fixa e sem OLLAMA_ORIGINS/OLLAMA_HOST; as variáveis de operador (OPERATOR_VARS) chegam
+perfil llm com tag fixa e sem OLLAMA_ORIGINS/OLLAMA_HOST; prometheus e backup-status só no perfil observability, o
+token do /metrics só como secret (arquivo) e nunca no ambiente deles nem no prometheus.yml (Ciclo 8 P1); as variáveis de operador (OPERATOR_VARS) chegam
 a api e worker, toda variável MATRIX_* citada no código chega a eles ou está em NOT_PASSED, e toda variável
 repassada por `${...}` aparece em deploy/.env.example (auditoria P-4).
 Avisos (não falham, Ciclo 6 B1, auditoria S-6): sem MATRIX_MIGRATION_DATABASE_URL em nenhum serviço, com ela
@@ -235,6 +236,75 @@ def check(doc: dict, env_example: str | None = None, code_vars: set[str] | None 
             deps = svc.get("depends_on") or []
             if "ollama" in (deps if isinstance(deps, list) else deps.keys()):
                 errors.append(f"{svc_name}: não deve depender de ollama (perfil llm opcional)")
+    errors += check_observability(doc)
+    return errors
+
+
+OBSERVABILITY = ("prometheus", "backup-status")
+METRICS_SECRET = "matrix_metrics_token"
+
+
+def check_observability(doc: dict) -> list[str]:
+    """Perfil observability (Ciclo 8 P1, AND-103): opcional, sem porta fora do Prometheus, config só leitura, e o
+    token do /metrics chegando ao Prometheus apenas como arquivo (secret), nunca como variável de ambiente."""
+    errors: list[str] = []
+    services = doc.get("services") or {}
+    for name in OBSERVABILITY:
+        if name not in services:
+            continue
+        svc = services[name] or {}
+        if svc.get("profiles") != ["observability"]:
+            errors.append(f"{name} deve restringir-se a profiles: ['observability']")
+        for key in ("environment", "env_file"):
+            if svc.get(key):
+                errors.append(f"{name}: sem {key} (o token do /metrics só chega como secret, P1)")
+        for vol in svc.get("volumes") or []:
+            if isinstance(vol, dict):
+                bind, read_only = vol.get("type") == "bind", bool(vol.get("read_only"))
+            else:
+                bind = not str(vol).split(":")[0].replace("_", "").replace("-", "").isalnum()
+                read_only = str(vol).endswith(":ro")
+            if bind and not read_only:
+                errors.append(f"{name}: montagem do host precisa ser só leitura (:ro): {vol}")
+        for other, other_svc in services.items():
+            deps = (other_svc or {}).get("depends_on") or []
+            if name in (deps if isinstance(deps, list) else deps.keys()):
+                errors.append(f"{other}: não deve depender de {name} (perfil observability opcional)")
+    if (services.get("backup-status") or {}).get("ports"):
+        errors.append("backup-status: não publica porta (só a rede do compose)")
+    if "prometheus" in services:
+        wanted = [s if isinstance(s, str) else (s or {}).get("source") for s in services["prometheus"].get("secrets") or []]
+        if METRICS_SECRET not in wanted:
+            errors.append(f"prometheus: falta o secret {METRICS_SECRET} (token do /metrics por arquivo)")
+        secret = (doc.get("secrets") or {}).get(METRICS_SECRET) or {}
+        if secret.get("environment") != "MATRIX_METRICS_TOKEN":
+            errors.append(f"secrets.{METRICS_SECRET} deve vir de environment: MATRIX_METRICS_TOKEN")
+    for name, svc in services.items():
+        if name in ("api", "worker", "web"):  # web: tela de operação (W1), lê o /metrics no servidor
+            continue
+        rest = {k: v for k, v in (svc or {}).items() if k != "secrets"}
+        if "MATRIX_METRICS_TOKEN" in str(rest):
+            errors.append(f"{name}: MATRIX_METRICS_TOKEN só em api, worker e web (o Prometheus lê o secret)")
+    return errors
+
+
+def check_prometheus_config(cfg: dict) -> list[str]:
+    """deploy/observability/prometheus.yml: api e worker lidos com Bearer de credentials_file, nunca com o token no
+    próprio arquivo (credentials, bearer_token, senha)."""
+    errors: list[str] = []
+    jobs = {str(j.get("job_name")): j for j in cfg.get("scrape_configs") or []}
+    for job in ("matrix-api", "matrix-worker"):
+        auth = (jobs.get(job) or {}).get("authorization") or {}
+        if job not in jobs:
+            errors.append(f"prometheus.yml: falta o job {job}")
+        elif not auth.get("credentials_file", "").startswith("/run/secrets/"):
+            errors.append(f"prometheus.yml: {job} precisa de authorization.credentials_file em /run/secrets/")
+        if job in jobs and jobs[job].get("follow_redirects") is not False:
+            errors.append(f"prometheus.yml: {job} precisa de follow_redirects: false (o token seguiria o redirect)")
+    text = str(cfg)  # scrape, remote_write/read, alerting e global: nenhum segredo no próprio arquivo
+    for key in ("'credentials'", "'bearer_token'", "'password'"):
+        if key in text:
+            errors.append(f"prometheus.yml: {key.strip(chr(39))} no próprio arquivo; use um *_file")
     return errors
 
 
@@ -269,6 +339,9 @@ def main() -> int:
     src = PATH.resolve().parent.parent / "server" / "src"
     code_vars = code_env_vars(src) if src.is_dir() else None
     errors = check(doc, example.read_text() if example.exists() else None, code_vars)
+    prom = PATH.parent / "observability" / "prometheus.yml"
+    if prom.exists():
+        errors += check_prometheus_config(yaml.safe_load(prom.read_text()) or {})
     for e in errors:
         print(f"FAIL  {e}")
     for w in warnings(doc):

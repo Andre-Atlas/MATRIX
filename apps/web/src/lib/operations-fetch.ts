@@ -1,6 +1,8 @@
 // W1 (Ciclo 7): reads the sources of the operations screen on the Next server. The metrics token
 // (MATRIX_METRICS_TOKEN, the same value the api and the worker use) never leaves this module: no client
-// component, header or error text carries it. Under MATRIX_MOCK=1 the fixtures of `mock-operations.ts` stand in.
+// component, header or error text carries it. The last backup comes from the status file of `make backup`. Under MATRIX_MOCK=1 the fixtures of `mock-operations.ts` stand in.
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import { mockOperationsInput } from "./mock-operations";
 import type { OpsInput, Readiness, SourceState } from "./operations";
 import { apiBase } from "./upstream";
@@ -46,6 +48,35 @@ async function scrape(url: string | null, token: string | null): Promise<{ state
   }
 }
 
+/** The file `make backup` writes (scripts/backup.py, STATUS_FILE) and the backup-status exporter serves. */
+const BACKUP_STATUS_FILE = "matrix_backup.prom";
+const MAX_STATUS_BYTES = 64 * 1024;
+
+/** MATRIX_BACKUP_STATUS_DIR (compose: the read-only mount of deploy/observability/textfile); outside compose the
+ * repository's own folder, seen from apps/web. */
+export function backupStatusDir(): string {
+  const raw = (process.env.MATRIX_BACKUP_STATUS_DIR ?? "").trim();
+  return raw || path.resolve(process.cwd(), "../../deploy/observability/textfile");
+}
+
+export async function readBackupStatus(dir = backupStatusDir()): Promise<OpsInput["backup"]> {
+  try {
+    if (!(await stat(dir)).isDirectory()) return { state: "off", text: null };
+  } catch {
+    return { state: "off", text: null };
+  }
+  try {
+    const file = path.join(dir, BACKUP_STATUS_FILE);
+    const info = await stat(file);
+    if (!info.isFile() || info.size > MAX_STATUS_BYTES) return { state: "unreachable", text: null };
+    return { state: "ok", text: await readFile(file, "utf8") };
+  } catch (err) {
+    // No file yet: no backup has finished since the folder exists.
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return { state: "ok", text: null };
+    return { state: "unreachable", text: null };
+  }
+}
+
 async function readiness(): Promise<Readiness> {
   try {
     const res = await fetch(`${apiBase()}/ready`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(OPS_TIMEOUT_MS) });
@@ -68,10 +99,11 @@ async function readiness(): Promise<Readiness> {
 export async function readOperations(): Promise<OpsInput> {
   if (process.env.MATRIX_MOCK === "1") return mockOperationsInput(new Date());
   const token = metricsToken();
-  const [ready, api, worker] = await Promise.all([
+  const [ready, api, worker, backup] = await Promise.all([
     readiness(),
     scrape(`${apiBase()}/metrics`, token),
     scrape(workerMetricsUrl(), token),
+    readBackupStatus(),
   ]);
-  return { readAt: new Date().toISOString(), ready, api, worker };
+  return { readAt: new Date().toISOString(), ready, api, worker, backup };
 }

@@ -26,15 +26,13 @@ from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server import metrics
-from matrix_server.storage.models import AuditLog, Job
+from matrix_server.storage.models import Job
 
 log = logging.getLogger(__name__)
 
 MIN_TOKEN_CHARS = 16
 # The job-queue query of a scrape (PostgreSQL); past it the queue gauges are left out of that scrape.
 JOB_QUEUE_STATEMENT_TIMEOUT_MS = 1000
-# The audit action `scripts/backup.py` records (project-less, actor `system`) when a backup finishes (W1, ciclo 7).
-BACKUP_ACTION = "platform.backup"
 CACHE_HEADERS = {"Cache-Control": "no-store"}
 
 
@@ -192,52 +190,6 @@ class JobQueueMetrics:
         return lines
 
 
-# --------------------------------------------------------------------------- API: last backup
-
-
-def _last_backup(session_factory: sessionmaker[Session], dialect: str) -> float | None:
-    """When the newest backup recorded by `scripts/backup.py` finished (epoch seconds), or None."""
-    with session_factory() as session:
-        if dialect == "postgresql":
-            session.execute(text(f"SET LOCAL statement_timeout = {int(JOB_QUEUE_STATEMENT_TIMEOUT_MS)}"))
-        newest = session.execute(
-            select(func.max(AuditLog.ts)).where(AuditLog.action == BACKUP_ACTION, AuditLog.project_id.is_(None))
-        ).scalar_one_or_none()
-    if newest is None:
-        return None
-    if newest.tzinfo is None:  # SQLite hands back naive UTC
-        newest = newest.replace(tzinfo=UTC)
-    return newest.timestamp()
-
-
-class BackupMetrics:
-    """`matrix_backup_last_success_timestamp_seconds`, read from the audit log once per scrape (W1, ciclo 7).
-    `make backup` records each finished backup there (`platform.backup`, no project); with none recorded the
-    gauge has no sample. A failed read counts in `matrix_metrics_collector_errors_total{collector="backup"}`."""
-
-    def __init__(self, session_factory: sessionmaker[Session], dialect: str) -> None:
-        self._session_factory = session_factory
-        self._dialect = dialect
-        self.last = metrics.Gauge(
-            "matrix_backup_last_success_timestamp_seconds",
-            "When the newest backup recorded by make backup finished, since the Unix epoch, in seconds.",
-        )
-
-    def metrics(self) -> list[metrics.Metric]:
-        return [self.last]
-
-    def render(self) -> list[str]:
-        try:
-            newest = _last_backup(self._session_factory, self._dialect)
-        except Exception:  # noqa: BLE001 - the rest of the scrape still answers
-            log.warning("metrics: the last backup could not be read for this scrape")
-            metrics.COLLECTOR_ERRORS.inc(collector="backup")
-            return self.last.header()
-        if newest is None:
-            return self.last.header()
-        return [*self.last.header(), f"{self.last.name} {metrics.format_value(newest)}"]
-
-
 def install(app: Any, token: str | None, session_factory: sessionmaker[Session], dialect: str) -> None:
     """Add the HTTP middleware and the `/metrics` route to the API. Without a valid token the route answers
     404 (the same body as any unknown path) and is left out of the OpenAPI schema."""
@@ -245,7 +197,6 @@ def install(app: Any, token: str | None, session_factory: sessionmaker[Session],
     app.add_middleware(HttpMetricsMiddleware)
     queue = JobQueueMetrics(session_factory, dialect)
     app.state.job_queue_metrics = queue
-    backup = BackupMetrics(session_factory, dialect)
 
     if token is None:
         return  # no route at all: every method on /metrics answers 404, as for any unknown path
@@ -258,7 +209,7 @@ def install(app: Any, token: str | None, session_factory: sessionmaker[Session],
                 content={"detail": "invalid or missing metrics token"},
                 headers={"WWW-Authenticate": "Bearer", **CACHE_HEADERS},
             )
-        body = metrics.render(metrics.COMMON, metrics.API, [queue, backup])
+        body = metrics.render(metrics.COMMON, metrics.API, [queue])
         return Response(content=body, media_type=metrics.CONTENT_TYPE, headers=CACHE_HEADERS)
 
 

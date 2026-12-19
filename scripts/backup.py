@@ -14,6 +14,11 @@ O que entra num backup (uma pasta, `backups/<UTC>/` por padrão, criada com perm
   e a cabeça das migrações do código, contagem de linhas por tabela, arquivos e bytes de cada volume e o sha256 e o
   tamanho de cada arquivo.
 
+Um backup que termina grava também `deploy/observability/textfile/matrix_backup.prom` (Ciclo 8 P1, AND-103): a hora
+em que terminou e o total de bytes, no formato de texto do Prometheus, para o alerta de backup velho do perfil
+`observability`. Só esses dois números: nenhum caminho, nome ou dado do backup. Se a gravação falhar, o backup vale
+do mesmo jeito e o script avisa.
+
 `api` e `worker` param durante o backup (e voltam depois), para que o dump, os spans e os arquivos sejam do mesmo
 momento. O `pg_dump` é consistente sozinho; o resto não seria com escritas no meio.
 
@@ -26,10 +31,6 @@ A restauração:
   refaz as permissões da `matrix_app`, B1); restaura o ClickHouse num banco novo e troca os nomes; extrai os volumes
   numa pasta de preparo dentro do próprio volume e só então troca o conteúdo; confere as contagens com o manifesto;
   apaga os bancos antigos e volta a subir o que estava rodando.
-
-Cada backup concluído fica registrado no log de auditoria da plataforma (`platform.backup`, sem projeto), e a
-restauração registra de novo o backup restaurado: é dali que o `/metrics` da API e a tela de operação da web tiram
-o último backup (W1, Ciclo 7). Essas linhas ficam fora das contagens do manifesto.
 
 Códigos de saída: 0 ok, 1 erro, 2 falta confirmação, 3 backup recusado (checksum, formato ou schema mais novo).
 Só a biblioteca padrão: roda com o `python3` do sistema.
@@ -50,7 +51,6 @@ import subprocess
 import sys
 import tarfile
 import time
-import uuid
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
@@ -72,14 +72,14 @@ PG_RESTORE_DATABASE = "matrix_restore"
 OLD_SUFFIX = "_before_restore"  # + _<UTC>: o banco anterior de cada restauração, apagado só quando ela termina
 ARTIFACTS_DIR = "/app/artifacts"
 RUSTFS_DIR = "/data"
-# Registro de cada backup no log de auditoria (W1, Ciclo 7); o mesmo nome em metrics_http.BACKUP_ACTION.
-BACKUP_ACTION = "platform.backup"
-_MARKER_TARGET_RE = re.compile(r"[A-Za-z0-9._-]{1,200}")
 RUSTFS_SYSTEM = ".rustfs.sys"  # metadados internos do RustFS: copiados, mas fora das contagens
 STAGING = ".matrix-restore-staging"
 WRITERS = ("api", "worker")  # param durante o backup
 STOP_ON_RESTORE = ("web", "worker", "api")  # nesta ordem; voltam na ordem inversa
 CHUNK = 1 << 20
+# Lido pelo serviço backup-status (node-exporter, só o coletor textfile) do perfil observability.
+STATUS_DIR = ROOT / "deploy" / "observability" / "textfile"
+STATUS_FILE = "matrix_backup.prom"
 
 # Motores do ClickHouse cujo count() muda com merges em segundo plano: a contagem usa FINAL.
 _FINAL_ENGINES = {
@@ -361,54 +361,13 @@ _PG_COUNTS = (
 )
 
 
-_PG_MARKERS = f"SELECT count(*) FROM audit_log WHERE action = '{BACKUP_ACTION}' AND project_id IS NULL"
-
-
 def pg_counts(compose: Compose, database: str = PG_DATABASE) -> dict[str, int]:
-    """Linhas exatas de cada tabela do schema public. O `audit_log` não conta os registros de backup
-    (`platform.backup`): o do próprio backup entra depois do dump, e a restauração o grava de novo."""
+    """Linhas exatas de cada tabela do schema public."""
     counts: dict[str, int] = {}
     for line in _psql(compose, _PG_COUNTS, database).splitlines():
         name, _, value = line.rpartition("|")
         counts[name] = int(value)
-    if "audit_log" in counts:
-        counts["audit_log"] -= int(_psql(compose, _PG_MARKERS, database) or 0)
     return counts
-
-
-def _sql_literal(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
-
-
-def backup_marker_sql(name: str, finished_at: str, detail: dict[str, Any]) -> str:
-    """INSERT da linha `platform.backup` (sem projeto, ator `system`) de um backup, uma vez só por pasta."""
-    target = name if _MARKER_TARGET_RE.fullmatch(name) else "backup"
-    clean = {k: v for k, v in detail.items() if isinstance(v, (str, int, float)) or v is None}
-    payload = _sql_literal(json.dumps(clean, ensure_ascii=True, sort_keys=True))
-    return (
-        "INSERT INTO audit_log (id, project_id, ts, actor_kind, actor_id, action, target, detail) "
-        f"SELECT {_sql_literal(uuid.uuid4().hex)}, NULL, {_sql_literal(finished_at)}, 'system', 'backup.py', "
-        f"'{BACKUP_ACTION}', {_sql_literal(target)}, {payload} "
-        f"WHERE NOT EXISTS (SELECT 1 FROM audit_log WHERE action = '{BACKUP_ACTION}' AND project_id IS NULL "
-        f"AND target = {_sql_literal(target)})"
-    )
-
-
-def record_backup(compose: Compose, directory: Path, finished_at: str, manifest: dict[str, Any]) -> None:
-    """Registra o backup no banco da stack. Falhar aqui não desfaz o backup: só avisa."""
-    finished_at = finished_at or _utcnow().isoformat(timespec="seconds").replace("+00:00", "Z")
-    detail = {
-        "created_at": manifest.get("created_at"),
-        "alembic_revision": manifest.get("alembic_revision"),
-        "bytes": sum(int(meta.get("bytes", 0)) for meta in (manifest.get("files") or {}).values()),
-        "format": manifest.get("format"),
-    }
-    try:
-        _psql(compose, backup_marker_sql(directory.name, finished_at, detail))
-    except BackupError as exc:
-        log(f"aviso: o backup não ficou registrado no banco (a tela de operação não vai mostrá-lo): {exc}")
-        return
-    log("registrado no log de auditoria da plataforma (platform.backup)")
 
 
 def pg_database_exists(compose: Compose, name: str) -> bool:
@@ -598,6 +557,42 @@ def volume_file_count(compose: Compose, service: str, path: str, skip_top: str |
 # --------------------------------------------------------------------------------------------------- comandos
 
 
+def backup_status_text(finished_at: float, total_bytes: int) -> str:
+    """As duas métricas do último backup que terminou, no formato de texto do Prometheus (0.0.4)."""
+    return (
+        "# HELP matrix_backup_last_success_timestamp_seconds When the last make backup that finished ended (epoch).\n"
+        "# TYPE matrix_backup_last_success_timestamp_seconds gauge\n"
+        f"matrix_backup_last_success_timestamp_seconds {finished_at:.3f}\n"
+        "# HELP matrix_backup_last_size_bytes Total bytes of the files of the last make backup that finished.\n"
+        "# TYPE matrix_backup_last_size_bytes gauge\n"
+        f"matrix_backup_last_size_bytes {int(total_bytes)}\n"
+    )
+
+
+def write_backup_status(finished_at: float, total_bytes: int, status_dir: Path = STATUS_DIR) -> bool:
+    """Grava o arquivo do backup-status de forma atômica (o node-exporter nunca lê meio arquivo). Nunca derruba o
+    backup: uma falha só vira aviso, e o alerta MatrixBackupStale/Missing acaba disparando."""
+    tmp = status_dir / f".{STATUS_FILE}.tmp"
+    try:
+        status_dir.mkdir(parents=True, exist_ok=True)
+        tmp.unlink(missing_ok=True)  # sobra de uma gravação interrompida; O_EXCL não segue link nem reaproveita
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
+        os.fchmod(fd, 0o644)  # o node-exporter roda como nobody; o arquivo não tem nada secreto (ignora o umask)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(backup_status_text(finished_at, total_bytes))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, status_dir / STATUS_FILE)
+    except OSError as exc:
+        log(f"AVISO: não gravei {status_dir / STATUS_FILE} ({exc}); o alerta de backup velho não vai saber deste")
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+    return True
+
+
 def _utcnow() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)  # noqa: UP017 - o python3 do sistema (macOS) pode ser < 3.11
 
@@ -689,7 +684,9 @@ def cmd_backup(compose: Compose, out: Path | None) -> Path:
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
-    record_backup(compose, directory, _utcnow().isoformat(timespec="seconds").replace("+00:00", "Z"), manifest)
+    total = sum(meta["bytes"] for meta in manifest["files"].values())
+    if write_backup_status(time.time(), total):
+        log(f"hora do backup gravada para o Prometheus em {STATUS_DIR.relative_to(ROOT) / STATUS_FILE}")
     log(f"pronto: {directory}")
     return directory
 
@@ -800,7 +797,6 @@ def cmd_restore(compose: Compose, directory: Path, confirm: bool) -> None:
         log(f"ainda há bancos de restaurações que falharam antes (dados antigos): {', '.join(leftovers)}")
     if manifest.get("secret_key_fingerprint") and manifest["secret_key_fingerprint"] != secret_key_fingerprint(compose):
         log("AVISO: o MATRIX_SECRET_KEY desta stack não é o do backup; segredos de webhook gravados não vão abrir")
-    record_backup(compose, directory, str(manifest.get("created_at") or ""), manifest)
     if stopped:
         log(f"subindo de novo {', '.join(reversed(stopped))}")
         compose.run("start", *reversed(stopped))

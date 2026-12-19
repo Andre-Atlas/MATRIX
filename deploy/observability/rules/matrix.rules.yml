@@ -1,0 +1,72 @@
+# Alert rules of the local stack (Ciclo 8 P1, AND-103). Checked by `promtool check rules` and tested by
+# `promtool test rules matrix.rules.test.yml` in the CI `deploy` job. What each one means and what to do:
+# docs/local.md, "Observabilidade: Prometheus e alertas".
+groups:
+  - name: matrix
+    rules:
+      - alert: MatrixScrapeDown
+        expr: up{job=~"matrix-.*"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus não lê {{ $labels.job }} há 5 minutos"
+          description: "Serviço parado, MATRIX_METRICS_TOKEN vazio ou diferente entre a API/worker e o Prometheus (401/404)."
+
+      - alert: MatrixQueueStalled
+        expr: max by (kind) (matrix_jobs_oldest_queued_age_seconds) > 600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Fila parada: job {{ $labels.kind }} pronto para rodar há mais de 10 minutos"
+          description: "O job queued mais antigo de {{ $labels.kind }} espera {{ $value | humanizeDuration }}. Veja se o worker está de pé e com vagas livres."
+
+      - alert: MatrixApi5xxHigh
+        expr: |
+          (
+            sum(rate(matrix_http_requests_total{status=~"5.."}[5m]))
+              / sum(rate(matrix_http_requests_total[5m]))
+          ) > 0.05
+          and sum(increase(matrix_http_requests_total{status=~"5.."}[5m])) >= 5
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mais de 5% das respostas da API são 5xx"
+          description: "{{ $value | humanizePercentage }} das respostas dos últimos 5 minutos foram 5xx. Veja os logs da api."
+
+      # Share of judged results that came out not_evaluated (no grade invented, ADR-018), over the judge's model
+      # calls in the last hour. One metric can make more than one call, so the true share is at least this one.
+      # 20% and 10 results match MATRIX_NOT_EVALUATED_ALERT_RATE and _MIN_SAMPLES of the online evals.
+      - alert: MatrixJudgeNotEvaluatedHigh
+        expr: |
+          (
+            sum(increase(matrix_judge_not_evaluated_total[1h]))
+              / sum(increase(matrix_judge_calls_total[1h]))
+          ) > 0.2
+          and sum(increase(matrix_judge_not_evaluated_total[1h])) >= 10
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Juiz deixou mais de 20% dos resultados como not_evaluated na última hora"
+          description: "Razão not_evaluated / chamadas do juiz: {{ $value | humanizePercentage }}. Veja matrix_judge_not_evaluated_total por reason (timeout, parse_error, no_output) e se o modelo do juiz está carregado."
+
+      - alert: MatrixBackupStale
+        expr: time() - max(matrix_backup_last_success_timestamp_seconds) > 26 * 3600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "O último backup que terminou tem mais de 26 horas"
+          description: "Último make backup que terminou há {{ $value | humanizeDuration }}. Rode make backup."
+
+      - alert: MatrixBackupMissing
+        expr: absent(matrix_backup_last_success_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Nenhum backup registrado"
+          description: "Nenhum make backup terminou desde que deploy/observability/textfile/ existe, ou o backup-status está parado. Rode make backup."
