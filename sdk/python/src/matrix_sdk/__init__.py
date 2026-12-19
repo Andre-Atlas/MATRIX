@@ -1,5 +1,6 @@
 from . import data_sets
 from .benchmarks import BenchmarksClient
+from .calibration import Calibration, CalibrationsClient
 from .client import MatrixClient, MatrixError, init
 from .data_sets import DataSetsClient
 from .datasets import DatasetsClient
@@ -39,6 +40,8 @@ __version__ = "0.1.0"
 
 __all__ = [
     "BenchmarksClient",
+    "Calibration",
+    "CalibrationsClient",
     "DataSetsClient",
     "DatasetsClient",
     "Experiment",

@@ -2028,3 +2028,65 @@ export type DataSetVersionsListResponse = {
 
 
 
+
+// ── J1/J4: judge calibration (contract docs/atlas/2026-12-19-ciclo5/contracts/j1-calibracao-juiz.md) ──
+
+export const CALIBRATION_METRICS = ["faithfulness", "answer_relevancy", "context_precision", "g_eval"] as const;
+export type CalibrationMetric = (typeof CALIBRATION_METRICS)[number];
+export type CalibrationStatus = "queued" | "running" | "done" | "failed";
+
+export type CalibrationAgreement = {
+  labeled: number;
+  pairs: number;
+  not_evaluated: number;
+  not_evaluated_rate: number | null;
+  errors: number;
+  not_applicable: number;
+  spearman: number | null;
+  weighted_kappa: number | null;
+  mae: number | null;
+  mean_ms_per_case: number | null;
+  simulated: boolean;
+};
+
+export type CalibrationSummaryMeta = {
+  cases: number;
+  pairs_total: number;
+  draft_cases: number;
+  invalid_labels: number;
+  embedder: string | null;
+};
+
+export type CalibrationCaseRow = {
+  item_key: string;
+  metric: CalibrationMetric;
+  human: number;
+  judge: number | null;
+  not_evaluated: boolean;
+  error: boolean;
+  ms: number;
+  reason: string;
+  abs_error?: number;
+  human_band?: number;
+  judge_band?: number;
+};
+
+export type JudgeCalibration = {
+  id: string;
+  name: string;
+  status: CalibrationStatus;
+  error: string | null;
+  set: { dataset_id: string; commit_id: string; tree_hash: string; draft: boolean; case_count: number };
+  metrics: CalibrationMetric[];
+  judge_requested: { provider: "ollama" | "fake"; name: string | null } | null;
+  judge_kind: "llm" | "heuristic" | null;
+  judge_model: string | null;
+  prompt_hash: string | null;
+  simulated: boolean | null;
+  summary: (Partial<Record<CalibrationMetric, CalibrationAgreement>> & { _meta?: CalibrationSummaryMeta }) | null;
+  created_by: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  cases?: CalibrationCaseRow[];
+};

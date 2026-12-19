@@ -6,7 +6,8 @@ import { buildOnlineEvalRequest, describeFilter, emptyOnlineEvalForm, type Onlin
 import { formatPercent, formatTimestamp } from "@/lib/format";
 import { proxy } from "@/lib/proxy-client";
 import { useCan } from "@/components/auth/role-context";
-import { METRIC_TYPES, MODEL_PROVIDERS, SPAN_KINDS, type OnlineEval, type OnlineEvalStats, type SpanKind } from "@/lib/types";
+import Link from "next/link";
+import { METRIC_TYPES, MODEL_PROVIDERS, SPAN_KINDS, type Alert, type OnlineEval, type OnlineEvalStats, type SpanKind } from "@/lib/types";
 import { Mono, NotEvaluatedBadge, SimulatedBadge, td, th } from "@/components/ui";
 import { JudgeBadge, field, label, primaryBtn } from "@/components/evals/ui";
 import { DeleteButton } from "./delete-button";
@@ -35,20 +36,35 @@ function NoData() {
   );
 }
 
+/** The judge could not score too many spans of this eval: says so in words and links to the alert list. */
+export function NotEvaluatedAlert({ alert }: { alert: Alert }) {
+  return (
+    <Link
+      href="/alerts"
+      title={alert.message}
+      className="inline-flex items-center gap-1 rounded border border-amber-500/70 bg-amber-950/70 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-amber-100 hover:bg-amber-900/70"
+    >
+      <span aria-hidden>▲</span>
+      <span>Alert: too many not evaluated</span>
+    </Link>
+  );
+}
+
 /** Spans the judge could not score. Never counted as a score of 0. */
-export function OnlineNotEvaluated({ stats }: { stats: OnlineEvalStats | undefined }) {
-  if (!stats) return <NoData />;
-  if (stats.not_evaluated === 0) return <Mono className="text-zinc-400">0</Mono>;
+export function OnlineNotEvaluated({ stats, alert }: { stats: OnlineEvalStats | undefined; alert?: Alert }) {
+  if (!stats) return alert ? <NotEvaluatedAlert alert={alert} /> : <NoData />;
+  if (stats.not_evaluated === 0 && !alert) return <Mono className="text-zinc-400">0</Mono>;
   const rate = stats.not_evaluated_rate;
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
-      <NotEvaluatedBadge label={`${stats.not_evaluated} not evaluated`} />
-      {rate !== null && <Mono className="text-xs text-zinc-300">{formatPercent(rate, 1)} of attempts</Mono>}
+      {stats.not_evaluated > 0 && <NotEvaluatedBadge label={`${stats.not_evaluated} not evaluated`} />}
+      {rate !== null && stats.not_evaluated > 0 && <Mono className="text-xs text-zinc-300">{formatPercent(rate, 1)} of attempts</Mono>}
+      {alert && <NotEvaluatedAlert alert={alert} />}
     </span>
   );
 }
 
-export function OnlineEvalsSection({ evals }: { evals: OnlineEval[] }) {
+export function OnlineEvalsSection({ evals, alerts = {} }: { evals: OnlineEval[]; alerts?: Record<string, Alert> }) {
   const router = useRouter();
   const isAdmin = useCan("admin");
   const [form, setForm] = useState<OnlineEvalForm>(emptyOnlineEvalForm);
@@ -78,9 +94,9 @@ export function OnlineEvalsSection({ evals }: { evals: OnlineEval[] }) {
       <h2 id="oe-h" className="text-sm font-semibold text-zinc-100">
         Online evals
       </h2>
-      <p className="mb-2 text-zinc-500">Score a sample of live traffic with a metric as spans arrive. Judge API keys come from the server environment. A span the judge could not score is counted as not evaluated, never as 0.</p>
+      <p className="mb-2 text-zinc-400">Score a sample of live traffic with a metric as spans arrive. Judge API keys come from the server environment. A span the judge could not score is counted as not evaluated, never as 0.</p>
       {evals.length === 0 ? (
-        <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-500">No online evals yet.</p>
+        <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-400">No online evals yet.</p>
       ) : (
         <div className="mb-3 overflow-x-auto rounded-md border border-zinc-800">
           <table className="w-full min-w-[1000px]">
@@ -116,7 +132,7 @@ export function OnlineEvalsSection({ evals }: { evals: OnlineEval[] }) {
                   </td>
                   <td className={`${td} text-right`}>{ev.stats ? <Mono>{ev.stats.scored}</Mono> : <NoData />}</td>
                   <td className={`${td} text-right`}>
-                    <OnlineNotEvaluated stats={ev.stats} />
+                    <OnlineNotEvaluated stats={ev.stats} alert={alerts[ev.id]} />
                   </td>
                   <td className={td}>
                     <Mono className="text-xs text-zinc-400">{formatTimestamp(ev.created_at)}</Mono>
@@ -200,7 +216,7 @@ export function OnlineEvalsSection({ evals }: { evals: OnlineEval[] }) {
         )}
       </form>
       ) : (
-        <p className="text-xs text-zinc-500">Creating and deleting these requires the admin role.</p>
+        <p className="text-xs text-zinc-400">Creating and deleting these requires the admin role.</p>
       )}
     </section>
   );

@@ -6,7 +6,7 @@ export const field =
   "h-7 rounded border border-zinc-700 bg-zinc-900 px-2 text-zinc-100 placeholder:text-zinc-600 hover:border-zinc-600 disabled:opacity-50";
 export const area =
   "w-full rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 font-mono text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 hover:border-zinc-600";
-export const label = "flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-500";
+export const label = "flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-400";
 export const primaryBtn =
   "h-7 rounded border border-emerald-700/70 bg-emerald-900/40 px-3 text-emerald-200 hover:bg-emerald-900/70 disabled:cursor-not-allowed disabled:opacity-50";
 export const secondaryBtn =

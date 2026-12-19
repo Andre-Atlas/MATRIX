@@ -38,7 +38,7 @@ export function DeleteButton({ path, what, min = "member" }: { path: string; wha
   }
   if (!confirming) {
     return (
-      <button type="button" onClick={() => setConfirming(true)} aria-label={`Delete ${what}`} className="rounded px-1.5 text-xs text-zinc-500 hover:bg-red-950/50 hover:text-red-300">
+      <button type="button" onClick={() => setConfirming(true)} aria-label={`Delete ${what}`} className="rounded px-1.5 text-xs text-zinc-400 hover:bg-red-950/50 hover:text-red-300">
         Delete
       </button>
     );

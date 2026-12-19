@@ -22,6 +22,7 @@ from .prompts import Prompt
 
 if TYPE_CHECKING:
     from .benchmarks import BenchmarksClient
+    from .calibration import CalibrationsClient
     from .data_sets import DataSetsClient
     from .datasets import DatasetsClient
     from .experiments import ExperimentsClient, Score
@@ -83,6 +84,7 @@ class MatrixClient:
         self._datasets: DatasetsClient | None = None
         self._data_sets: DataSetsClient | None = None
         self._experiments: ExperimentsClient | None = None
+        self._calibrations: CalibrationsClient | None = None
 
     # -- lifecycle
     def shutdown(self) -> None:
@@ -246,6 +248,17 @@ class MatrixClient:
 
                     self._experiments = ExperimentsClient(self)
         return self._experiments
+
+    # -- judge calibration (cycle 5, J1/J4)
+    @property
+    def calibrations(self) -> CalibrationsClient:
+        if self._calibrations is None:
+            with self._lock:
+                if self._calibrations is None:
+                    from .calibration import CalibrationsClient
+
+                    self._calibrations = CalibrationsClient(self)
+        return self._calibrations
 
     # -- file data-sets (G3 section 2)
     @property
