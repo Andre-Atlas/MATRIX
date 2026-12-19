@@ -6,7 +6,7 @@ import { CALIBRATION_METRICS, type Dataset, type JudgeCalibration, type ListResp
 import { EmptyState, Mono, PageHeader, td, th } from "@/components/ui";
 import { ExperimentStatusBadge, JudgeBadge } from "@/components/evals/ui";
 import { StatusPoller } from "@/components/evals/status-poller";
-import { AGREEMENT_HEADERS, AgreementCells, DraftSetBadge } from "@/components/evals/calibration";
+import { AGREEMENT_HEADERS, AgreementCells, ComparisonJudgeLink, DraftSetBadge } from "@/components/evals/calibration";
 import { CalibrationForm } from "@/components/evals/calibration-form";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +43,10 @@ export default async function JudgeCalibrationPage() {
             <h2 id="by-model-h" className="mb-1 text-sm font-semibold text-zinc-100">
               Agreement by judge model
             </h2>
-            <p className="mb-2 text-zinc-400">Latest finished calibration of each judge on each set version. Higher Spearman and κ, lower MAE is better.</p>
+            <p className="mb-2 text-zinc-400">
+              Latest finished calibration of each judge on each set version, per metric. Each row says whether that metric was judged for real or simulated
+              (heuristic judge, or a model with the lexical embedder). Higher Spearman and κ, lower MAE is better.
+            </p>
             {comparison.length === 0 ? (
               <p className="rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-400">No finished calibration yet.</p>
             ) : (
@@ -64,16 +67,14 @@ export default async function JudgeCalibrationPage() {
                   <tbody className="divide-y divide-zinc-800/70">
                     {CALIBRATION_METRICS.flatMap((metric) =>
                       comparison
-                        .filter((row) => row.metrics[metric])
+                        .filter((row) => row.metric === metric)
                         .map((row, i) => (
                           <tr key={`${metric}-${row.key}`}>
                             <th scope="row" className={`${td} text-left font-medium text-zinc-100`}>
                               {i === 0 ? METRIC_LABEL[metric] : <span className="sr-only">{METRIC_LABEL[metric]}</span>}
                             </th>
                             <td className={td}>
-                              <Link href={`/judge/${encodeURIComponent(row.calibration.id)}`} className="inline-flex" aria-label={`Open calibration ${row.calibration.name}`}>
-                                <JudgeBadge provenance={row.judge} />
-                              </Link>
+                              <ComparisonJudgeLink calibration={row.calibration} judge={row.judge} />
                             </td>
                             <td className={`${td} text-xs`}>
                               <span className="inline-flex items-center gap-1.5">
@@ -81,7 +82,7 @@ export default async function JudgeCalibrationPage() {
                                 {row.calibration.set.draft && <DraftSetBadge />}
                               </span>
                             </td>
-                            <AgreementCells a={row.metrics[metric]} td={td} />
+                            <AgreementCells a={row.agreement} td={td} />
                           </tr>
                         )),
                     )}

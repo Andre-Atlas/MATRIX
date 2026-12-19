@@ -1,4 +1,5 @@
-import type { DriftMetricStatus, DriftMetrics, KnowledgeGap, KnowledgeGapSeverity, VectorCluster, VectorPoint, VectorPointType } from "./types";
+import { escapeHtml } from "./escape-html";
+import type { DriftMetricStatus, DriftMetricValue, DriftMetrics, KnowledgeGap, KnowledgeGapSeverity, VectorCluster, VectorPoint, VectorPointType } from "./types";
 
 export type VectorFilterOptions = {
   clusterId?: string | "all";
@@ -37,7 +38,7 @@ export function filterVectorPoints(
 
 /** Formats a drift metric value as string with decimals or percentage. */
 export function formatDriftMetric(
-  value: number,
+  value: number | null | undefined,
   options?: { format?: "decimal" | "percentage" | "score"; decimals?: number },
 ): string {
   if (value === undefined || value === null || Number.isNaN(value)) return "—";
@@ -134,13 +135,17 @@ export function calculateClusterMetrics(points: VectorPoint[], clusterId: string
   };
 }
 
-/** Evaluates overall system health from individual drift metrics. */
+/**
+ * Evaluates overall system health from individual drift metrics. A metric without a status (no server
+ * threshold, or not sent) leaves "healthy" unknown: the result is then null unless another is worse.
+ */
 export function evaluateOverallDrift(
   metrics: Pick<DriftMetrics, "jensen_shannon" | "psi" | "centroid_cosine">,
-): DriftMetricStatus {
+): DriftMetricStatus | null {
   const statuses = [metrics.jensen_shannon.status, metrics.psi.status, metrics.centroid_cosine.status];
   if (statuses.includes("critical")) return "critical";
   if (statuses.includes("warning")) return "warning";
+  if (statuses.includes(null)) return null;
   return "healthy";
 }
 
@@ -182,6 +187,51 @@ export function filterKnowledgeGaps(
 function windowLabel(days: unknown): string | null {
   if (typeof days !== "number" || !Number.isFinite(days) || days <= 0) return null;
   return days === 1 ? "Último dia" : `Últimos ${days} dias`;
+}
+
+const DRIFT_LEVELS: ReadonlyArray<DriftMetricStatus> = ["healthy", "warning", "critical"];
+
+/** A drift level the server sent, or null. */
+function driftLevel(raw: unknown): DriftMetricStatus | null {
+  return DRIFT_LEVELS.includes(raw as DriftMetricStatus) ? (raw as DriftMetricStatus) : null;
+}
+
+function finiteOrNull(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/** A metric value sent flat (`metrics.jsd`) or nested (`metrics.jensen_shannon.value`); null when absent. */
+function metricNumber(flat: unknown, nested: unknown): number | null {
+  return finiteOrNull(flat) ?? finiteOrNull((nested as { value?: unknown } | null | undefined)?.value);
+}
+
+/**
+ * One drift metric as the dashboard shows it. Thresholds and status come only from the server: a nested
+ * metric object it sent, or (JSD) its `thresholds` and `drift_level`. With both thresholds and no status,
+ * the status follows those server thresholds; with no threshold the status stays null ("—").
+ */
+function driftMetric(
+  nested: unknown,
+  value: number | null,
+  opts: { name: string; description: string; thresholds?: { warning: number | null; critical: number | null }; serverStatus?: DriftMetricStatus | null },
+): DriftMetricValue {
+  const n = nested && typeof nested === "object" ? (nested as Record<string, unknown>) : {};
+  const warning = finiteOrNull(n.threshold_warning) ?? opts.thresholds?.warning ?? null;
+  const critical = finiteOrNull(n.threshold_critical) ?? opts.thresholds?.critical ?? null;
+  const status =
+    value === null
+      ? null
+      : (driftLevel(n.status) ??
+        opts.serverStatus ??
+        (warning !== null && critical !== null ? getDriftStatus(value, warning, critical) : null));
+  return {
+    name: typeof n.name === "string" && n.name ? n.name : opts.name,
+    description: typeof n.description === "string" && n.description ? n.description : opts.description,
+    value,
+    threshold_warning: warning,
+    threshold_critical: critical,
+    status,
+  };
 }
 
 /** Adapts raw backend API responses to the frontend's VectorProjectionResponse & VectorDriftResponse structures. */
@@ -238,7 +288,8 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
       : points.filter((p: any) => p.type === "gap");
 
   const gaps = rawGaps.map((p: any, idx: number) => {
-    const freq = p.frequency ?? p.unanswered_query_count ?? 1;
+    // The server sends no frequency today: null ("—"), never a made-up 1 (Z1 do ciclo 5).
+    const freq = finiteOrNull(p.frequency) ?? finiteOrNull(p.unanswered_query_count);
     const action = p.suggested_action ?? p.recommended_action ?? null;
     const detected = p.last_detected ?? p.created_at ?? p.timestamp ?? null;
     return {
@@ -277,33 +328,22 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
     simulated: rawProj?.simulated ?? rawProj?.metadata?.simulated,
   };
 
-  const jsdVal =
-    typeof rawDrift?.metrics?.jsd === "number"
-      ? rawDrift.metrics.jsd
-      : typeof rawDrift?.metrics?.jensen_shannon?.value === "number"
-        ? rawDrift.metrics.jensen_shannon.value
-        : 0;
-  const psiVal =
-    typeof rawDrift?.metrics?.psi === "number"
-      ? rawDrift.metrics.psi
-      : typeof rawDrift?.metrics?.psi?.value === "number"
-        ? rawDrift.metrics.psi.value
-        : 0;
-  const cosVal =
-    typeof rawDrift?.metrics?.centroid_drift === "number"
-      ? rawDrift.metrics.centroid_drift
-      : typeof rawDrift?.metrics?.centroid_cosine?.value === "number"
-        ? rawDrift.metrics.centroid_cosine.value
-        : 0;
-  const wassRaw =
-    typeof rawDrift?.metrics?.wasserstein === "number"
-      ? rawDrift.metrics.wasserstein
-      : typeof rawDrift?.metrics?.wasserstein?.value === "number"
-        ? rawDrift.metrics.wasserstein.value
-        : null;
+  // Z1 do ciclo 5: every drift value, threshold and status comes from the server (drift.py/api/vectors.py:
+  // `metrics: {jsd, psi, centroid_drift, drift_level}`, `thresholds: {healthy_max, warning_max}` for the JSD,
+  // `status`). A metric it did not send is null ("—"), never 0 and "healthy"; a metric with no server
+  // threshold shows its value and "—" as status. No limit of this file decides a status.
+  const rm = rawDrift?.metrics;
+  const jsdVal = metricNumber(rm?.jsd, rm?.jensen_shannon);
+  const psiVal = metricNumber(rm?.psi, rm?.psi);
+  const cosVal = metricNumber(rm?.centroid_drift, rm?.centroid_cosine);
+  const wassVal = metricNumber(rm?.wasserstein, rm?.wasserstein);
+  // The server's `thresholds` classify the JSD: below healthy_max is healthy, below warning_max a warning.
+  const jsdThresholds = {
+    warning: finiteOrNull(rawDrift?.thresholds?.healthy_max),
+    critical: finiteOrNull(rawDrift?.thresholds?.warning_max),
+  };
 
-  const driftStatus =
-    rawDrift?.status || (jsdVal >= 0.25 ? "critical" : jsdVal >= 0.1 ? "warning" : "healthy");
+  const driftStatus = driftLevel(rawDrift?.status) ?? driftLevel(rm?.drift_level);
 
   const computedTopDrifting =
     Array.isArray(rawDrift?.top_drifting_clusters) && rawDrift.top_drifting_clusters.length > 0
@@ -331,56 +371,35 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
     computedTopDrifting.filter((c: any) => c.status !== "healthy").length;
 
   const driftMetrics: Record<string, any> = {
-    overall_status: rawDrift?.metrics?.overall_status || driftStatus,
-    baseline_period: rawDrift?.metrics?.baseline_period ?? windowLabel(rawDrift?.metadata?.reference_window_days),
-    target_period: rawDrift?.metrics?.target_period ?? windowLabel(rawDrift?.metadata?.production_window_days),
-    last_calculated: rawDrift?.metrics?.last_calculated ?? null,
+    overall_status: driftLevel(rm?.overall_status) ?? driftStatus,
+    baseline_period: rm?.baseline_period ?? windowLabel(rawDrift?.metadata?.reference_window_days),
+    target_period: rm?.target_period ?? windowLabel(rawDrift?.metadata?.production_window_days),
+    last_calculated: rm?.last_calculated ?? null,
     total_queries_analyzed:
-      rawDrift?.metrics?.total_queries_analyzed ??
+      rm?.total_queries_analyzed ??
       points.filter((p: any) => p.type === "query").length,
-    jensen_shannon: {
-      name: rawDrift?.metrics?.jensen_shannon?.name || "Jensen-Shannon Divergence",
-      description:
-        rawDrift?.metrics?.jensen_shannon?.description ||
-        "Measures symmetric divergence between baseline and current query embedding distributions.",
-      value: jsdVal,
-      threshold_warning: rawDrift?.metrics?.jensen_shannon?.threshold_warning ?? 0.1,
-      threshold_critical: rawDrift?.metrics?.jensen_shannon?.threshold_critical ?? 0.25,
-      status: jsdVal >= 0.25 ? "critical" : jsdVal >= 0.1 ? "warning" : "healthy",
-    },
-    psi: {
-      name: rawDrift?.metrics?.psi?.name || "Population Stability Index (PSI)",
-      description:
-        rawDrift?.metrics?.psi?.description ||
-        "Quantifies population shift across semantic cluster buckets over time.",
-      value: psiVal,
-      threshold_warning: rawDrift?.metrics?.psi?.threshold_warning ?? 0.1,
-      threshold_critical: rawDrift?.metrics?.psi?.threshold_critical ?? 0.25,
-      status: psiVal >= 0.25 ? "critical" : psiVal >= 0.1 ? "warning" : "healthy",
-    },
-    centroid_cosine: {
-      name: rawDrift?.metrics?.centroid_cosine?.name || "Centroid Cosine Drift",
-      description:
-        rawDrift?.metrics?.centroid_cosine?.description ||
-        "Angular displacement (1 - cosine similarity) between query and document cluster centroids.",
-      value: cosVal,
-      threshold_warning: rawDrift?.metrics?.centroid_cosine?.threshold_warning ?? 0.15,
-      threshold_critical: rawDrift?.metrics?.centroid_cosine?.threshold_critical ?? 0.3,
-      status: cosVal >= 0.3 ? "critical" : cosVal >= 0.15 ? "warning" : "healthy",
-    },
+    jensen_shannon: driftMetric(rm?.jensen_shannon, jsdVal, {
+      name: "Jensen-Shannon Divergence",
+      description: "Measures symmetric divergence between baseline and current query embedding distributions.",
+      thresholds: jsdThresholds,
+      // `drift_level` is the server's classification of the JSD (classify_drift).
+      serverStatus: driftLevel(rm?.drift_level),
+    }),
+    psi: driftMetric(rm?.psi, psiVal, {
+      name: "Population Stability Index (PSI)",
+      description: "Quantifies population shift across semantic cluster buckets over time.",
+    }),
+    centroid_cosine: driftMetric(rm?.centroid_cosine, cosVal, {
+      name: "Centroid Cosine Drift",
+      description: "Angular displacement (1 - cosine similarity) between query and document cluster centroids.",
+    }),
   };
 
-  if (wassRaw !== null) {
-    driftMetrics.wasserstein = {
-      name: rawDrift?.metrics?.wasserstein?.name || "Wasserstein Distance (EMD)",
-      description:
-        rawDrift?.metrics?.wasserstein?.description ||
-        "Earth Mover's Distance across latent vector activation dimensions.",
-      value: wassRaw,
-      threshold_warning: rawDrift?.metrics?.wasserstein?.threshold_warning ?? 0.2,
-      threshold_critical: rawDrift?.metrics?.wasserstein?.threshold_critical ?? 0.4,
-      status: wassRaw >= 0.4 ? "critical" : wassRaw >= 0.2 ? "warning" : "healthy",
-    };
+  if (wassVal !== null) {
+    driftMetrics.wasserstein = driftMetric(rm?.wasserstein, wassVal, {
+      name: "Wasserstein Distance (EMD)",
+      description: "Earth Mover's Distance across latent vector activation dimensions.",
+    });
   }
 
   const driftAdapted = {
@@ -478,7 +497,7 @@ export function build3DOption(
     animation: !opts.reducedMotion,
     tooltip: {
       formatter: (p: { data?: { name?: string; cluster?: string; kind?: VectorPointType } }) =>
-        p.data ? `${escapeTooltip(p.data.kind ?? "")}: ${escapeTooltip(p.data.name ?? "")}<br/>${escapeTooltip(p.data.cluster ?? "")}` : "",
+        p.data ? `${escapeHtml(p.data.kind ?? "")}: ${escapeHtml(p.data.name ?? "")}<br/>${escapeHtml(p.data.cluster ?? "")}` : "",
     },
     grid3D: {
       boxWidth: 100,
@@ -519,10 +538,6 @@ export function build3DOption(
         })),
     })),
   };
-}
-
-function escapeTooltip(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
 }
 
 export type VectorBusy = { code: string; message: string; retryAfter: number | null };

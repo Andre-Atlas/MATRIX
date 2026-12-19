@@ -13,12 +13,20 @@ export class ProxyError extends Error {
   }
 }
 
-/** Human-readable message from an API error body (FastAPI `detail` string or validation list). */
+/**
+ * Human-readable message from an API error body: FastAPI `detail` string, validation list, or an object
+ * `{code, message}` (e.g. the 429 `calibration_quota_exceeded`), whose message is shown instead of raw JSON.
+ */
 export function errorMessage(status: number, body: string): string {
   try {
     const parsed = JSON.parse(body) as { detail?: unknown };
     const d = parsed.detail;
     if (typeof d === "string") return d;
+    if (d && typeof d === "object" && !Array.isArray(d)) {
+      const { message, code } = d as { message?: unknown; code?: unknown };
+      if (typeof message === "string" && message.trim()) return message;
+      if (typeof code === "string" && code.trim()) return `${status}: ${code}`;
+    }
     if (Array.isArray(d))
       return d
         .map((e: { loc?: unknown[]; msg?: string }) => [e.loc?.slice(1).join("."), e.msg].filter(Boolean).join(": "))

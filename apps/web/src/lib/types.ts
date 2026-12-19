@@ -631,7 +631,8 @@ export type KnowledgeGap = {
   cluster_name: string;
   query_text: string | null;
   missing_topic: string;
-  frequency: number;
+  /** Unanswered queries behind the gap; null when the server does not send it (shown as "—"). */
+  frequency: number | null;
   /** null when the server does not send one (shown as "—", never a made-up "warning"). */
   severity: KnowledgeGapSeverity | null;
   suggested_action: string | null;
@@ -640,12 +641,13 @@ export type KnowledgeGap = {
 
 export type DriftMetricStatus = "healthy" | "warning" | "critical";
 
+/** One drift metric. Value, thresholds and status are the server's; null when it sent none (shown as "—"). */
 export type DriftMetricValue = {
   name: string;
-  value: number;
-  threshold_warning: number;
-  threshold_critical: number;
-  status: DriftMetricStatus;
+  value: number | null;
+  threshold_warning: number | null;
+  threshold_critical: number | null;
+  status: DriftMetricStatus | null;
   description?: string;
 };
 
@@ -654,7 +656,7 @@ export type DriftMetrics = {
   psi: DriftMetricValue;
   centroid_cosine: DriftMetricValue;
   wasserstein?: DriftMetricValue;
-  overall_status: DriftMetricStatus;
+  overall_status: DriftMetricStatus | null;
   baseline_period: string | null;
   target_period: string | null;
   last_calculated: string | null;
@@ -676,7 +678,7 @@ export type VectorProjectionResponse = {
 
 export type VectorDriftResponse = {
   metrics: DriftMetrics;
-  status: DriftMetricStatus;
+  status: DriftMetricStatus | null;
   clusters_drifting: number;
   top_drifting_clusters: {
     cluster_id: string;
@@ -2074,6 +2076,8 @@ export type CalibrationCaseRow = {
   error: boolean;
   ms: number;
   reason: string;
+  /** The judge's own justification, cleaned by the server (no links, cut short). Model text, not a verdict. */
+  judge_text?: string | null;
   abs_error?: number;
   human_band?: number;
   judge_band?: number;

@@ -216,6 +216,13 @@ describe("Drift metric formatting and status evaluation", () => {
     expect(formatDriftMetric(0.085, { format: "percentage" })).toBe("8.5%");
   });
 
+  it("leaves the overall drift unknown when a metric has no status and none is worse", () => {
+    const m = (status: "healthy" | "warning" | null) => ({ name: "m", value: 0.1, threshold_warning: null, threshold_critical: null, status });
+    expect(evaluateOverallDrift({ jensen_shannon: m("healthy"), psi: m(null), centroid_cosine: m("healthy") })).toBeNull();
+    expect(evaluateOverallDrift({ jensen_shannon: m("warning"), psi: m(null), centroid_cosine: m(null) })).toBe("warning");
+    expect(formatDriftMetric(null)).toBe("—");
+  });
+
   it("evaluates drift status based on thresholds", () => {
     expect(getDriftStatus(0.05, 0.1, 0.2)).toBe("healthy");
     expect(getDriftStatus(0.12, 0.1, 0.2)).toBe("warning");
@@ -334,6 +341,10 @@ describe("Vector Mock API responses", () => {
     expect(drift.metrics).toMatchObject({ baseline_period: null, target_period: null, last_calculated: null });
     expect(drift.metrics.wasserstein).toBeUndefined();
     expect(drift.top_drifting_clusters).toEqual([]);
+    // Z1 do ciclo 5: no centroid value was sent, and no threshold for any metric: no made-up 0 or status.
+    expect(drift.metrics.centroid_cosine).toMatchObject({ value: null, status: null });
+    expect(drift.metrics.psi).toMatchObject({ value: 0.03, status: null, threshold_warning: null });
+    expect(projection.gaps[0].frequency).toBeNull();
   });
 
   it("labels the drift windows from the server's metadata", () => {

@@ -317,7 +317,15 @@ export function ClusterGapList({
                   <div className="flex flex-col items-end justify-between shrink-0 gap-3 text-right">
                     <div className="text-xs">
                       <div className="font-mono font-medium text-red-300">
-                        {gap.frequency} queries sem resposta
+                        {gap.frequency === null ? (
+                          // The server sends no frequency: a dash, never a made-up count (Z1 do ciclo 5).
+                          <>
+                            <span aria-hidden>— queries sem resposta</span>
+                            <span className="sr-only">queries sem resposta: sem dado</span>
+                          </>
+                        ) : (
+                          `${gap.frequency} queries sem resposta`
+                        )}
                       </div>
                       <div className="font-mono text-[11px] text-zinc-400">
                         Detectado: {formattedDate}
