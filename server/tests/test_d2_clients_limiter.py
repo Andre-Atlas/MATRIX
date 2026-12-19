@@ -63,6 +63,18 @@ def count_ssl_contexts(monkeypatch):
     return calls
 
 
+def _forget_pooled(url: str) -> None:
+    """Drop a pooled client left for this host and port by an earlier test whose server had it (the OS
+    reuses ephemeral ports), so `created` counts only this test's client."""
+    port = int(url.rsplit(":", 1)[1])
+    pool = local_models._LOCAL_POOL
+    with pool._lock:
+        stale = [key for key in pool._clients if key[3] == port]
+        clients = [pool._clients.pop(key) for key in stale]
+    for client in clients:
+        client.close()
+
+
 class _KeepAliveModelServer:
     """HTTP/1.1 model server that records the client port of every request (one port = one connection)."""
 
@@ -134,6 +146,7 @@ def test_every_egress_client_shares_one_tls_context(count_ssl_contexts):
 
 
 def test_buffered_local_calls_reuse_one_client_and_one_connection(keepalive_server, count_ssl_contexts):
+    _forget_pooled(keepalive_server.url)
     before = local_models._LOCAL_POOL.created
     url = keepalive_server.url + "/v1/chat/completions"
     for _ in range(3):

@@ -768,6 +768,12 @@ class ModelVersion(Base):
     model_card: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    # S1 (ciclo 9): the local model that serves this version (`mlops/serving.py`). All NULL = not served.
+    serving_provider: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    serving_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    serving_digest: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    serving_bound_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    serving_bound_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
     model: Mapped[RegisteredModel] = relationship(back_populates="versions")
 

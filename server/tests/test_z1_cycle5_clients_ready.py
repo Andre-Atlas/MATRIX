@@ -116,7 +116,20 @@ def test_no_cookie_jar_keeps_nothing():
     assert len(jar) == 0
 
 
+def _forget_pooled(url: str) -> None:
+    """Drop a pooled client left for this host and port by an earlier test whose server had it (the OS
+    reuses ephemeral ports), so `created` counts only this test's client."""
+    port = int(url.rsplit(":", 1)[1])
+    pool = local_models._LOCAL_POOL
+    with pool._lock:
+        stale = [key for key in pool._clients if key[3] == port]
+        clients = [pool._clients.pop(key) for key in stale]
+    for client in clients:
+        client.close()
+
+
 def test_buffered_local_pool_does_not_carry_cookies_between_projects(cookie_server):
+    _forget_pooled(cookie_server.url)
     before = local_models._LOCAL_POOL.created
     url = cookie_server.url + "/v1/chat/completions"
     for project in ("project-a", "project-b", "project-a"):

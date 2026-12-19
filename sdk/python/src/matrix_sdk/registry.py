@@ -371,6 +371,46 @@ class RegistryClient:
             )
         )
 
+    # -- serving: a version bound to a model on the local Ollama (S1, ciclo 9)
+
+    def serve(
+        self,
+        model_id: str,
+        version: int,
+        model: str,
+        *,
+        digest: str | None = None,
+        provider: str = "ollama",
+    ) -> dict[str, Any]:
+        """Bind a version to a model that already exists on the local Ollama (`ollama create` first).
+
+        The server checks the tag on its local Ollama and never creates it; `serve_version` in
+        `matrix_sdk.serving` does the `ollama create` on this machine and then calls this.
+        """
+        body: dict[str, Any] = {"provider": provider, "model": model}
+        if digest is not None:
+            body["digest"] = digest
+        return dict(
+            self._client._request(
+                "PUT",
+                f"/api/v1/models/{_seg(model_id)}/versions/{int(version)}/serving",
+                json=body,
+            )
+        )
+
+    def unserve(self, model_id: str, version: int) -> dict[str, Any]:
+        """Remove a version's serving binding (the model on Ollama is left as it is)."""
+        return dict(
+            self._client._request(
+                "DELETE",
+                f"/api/v1/models/{_seg(model_id)}/versions/{int(version)}/serving",
+            )
+        )
+
+    def resolve(self, ref: str) -> dict[str, Any]:
+        """`<model name>@<alias>` (or `@<version>`) -> the local model that serves it."""
+        return dict(self._client._request("GET", "/api/v1/serving/resolve", params={"ref": ref}))
+
     def history(
         self,
         model_id: str,
