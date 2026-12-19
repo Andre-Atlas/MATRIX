@@ -33,7 +33,7 @@ seja, mediu o mock. Os números abaixo são da versão corrigida (o chat usa `CH
 | otlp | 64 | 165.6 | 435.27 | 494.79 | 513.09 | 721.49 | 0 | 1656.5 spans/s |
 
 
-JSON: `c1-carga-mac-mock.json`. Comparado à nuvem (4 CPUs): o Mac faz 2 a 4x mais requisições por segundo em concorrência 16; em 64 a vazão cai (280 req/s no chat-miss contra o pico de 500 em 16) e o p99 passa de 1,3 s, sinal de saturação do processo único. O OTLP escala até 64 (1656 spans/s).
+JSON: `c1-carga-mac-mock.json`. Comparado à nuvem (4 CPUs): em concorrência 16 o Mac faz cerca de 4 a 5x a vazão do chat e do stream (500 contra 114 e 94 req/s) e 1,4x a do OTLP (71 contra 49); em 64 a vazão cai (280 req/s no chat-miss contra o pico de 500 em 16) e o p99 passa de 1,3 s, sinal de saturação do processo único. O OTLP escala até 64 (1656 spans/s).
 
 ## Ollama de verdade, `qwen2.5:7b` (`--provider ollama --model qwen2.5:7b`), 30 s por cenário, 5 s de aquecimento
 
