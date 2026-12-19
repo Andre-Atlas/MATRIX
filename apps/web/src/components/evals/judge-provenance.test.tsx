@@ -56,7 +56,7 @@ describe("experiments list", () => {
     render(await ExperimentsPage());
     expect(screen.getByTitle("Judge: real model qwen2.5:1.5b").textContent).toContain("qwen2.5:1.5b");
     expect(screen.getByTitle(/^Simulated · heuristic judge/).textContent).toContain("heuristic judge");
-    expect(screen.getAllByLabelText("1 not evaluated")).toHaveLength(1);
+    expect(screen.getAllByTitle("1 not evaluated")).toHaveLength(1);
     // The queued experiment has no judge yet: no badge on its row.
     const row = screen.getByText("queued", { selector: "a" }).closest("tr")!;
     expect(within(row).queryByTitle(/judge/i)).toBeNull();
@@ -107,7 +107,7 @@ describe("experiment detail", () => {
     render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e1" }), searchParams: Promise.resolve({}) }));
     const header = screen.getByRole("heading", { name: "judged" }).closest("header")!;
     expect(within(header).getByTitle("Judge: real model qwen2.5:1.5b")).toBeTruthy();
-    expect(within(header).getByLabelText("1 not evaluated")).toBeTruthy();
+    expect(within(header).getByTitle("1 not evaluated")).toBeTruthy();
     expect(within(header).getByText("Not comparable").nextElementSibling!.textContent).toBe("1");
     const note = screen.getByRole("region", { name: "Cells not comparable with the baseline" });
     expect(note.textContent).toMatch(/1 cell is not comparable/);
@@ -205,7 +205,7 @@ describe("online evals", () => {
     const rows = screen.getAllByRole("row");
     const byName = (n: string) => rows.find((r) => r.textContent!.includes(n))!;
     const first = byName("Faithfulness sample");
-    expect(within(first).getByLabelText("4 not evaluated")).toBeTruthy();
+    expect(within(first).getByTitle("4 not evaluated")).toBeTruthy();
     expect(first.textContent).toContain("9.5% of attempts");
     expect(within(first).getByTitle("Judge: real model qwen2.5:1.5b")).toBeTruthy();
     expect(within(byName("Offline")).getByTitle("5 simulated (scored by the heuristic judge, not a model)")).toBeTruthy();

@@ -347,6 +347,34 @@ describe("Vector Mock API responses", () => {
     expect(projection.gaps[0].frequency).toBeNull();
   });
 
+  it("keeps a timeline point the server sent without values as null, not 0, healthy or now (W1, Z1-L3)", () => {
+    const { drift } = adaptVectorsData(
+      { points: [] },
+      {
+        status: "healthy",
+        metrics: { jsd: 0.02 },
+        history: [
+          { timestamp: "2026-12-18T00:00:00Z", jsd: 0.05, psi: 0.07, centroid_drift: 0.01, drift_level: "warning" },
+          { psi: 0.04 },
+        ],
+      },
+    );
+    expect(drift.timeline[0]).toEqual({
+      timestamp: "2026-12-18T00:00:00Z",
+      jensen_shannon: 0.05,
+      psi: 0.07,
+      centroid_cosine: 0.01,
+      status: "warning",
+    });
+    expect(drift.timeline[1]).toEqual({
+      timestamp: null,
+      jensen_shannon: null,
+      psi: 0.04,
+      centroid_cosine: null,
+      status: null,
+    });
+  });
+
   it("labels the drift windows from the server's metadata", () => {
     const { drift } = adaptVectorsData(
       { points: [] },

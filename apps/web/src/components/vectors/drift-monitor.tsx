@@ -178,7 +178,13 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
   }
 
   // Mini timeline points calculation
-  const maxJS = Math.max(...timeline.map((t) => t.jensen_shannon), 0.2);
+  // A value the server did not send is null: no bar and "—" (W1, Z1-L3). 0.2 is only the chart's scale floor.
+  const maxJS = Math.max(
+    ...timeline.flatMap((t) => [t.jensen_shannon, t.psi]).filter((v): v is number => v !== null),
+    0.2,
+  );
+  const fmt = (v: number | null) => (v === null ? "—" : v.toFixed(3));
+  const barHeight = (v: number | null) => (v === null ? 0 : Math.min(100, Math.round((v / maxJS) * 100)));
 
   return (
     <div className="space-y-4">
@@ -288,30 +294,30 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
 
           <div className="mt-4 flex h-32 items-end gap-2 border-b border-zinc-800 pb-2">
             {timeline.map((point, index) => {
-              const heightPercentJS = Math.min(100, Math.round((point.jensen_shannon / maxJS) * 100));
-              const heightPercentPSI = Math.min(100, Math.round((point.psi / maxJS) * 100));
-              const dateStr = point.timestamp.split("T")[0]?.slice(5);
+              const heightPercentJS = barHeight(point.jensen_shannon);
+              const heightPercentPSI = barHeight(point.psi);
+              const dateStr = point.timestamp ? point.timestamp.split("T")[0]?.slice(5) : "—";
 
               return (
                 <div
-                  key={point.timestamp}
+                  key={point.timestamp ?? `point-${index}`}
                   className="flex flex-1 flex-col items-center gap-1 h-full justify-end group relative"
                 >
                   {/* Tooltip on hover */}
                   <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-12 z-20 pointer-events-none rounded bg-zinc-800 px-2 py-1 text-[10px] font-mono shadow text-zinc-200 whitespace-nowrap">
-                    JS: {point.jensen_shannon.toFixed(3)} | PSI: {point.psi.toFixed(3)}
+                    JS: {fmt(point.jensen_shannon)} | PSI: {fmt(point.psi)}
                   </div>
 
                   <div className="flex items-end gap-1 w-full justify-center h-24">
                     <div
                       className="w-2.5 rounded-t bg-sky-400/80 transition-all hover:bg-sky-400"
                       style={{ height: `${heightPercentJS}%` }}
-                      title={`JS: ${point.jensen_shannon.toFixed(3)}`}
+                      title={`JS: ${fmt(point.jensen_shannon)}`}
                     />
                     <div
                       className="w-2.5 rounded-t bg-amber-400/80 transition-all hover:bg-amber-400"
                       style={{ height: `${heightPercentPSI}%` }}
-                      title={`PSI: ${point.psi.toFixed(3)}`}
+                      title={`PSI: ${fmt(point.psi)}`}
                     />
                   </div>
                   <span className="font-mono text-[10px] text-zinc-400">{dateStr}</span>
