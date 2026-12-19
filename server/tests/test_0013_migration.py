@@ -23,7 +23,9 @@ from matrix_server.storage import models  # noqa: F401 - register every table on
 from matrix_server.storage.db import Base, make_engine
 
 EV_A, EV_B, EV_GONE = "a" * 32, "b" * 32, "f" * 32
-NEW_INDEXES = {"ix_jobs_project_locked_at", "ix_jobs_queued_project_created", "ix_jobs_finished_purge"}
+NEW_INDEXES = {
+    "ix_jobs_project_locked_at", "ix_jobs_queued_project_created", "ix_jobs_finished_purge", "ix_jobs_unfinished_purge"
+}
 P11 = "Recorded before real-target scans existed; no probe was counted and no model was called."
 LEGACY = "Judged before real-target scans existed, on outputs supplied by the caller; no model was called."
 EXPECTED = {
@@ -189,6 +191,7 @@ def test_offline_sql_for_postgres_renders_every_statement():
     assert "CREATE INDEX ix_jobs_queued_project_created ON jobs (project_id, created_at) WHERE status = 'queued'" in sql
     assert "CREATE INDEX ix_jobs_finished_purge ON jobs (status, finished_at, created_at) WHERE status IN" in sql
     assert "CREATE INDEX ix_jobs_project_locked_at ON jobs (project_id, locked_at)" in sql
+    assert "CREATE INDEX ix_jobs_unfinished_purge ON jobs (status, created_at) WHERE finished_at IS NULL" in sql
     assert "DROP INDEX ix_jobs_project_id" in sql
     assert "UPDATE safety_scans SET message=" in sql
     assert "CREATE INDEX ix_jobs_project_id ON jobs (project_id)" in sql

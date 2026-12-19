@@ -199,7 +199,19 @@ def _record_not_evaluated(
         session.rollback()
         return
     if created:  # D1: counted in the same transaction as the row
-        online_eval_stats.bump(session, project_id, online_eval_id, not_evaluated=1)
+        _bump(session, project_id, online_eval_id, not_evaluated=1)
+
+
+def _bump(session: Session, project_id: str, online_eval_id: str, **deltas: int) -> bool:
+    """`online_eval_stats.bump`; False (and the transaction rolled back) when the eval was deleted meanwhile:
+    the counter's FK fails, and nothing of the job is worth keeping for a deleted eval."""
+    try:
+        online_eval_stats.bump(session, project_id, online_eval_id, **deltas)
+    except IntegrityError:
+        session.rollback()
+        logger.info("online eval %s deleted while its job ran: nothing recorded", online_eval_id)
+        return False
+    return True
 
 
 def _run_score_hooks(session: Session, project_id: str, score: Score) -> None:
@@ -292,7 +304,7 @@ def handle_online_eval_score(session: Session, job: Job) -> None:
     ).rowcount
     _run_score_hooks(session, project_id, score)
     # D1: last write of the job, so the counter's row lock is held only until the commit.
-    online_eval_stats.bump(
+    _bump(
         session,
         project_id,
         online_eval_id,

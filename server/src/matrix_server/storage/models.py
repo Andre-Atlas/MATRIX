@@ -383,7 +383,8 @@ class Job(Base):
         # D1 (revision 0013). Leads with `project_id`, so it also serves what `ix_jobs_project_id` did (the
         # per-project quota count); `max(locked_at)` per project is the claim's "least recently served" (S-2).
         Index("ix_jobs_project_locked_at", "project_id", "locked_at"),
-        # R-9: the claim takes the oldest queued job of one project, a range scan instead of sorting the queue.
+        # R-9: the claim's queued branch takes the oldest queued job of one project: a range scan that stops at the
+        # first row instead of sorting the queue (`storage.jobs._claim_postgres` queries each branch apart).
         Index(
             "ix_jobs_queued_project_created",
             "project_id",
@@ -400,6 +401,15 @@ class Job(Base):
             "created_at",
             postgresql_where=text("status IN ('done', 'cancelled', 'failed')"),
             sqlite_where=text("status IN ('done', 'cancelled', 'failed')"),
+        ),
+        # The same for finished jobs with no `finished_at` (cancelled ones), ordered by `created_at`: PostgreSQL does
+        # not take `finished_at IS NULL` as an equality for the order of the index above.
+        Index(
+            "ix_jobs_unfinished_purge",
+            "status",
+            "created_at",
+            postgresql_where=text("finished_at IS NULL AND status IN ('done', 'cancelled', 'failed')"),
+            sqlite_where=text("finished_at IS NULL AND status IN ('done', 'cancelled', 'failed')"),
         ),
     )
 

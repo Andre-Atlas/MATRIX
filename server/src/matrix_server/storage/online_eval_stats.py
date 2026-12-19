@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import case, delete, func, literal_column, select
+from sqlalchemy import case, delete, func, literal_column, select, text
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
@@ -157,7 +157,13 @@ def count_rows(session: Session, project_id: str | None = None) -> dict[str, dic
 
 def recount(session: Session, project_id: str | None = None) -> int:
     """Rebuild the counter rows (of one project, or all) from the rows they count; returns how many evals.
-    The caller commits. Takes the counters' row locks for the rest of the transaction."""
+    The caller commits.
+
+    Safe with workers running: on PostgreSQL the table is locked first (SHARE ROW EXCLUSIVE, until the commit), so
+    a worker that already bumped commits before the count reads its row, and one that has not yet bumped waits and
+    adds its +1 after the rebuild. SQLite has a single writer."""
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("LOCK TABLE online_eval_stats IN SHARE ROW EXCLUSIVE MODE"))
     counts = count_rows(session, project_id)
     stmt = delete(OnlineEvalStats)
     if project_id is not None:

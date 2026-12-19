@@ -10,8 +10,9 @@ per call, so the table stays at roughly a retention window of rows.
 - `failed`: `FAILED_RETENTION` (30 days), kept longer to diagnose them.
 - `queued` and `running` are never touched.
 
-The search uses the partial index `ix_jobs_finished_purge` (`status, finished_at, created_at` over finished
-jobs, revision 0013): per status, "`finished_at` before the cutoff" and "no `finished_at`, `created_at` before
+The search uses the partial indexes `ix_jobs_finished_purge` (`status, finished_at, created_at`) and
+`ix_jobs_unfinished_purge` (`status, created_at` where `finished_at IS NULL`), over finished jobs (revision
+0013): per status, "`finished_at` before the cutoff" and "no `finished_at`, `created_at` before
 it", each ordered by that column, so each is a range scan that stops at the batch size (oldest first). One
 `coalesce(...)` or an `OR` of the branches is served by no index, and PostgreSQL estimates the `finished_at` range
 over every status (failed jobs are kept longer), which made it pick a full scan of `jobs`.

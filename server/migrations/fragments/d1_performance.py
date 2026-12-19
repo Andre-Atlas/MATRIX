@@ -9,16 +9,21 @@ Assembled into revision 0013 (`versions/20261219_0013_ciclo5.py`). Requires revi
 - `jobs`: `ix_jobs_project_locked_at (project_id, locked_at)`, which replaces `ix_jobs_project_id`
   (same leading column); `ix_jobs_queued_project_created (project_id, created_at) WHERE status = 'queued'`
   for the claim (R-9); `ix_jobs_finished_purge (status, finished_at, created_at) WHERE status IN ('done',
-  'cancelled', 'failed')` for the retention purge.
+  'cancelled', 'failed')` and `ix_jobs_unfinished_purge (status, created_at) WHERE finished_at IS NULL AND status
+  IN (...)` (cancelled jobs have no `finished_at`) for the retention purge.
 - P-11 (data, idempotent): an old scan (no `config`, so written before L6) left `not_evaluated` with no
   `message` and no counted probe gets one. Fixed here rather than by reordering the `UPDATE`s of `l6_safety`
   (revision 0010), so a database migrated before this revision and a new one end with the same rows.
 
-`downgrade()` drops the three indexes, recreates `ix_jobs_project_id` and drops `online_eval_stats` (the counts
+`downgrade()` drops the four indexes, recreates `ix_jobs_project_id` and drops `online_eval_stats` (the counts
 are derived: an upgrade rebuilds them). The P-11 messages stay. A row of `online_eval_stats` is never the only
 copy of anything, so `discarded()` reports nothing.
 
-On PostgreSQL the backfill reads `scores` without locking it against writers. The deploy runs `alembic upgrade
+Locks on PostgreSQL, held until the revision commits: `CREATE TABLE` with its FK takes SHARE ROW EXCLUSIVE on
+`online_evals` during the backfill; `DROP INDEX` takes ACCESS EXCLUSIVE on `jobs` (readers wait too) and each
+`CREATE INDEX` a SHARE lock (writers wait), both after the backfill, so only for the index builds. That is fine
+because the deploy migrates before the API and the workers start; on a live database the index changes would go
+`CONCURRENTLY` in an `autocommit_block`. The backfill reads `scores` without locking it against writers. The deploy runs `alembic upgrade
 head` before the API and the workers start; a score written meanwhile by a worker still on older code is not
 counted, and `matrix-admin recount-online-eval-stats` rebuilds the counts.
 """
@@ -38,6 +43,11 @@ INDEXES = (
     ("ix_jobs_project_locked_at", ["project_id", "locked_at"], None),
     ("ix_jobs_queued_project_created", ["project_id", "created_at"], "status = 'queued'"),
     ("ix_jobs_finished_purge", ["status", "finished_at", "created_at"], "status IN ('done', 'cancelled', 'failed')"),
+    (
+        "ix_jobs_unfinished_purge",
+        ["status", "created_at"],
+        "finished_at IS NULL AND status IN ('done', 'cancelled', 'failed')",
+    ),
 )
 P11_MESSAGE = "Recorded before real-target scans existed; no probe was counted and no model was called."
 
@@ -173,14 +183,14 @@ def upgrade() -> None:
     if not op.get_context().as_sql:  # offline SQL has no rows to count; run `recount-online-eval-stats` after it
         backfill(op.get_bind())
     fix_p11()
-    # Last: on PostgreSQL each CREATE INDEX holds a SHARE lock on `jobs` (writers wait) until the commit, so the
-    # scan of `scores` above does not run under it.
+    # Last: on PostgreSQL the DROP INDEX (ACCESS EXCLUSIVE) and each CREATE INDEX (SHARE) lock `jobs` until the
+    # commit, so the scan of `scores` above does not run under them.
     op.drop_index(OLD_PROJECT_INDEX, table_name=JOBS)
     _create_indexes()
 
 
 def downgrade() -> None:
     for name, _columns, _where in reversed(INDEXES):
-        op.drop_index(name, table_name=JOBS)
+        op.drop_index(name, table_name=JOBS, if_exists=True)  # a dev database may predate an index (one 0013)
     op.create_index(OLD_PROJECT_INDEX, JOBS, ["project_id"], unique=False)
     op.drop_table(STATS)

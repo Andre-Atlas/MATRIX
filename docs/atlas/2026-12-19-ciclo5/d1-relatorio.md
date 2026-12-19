@@ -8,9 +8,9 @@ Branch `claude/ciclo5-d1-migracao-0013`, a partir do `main` em `0ac50ad` (PR #6,
 |---|---|---|
 | Estatísticas de online-evals | Tabela `online_eval_stats` (uma linha por avaliação, FK com `ON DELETE CASCADE`) com `scored`, `scored_simulated` e `not_evaluated`. O worker soma na mesma transação da nota ou do registro "não avaliado"; `GET /online-evals` lê uma linha por avaliação | `storage/online_eval_stats.py`, `workers/online_handlers.py`, `api/online_evals.py` |
 | Backfill e reparo | A 0013 recalcula os contadores a partir de `scores` e `online_eval_not_evaluated`; `matrix-admin recount-online-eval-stats [--project]` faz o mesmo se um dia divergirem | `migrations/fragments/d1_performance.py`, `cli.py` |
-| Purga de jobs | Índice parcial `ix_jobs_finished_purge (status, finished_at, created_at)` só nos estados finais; a busca virou faixas por status, ordenadas, e o reaper chama `purge_until_empty` (lotes de 1000 até esvaziar, no máximo 50 por chamada) | `storage/job_retention.py`, `workers/run_handlers.py` |
+| Purga de jobs | Índices parciais `ix_jobs_finished_purge (status, finished_at, created_at)` e `ix_jobs_unfinished_purge (status, created_at) WHERE finished_at IS NULL`, só nos estados finais; a busca virou faixas por status, ordenadas, e o reaper chama `purge_until_empty` (lotes de 1000 até esvaziar, no máximo 50 por chamada) | `storage/job_retention.py`, `workers/run_handlers.py` |
 | `jobs(project_id, locked_at)` | `ix_jobs_project_locked_at`, que substitui `ix_jobs_project_id` (mesma coluna na frente) | `storage/models.py`, fragmento |
-| R-9 | `ix_jobs_queued_project_created (project_id, created_at) WHERE status = 'queued'` para o claim | idem |
+| R-9 | `ix_jobs_queued_project_created (project_id, created_at) WHERE status = 'queued'`; o claim no PostgreSQL consulta cada ramo (fila e lease vencido) à parte e fica com o mais antigo | `storage/jobs.py`, modelos, fragmento |
 | R-8 | A lista de scans não carrega `findings`: conta os itens no banco (`json_array_length`) e adia a coluna | `api/safety.py` |
 | P-11 | Scan antigo (sem `config`) em `not_evaluated`, sem sondagem contada e sem `message`, recebe uma mensagem própria | fragmento (dado, idempotente) |
 
@@ -32,8 +32,11 @@ número de notas. O `alembic upgrade 0012 -> 0013` com essas 570 mil linhas levo
 
 Purga, com 300 mil jobs finalizados e 20 mil na fila: `purge_until_empty` apaga 50 mil por chamada em cerca de
 0,5 s. Em regime (500 vencidos entre 100 mil), o plano antigo fazia `Seq Scan` em `jobs` (13 ms); cada faixa nova
-usa `Index Scan using ix_jobs_finished_purge` e para no tamanho do lote (0,2 ms). O claim de um projeto com 400 na
-fila usa `ix_jobs_queued_project_created` (0,45 ms).
+usa `Index Scan using ix_jobs_finished_purge` e para no tamanho do lote (0,2 ms). A faixa dos cancelados sem
+`finished_at` (50 mil vencidos) passou de `Seq Scan` com ordenação (25 ms) para `Index Scan using
+ix_jobs_unfinished_purge` (0,4 ms). O ramo da fila do claim, com 400 jobs na fila do projeto, é um `Index Scan
+using ix_jobs_queued_project_created` que para na primeira linha (0,2 ms); com o `OR` dos dois ramos era BitmapOr
+e ordenação da fila inteira.
 
 ## Testes
 
@@ -49,6 +52,23 @@ fila usa `ix_jobs_queued_project_created` (0,45 ms).
   `test_r1_queues_fairness.py` (o falso `Session` aceita o `bump`), `migration_helpers.HEAD = "0013"`.
 - Suíte do servidor com PostgreSQL local: 2486 passam. `test_r3_vectors_cache_audit::test_cache_is_isolated_between_projects`
   falha também no `main` neste ambiente (sem o extra `vectors-engines`, que o CI instala).
+
+## Revisão de banco (database-reviewer)
+
+Aprovado com ressalvas, sem CRITICAL nem HIGH. Corrigido neste PR:
+
+- MEDIUM: o `OR` de `_claimable` impedia a varredura ordenada da fila; o claim no PostgreSQL agora consulta cada
+  ramo à parte.
+- MEDIUM: a faixa `finished_at IS NULL` da purga ordenava todos os cancelados; ganhou o índice
+  `ix_jobs_unfinished_purge`.
+- MEDIUM: `recount()` com workers rodando podia perder um `bump`; no PostgreSQL ele trava `online_eval_stats` em
+  SHARE ROW EXCLUSIVE antes de contar.
+- LOW: o comentário de locks da migração agora cita o ACCESS EXCLUSIVE do `DROP INDEX` e o lock em `online_evals`.
+- LOW: avaliação apagada no meio do job (FK do contador) vira rollback e retorno, sem erro falso no log.
+
+Ficam registrados: a linha do contador é ponto quente por avaliação (jobs da mesma avaliação passam em fila pelo
+commit; aceitável no volume atual) e não há teste de concorrência real para os contadores (os casos de corrida
+foram conferidos pela leitura do código).
 
 ## Decisões (Ruling)
 

@@ -137,6 +137,15 @@ def test_bump_adds_deltas_and_recount_repairs_drift(env):  # noqa: F811
     assert stats == {"scored": 0, "scored_simulated": 0, "not_evaluated": 0, "not_evaluated_rate": None}
 
 
+def test_an_eval_deleted_while_its_job_runs_records_nothing(env):  # noqa: F811
+    app, client, auth = env
+    _create(client, auth)
+    pid = _pid(app)
+    with app.state.session_factory() as s:
+        assert online_handlers._bump(s, pid, "0" * 32, scored=1) is False  # the counter's FK: no such eval
+        assert s.scalars(select(OnlineEvalStats)).all() == []
+
+
 def test_admin_recount_command(env, monkeypatch, capsys):  # noqa: F811
     app, client, auth = env
     ev = _create(client, auth).json()["id"]

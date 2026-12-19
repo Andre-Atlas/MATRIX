@@ -20,7 +20,7 @@ int]`: what its downgrade drops, logged with the counts before anything is dropp
 
 What `downgrade()` (0013 -> 0012) discards:
 - d1_performance: the counts (derived from `scores` and `online_eval_not_evaluated`; an upgrade rebuilds them)
-  and the four indexes (`ix_jobs_project_id` comes back). The P-11 messages stay.
+  and the four new indexes (`ix_jobs_project_id` comes back). The P-11 messages stay.
 """
 
 from __future__ import annotations
