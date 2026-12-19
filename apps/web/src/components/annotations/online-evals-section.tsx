@@ -19,15 +19,25 @@ export function OnlineJudgeProvenance({ ev }: { ev: OnlineEval }) {
   const real = stats.scored - simulated;
   return (
     <span className="flex flex-wrap items-center gap-1">
-      {real > 0 && <JudgeBadge provenance={{ kind: "llm", model: ev.model?.name ?? "server default", simulated: false }} />}
+      {real > 0 && <JudgeBadge provenance={{ kind: "llm", model: ev.model?.name ?? null, simulated: false }} />}
       {simulated > 0 && <SimulatedBadge label={`${simulated} simulated`} reason="scored by the heuristic judge, not a model" />}
+    </span>
+  );
+}
+
+/** A missing stat: a dash for sighted users, "no data" for screen readers. */
+function NoData() {
+  return (
+    <span className="text-zinc-400">
+      <span aria-hidden>—</span>
+      <span className="sr-only">no data</span>
     </span>
   );
 }
 
 /** Spans the judge could not score. Never counted as a score of 0. */
 export function OnlineNotEvaluated({ stats }: { stats: OnlineEvalStats | undefined }) {
-  if (!stats) return <span className="text-zinc-600">—</span>;
+  if (!stats) return <NoData />;
   if (stats.not_evaluated === 0) return <Mono className="text-zinc-400">0</Mono>;
   const rate = stats.not_evaluated_rate;
   return (
@@ -99,12 +109,12 @@ export function OnlineEvalsSection({ evals }: { evals: OnlineEval[] }) {
                   </td>
                   <td className={`${td} text-xs text-zinc-400`}>{describeFilter(ev.filter)}</td>
                   <td className={`${td} text-xs`}>
-                    <div className="font-mono text-zinc-400">{ev.model ? `${ev.model.provider}/${ev.model.name}` : <span className="text-zinc-500">server default</span>}</div>
+                    <div className="font-mono text-zinc-400">{ev.model ? `${ev.model.provider}/${ev.model.name}` : <span className="text-zinc-400">server default</span>}</div>
                     <div className="mt-1">
                       <OnlineJudgeProvenance ev={ev} />
                     </div>
                   </td>
-                  <td className={`${td} text-right`}>{ev.stats ? <Mono>{ev.stats.scored}</Mono> : <span className="text-zinc-600">—</span>}</td>
+                  <td className={`${td} text-right`}>{ev.stats ? <Mono>{ev.stats.scored}</Mono> : <NoData />}</td>
                   <td className={`${td} text-right`}>
                     <OnlineNotEvaluated stats={ev.stats} />
                   </td>

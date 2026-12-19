@@ -228,6 +228,10 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
 
 - **`/vectors/projection` e `/vectors/drift` demoram a mostrar traces novos**
   O resultado é reaproveitado por projeto e parâmetros por `MATRIX_VECTOR_CACHE_SECONDS` (padrão 30; `0` desliga). Os `limit`, `cluster` e `kind` da projeção só filtram o resultado em cache. A auditoria registra uma linha `vectors.embed` por cálculo (com o número de chamadas ao modelo), não uma `egress.request` por lote; recusas e erros do servidor de modelo continuam como `egress.request`.
+  Risco residual (decisão do R3): as duas rotas seguem legíveis por VIEWER, e o cache só ajuda GETs repetidos. Variando as janelas do drift (`reference_window_days` 1–90 × `production_window_days` 1–30, 2700 chaves; o cache guarda 16 por projeto), um VIEWER consegue manter um cálculo de vetores do projeto rodando sem parar, cada um com uma linha `vectors.embed`. O limite é o portão local: uma rota de vetores por projeto e as vagas globais de `MATRIX_LOCAL_MODEL_*` (429 além delas). A retenção do `audit_log` não foi feita neste ciclo e fica como pendência nomeada (auditoria S-4, retenção do audit log).
+
+- **Variável definida em `deploy/.env` não muda nada no compose**
+  O ambiente de `api` e `worker` em `deploy/compose.yaml` é uma lista fechada. Veja no README quais variáveis não são repassadas; para usar uma delas, acrescente-a ao `server-env` (com `${VAR:-padrão}`) e ao `deploy/.env.example`. `python3 scripts/check_compose.py` falha quando o código lê uma `MATRIX_*` que não está no compose nem em `NOT_PASSED`.
 
 - **Aviso `still holds the example placeholder` no log da API**
   Alguma senha ou token (`MATRIX_DATABASE_URL`, `MATRIX_CLICKHOUSE_URL`, `MATRIX_ADMIN_TOKEN`, `MATRIX_SECRET_KEY`) ainda vale `change-me`, o valor de `deploy/.env.example`. O servidor só avisa (nunca imprime o valor) para não quebrar `make verify-local` e subidas rápidas; troque antes de expor a stack. O PostgreSQL publicado em `127.0.0.1` usa o superusuário `matrix` do contêiner: uma role de aplicação sem superusuário exigiria dois URLs (migração e aplicação) e fica como melhoria futura.

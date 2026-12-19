@@ -238,10 +238,19 @@ def test_diff_asks_for_counts_on_the_first_page_only():
     c = _paged_diff_client(seen)
     first = c.data_sets.diff("corpus", 1, 2)
     assert "with_counts" not in seen[0] and first["counts"] == {"added": 2, "removed": 1, "modified": 1}
+    # An existing caller paging with a cursor keeps getting the counts (the default did not change).
     later = c.data_sets.diff("corpus", 1, 2, cursor="c1")
-    assert seen[1]["with_counts"] == "false" and later["counts"] is None and later["unchanged_count"] is None
-    forced = c.data_sets.diff("corpus", 1, 2, cursor="c1", with_counts=True)
-    assert "with_counts" not in seen[2] and forced["counts"] is not None
+    assert "with_counts" not in seen[1] and later["counts"] is not None
+    skipped = c.data_sets.diff("corpus", 1, 2, cursor="c1", with_counts=False)
+    assert seen[2]["with_counts"] == "false" and skipped["counts"] is None and skipped["unchanged_count"] is None
+    c._http.close()
+
+
+def test_module_level_diff_forwards_with_counts():
+    seen: list[dict] = []
+    c = _paged_diff_client(seen)
+    skipped = mx.data_sets.diff("corpus", 1, 2, cursor="c1", with_counts=False, client=c)
+    assert seen[0]["with_counts"] == "false" and skipped["counts"] is None
     c._http.close()
 
 

@@ -9,8 +9,9 @@
 * keeps the result for a few seconds per (gateway, project, window) — TTL only, no invalidation.
 
 Nothing is invented: a provider (or the cache) with no data reports `null`, never `0`. Latency
-percentiles of a provider cover its *successful* calls (`DIRECT`/`FALLBACK`); errors fail fast and would
-pull the median down. `CANCELLED` calls are neither success nor error. Cache hits are logged with the
+percentiles of a provider cover its *direct* successful calls (`DIRECT`): errors fail fast and would pull
+the median down, and a `FALLBACK` row's latency includes the time of the primaries that failed first (the
+router logs the total request time), so it is not that provider's latency. `CANCELLED` calls are neither success nor error. Cache hits are logged with the
 pseudo-provider `cache` and reported in the `cache` block; errors before any provider was chosen are
 logged with provider `none` and counted in `unattributed_errors`.
 """
@@ -35,7 +36,12 @@ DEFAULT_WINDOW_HOURS = 24
 LATENCY_SAMPLE_CAP = 5000  # most recent latencies read per series; `latency_sampled` flags truncation
 DEFAULT_TTL_S = 5.0
 _CACHE_MAX_ENTRIES = 256
+_CACHE_MAX_PER_PROJECT = 8  # one project cannot evict the other projects' entries (M1-security-1)
 SUCCESS_STATUSES = ("DIRECT", "FALLBACK")
+LATENCY_STATUSES = ("DIRECT",)  # FALLBACK latency_ms includes the failed primaries' time
+# What `providers[].errors` counts: the router logs one row per request, for the attempt that ended it.
+# Failed attempts that a later provider in the cascade recovered are not logged per provider.
+PROVIDER_ERRORS_SCOPE = "final_attempt"
 CACHE_PROVIDER = "cache"
 NO_PROVIDER = "none"
 
@@ -79,15 +85,20 @@ def _rate(num: int, den: int) -> float | None:
 def _empty_group() -> dict[str, Any]:
     return {
         "n": 0, "ok": 0, "err": 0, "cancelled": 0, "sim": 0, "hits": 0,
-        "tok_hit": 0, "cost_hit": 0.0, "cost_paid": 0.0, "lat_sum": 0.0, "fallback_24h": 0,
+        "tok_hit": 0, "cost_hit": 0.0, "cost_paid": 0.0, "lat_sum": 0.0, "fallback_24h": 0, "direct": 0,
     }  # fmt: skip
 
 
-def _window_bounds(gateway: GatewayRouter, window_hours: int) -> tuple[datetime, datetime]:
-    now = datetime.now(UTC)
-    hours = window_hours
+def effective_window_hours(gateway: GatewayRouter, window_hours: int) -> int:
+    """Requested hours clamped to 1..MAX_WINDOW_HOURS and to the gateway retention."""
+    hours = max(1, min(int(window_hours), MAX_WINDOW_HOURS))
     if gateway.retention_days > 0:
         hours = min(hours, gateway.retention_days * 24)
+    return hours
+
+
+def _window_bounds(hours: int) -> tuple[datetime, datetime]:
+    now = datetime.now(UTC)
     return now - timedelta(hours=hours), now
 
 
@@ -96,6 +107,7 @@ def _collect_sql(gateway: GatewayRouter, project_id: str, start: datetime, now: 
     cutoff_24h = max(start, now - timedelta(hours=24))
     base = [GatewayRequest.project_id == project_id, GatewayRequest.ts >= start]
     ok = GatewayRequest.status.in_(SUCCESS_STATUSES)
+    direct = GatewayRequest.status.in_(LATENCY_STATUSES)
     stmt = (
         select(
             GatewayRequest.provider,
@@ -120,6 +132,7 @@ def _collect_sql(gateway: GatewayRouter, project_id: str, start: datetime, now: 
             ),
             func.sum(GatewayRequest.latency_ms),
             func.sum(case((and_(GatewayRequest.status == "FALLBACK", GatewayRequest.ts >= cutoff_24h), 1), else_=0)),
+            func.sum(case((direct, 1), else_=0)),
         )
         .where(*base)
         .group_by(GatewayRequest.provider)
@@ -129,7 +142,10 @@ def _collect_sql(gateway: GatewayRouter, project_id: str, start: datetime, now: 
     with gateway.session_factory() as db:  # type: ignore[misc]
         for row in db.execute(stmt).all():
             g = _empty_group()
-            keys = ("n", "ok", "err", "cancelled", "sim", "hits", "tok_hit", "cost_hit", "cost_paid", "lat_sum", "fallback_24h")
+            keys = (
+                "n", "ok", "err", "cancelled", "sim", "hits", "tok_hit", "cost_hit", "cost_paid", "lat_sum",
+                "fallback_24h", "direct",
+            )  # fmt: skip
             for key, val in zip(keys, row[1:], strict=True):
                 g[key] = val or 0
             groups[str(row[0])] = g
@@ -138,11 +154,12 @@ def _collect_sql(gateway: GatewayRouter, project_id: str, start: datetime, now: 
             q = select(GatewayRequest.latency_ms).where(*base, *extra).order_by(GatewayRequest.ts.desc()).limit(cap)
             return sorted(float(v) for v in db.scalars(q).all())
 
-        series["__all__"] = latencies()
-        series["__cache__"] = latencies(GatewayRequest.provider == CACHE_PROVIDER)
+        # empty series are not queried: each one is a scan back through the window (M1-database-1)
+        series["__all__"] = latencies() if groups else []
+        series["__cache__"] = latencies(GatewayRequest.provider == CACHE_PROVIDER) if CACHE_PROVIDER in groups else []
         for name, g in groups.items():
-            if name not in (CACHE_PROVIDER, NO_PROVIDER) and g["ok"] > 0:
-                series[name] = latencies(GatewayRequest.provider == name, ok)
+            if name not in (CACHE_PROVIDER, NO_PROVIDER) and g["direct"] > 0:
+                series[name] = latencies(GatewayRequest.provider == name, direct)
     return {"groups": groups, "series": series, "cap": cap}
 
 
@@ -172,6 +189,8 @@ def _collect_memory(gateway: GatewayRouter, project_id: str, start: datetime, no
             g["cost_paid"] += log.cost_usd
         if log.status in SUCCESS_STATUSES:
             g["ok"] += 1
+        if log.status in LATENCY_STATUSES:
+            g["direct"] += 1
             raw.setdefault(log.provider, []).append(log.latency_ms)
         elif log.status == "ERROR":
             g["err"] += 1
@@ -212,7 +231,7 @@ def _build(raw: dict[str, Any], window_hours: int, start: datetime, now: datetim
             "latency_p50_ms": _r(percentile(lat, 0.50)),
             "latency_p99_ms": _r(percentile(lat, 0.99)),
             "latency_samples": len(lat),
-            "latency_sampled": g["ok"] > cap,
+            "latency_sampled": g["direct"] > cap,
             "simulated": g["sim"] > 0,
             "simulated_requests": g["sim"],
         }
@@ -235,6 +254,7 @@ def _build(raw: dict[str, Any], window_hours: int, start: datetime, now: datetim
         "generated_at": now.isoformat().replace("+00:00", "Z"),
         "simulated_requests": int(tot["sim"]),
         "unattributed_errors": int(groups.get(NO_PROVIDER, _empty_group())["err"]),
+        "provider_errors_scope": PROVIDER_ERRORS_SCOPE,
         "cache": {
             "hits": tot["hits"],
             "requests": tot["n"],
@@ -243,13 +263,16 @@ def _build(raw: dict[str, Any], window_hours: int, start: datetime, now: datetim
             "latency_p99_ms": _r(percentile(cache_lat, 0.99)),
             "latency_samples": len(cache_lat),
             "latency_sampled": cache_group["n"] > cap,
+            "simulated": cache_group["sim"] > 0 if cache_group["n"] else None,
+            "simulated_requests": int(cache_group["sim"]),
         },
         "_providers": providers,
     }
 
 
 def _aggregate(gateway: GatewayRouter, project_id: str, window_hours: int) -> dict[str, Any]:
-    start, now = _window_bounds(gateway, window_hours)
+    """`window_hours` is already the effective window (see `effective_window_hours`)."""
+    start, now = _window_bounds(window_hours)
     if gateway.session_factory is not None:
         raw = _collect_sql(gateway, project_id, start, now)
     else:
@@ -279,11 +302,18 @@ def _cached(gateway: GatewayRouter, project_id: str, window_hours: int) -> dict[
     if ttl > 0:
         with _cache_lock:
             store = _store(gateway)
-            if len(store) >= _CACHE_MAX_ENTRIES:
-                now = _monotonic()
-                for k in [k for k, (exp, _) in store.items() if exp <= now] or [min(store, key=lambda k: store[k][0])]:
-                    store.pop(k, None)
-            store[key] = (_monotonic() + ttl, value)
+            now = _monotonic()
+            for k in [k for k, (exp, _) in store.items() if exp <= now]:
+                store.pop(k, None)
+            # evict within the same project first, so one project cannot push the others out
+            own = [k for k in store if k[0] == project_id and k != key]
+            while len(own) >= _CACHE_MAX_PER_PROJECT:
+                oldest = min(own, key=lambda k: store[k][0])
+                store.pop(oldest, None)
+                own.remove(oldest)
+            if key not in store and len(store) >= _CACHE_MAX_ENTRIES:
+                store.pop(min(store, key=lambda k: store[k][0]), None)
+            store[key] = (now + ttl, value)
     return value
 
 
@@ -291,7 +321,7 @@ def get_gateway_stats(
     gateway: GatewayRouter, project_id: str, window_hours: int = DEFAULT_WINDOW_HOURS
 ) -> dict[str, Any]:
     """Project-scoped stats for the window. The aggregate is cached (TTL); provider health is live."""
-    window_hours = max(1, min(int(window_hours), MAX_WINDOW_HOURS))
+    window_hours = effective_window_hours(gateway, window_hours)  # also the cache key (M1-security-1)
     cached = _cached(gateway, project_id, window_hours)
     aggregated: dict[str, dict[str, Any]] = cached["_providers"]
 

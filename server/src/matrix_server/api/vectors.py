@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
@@ -271,6 +272,17 @@ def _record_embed_summary(request: Request, principal: Principal, route: str, re
         session.close()
 
 
+@contextlib.contextmanager
+def _summarized_embeddings(request: Request, principal: Principal, route: str) -> Iterator[None]:
+    """Count the computation's successful embedding calls and write their summary row on every exit,
+    including when a later step raises (those calls got no `egress.request` row of their own)."""
+    with aggregate_success_audit() as tally:
+        try:
+            yield
+        finally:
+            _record_embed_summary(request, principal, route, tally.requests)
+
+
 @router.get("/projection", response_model=VectorProjectionResponse)
 async def get_vector_projection(
     request: Request,
@@ -298,9 +310,8 @@ def _vector_projection(
     cache, ttl = _cache(request), _cache_ttl(request)
     result = cache.get(key, ttl)  # a request that waited for the gate may find the answer ready
     if result is None:
-        with aggregate_success_audit() as tally:
+        with _summarized_embeddings(request, principal, "projection"):
             result = _compute_projection(request, principal)
-        _record_embed_summary(request, principal, "projection", tally.requests)
         cache.set(key, result, ttl)
     return _projection_response(result, limit, cluster, kind)
 
@@ -396,9 +407,8 @@ def _vector_drift(
     cache, ttl = _cache(request), _cache_ttl(request)
     report = cache.get(key, ttl)
     if report is None:
-        with aggregate_success_audit() as tally:
+        with _summarized_embeddings(request, principal, "drift"):
             report = _compute_drift(request, principal, reference_window_days, production_window_days)
-        _record_embed_summary(request, principal, "drift", tally.requests)
         cache.set(key, report, ttl)
     return report
 

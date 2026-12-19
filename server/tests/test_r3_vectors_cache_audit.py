@@ -161,3 +161,71 @@ def test_egress_denial_is_still_audited(env):
     assert tally.requests == 0
     rows = _audit_rows(client, "egress.request")
     assert len(rows) == 1 and rows[0].detail.get("reason")
+
+
+@pytest.mark.parametrize("route, target", [(PROJ, "run_vector_projection"), (DRIFT, "compute_drift_report")])
+def test_successful_embeddings_are_audited_when_the_computation_then_fails(env, monkeypatch, route, target):
+    """R3-security-1 / R3-correctness-2: the vectors.embed summary is written on every exit, so embedding
+    calls that succeeded before a later step raised still leave an audit trace."""
+    import matrix_server.api.vectors as vectors_api
+
+    client, auth, state = env
+    real = getattr(vectors_api, target)
+
+    def embed_then_fail(*args, **kwargs):
+        real(*args, **kwargs)
+        raise RuntimeError("boom after embedding")
+
+    monkeypatch.setattr(vectors_api, target, embed_then_fail)
+    with pytest.raises(RuntimeError):
+        client.get(route, headers=auth)
+    calls = len(state["calls"])
+    assert calls >= 1
+    assert _audit_rows(client, "egress.request") == []
+    summary = _audit_rows(client, "vectors.embed")
+    assert len(summary) == 1 and summary[0].detail["requests"] == calls
+
+
+class _BusyGate:
+    async def call(self, *_args, **_kwargs):
+        from matrix_server.gateway.router import ProviderBusyError
+
+        raise ProviderBusyError("saturated", retry_after=2)
+
+
+@pytest.mark.parametrize("route", [PROJ, DRIFT])
+def test_a_cache_hit_does_not_wait_for_the_local_model_gate(env, monkeypatch, route):
+    """R3-correctness-1 (a): a cached answer is served without entering the (saturated) gate."""
+    import matrix_server.api.vectors as vectors_api
+
+    client, auth, _state = env
+    first = client.get(route, headers=auth)
+    assert first.status_code == 200
+    monkeypatch.setattr(vectors_api, "local_model_gate", lambda: _BusyGate())
+    again = client.get(route, headers=auth)
+    assert again.status_code == 200 and again.json() == first.json()
+    client.app.state.vector_cache = None  # empty cache: the saturated gate answers 429
+    assert client.get(route, headers=auth).status_code == 429
+
+
+class _QueuedGate:
+    """Runs the body twice: once for a request that held the slot, then for the one that waited behind it."""
+
+    async def call(self, _project_id, fn, *args, **_kwargs):
+        from fastapi.concurrency import run_in_threadpool
+
+        await run_in_threadpool(fn, *args)
+        return await run_in_threadpool(fn, *args)
+
+
+@pytest.mark.parametrize("route", [PROJ, DRIFT])
+def test_a_request_that_waited_at_the_gate_reuses_the_answer_it_waited_for(env, monkeypatch, route):
+    """R3-correctness-1 (b): the waiter re-checks the cache instead of embedding again."""
+    import matrix_server.api.vectors as vectors_api
+
+    client, auth, state = env
+    monkeypatch.setattr(vectors_api, "local_model_gate", lambda: _QueuedGate())
+    assert client.get(route, headers=auth).status_code == 200
+    summary = _audit_rows(client, "vectors.embed")
+    assert len(summary) == 1, [r.detail for r in summary]
+    assert summary[0].detail["requests"] == len(state["calls"])

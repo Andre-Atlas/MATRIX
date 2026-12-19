@@ -67,3 +67,49 @@ async def test_router_misses_when_max_tokens_or_stop_change():
     assert await call(max_tokens=10, stop=["x"]) == "HIT"
     assert await call(max_tokens=10, seed=7) == "MISS"
     assert await call(project="other", max_tokens=10) == "MISS"  # cross-tenant
+
+
+_TOOL_CALL = {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": '{"q": "a"}'}}
+
+
+def _tool_conversation(arguments: str, call_id: str = "call_1", name: str = "lookup") -> list[dict]:
+    call = {**_TOOL_CALL, "id": call_id, "function": {"name": name, "arguments": arguments}}
+    return [
+        {"role": "user", "content": "find it"},
+        {"role": "assistant", "content": "", "tool_calls": [call]},
+        {"role": "tool", "content": "result", "tool_call_id": call_id, "name": name},
+    ]
+
+
+@pytest.mark.parametrize("semantic", [False, True])
+@pytest.mark.parametrize(
+    "other",
+    [
+        _tool_conversation('{"q": "b"}'),  # other tool_calls arguments
+        _tool_conversation('{"q": "a"}', call_id="call_2"),  # other tool_call_id
+        _tool_conversation('{"q": "a"}', name="search"),  # other tool name
+    ],
+)
+def test_message_fields_that_change_the_answer_are_part_of_the_key(other, semantic):
+    """R3-security-2: tool_calls, tool_call_id and name reach the provider, so they must split the key."""
+    base = compute_cache_key("m", _tool_conversation('{"q": "a"}'), 0.0, semantic=semantic, project_id="p")
+    assert compute_cache_key("m", other, 0.0, semantic=semantic, project_id="p") != base
+
+
+def test_plain_messages_keep_the_historical_key_and_none_fields_are_ignored():
+    with_none = [{"role": "user", "content": "same prompt", "name": None, "tool_calls": None}]
+    assert compute_cache_key("m", with_none, 0.0, project_id="p") == compute_cache_key("m", MSG, 0.0, project_id="p")
+
+
+def test_pydantic_messages_and_dicts_share_a_key():
+    from matrix_server.api.gateway import ChatMessage
+
+    msgs = _tool_conversation('{"q": "a"}')
+    models = [ChatMessage(**m) for m in msgs]
+    assert compute_cache_key("m", models, 0.0, project_id="p") == compute_cache_key("m", msgs, 0.0, project_id="p")
+
+
+def test_cache_does_not_serve_another_tool_conversation():
+    cache = GatewayCache()
+    cache.set("m", _tool_conversation('{"q": "a"}'), 0.0, {"content": "A"}, project_id="P")
+    assert cache.get("m", _tool_conversation('{"q": "b"}'), 0.0, project_id="P") is None

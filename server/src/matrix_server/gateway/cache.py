@@ -26,17 +26,30 @@ from typing import Any
 from matrix_server.pricing import compute_cost
 
 
-def _canonicalize_messages(messages: list[dict[str, Any]] | list[Any]) -> list[dict[str, str]]:
-    """Converts messages to canonical list of {role, content} dicts."""
-    canonical: list[dict[str, str]] = []
+def _message_fields(m: Any) -> dict[str, Any]:
+    if isinstance(m, dict):
+        return m
+    dump = getattr(m, "model_dump", None)
+    if callable(dump):
+        return dump(exclude_none=True)
+    return {"role": getattr(m, "role", ""), "content": getattr(m, "content", "")}
+
+
+def _canonicalize_messages(messages: list[dict[str, Any]] | list[Any]) -> list[dict[str, Any]]:
+    """Converts messages to canonical dicts: {role, content} plus every other non-None field that reaches
+    the provider (`tool_calls`, `tool_call_id`, `name`, ...), so two conversations that differ only there do
+    not share a key. A plain {role, content} message keeps the historical shape."""
+    canonical: list[dict[str, Any]] = []
     for m in messages:
-        if isinstance(m, dict):
-            role = str(m.get("role", "")).strip().lower()
-            content = str(m.get("content", ""))
-        else:
-            role = getattr(m, "role", "").strip().lower()
-            content = str(getattr(m, "content", ""))
-        canonical.append({"role": role, "content": content})
+        fields = _message_fields(m)
+        entry: dict[str, Any] = {
+            "role": str(fields.get("role", "") or "").strip().lower(),
+            "content": str(fields.get("content", "")),
+        }
+        for k, v in fields.items():
+            if k not in ("role", "content") and v is not None:
+                entry[k] = v
+        canonical.append(entry)
     return canonical
 
 
@@ -69,7 +82,7 @@ def compute_cache_key(
 
     if semantic:
         processed_msgs = [
-            {"role": m["role"], "content": _normalize_text(m["content"])}
+            {**m, "content": _normalize_text(m["content"])}  # only the text is normalized
             for m in canonical_msgs
         ]
         # Semantic matching groups near-zero temperatures (e.g. deterministic queries)

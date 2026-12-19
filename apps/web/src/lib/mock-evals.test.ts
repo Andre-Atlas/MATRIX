@@ -47,3 +47,17 @@ describe("mock evals", () => {
     expect((evalGet(`/api/v1/experiments/${res.id}`) as ExperimentDetail).experiment.status).toBe("queued");
   });
 });
+
+describe("E3-spec-5: a real-judge experiment exists in the mocks", () => {
+  it("has a model judge, sentence statements, a not-evaluated cell and incomparable cells", () => {
+    resetMockEvals();
+    const d = evalGet("/api/v1/experiments/exp_real_judge") as ExperimentDetail;
+    expect(d.experiment.judge_kind).toBe("llm");
+    expect(d.experiment.judge_model).toBeTruthy();
+    expect(d.experiment.simulated).toBe(false);
+    const faith = d.results.map((r) => r.scores.faithfulness);
+    expect(faith.some((s) => s?.not_evaluated === true)).toBe(true);
+    expect(faith.some((s) => Array.isArray(s?.details?.statements) && (s!.details!.statements as unknown[]).length > 0)).toBe(true);
+    expect(d.regressions_incomparable!.length).toBeGreaterThan(0);
+  });
+});

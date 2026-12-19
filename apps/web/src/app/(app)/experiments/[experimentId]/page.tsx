@@ -136,10 +136,17 @@ function SummaryTable({
                       )}
                       <div
                         className={`font-mono text-[11px] tabular-nums ${
-                          c.pass_rate === null ? "text-zinc-600" : c.pass_rate < 0.5 ? "text-red-300" : c.pass_rate < 1 ? "text-amber-300" : "text-emerald-300/80"
+                          c.pass_rate === null ? "text-zinc-400" : c.pass_rate < 0.5 ? "text-red-300" : c.pass_rate < 1 ? "text-amber-300" : "text-emerald-300/80"
                         }`}
                       >
-                        {c.pass_rate === null ? "—" : `${formatPercent(c.pass_rate, 0)} pass`}
+                        {c.pass_rate === null ? (
+                          <>
+                            <span aria-hidden>—</span>
+                            <span className="sr-only">no pass rate</span>
+                          </>
+                        ) : (
+                          `${formatPercent(c.pass_rate, 0)} pass`
+                        )}
                       </div>
                       {c.mean !== null && c.not_evaluated > 0 && (
                         <div className="text-[11px] text-zinc-300">
@@ -258,7 +265,7 @@ function Cell({
 
 /** Sentence-level decomposition of faithfulness: each statement of the answer and whether the context supports it. */
 function Statements({ statements }: { statements: FaithfulnessStatement[] }) {
-  if (!statements.length) return <p className="mt-1 text-xs text-zinc-500">No statements extracted.</p>;
+  if (!statements.length) return <p className="mt-1 text-xs text-zinc-400">No statements extracted.</p>;
   const supported = statements.filter((s) => s.supported).length;
   return (
     <div className="mt-1.5">
@@ -311,7 +318,7 @@ function MetricDetail({ spec, score }: { spec: MetricSpec; score: MetricScore | 
       {notEvaluated && (
         <p className="mt-0.5 text-[11px] text-zinc-400">The judge could not score this cell. It is not counted as 0 nor as passed.</p>
       )}
-      {!notEvaluated && statements && spec.type === "faithfulness" && <Statements statements={statements} />}
+      {!notEvaluated && statements && spec.type === "faithfulness" && provenance?.kind === "llm" && !provenance.simulated && <Statements statements={statements} />}
     </li>
   );
 }

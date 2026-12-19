@@ -162,17 +162,15 @@ class DataSetsClient:
         self, name: str, a: int | str, b: int | str, *, limit: int = 200, cursor: str | None = None,
         kind: str | None = None, with_counts: bool | None = None,
     ) -> dict[str, Any]:
-        """One page of the diff. `unchanged_count` and `counts` cover the whole diff and are the same on
-        every page, so a page after the first (one with a `cursor`) asks for `with_counts=false` and gets
-        them as None: the server does not count the diff again. Pass `with_counts` to override."""
+        """One page of the diff. `unchanged_count` and `counts` cover the whole diff and come back on every
+        page, as before. Pass `with_counts=False` on a later page to skip them (they are then None) so the
+        server does not count the diff again; `diff_all` does that itself."""
         params: dict[str, Any] = {"limit": limit}
         if cursor:
             params["cursor"] = cursor
         if kind:
             params["kind"] = kind
-        if with_counts is None:
-            with_counts = not cursor
-        if not with_counts:
+        if with_counts is False:
             params["with_counts"] = "false"
         return self._client._request(
             "GET", f"/api/v1/data-sets/{_seg(name)}/versions/{_seg(a)}/diff/{_seg(b)}", params=params
@@ -187,7 +185,7 @@ class DataSetsClient:
         merged = self.diff(name, a, b, limit=limit, kind=kind)
         cursor = merged["next_cursor"]
         while cursor:
-            page = self.diff(name, a, b, limit=limit, cursor=cursor, kind=kind)
+            page = self.diff(name, a, b, limit=limit, cursor=cursor, kind=kind, with_counts=False)
             for key in ("added", "removed", "modified"):
                 merged[key] = [*merged[key], *page[key]]
             cursor = page["next_cursor"]
@@ -406,10 +404,12 @@ def diff(
     limit: int = 200,
     cursor: str | None = None,
     kind: str | None = None,
+    with_counts: bool | None = None,
     client: MatrixClient | None = None,
 ) -> dict[str, Any]:
-    """Changes from version `a` to `b` (numbers, `latest` or tags); `kind` is `added`, `removed` or `modified`."""
-    return _call("diff", client, name, a, b, limit=limit, cursor=cursor, kind=kind)
+    """Changes from version `a` to `b` (numbers, `latest` or tags); `kind` is `added`, `removed` or `modified`.
+    `with_counts=False` skips the whole-diff counts on a page after the first."""
+    return _call("diff", client, name, a, b, limit=limit, cursor=cursor, kind=kind, with_counts=with_counts)
 
 
 def diff_all(

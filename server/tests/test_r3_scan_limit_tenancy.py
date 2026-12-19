@@ -53,10 +53,37 @@ def test_the_lock_is_released_when_the_transaction_ends(app):
         xact_lock(s1, SCAN_LOCK_NS, "p")
         s1.commit()  # released here
     with factory() as s2:
-        xact_lock(s2, SCAN_LOCK_NS, "p")  # would block 60 s if the first still held it
+        xact_lock(s2, SCAN_LOCK_NS, "p")  # would time out if the first still held it
         s2.rollback()
     with factory() as s3, factory() as s4:
         xact_lock(s3, SCAN_LOCK_NS, "p")
         xact_lock(s4, SCAN_LOCK_NS, "other")  # different key: no wait
         s3.rollback()
         s4.rollback()
+
+
+def test_a_waiter_gives_up_quickly_so_it_cannot_starve_the_holders_commit(app, monkeypatch):
+    """R3-concurrency-1: on SQLite a waiter holds a threadpool thread while it waits, and the holder's
+    commit (which releases the lock) needs a thread too. The wait must stay short (around SQLite's own busy
+    timeout), far below the 60 s it was, so a burst of waiters cannot hold the pool for a minute."""
+    import time
+
+    from matrix_server.storage import locks
+
+    assert locks._LOCAL_TIMEOUT <= 5.0
+    monkeypatch.setattr(locks, "_LOCAL_TIMEOUT", 0.2)
+    factory = app.state.session_factory
+    a = _member(app, "busy")
+    with factory() as holder:
+        xact_lock(holder, SCAN_LOCK_NS, a["X-Matrix-Project"])
+        with factory() as waiter:
+            started = time.monotonic()
+            with pytest.raises(locks.LockTimeout):
+                xact_lock(waiter, SCAN_LOCK_NS, a["X-Matrix-Project"])
+            assert time.monotonic() - started < 2
+            waiter.rollback()
+        with FakeModelServer() as server:
+            monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", server.url)
+            monkeypatch.setenv("MATRIX_LOCAL_LLM_URL", server.url)
+            assert TestClient(app).post(SCANS, headers=a, json={}).status_code == 503
+        holder.rollback()

@@ -20,8 +20,9 @@ vi.mock("@/components/auth/role-context", () => ({ useCan: () => false }));
 
 import ExperimentsPage from "@/app/(app)/experiments/page";
 import ExperimentPage from "@/app/(app)/experiments/[experimentId]/page";
-import { MetricChip, JudgeBadge } from "@/components/evals/ui";
-import { OnlineEvalsSection } from "@/components/annotations/online-evals-section";
+import { MetricChip, JudgeBadge, SimulatedScoresMark } from "@/components/evals/ui";
+import { MODEL_PROVIDERS } from "@/lib/types";
+import { OnlineEvalsSection, OnlineNotEvaluated } from "@/components/annotations/online-evals-section";
 
 afterEach(() => {
   cleanup();
@@ -193,5 +194,74 @@ describe("online evals", () => {
     expect(within(byName("Offline")).getByLabelText("5 simulated (scored by the heuristic judge, not a model)")).toBeTruthy();
     expect(byName("Fresh").textContent).toContain("no spans scored yet");
     expect(byName("Old server").textContent).not.toContain("not evaluated");
+  });
+});
+
+describe("review fixes (E3 findings)", () => {
+  const detailFor = (cellScore: MetricScore): ExperimentDetail => ({
+    experiment: {
+      id: "e2", name: "h", dataset_id: "ds1", baseline_experiment_id: null, status: "done",
+      variants: [{ label: "A", prompt: { template: "{{question}}", type: "text" }, model: { provider: "openai", name: "gpt-4o-mini" } }],
+      metrics: [{ type: "faithfulness" }], error: null, summary: { A: {}, _meta: meta({ ...HEUR }) } as never, ...HEUR,
+      created_at: "2026-12-18T10:00:00Z", started_at: "2026-12-18T10:00:01Z", finished_at: "2026-12-18T10:05:00Z",
+    },
+    results: [{ item_id: "i1", variant: "A", output: "a", latency_ms: 1, cost_usd: 0, input_tokens: 1, output_tokens: 1, error: null, scores: { faithfulness: cellScore } }],
+    summary: { A: {}, _meta: meta({ ...HEUR }) } as never,
+    regressions: [],
+  });
+  const ds: DatasetDetail = { dataset: { id: "ds1", name: "golden" } as never, items: [{ id: "i1", input: { question: "q" }, expected_output: null, context: ["c"] }] as never };
+  const wireDetail = (d: ExperimentDetail) =>
+    apiGetMock.mockImplementation(async (path: string) => (path.startsWith("/api/v1/experiments/") ? d : ds));
+  const stmts = { statements: [{ statement: "Compare TTFT first.", supported: true, reason: "" }] };
+
+  it("E3-spec-4: the sentence breakdown is shown for a real judge only, not for the heuristic one", async () => {
+    wireDetail(detailFor({ value: 1, passed: true, reason: "ok", ...HEUR, details: stmts }));
+    render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e2" }), searchParams: Promise.resolve({ item: "i1", variant: "A" }) }));
+    expect(screen.queryByText(/Sentence by sentence/)).toBeNull();
+    cleanup();
+    wireDetail(detailFor({ value: 1, passed: true, reason: "ok", ...LLM, details: stmts }));
+    render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e2" }), searchParams: Promise.resolve({ item: "i1", variant: "A" }) }));
+    expect(screen.getByText(/Sentence by sentence/)).toBeTruthy();
+  });
+
+  it("E3-a11y-1: a pass or fail chip says its verdict and judge in text, not only by colour or title", () => {
+    const { container } = render(
+      <>
+        <MetricChip name="faithfulness" score={score({ value: 0.4, passed: false })} />
+        <MetricChip name="relevancy" score={score({ value: 0.9, passed: true, ...HEUR })} />
+      </>,
+    );
+    const hidden = [...container.querySelectorAll(".sr-only")].map((e) => e.textContent);
+    expect(hidden.some((t) => /fail/.test(t!) && /qwen2\.5:1\.5b/.test(t!))).toBe(true);
+    expect(hidden.some((t) => /pass/.test(t!) && /simulated/i.test(t!))).toBe(true);
+  });
+
+  it("E3-a11y-2: a missing stat is announced as 'no data', not a bare dash", () => {
+    const { container } = render(<OnlineNotEvaluated stats={undefined} />);
+    expect(container.querySelector(".sr-only")!.textContent).toBe("no data");
+    expect(container.querySelector(".text-zinc-600")).toBeNull();
+  });
+
+  it("E3-design-1 and E3-react-2: an online eval without a model does not call 'server default' a model name", () => {
+    render(
+      <OnlineEvalsSection
+        evals={[{ id: "oe9", name: "NoModel", metric: "faithfulness", params: {}, sampling_rate: 0.1, filter: {}, model: null, enabled: true, created_at: "2026-12-18T10:00:00Z", stats: { scored: 3, scored_simulated: 0, not_evaluated: 0, not_evaluated_rate: 0 } }]}
+      />,
+    );
+    const row = screen.getAllByRole("row").find((r) => r.textContent!.includes("NoModel"))!;
+    expect(within(row).getByLabelText("Judge: real model (name not recorded)")).toBeTruthy();
+    expect(within(row).queryByLabelText(/server default/)).toBeNull();
+    expect(row.textContent).not.toContain("Model judge · server default");
+  });
+
+  it("E3-spec-2: the local ollama judge can be picked", () => {
+    expect(MODEL_PROVIDERS).toContain("ollama");
+  });
+
+  it("E3-spec-3: simulated trace scores carry a Simulated marker", () => {
+    const { container, rerender } = render(<SimulatedScoresMark names={["faithfulness"]} />);
+    expect(screen.getByLabelText(/Simulated.*faithfulness/)).toBeTruthy();
+    rerender(<SimulatedScoresMark names={undefined} />);
+    expect(container.innerHTML).toBe("");
   });
 });
