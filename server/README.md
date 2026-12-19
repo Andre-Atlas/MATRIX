@@ -73,8 +73,24 @@ e `judge` (`heuristic` ou `llm`). Se **todas** as células falharem, o experimen
 com `error` = `all N cells failed: <primeiro motivo>` (o job termina com sucesso, sem novas
 tentativas). Nas regressões, uma célula com erro cuja baseline tinha resultado vira regressão com
 `errored: true`. Métricas de juiz (`faithfulness`, `answer_relevancy`, `context_precision`,
-`g_eval`) gravam `details.judge` em cada célula; nas avaliações online, o score do juiz heurístico
+`g_eval`, `context_recall`, `noise_sensitivity`, `factual_correctness`) gravam `details.judge` e a
+proveniência do juiz em cada célula; nas avaliações online, o score do juiz heurístico
 sai com `label: "heuristic"` e o comentário prefixado com `[heuristic judge]`.
+
+Métricas de RAG do contrato G9 (N1, Ciclo 10; `evals/metrics_rag.py`). Sem `expected` (ou sem
+`contexts`, onde a métrica precisa deles) o resultado é "não avaliado" (`value: null`), nunca uma nota:
+
+| type | O que mede | Precisa de | Params |
+|---|---|---|---|
+| `context_recall` | afirmações da referência que os contextos sustentam / afirmações da referência (juiz) | `expected`, `contexts` | — |
+| `context_entities_recall` | entidades da referência (datas, valores, e-mails, códigos, nomes por maiúscula; regex, sem modelo) presentes nos contextos | `expected`, `contexts` | — |
+| `noise_sensitivity` | afirmações da resposta erradas (sem apoio na referência) e apoiadas pelos contextos relevantes (`relevant`) ou só pelos irrelevantes (`irrelevant`); **menor é melhor**, passa com valor ≤ limiar (0,3) e a regressão é a alta do valor | `expected`, `contexts` | `mode` |
+| `factual_correctness` | precisão, revocação ou Fβ entre as afirmações da resposta e as da referência (NLI do juiz nos dois sentidos) | `expected` | `mode: f1\|precision\|recall`, `beta` |
+
+`details` traz as afirmações com os vereditos (e `side`, `in_relevant`, `in_irrelevant`, `counted`,
+`precision`, `recall` conforme a métrica) e, em `context_entities_recall`, as entidades com `found`.
+Cada métrica verifica no máximo 30 afirmações por caso (`details.truncated` e `statements_total` quando
+o juiz extrai mais), porque o juiz local faz cerca de 0,4 chamada por segundo no Mac.
 Resultados são gravados com upsert por (experimento, item, variante), então um job repetido é
 idempotente; um experimento `done` é ignorado. Erros sistêmicos ficam no experimento (mensagem
 sanitizada) e o job é reagendado; na última tentativa o status vira `failed`. As regressões contra a

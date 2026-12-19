@@ -110,7 +110,10 @@ def test_prompt_hash_names_what_the_judge_is_asked():
 def test_starter_set_is_reviewed_and_labeled_with_dozens_of_cases_per_metric():
     doc = json.loads(STARTER.read_text(encoding="utf-8"))
     # Version 2: the labels Claude wrote were reviewed and approved by André (AND-79, 19/12/2026).
-    assert doc["version"] == 2 and doc["draft"] is False and "revisados" in doc["description"]
+    # Version 3 (N1, cycle 10): labels of the three judged RAG metrics, written by Claude, listed as unreviewed.
+    assert doc["version"] == 3 and doc["draft"] is False and "revisados" in doc["description"]
+    assert doc["unreviewed_metrics"] == ["context_recall", "factual_correctness", "noise_sensitivity"]
+    assert set(doc["unreviewed_metrics"]) <= set(cal.CALIBRATION_METRICS)
     cases = [cal.parse_case(c) for c in doc["cases"]]
     assert all(c is not None and not c.draft and not c.invalid_labels for c in cases)
     assert all("draft" not in raw["metadata"]["calibration"] for raw in doc["cases"])
@@ -120,6 +123,9 @@ def test_starter_set_is_reviewed_and_labeled_with_dozens_of_cases_per_metric():
         assert len(labels) >= 20 and len(set(labels)) >= 3, metric  # spread, so agreement means something
     for raw in doc["cases"]:  # the context precision label is the Ragas formula over the stated relevance
         block = raw["metadata"]["calibration"]
+        if "context_precision" not in block["labels"]:  # the four v3 cases carry only the RAG labels
+            assert set(block["labels"]) <= set(doc["unreviewed_metrics"])
+            continue
         expected = context_precision_score([bool(v) for v in block["chunk_relevance"]])
         assert block["labels"]["context_precision"] == pytest.approx(expected, abs=1e-4)
 
@@ -187,12 +193,14 @@ def test_starter_set_carries_the_review_of_and_79():
     assert "faithfulness" not in labels["evasiva"] and labels["evasiva"]["answer_relevancy"] == 0.0
     assert labels["senha-reset-prazo-errado"]["answer_relevancy"] == 1.0
     assert labels["horario-suporte"]["answer_relevancy"] == 1.0 and labels["horario-suporte"]["g_eval"] == 1.0
-    assert _starter_labeled("faithfulness") == 23 and _starter_pairs() == 95
+    assert _starter_labeled("faithfulness") == 23
+    # 95 reviewed pairs (v2) + the RAG labels of v3: 24 + 4 context recall, 23 + 4 for the other two.
+    assert _starter_pairs() == 95 + 28 + 27 + 27
 
 
 def test_heuristic_calibration_is_always_simulated_and_carries_provenance(env):
     starter = _starter(env)
-    assert starter["created"] is True and starter["draft"] is False and starter["case_count"] == 24
+    assert starter["created"] is True and starter["draft"] is False and starter["case_count"] == 28
     again = _starter(env)  # idempotent by name
     assert again["created"] is False and again["dataset_id"] == starter["dataset_id"]
     assert again["commit_id"] == starter["commit_id"]
@@ -204,7 +212,7 @@ def test_heuristic_calibration_is_always_simulated_and_carries_provenance(env):
     assert out["prompt_hash"] == cal.judge_prompt_hash(HeuristicJudge(), HashingEmbedder(), cal.CALIBRATION_METRICS)
     assert out["prompt_hash"] != cal.judge_prompt_hash(HeuristicJudge())
     assert out["set"] == {"dataset_id": starter["dataset_id"], "commit_id": starter["commit_id"],
-                          "tree_hash": out["set"]["tree_hash"], "draft": False, "case_count": 24}
+                          "tree_hash": out["set"]["tree_hash"], "draft": False, "case_count": 28}
     assert len(out["set"]["tree_hash"]) == 64
     assert out["metrics"] == list(cal.CALIBRATION_METRICS)
     for metric in cal.CALIBRATION_METRICS:

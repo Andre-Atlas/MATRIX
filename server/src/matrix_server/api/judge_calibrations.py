@@ -55,7 +55,8 @@ STARTER_RESOURCE = "calibration_starter.json"
 # its name, which any member can also give to a dataset of their own (Z1 of cycle 5).
 STARTER_MARK = "calibration_starter"
 
-MetricType = Literal["faithfulness", "answer_relevancy", "context_precision", "g_eval"]
+MetricType = Literal["faithfulness", "answer_relevancy", "context_precision", "g_eval",
+                     "context_recall", "factual_correctness", "noise_sensitivity"]
 
 
 class JudgeChoice(BaseModel):
@@ -236,6 +237,12 @@ def _starter_state(db: Session, project_id: str, commit: DatasetCommit | None) -
     return starter, draft
 
 
+def _unreviewed(doc: dict[str, Any]) -> list[str]:
+    """Metrics whose starter labels were written by Claude and not reviewed yet (version 3: the RAG metrics)."""
+    raw = doc.get("unreviewed_metrics")
+    return [m for m in raw if isinstance(m, str) and m in CALIBRATION_METRICS] if isinstance(raw, list) else []
+
+
 @router.post("/calibration-sets/starter", status_code=201)
 def create_starter_set(request: Request, db: DbSession, principal: MemberAuth) -> Any:
     """The starter set (labels written by Claude and reviewed by André in version 2; ADR-019 §5) as a dataset
@@ -276,7 +283,8 @@ def create_starter_set(request: Request, db: DbSession, principal: MemberAuth) -
         commit = commit_changes(
             session=db, project_id=project_id, dataset_id=dataset.id, branch_name="main",
             message=(f"Conjunto inicial de calibração do juiz v{doc['version']}"
-                     + (" (rascunho, rótulos do Claude)" if draft else " (rótulos revisados)")),
+                     + (" (rascunho, rótulos do Claude)" if draft else " (rótulos revisados)")
+                     + (f"; a revisar: {', '.join(unreviewed)}" if (unreviewed := _unreviewed(doc)) else "")),
             snapshot_from_working_tree=True, author=principal.actor_id,
             max_items=request.app.state.settings.max_dataset_commit_items,
         )

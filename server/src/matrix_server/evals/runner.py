@@ -56,7 +56,20 @@ MAX_FAILURE_REASON_CHARS = 200
 MAX_STORED_STATEMENTS = 50
 MAX_STATEMENT_CHARS = 1000
 # Metric types scored by the judge: their cell scores carry `details.judge` (heuristic|llm).
-JUDGE_METRIC_TYPES = frozenset({"faithfulness", "answer_relevancy", "context_precision", "g_eval"})
+JUDGE_METRIC_TYPES = frozenset({
+    "faithfulness", "answer_relevancy", "context_precision", "g_eval",
+    # N1 (cycle 10): the judged RAG metrics of `evals.metrics_rag`.
+    "context_recall", "noise_sensitivity", "factual_correctness",
+})
+# Deterministic metrics whose structured `details` are still stored for the web (no judge provenance).
+DETAIL_METRIC_TYPES = frozenset({"context_entities_recall"})
+MAX_STORED_ENTITIES = 100
+# Extra per-statement fields the RAG metrics write (side of factual correctness, verdicts of noise
+# sensitivity); stored as booleans/short strings only.
+_STATEMENT_BOOL_FIELDS = ("in_relevant", "in_irrelevant", "counted")
+_STATEMENT_SIDES = frozenset({"output", "reference"})
+# Scalar summary fields of the RAG metrics kept next to the statements.
+_SUMMARY_FIELDS = ("precision", "recall", "beta")
 # Reserved summary key for experiment-level facts (cells_total, cells_failed, partial, judge);
 # every other key is a variant label.
 SUMMARY_META_KEY = "_meta"
@@ -378,8 +391,53 @@ def _stored_details(kind: str | None, details: dict[str, Any]) -> dict[str, Any]
             "reason": (storable_text(str(row.get("reason") or "")) or "")[:MAX_STATEMENT_CHARS],
         })
     out["statements"] = rows
-    if len(statements) > MAX_STORED_STATEMENTS:
-        out["statements_total"] = len(statements)
+    total = details.get("statements_total")
+    total = total if isinstance(total, int) and not isinstance(total, bool) else 0
+    if max(total, len(statements)) > len(rows):
+        out["statements_total"] = max(total, len(statements))
+    _store_rag_fields(details, out)
+    return out
+
+
+def _store_rag_fields(details: dict[str, Any], out: dict[str, Any]) -> None:
+    """The structured fields of the RAG metrics (N1, cycle 10), each with a fixed shape, for the web."""
+    mode = details.get("mode")
+    if mode in ("relevant", "irrelevant", "f1", "precision", "recall"):
+        out["mode"] = mode
+    for key in _SUMMARY_FIELDS:
+        value = details.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            out[key] = float(value)
+    relevance = details.get("relevance")
+    if isinstance(relevance, list):
+        out["relevance"] = [1 if v else 0 for v in relevance[:MAX_STORED_STATEMENTS]]
+    if details.get("lower_is_better") is True:
+        out["lower_is_better"] = True
+    if details.get("truncated") is True:
+        out["truncated"] = True
+    raw = details.get("statements")
+    for row, src in zip(out.get("statements") or [], [r for r in raw if isinstance(r, dict)] if isinstance(raw, list)
+                        else [], strict=False):
+        if src.get("side") in _STATEMENT_SIDES:
+            row["side"] = src["side"]
+        for key in _STATEMENT_BOOL_FIELDS:
+            if key in src:
+                row[key] = None if src[key] is None else bool(src[key])
+
+
+def _stored_entities(details: dict[str, Any]) -> dict[str, Any]:
+    """`details.entities` of context entities recall, capped for storage."""
+    raw = details.get("entities")
+    if not isinstance(raw, list):
+        return {}
+    rows = [{
+        "entity": (storable_text(str(e.get("entity") or "")) or "")[:200],
+        "kind": str(e.get("kind") or "")[:16],
+        "found": bool(e.get("found")),
+    } for e in raw[:MAX_STORED_ENTITIES] if isinstance(e, dict)]
+    out: dict[str, Any] = {"entities": rows}
+    if len(raw) > MAX_STORED_ENTITIES:
+        out["entities_total"] = len(raw)
     return out
 
 
@@ -476,6 +534,15 @@ def _score_cell(
     with budget() if budget is not None else nullcontext():
         results = evaluate_case(metrics, case, deps)
     cell.scores = {name: _score_dict(r) for name, r in results.items()}
+    for m in metrics:
+        if m.name not in cell.scores:
+            continue
+        if getattr(m, "lower_is_better", False):
+            cell.scores[m.name]["lower_is_better"] = True  # read by `find_regressions`
+        if m.type in DETAIL_METRIC_TYPES:
+            stored = _stored_entities(results[m.name].details or {})
+            if stored:
+                cell.scores[m.name]["details"] = stored
     if judge_kind(deps) is not None:
         for m in metrics:
             if m.type in JUDGE_METRIC_TYPES and m.name in cell.scores:
@@ -623,7 +690,9 @@ def find_regressions(baseline: list[Any], current: list[Any]) -> list[dict[str, 
                                 "baseline": pv, "current": cv, "errored": True})
                 continue
             failed = prev.get("passed") is True and now.get("passed") is False
-            dropped = pv is not None and cv is not None and pv - cv > REGRESSION_DELTA
+            # A lower-is-better metric (noise sensitivity) regresses when its value goes up.
+            lower = bool(now.get("lower_is_better") or prev.get("lower_is_better"))
+            dropped = pv is not None and cv is not None and ((cv - pv) if lower else (pv - cv)) > REGRESSION_DELTA
             if failed or dropped:
                 out.append({"item_id": r.item_id, "variant": r.variant, "metric": metric,
                             "baseline": pv, "current": cv, "errored": False})
