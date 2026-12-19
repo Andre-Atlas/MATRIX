@@ -195,6 +195,18 @@ describe("CalibrationForm", () => {
     expect(body).toEqual({ dataset_id: "d1", judge: { provider: "fake" } });
   });
 
+  it("names the starter set a draft only when the server says so", async () => {
+    stubFetch(201, { dataset_id: "d1", commit_id: "c1", case_count: 24, draft: false, created: true });
+    const { unmount } = render(<CalibrationForm datasets={datasets} starterId="d1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Create starter set" }));
+    expect(await screen.findByText("Starter set created (24 cases).")).toBeTruthy();
+    unmount();
+    stubFetch(200, { dataset_id: "d1", commit_id: "c1", case_count: 24, draft: true, created: false });
+    render(<CalibrationForm datasets={datasets} starterId="d1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Create starter set" }));
+    expect(await screen.findByText("The draft starter set already exists.")).toBeTruthy();
+  });
+
   it("shows the quota message of a 429, not raw JSON", async () => {
     stubFetch(429, { detail: { code: "calibration_quota_exceeded", message: "2 calibrations already queued or running", limit: 2 } });
     render(<CalibrationForm datasets={datasets} starterId="d1" />);

@@ -10,6 +10,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MATRIX_")
 
     database_url: str = "sqlite:///./matrix.db"
+    # Role that owns the schema (Ciclo 6, B1; audit S-6). Used only by Alembic (`migrations/env.py`) and by
+    # `matrix-db-roles`, never by the API or the worker, which connect with `database_url` (on PostgreSQL a
+    # role without SUPERUSER, CREATEROLE or CREATEDB that owns nothing). Unset: Alembic uses `database_url`.
+    migration_database_url: str | None = None
     # Serve `/docs`, `/redoc` and `/openapi.json` (MATRIX_API_DOCS=1). Off by default (audit S-8): the schema
     # lists every route and is public. `make dev-api` turns it on; the compose stack keeps it off.
     api_docs: bool = False

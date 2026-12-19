@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { VectorProjector } from "./vector-projector";
 import { ClusterGapList } from "./cluster-gap-list";
 import { DriftMonitor } from "./drift-monitor";
-import { adaptVectorsData, filterKnowledgeGaps, gapSeverity } from "@/lib/vectors";
+import { VectorsDashboard } from "./vectors-dashboard";
+import { adaptVectorsData, filterKnowledgeGaps, gapSeverity, isForbidden } from "@/lib/vectors";
 import type { KnowledgeGap, VectorPoint } from "@/lib/types";
 
 afterEach(cleanup);
@@ -141,5 +142,39 @@ describe("drift status from the server only (Z1 do ciclo 5)", () => {
     expect(psi.textContent).toContain("status not reported");
     expect(psi.textContent).toContain("No threshold from the server");
     expect(psi.textContent).not.toMatch(/Healthy|0\.000/);
+  });
+
+  it("draws a timeline point with no value as — and no bar, with no invented date (W1, Z1-L3)", () => {
+    const { drift } = adaptVectorsData(
+      { points: [] },
+      { metrics: { jsd: 0.02 }, history: [{ timestamp: "2026-12-18T00:00:00Z", jsd: 0.05 }, { psi: 0.04 }] },
+    );
+    render(<DriftMonitor driftData={drift} />);
+    const first = screen.getByTitle("JS: 0.050");
+    expect(first).toBeTruthy();
+    // The PSI the server did not send for the first point: "—" and a zero-height bar, not 0.000.
+    const missingPsi = screen.getAllByTitle("PSI: —");
+    expect(missingPsi.length).toBe(1);
+    expect((missingPsi[0] as HTMLElement).style.height).toBe("0%");
+    expect(screen.getAllByTitle("JS: —").length).toBe(1);
+    expect(screen.getByText("12-18")).toBeTruthy();
+    expect(screen.queryByText(/0\.000/)).toBeNull();
+  });
+});
+
+describe("drift needs the member role (W1)", () => {
+  it("shows the projection and a note instead of drift numbers when the drift answered 403", () => {
+    const { projection, drift } = adaptVectorsData({ points: [] }, undefined);
+    render(<VectorsDashboard projection={projection} drift={drift} driftLocked />);
+    expect(screen.getByText("Needs the member role")).toBeTruthy();
+    const section = screen.getByRole("region", { name: "Drift Observatory" });
+    expect(section.textContent).toMatch(/need the member role/);
+    expect(within(section).queryByText(/Jensen-Shannon/)).toBeNull();
+  });
+
+  it("tells a 403 apart from other errors", () => {
+    expect(isForbidden({ status: 403 })).toBe(true);
+    expect(isForbidden({ status: 429 })).toBe(false);
+    expect(isForbidden(undefined)).toBe(false);
   });
 });

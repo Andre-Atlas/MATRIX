@@ -11,9 +11,11 @@ import { EngineProvenanceBadge, Kpi } from "@/components/ui";
 interface VectorsDashboardProps {
   projection: VectorProjectionResponse;
   drift: VectorDriftResponse;
+  /** The drift route answered 403: it needs the member role (W1). The projection still shows. */
+  driftLocked?: boolean;
 }
 
-export function VectorsDashboard({ projection, drift }: VectorsDashboardProps) {
+export function VectorsDashboard({ projection, drift, driftLocked = false }: VectorsDashboardProps) {
   const [selectedClusterId, setSelectedClusterId] = useState<string | null>(null);
 
   const selectedCluster = selectedClusterId
@@ -75,12 +77,16 @@ export function VectorsDashboard({ projection, drift }: VectorsDashboardProps) {
           sub="Uncovered query topics"
           tone={projection.gaps.length > 0 ? "warn" : "default"}
         />
-        <Kpi
-          label="Drift Status"
-          value={drift.status ? drift.status.toUpperCase() : "—"}
-          sub={`JS: ${formatDriftMetric(drift.metrics.jensen_shannon.value, { decimals: 3 })} | PSI: ${formatDriftMetric(drift.metrics.psi.value, { decimals: 3 })}`}
-          tone={drift.status === "critical" ? "error" : drift.status === "warning" ? "warn" : "default"}
-        />
+        {driftLocked ? (
+          <Kpi label="Drift Status" value="—" sub="Needs the member role" />
+        ) : (
+          <Kpi
+            label="Drift Status"
+            value={drift.status ? drift.status.toUpperCase() : "—"}
+            sub={`JS: ${formatDriftMetric(drift.metrics.jensen_shannon.value, { decimals: 3 })} | PSI: ${formatDriftMetric(drift.metrics.psi.value, { decimals: 3 })}`}
+            tone={drift.status === "critical" ? "error" : drift.status === "warning" ? "warn" : "default"}
+          />
+        )}
       </div>
 
       {/* Main Vector Space Canvas */}
@@ -99,7 +105,14 @@ export function VectorsDashboard({ projection, drift }: VectorsDashboardProps) {
 
       {/* Drift Observatory Panel */}
       <section aria-label="Drift Observatory">
-        <DriftMonitor driftData={drift} />
+        {driftLocked ? (
+          <p className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 text-sm text-zinc-300">
+            Drift metrics embed this project&apos;s traces with the local model, so they need the member role
+            in this project. Ask a project admin for access.
+          </p>
+        ) : (
+          <DriftMonitor driftData={drift} />
+        )}
       </section>
 
       {/* Clusters and Knowledge Gaps List */}

@@ -9,7 +9,7 @@ import { field, label, primaryBtn, secondaryBtn } from "@/components/evals/ui";
 
 type Provider = "" | "ollama" | "fake";
 
-/** Start a calibration of the judge on a labeled dataset, or create the draft starter set. Members only. */
+/** Start a calibration of the judge on a labeled dataset, or create the starter set. Members only. */
 export function CalibrationForm({ datasets, starterId }: { datasets: Dataset[]; starterId: string | null }) {
   const router = useRouter();
   const canWrite = useCan("member");
@@ -50,9 +50,11 @@ export function CalibrationForm({ datasets, starterId }: { datasets: Dataset[]; 
 
   const starter = () =>
     run(async () => {
-      const out = await proxy<{ dataset_id: string; created: boolean; case_count: number }>("POST", "judge/calibration-sets/starter");
+      const out = await proxy<{ dataset_id: string; created: boolean; case_count: number; draft?: boolean }>("POST", "judge/calibration-sets/starter");
       setDatasetId(out.dataset_id);
-      return out.created ? `Draft starter set created (${out.case_count} cases).` : "The draft starter set already exists.";
+      // `draft` comes from the set's cases: version 2 of the starter set has reviewed labels.
+      const kind = out.draft ? "draft starter set" : "starter set";
+      return out.created ? `${kind[0].toUpperCase()}${kind.slice(1)} created (${out.case_count} cases).` : `The ${kind} already exists.`;
     });
 
   return (
@@ -88,7 +90,7 @@ export function CalibrationForm({ datasets, starterId }: { datasets: Dataset[]; 
           Calibrate
         </button>
         <button type="button" disabled={busy} onClick={() => void starter()} className={secondaryBtn}>
-          Create draft starter set
+          Create starter set
         </button>
       </div>
       <p className="text-xs text-zinc-400">
