@@ -26,6 +26,7 @@ from matrix_server.datasets.versioning import CommitItemLimitError, commit_chang
 from matrix_server.evals.calibration import CALIBRATION_METRICS
 from matrix_server.storage import jobs
 from matrix_server.storage.db import get_db
+from matrix_server.storage.locks import CALIBRATION_LOCK_NS, LockTimeout, xact_lock
 from matrix_server.storage.models import (
     Dataset,
     DatasetBranch,
@@ -50,6 +51,9 @@ DEFAULT_LIST_LIMIT = 50
 MAX_LIST_LIMIT = 200
 STARTER_SET_NAME = "judge-calibration-starter"
 STARTER_RESOURCE = "calibration_starter.json"
+# Written into every item's metadata when the starter set is created: the set is recognized by it, not by
+# its name, which any member can also give to a dataset of their own (Z1 of cycle 5).
+STARTER_MARK = "calibration_starter"
 
 MetricType = Literal["faithfulness", "answer_relevancy", "context_precision", "g_eval"]
 
@@ -150,6 +154,12 @@ def create_calibration(
     missing = [m for m in metric_types if m not in present]
     if missing:
         raise _bad(f"no human label in this set version for: {', '.join(missing)}")
+    # The count and the insert (committed with the request) are one step per project, as for the job and
+    # safety scan quotas: two concurrent requests cannot both see one free slot (Z1 of cycle 5).
+    try:
+        xact_lock(db, CALIBRATION_LOCK_NS, project_id)
+    except LockTimeout:
+        raise HTTPException(status_code=503, detail="calibrations are busy; retry") from None
     open_count = db.scalar(select(func.count(JudgeCalibration.id)).where(
         JudgeCalibration.project_id == project_id, JudgeCalibration.status.in_(("queued", "running")))) or 0
     if open_count >= MAX_OPEN_CALIBRATIONS:
@@ -210,10 +220,28 @@ def _starter_document() -> dict[str, Any]:
     return json.loads(text)
 
 
+def _starter_state(db: Session, project_id: str, commit: DatasetCommit | None) -> tuple[bool, bool]:
+    """(starter, draft) of an existing dataset named like the starter set, at `commit`.
+
+    `starter`: some item of the version carries `STARTER_MARK` (written at creation). `draft` always comes
+    from the cases (`metadata.calibration.draft`), never from the name: a member's own dataset with that
+    name, or a starter set whose labels were reviewed, is not shown as draft; a starter set created before
+    the mark existed still is, through its cases."""
+    if commit is None:
+        return False, False
+    metas = db.scalars(select(DatasetCommitItem.metadata_).where(
+        DatasetCommitItem.commit_id == commit.id, DatasetCommitItem.project_id == project_id)).all()
+    starter = any(isinstance(m, dict) and isinstance(m.get(STARTER_MARK), dict) for m in metas)
+    draft = any(c.draft for c in load_cases(db, project_id, commit.id))
+    return starter, draft
+
+
 @router.post("/calibration-sets/starter", status_code=201)
 def create_starter_set(request: Request, db: DbSession, principal: MemberAuth) -> Any:
     """The draft starter set (labels written by Claude, not by a person; ADR-019 §5) as a dataset with one
-    commit. Idempotent by name: when the project already has it, its current version is returned (200)."""
+    commit, every item marked with `STARTER_MARK`. Idempotent by name: when the project already has a
+    dataset with that name, its current version is returned (200) with `starter` (the mark is there) and
+    `draft` computed from its cases."""
     project_id = principal.project_id
     doc = _starter_document()
     existing = db.scalars(
@@ -223,8 +251,10 @@ def create_starter_set(request: Request, db: DbSession, principal: MemberAuth) -
             commit = _resolve_commit(db, project_id, existing.id, None)
         except HTTPException:
             commit = None
+        starter, draft = _starter_state(db, project_id, commit)
         body = {"dataset_id": existing.id, "commit_id": commit.id if commit else None,
-                "case_count": commit.item_count if commit else 0, "draft": True, "created": False}
+                "case_count": commit.item_count if commit else 0, "draft": draft, "starter": starter,
+                "created": False}
         return JSONResponse(status_code=200, content=body)
     dataset = Dataset(project_id=project_id, name=STARTER_SET_NAME, description=doc["description"])
     db.add(dataset)
@@ -236,7 +266,8 @@ def create_starter_set(request: Request, db: DbSession, principal: MemberAuth) -
             input=case["input"],
             expected_output=case.get("expected_output"),
             context=case.get("context") or [],
-            metadata_={"item_key": case["item_key"], **case["metadata"]},
+            metadata_={"item_key": case["item_key"], **case["metadata"],
+                       STARTER_MARK: {"name": STARTER_SET_NAME, "version": doc["version"]}},
         ))
     db.flush()
     try:
@@ -249,4 +280,4 @@ def create_starter_set(request: Request, db: DbSession, principal: MemberAuth) -
     except CommitItemLimitError as exc:
         raise _bad(str(exc)) from exc
     return {"dataset_id": dataset.id, "commit_id": commit.id, "case_count": commit.item_count,
-            "draft": True, "created": True}
+            "draft": True, "starter": True, "created": True}
