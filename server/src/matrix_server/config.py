@@ -65,6 +65,15 @@ class Settings(BaseSettings):
     # Liveness file the compose healthcheck reads (`python -m matrix_server.workers.health`, audit P-5).
     worker_health_file: str = "/tmp/matrix-worker.alive"
 
+    # Prometheus `/metrics` of the API and the worker (M1, ciclo 7). Off without it (the API answers 404, the
+    # worker opens no port); with it, `Authorization: Bearer <token>` is required (401 otherwise). Shorter
+    # than 16 characters counts as unset. Names and labels: docs/metrics.md.
+    metrics_token: str | None = None
+    # Where the worker serves its `/metrics` (only with `metrics_token`). Inside the compose network only:
+    # the port is not published.
+    worker_metrics_host: str = "0.0.0.0"
+    worker_metrics_port: int = Field(default=9464, ge=1, le=65535)
+
     # Users and web sessions (ADR-006, contract G0 section 1).
     session_idle_ttl_seconds: int = 7 * 24 * 3600
     session_absolute_ttl_seconds: int = 30 * 24 * 3600
@@ -154,6 +163,7 @@ def example_secret_warnings(settings: Settings) -> list[str]:
         ("MATRIX_CLICKHOUSE_URL", _url_password(settings.clickhouse_url)),
         ("MATRIX_ADMIN_TOKEN", settings.admin_token),
         ("MATRIX_SECRET_KEY", settings.secret_key),
+        ("MATRIX_METRICS_TOKEN", settings.metrics_token),
     ):
         if value and value.strip().lower() in _EXAMPLE_SECRETS:
             found.append(f"{var} still holds the example placeholder from deploy/.env.example; set a real secret")

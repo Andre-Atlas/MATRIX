@@ -64,6 +64,12 @@ def run_worker() -> None:
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     session_factory = make_session_factory(engine)
     schedule_periodic_jobs(session_factory)
+    from matrix_server.metrics_http import start_worker_server
+
+    # Prometheus `/metrics` of the worker (M1, ciclo 7): only with MATRIX_METRICS_TOKEN; nothing listens otherwise.
+    metrics_server = start_worker_server(
+        settings.metrics_token, settings.worker_metrics_host, settings.worker_metrics_port
+    )
     try:
         runner.run_forever(
             session_factory,
@@ -77,6 +83,8 @@ def run_worker() -> None:
             shutdown_grace=settings.worker_shutdown_seconds,
         )
     finally:
+        if metrics_server is not None:
+            metrics_server.shutdown()
         engine.dispose()
 
 

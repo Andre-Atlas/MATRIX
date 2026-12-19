@@ -123,6 +123,8 @@ services:
       MATRIX_ARTIFACT_BACKEND: ${MATRIX_ARTIFACT_BACKEND:-local}
       MATRIX_ARTIFACT_LOCAL_DIR: /app/artifacts
       MATRIX_SECRET_KEY: ${MATRIX_SECRET_KEY:-}
+      # Prometheus /metrics of the API and the worker (M1, ciclo 7; docs/metrics.md). Empty = off.
+      MATRIX_METRICS_TOKEN: ${MATRIX_METRICS_TOKEN:-}
       # Sandbox images the API accepts (first = default of the docker backend). The second is the Inspect
       # image from `make sandbox-image`; MATRIX_SANDBOX_INSPECT_IMAGE names a different one (audit P-3).
       MATRIX_SANDBOX_IMAGES: ${MATRIX_SANDBOX_IMAGES:-python:3.12-slim,matrix-sandbox-inspect:0.3.293}
@@ -231,6 +233,8 @@ services:
       MATRIX_WORKER_KINDS: ${MATRIX_WORKER_KINDS:-}
       # Seconds before a job of a killed worker is taken by another one (audit P-8); renewed every third.
       MATRIX_WORKER_LEASE_SECONDS: ${MATRIX_WORKER_LEASE_SECONDS:-300}
+      # Port of the worker's /metrics inside the compose network (not published; only with MATRIX_METRICS_TOKEN).
+      MATRIX_WORKER_METRICS_PORT: ${MATRIX_WORKER_METRICS_PORT:-9464}
     depends_on:
       api:
         condition: service_healthy  # after `migrate`, which api waits for

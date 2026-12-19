@@ -36,6 +36,7 @@ from sqlalchemy import and_, case, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 
+from matrix_server import metrics
 from matrix_server.auth import UNAUTHORIZED_DETAIL
 from matrix_server.egress.local_models import get_local_model_settings
 from matrix_server.gateway import virtual_keys
@@ -2288,6 +2289,8 @@ class GatewayRouter:
     def _remember_log(self, log: GatewayRequestLog) -> None:
         with self._logs_lock:
             (self._attempt_logs if log.status == ATTEMPT_ERROR else self._logs).append(log)
+        # Every request and every failed cascade attempt passes here once (M1, ciclo 7): no project or model.
+        metrics.record_gateway_log(log.route, log.provider, log.status, log.latency_ms)
 
     def _record_log(self, **fields: Any) -> None:
         """Keeps the log in memory and, with a database, writes its row in a transaction of its own."""
