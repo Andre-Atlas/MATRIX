@@ -112,12 +112,18 @@ def open_job_count(session: Session, project_id: str, kinds: frozenset[str] = QU
 
 
 def _lease_expired(now: datetime, lease_seconds: float):
-    """The lease of a `running` job has ended: `lease_expires_at` passed, written by its holder. A job claimed
-    before revision 0015 has none; for it, the old rule (`locked_at` against this caller's lease) still holds."""
+    """The lease of a `running` job has ended: `lease_expires_at` passed, written by its holder.
+
+    The current code always writes `lease_expires_at` after `locked_at` (claim and heartbeat set both). A lease
+    that is missing (a job claimed before revision 0015) or not after `locked_at` (left over from an earlier
+    claim, then claimed or renewed by a worker still on the 0014 code, which only writes `locked_at`) is not the
+    holder's: for those jobs the old rule (`locked_at` against this caller's lease) still holds, so mixed
+    versions during a deploy do not take each other's healthy jobs."""
     cutoff = now - timedelta(seconds=lease_seconds)
+    own_lease = Job.lease_expires_at > Job.locked_at
     return or_(
-        Job.lease_expires_at < now,
-        and_(Job.lease_expires_at.is_(None), Job.locked_at < cutoff),
+        and_(own_lease, Job.lease_expires_at < now),
+        and_(or_(Job.lease_expires_at.is_(None), Job.lease_expires_at <= Job.locked_at), Job.locked_at < cutoff),
     )
 
 
@@ -186,18 +192,17 @@ def claim(
         return _claim_conditional(session, worker_id, now, lease_seconds, kinds)
 
 
-def heartbeat(
-    session_factory: sessionmaker[Session], job_id: str, worker_id: str, lease_seconds: float = 300
-) -> bool:
+def heartbeat(session_factory: sessionmaker[Session], job_id: str, worker_id: str, *, lease_seconds: float) -> bool:
     """Renew the lease of a running job until `lease_seconds` from now (the holder's own lease, the same
     length it claimed with); False when the job is no longer ours (reclaimed, failed, or done), in which
-    case the caller must stop working on it. `locked_at` keeps the claim time (fairness reads it)."""
+    case the caller must stop working on it. `locked_at` moves to now too, as before revision 0015, so a
+    worker still on the 0014 code (which reads only `locked_at`) sees the job as healthy during a deploy."""
     with session_factory() as session, session.begin():
         now = utcnow()
         result = session.execute(
             update(Job)
             .where(Job.id == job_id, Job.status == "running", Job.locked_by == worker_id)
-            .values(lease_expires_at=now + timedelta(seconds=lease_seconds))
+            .values(locked_at=now, lease_expires_at=now + timedelta(seconds=lease_seconds))
             .execution_options(synchronize_session=False)
         )
         return result.rowcount == 1

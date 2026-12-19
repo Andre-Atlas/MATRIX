@@ -283,21 +283,30 @@ RELEASED_AFTER_LAST_ATTEMPT_ERROR = "worker shut down during the last attempt"
 
 
 def _release_worker_jobs(
-    session_factory: sessionmaker[Session], worker_ids: list[str]
+    session_factory: sessionmaker[Session], worker_ids: list[str], busy_ids: frozenset[str] = frozenset()
 ) -> tuple[int, list[Job]]:
     """Hand back the jobs these slots still hold, for another worker to take at once instead of
     waiting for the lease to expire (P-8). Returns how many went back to the queue and the jobs failed.
 
     The attempt counts (Z1-L14): a job that always outlives the shutdown grace would otherwise go back to
     the queue forever. One released after its last attempt is failed instead, and the caller runs its
-    final-failure hooks."""
+    final-failure hooks. A last-attempt job of a slot in `busy_ids` (its handler has not returned) is left
+    `running`: failing it now would settle its object while the handler may still write; it fails through
+    lease expiry once this process is gone (`claim`, with the same hooks)."""
     failed: list[Job] = []
     with session_factory() as session, session.begin():
         rows = session.scalars(
-            select(Job).where(Job.status == "running", Job.locked_by.in_(worker_ids)).with_for_update()
+            select(Job)
+            .where(Job.status == "running", Job.locked_by.in_(worker_ids))
+            .order_by(Job.id)
+            .with_for_update()
         ).all()
         now = utcnow()
+        kept = 0
         for job in rows:
+            if job.attempts >= job.max_attempts and job.locked_by in busy_ids:
+                kept += 1
+                continue
             job.lease_expires_at = None
             if job.attempts >= job.max_attempts:
                 job.status = "failed"
@@ -309,7 +318,7 @@ def _release_worker_jobs(
             job.locked_by = None
             job.locked_at = None
             job.run_after = now
-    return len(rows) - len(failed), failed
+    return len(rows) - len(failed) - kept, failed
 
 
 def run_forever(
@@ -389,7 +398,8 @@ def run_forever(
         for t in busy:
             t.join(max(wait_until - time.monotonic(), 0))
         stragglers = [t for t in busy if t.is_alive()]
-        released, failed = _release_worker_jobs(session_factory, worker_ids)
+        straggler_ids = frozenset(wid for (wid, _), t in zip(lanes, threads, strict=True) if t in stragglers)
+        released, failed = _release_worker_jobs(session_factory, worker_ids, straggler_ids)
         log.warning(
             "worker %s: %d slot(s) still busy after %.0fs; stopped %d job(s) (%d slot(s) did not return in "
             "%.0fs); released %d to the queue, failed %d on their last attempt",

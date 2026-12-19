@@ -73,11 +73,12 @@ def test_the_claim_writes_the_lease_of_the_claimer_and_the_heartbeat_renews_it(f
     job = jobs.claim(factory, "long", lease_seconds=600)
     assert job.id == job_id
     assert 590 < _seconds_from_now(job.lease_expires_at) <= 600
-    claimed_at = _get(factory, job_id).locked_at
+    with factory() as s, s.begin():  # as if claimed a minute ago
+        s.execute(update(Job).where(Job.id == job_id).values(locked_at=utcnow() - timedelta(seconds=60)))
     assert jobs.heartbeat(factory, job_id, "long", lease_seconds=600)
     row = _get(factory, job_id)
     assert 590 < _seconds_from_now(row.lease_expires_at) <= 600
-    assert row.locked_at == claimed_at  # the claim time stays (fairness reads it)
+    assert _seconds_from_now(row.locked_at) > -5  # renewed too, for workers still on the 0014 code
     assert jobs.complete(factory, job_id, "long")
     assert _get(factory, job_id).lease_expires_at is None
 
@@ -99,8 +100,12 @@ def test_a_short_lease_worker_does_not_take_a_healthy_job_of_a_long_lease_worker
 def test_a_lease_that_its_holder_let_expire_is_taken_whatever_the_claimer_lease(factory):
     job_id = _enqueue(factory)
     jobs.claim(factory, "gone", lease_seconds=15)
-    with factory() as s, s.begin():
-        s.execute(update(Job).where(Job.id == job_id).values(lease_expires_at=utcnow() - timedelta(seconds=1)))
+    with factory() as s, s.begin():  # claimed 20 s ago with its 15 s lease, never renewed
+        s.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(locked_at=utcnow() - timedelta(seconds=20), lease_expires_at=utcnow() - timedelta(seconds=5))
+        )
     job = jobs.claim(factory, "next", lease_seconds=3600)  # a long lease of its own does not matter
     assert job is not None and job.id == job_id and job.locked_by == "next" and job.attempts == 2
     assert _seconds_from_now(job.lease_expires_at) > 3500
@@ -118,6 +123,36 @@ def test_a_job_claimed_before_0015_keeps_the_old_rule(factory):
     assert jobs.claim(factory, "w", lease_seconds=300) is None
     job = jobs.claim(factory, "w", lease_seconds=30)
     assert job is not None and job.id == job_id and job.lease_expires_at is not None
+
+
+def test_a_worker_still_on_0014_does_not_take_a_healthy_job_renewed_by_0015(factory):
+    """During a deploy: the 0014 rule (`locked_at` against its own lease) sees the renewed `locked_at`."""
+    job_id = _enqueue(factory)
+    jobs.claim(factory, "new", lease_seconds=600)
+    with factory() as s, s.begin():
+        s.execute(update(Job).where(Job.id == job_id).values(locked_at=utcnow() - timedelta(seconds=60)))
+    assert jobs.heartbeat(factory, job_id, "new", lease_seconds=600)
+    with factory() as s:
+        locked_at = as_utc(s.get(Job, job_id).locked_at)
+    assert locked_at > datetime.now(UTC) - timedelta(seconds=15)  # what a 15 s lease on 0014 compares
+
+
+def test_a_stale_lease_left_by_an_earlier_claim_does_not_expose_a_job_held_by_0014(factory):
+    """Claimed once by 0015, requeued, then claimed and renewed by a 0014 worker (which writes only `locked_at`):
+    the old `lease_expires_at` is before `locked_at`, so it is not the holder's and the old rule applies."""
+    job_id = _enqueue(factory)
+    with factory() as s, s.begin():
+        s.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(
+                status="running", attempts=2, locked_by="old", locked_at=utcnow() - timedelta(seconds=5),
+                lease_expires_at=utcnow() - timedelta(minutes=10),
+            )
+        )
+    assert jobs.claim(factory, "new", lease_seconds=300) is None  # healthy by the holder's rule
+    job = jobs.claim(factory, "new", lease_seconds=1)  # 5 s without renewal > 1 s: the old rule takes it
+    assert job is not None and job.id == job_id and job.locked_by == "new"
 
 
 def test_two_workers_with_different_leases_run_the_job_once(factory):
@@ -246,6 +281,36 @@ def test_a_handler_that_ignores_the_stop_is_still_released_after_the_wait(factor
         time.sleep(0.2)
     # the late handler sees its job lost and does not mark the released job done
     assert _get(factory, job_id).status == "queued"
+
+
+def test_a_stubborn_handler_on_its_last_attempt_is_left_to_lease_expiry(factory):
+    """Failing it at release would run the final-failure hooks while the handler may still write; it stays
+    `running` without a renewer once the process is gone, and the next claim after its lease fails it."""
+    started, release = threading.Event(), threading.Event()
+
+    def stubborn(_session, _job):
+        started.set()
+        release.wait(20)
+
+    runner.HANDLERS["f1.long"] = stubborn
+    finals: list[str] = []
+    runner.FINAL_FAILURE_HOOKS["f1.long"] = [lambda _f, job: finals.append(job.error)]
+    job_id = _enqueue(factory, "f1.long", max_attempts=1)
+    try:
+        _run_until_shutdown(factory, started, release_wait=0.3)
+        row = _get(factory, job_id)
+        assert row.status == "running" and row.attempts == 1 and finals == []
+    finally:
+        release.set()
+        time.sleep(0.2)
+    with factory() as s, s.begin():  # the process is gone: nobody renewed the lease since
+        s.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(locked_at=utcnow() - timedelta(seconds=400), lease_expires_at=utcnow() - timedelta(seconds=100))
+        )
+    assert runner.run_once(factory, "w2") is False
+    assert finals == [jobs.LEASE_EXPIRED_ERROR]
 
 
 def test_only_the_slots_of_this_worker_are_flagged(factory):

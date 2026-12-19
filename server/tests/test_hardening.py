@@ -78,7 +78,7 @@ def _enqueue(factory, kind, payload=None, project_id="p1", **kw) -> str:
 
 def test_heartbeat_renews_only_own_running_job(factory):
     job_id = _enqueue(factory, "k")
-    assert not jobs.heartbeat(factory, job_id, "w1")  # queued, not ours yet
+    assert not jobs.heartbeat(factory, job_id, "w1", lease_seconds=60)  # queued, not ours yet
     job = jobs.claim(factory, "w1")
     assert job.id == job_id
     with factory() as s, s.begin():
@@ -89,9 +89,9 @@ def test_heartbeat_renews_only_own_running_job(factory):
     expires = expires.replace(tzinfo=expires.tzinfo or UTC)
     # the holder's own lease, from now (F1): about two minutes ahead
     assert datetime.now(UTC) + timedelta(seconds=100) < expires < datetime.now(UTC) + timedelta(seconds=130)
-    assert not jobs.heartbeat(factory, job_id, "w2")
+    assert not jobs.heartbeat(factory, job_id, "w2", lease_seconds=60)
     jobs.complete(factory, job_id, "w1")
-    assert not jobs.heartbeat(factory, job_id, "w1")
+    assert not jobs.heartbeat(factory, job_id, "w1", lease_seconds=60)
 
 
 def test_long_job_keeps_its_lease_and_runs_once(factory, scratch_kinds):

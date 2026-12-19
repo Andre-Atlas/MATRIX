@@ -237,11 +237,10 @@ def _count_window(
     """(not-evaluated records, scores) of the eval in the window.
 
     The records use `uq_online_eval_not_evaluated_span` (project, eval, ...) and filter the window on
-    those rows. The scores have no index that bounds the window: `uq_scores_dedup` (project, dedup_key)
-    only narrows to the project, because a `LIKE 'online:<eval>:%'` prefix uses a btree neither on
-    PostgreSQL with a non-C collation nor on SQLite (case-insensitive LIKE). This runs only when no alert
-    is in the window (`check_not_evaluated_rate`); an index on (project_id, name, created_at) would bound
-    it (Z1 of cycle 5: recommendation, no migration here)."""
+    those rows. The scores use `ix_scores_project_name_created` (project, name, created_at; revision 0015,
+    Z1-L1 of cycle 5), which bounds the window; the `LIKE 'online:<eval>:%'` prefix then filters those rows
+    (it uses a btree neither on PostgreSQL with a non-C collation nor on SQLite, case-insensitive LIKE).
+    This runs only when no alert is in the window (`check_not_evaluated_rate`)."""
     missed = session.scalar(
         select(func.count(OnlineEvalNotEvaluated.id)).where(
             OnlineEvalNotEvaluated.project_id == project_id,
@@ -275,7 +274,7 @@ def check_not_evaluated_rate(session: Session, project_id: str, online_eval_id: 
     if ev is None:
         return None
     # The cheap check first: with an alert of this eval already in the window nothing is raised, so the
-    # counts (the score count has no index on the window, see `_count_window`) are not run at all.
+    # counts (see `_count_window`) are not run at all.
     if _recent_alert(session, project_id, online_eval_id, since):
         return None
     missed, scored = _count_window(session, project_id, online_eval_id, ev.name, since)
