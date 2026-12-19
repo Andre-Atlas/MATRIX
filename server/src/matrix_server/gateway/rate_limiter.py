@@ -115,6 +115,34 @@ class GatewayRateLimiter:
             )
         return None
 
+    def refusal_in(
+        self,
+        db: Session,
+        project_id: str,
+        estimated_tokens: int = 0,
+        scope: str = "default",
+        limits: tuple[int, int] | None = None,
+        window_start: int | None = None,
+    ) -> str | None:
+        """The reason `acquire_in` would refuse now, read without counting the request or locking the row
+        (None when it would admit). For the gateway's refusal order after a refused budget (R1 of ciclo 7)."""
+        est = max(0, int(estimated_tokens))
+        start = window_start if window_start is not None else self.window_start_now()
+        rpm_limit, tpm_limit = limits if limits is not None else self.get_limits(project_id)
+        row = db.execute(
+            select(GatewayRateWindow.request_count, GatewayRateWindow.token_count).where(
+                GatewayRateWindow.project_id == project_id,
+                GatewayRateWindow.scope == scope,
+                GatewayRateWindow.window_start == start,
+            )
+        ).first()
+        rpm, tpm = (int(row[0]), int(row[1])) if row is not None else (0, 0)
+        if rpm + 1 > rpm_limit:
+            return f"RPM limit of {rpm_limit} exceeded for project {project_id} (current: {rpm})"
+        if tpm + est > tpm_limit:
+            return f"TPM limit of {tpm_limit} exceeded for project {project_id} (current: {tpm}, requested: {est})"
+        return None
+
     def _upsert_window(
         self, db: Session, project_id: str, scope: str, window_start: int, estimated_tokens: int
     ) -> tuple[int, int]:

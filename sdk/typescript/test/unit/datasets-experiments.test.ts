@@ -51,6 +51,32 @@ describe("experiments", () => {
     });
   });
 
+  it("rejudges with the current judge: an empty body by default, name and baseline only when given", async () => {
+    const f = fakeFetch(() => json({ id: "e3", status: "queued", rejudged_from_experiment_id: "e1" }, 201));
+    const c = client(f).experiments;
+    const res = await c.rejudge("e1");
+    assert.deepEqual(res, { id: "e3", status: "queued", rejudged_from_experiment_id: "e1" });
+    await c.rejudge("e1", { name: "7b", baselineExperimentId: null });
+    assert.equal(f.calls[0]?.method, "POST");
+    assert.equal(f.calls[0]?.url.pathname, "/api/v1/experiments/e1/rejudge");
+    assert.deepEqual(f.calls[0]?.body, {});
+    assert.deepEqual(f.calls[1]?.body, { name: "7b", baseline_experiment_id: null });
+  });
+
+  it("types why a cell was not compared with its baseline", async () => {
+    const f = fakeFetch(() =>
+      json({
+        experiment: { id: "e2", status: "done", rejudged_from_experiment_id: "e1" },
+        results: [],
+        regressions: [],
+        regressions_incomparable: [{ item_id: "i1", variant: "a", metric: "faithfulness", reason: "judge_model" }],
+      }),
+    );
+    const detail = await client(f).experiments.get("e2");
+    assert.equal(detail.experiment.rejudged_from_experiment_id, "e1");
+    assert.equal(detail.regressions_incomparable[0]?.reason, "judge_model");
+  });
+
   it("waits until the experiment finishes, and gives up after the timeout", async () => {
     const statuses = ["queued", "running", "done"];
     const f = fakeFetch(() => json({ experiment: { id: "e1", status: statuses.shift() ?? "done" }, results: [] }));

@@ -14,6 +14,11 @@ O que entra num backup (uma pasta, `backups/<UTC>/` por padrão, criada com perm
   e a cabeça das migrações do código, contagem de linhas por tabela, arquivos e bytes de cada volume e o sha256 e o
   tamanho de cada arquivo.
 
+Um backup que termina grava também `deploy/observability/textfile/matrix_backup.prom` (Ciclo 8 P1, AND-103): a hora
+em que terminou e o total de bytes, no formato de texto do Prometheus, para o alerta de backup velho do perfil
+`observability`. Só esses dois números: nenhum caminho, nome ou dado do backup. Se a gravação falhar, o backup vale
+do mesmo jeito e o script avisa.
+
 `api` e `worker` param durante o backup (e voltam depois), para que o dump, os spans e os arquivos sejam do mesmo
 momento. O `pg_dump` é consistente sozinho; o resto não seria com escritas no meio.
 
@@ -72,6 +77,9 @@ STAGING = ".matrix-restore-staging"
 WRITERS = ("api", "worker")  # param durante o backup
 STOP_ON_RESTORE = ("web", "worker", "api")  # nesta ordem; voltam na ordem inversa
 CHUNK = 1 << 20
+# Lido pelo serviço backup-status (node-exporter, só o coletor textfile) do perfil observability.
+STATUS_DIR = ROOT / "deploy" / "observability" / "textfile"
+STATUS_FILE = "matrix_backup.prom"
 
 # Motores do ClickHouse cujo count() muda com merges em segundo plano: a contagem usa FINAL.
 _FINAL_ENGINES = {
@@ -549,6 +557,42 @@ def volume_file_count(compose: Compose, service: str, path: str, skip_top: str |
 # --------------------------------------------------------------------------------------------------- comandos
 
 
+def backup_status_text(finished_at: float, total_bytes: int) -> str:
+    """As duas métricas do último backup que terminou, no formato de texto do Prometheus (0.0.4)."""
+    return (
+        "# HELP matrix_backup_last_success_timestamp_seconds When the last make backup that finished ended (epoch).\n"
+        "# TYPE matrix_backup_last_success_timestamp_seconds gauge\n"
+        f"matrix_backup_last_success_timestamp_seconds {finished_at:.3f}\n"
+        "# HELP matrix_backup_last_size_bytes Total bytes of the files of the last make backup that finished.\n"
+        "# TYPE matrix_backup_last_size_bytes gauge\n"
+        f"matrix_backup_last_size_bytes {int(total_bytes)}\n"
+    )
+
+
+def write_backup_status(finished_at: float, total_bytes: int, status_dir: Path = STATUS_DIR) -> bool:
+    """Grava o arquivo do backup-status de forma atômica (o node-exporter nunca lê meio arquivo). Nunca derruba o
+    backup: uma falha só vira aviso, e o alerta MatrixBackupStale/Missing acaba disparando."""
+    tmp = status_dir / f".{STATUS_FILE}.tmp"
+    try:
+        status_dir.mkdir(parents=True, exist_ok=True)
+        tmp.unlink(missing_ok=True)  # sobra de uma gravação interrompida; O_EXCL não segue link nem reaproveita
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
+        os.fchmod(fd, 0o644)  # o node-exporter roda como nobody; o arquivo não tem nada secreto (ignora o umask)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(backup_status_text(finished_at, total_bytes))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, status_dir / STATUS_FILE)
+    except OSError as exc:
+        log(f"AVISO: não gravei {status_dir / STATUS_FILE} ({exc}); o alerta de backup velho não vai saber deste")
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+    return True
+
+
 def _utcnow() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)  # noqa: UP017 - o python3 do sistema (macOS) pode ser < 3.11
 
@@ -640,6 +684,9 @@ def cmd_backup(compose: Compose, out: Path | None) -> Path:
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
+    total = sum(meta["bytes"] for meta in manifest["files"].values())
+    if write_backup_status(time.time(), total):
+        log(f"hora do backup gravada para o Prometheus em {STATUS_DIR.relative_to(ROOT) / STATUS_FILE}")
     log(f"pronto: {directory}")
     return directory
 

@@ -1243,8 +1243,12 @@ class GatewayRouter:
     def _admit_db(
         self, project_id: str, est_tokens: int, vkey: VirtualKeyContext | None, est_usd: float
     ) -> _Windows:
-        """`_admit` in one transaction: the key's window, the project's window and the key's budget
-        reservation, in that order (the order of the refusals stays the same as before G1)."""
+        """`_admit` in one transaction: the key's window, the key's budget reservation and the project's
+        window, in that order. The project's window comes last (R1 of ciclo 7, G1-L3): its row is the one
+        every request of the project updates, so it stays locked only for its own statement and the commit,
+        not for the budget's `UPDATE` too. The refusals keep their order (key window, project window,
+        budget): when the budget refuses, the project's window is read, without counting, and refuses first
+        if it is full."""
         assert self.session_factory is not None
         limiter = self.rate_limiter
         window_start = limiter.window_start_now()
@@ -1267,19 +1271,22 @@ class GatewayRouter:
                         detail={"code": "key_rate_limited", "message": f"{kind} limit of the virtual key exceeded."},
                     )
                 key_window = window_start
-            reason = limiter.acquire_in(db, project_id, est_tokens, window_start=window_start)
-            if reason is not None:
-                db.rollback()
-                raise HTTPException(status_code=429, detail=reason)
             if vkey is not None and (vkey.budget_tokens is not None or vkey.budget_usd is not None):
                 # one conditional UPDATE: concurrent calls cannot all pass a check made before any is paid
                 if not virtual_keys.reserve_budget_in(db, vkey.id, tokens=est_tokens, usd=est_usd):
                     db.rollback()
+                    reason = limiter.refusal_in(db, project_id, est_tokens, window_start=window_start)
+                    if reason is not None:
+                        raise HTTPException(status_code=429, detail=reason)
                     taken = virtual_keys.budget_refusal(db, vkey.id)
                     if taken == "gone":
                         raise HTTPException(status_code=401, detail=UNAUTHORIZED_DETAIL)
                     raise _budget_exceeded(taken)
                 reserved = (est_tokens, est_usd)
+            reason = limiter.acquire_in(db, project_id, est_tokens, window_start=window_start)
+            if reason is not None:
+                db.rollback()
+                raise HTTPException(status_code=429, detail=reason)
             db.commit()
         try:
             limiter.maybe_cleanup(window_start)
@@ -1376,11 +1383,15 @@ class GatewayRouter:
         window_start, key_window, (reserved_tokens, reserved_usd) = windows
         entry = self._log_entry(**log) if log is not None else None
         with self.session_factory() as db:
-            # Rows in the order `_admit_db` locks them (key window, project window, key), so two
-            # transactions of the same key never wait on each other in a cycle on PostgreSQL.
+            if entry is not None:
+                # First (R1 of ciclo 7, G1-L3): the log row's INSERT locks no row another request updates.
+                db.add(self._log_row(entry))
+                db.flush()
+            # Rows in the order `_admit_db` locks them (key window, key, project window), so two
+            # transactions of the same key never wait on each other in a cycle on PostgreSQL; the project's
+            # window, shared by every request of the project, last.
             if vkey is not None and key_window is not None:
                 limiter.reconcile_in(db, project_id, key_window, est_tokens, actual_tokens, scope=vkey.rate_scope)
-            limiter.reconcile_in(db, project_id, window_start, est_tokens, actual_tokens)
             if vkey is not None:
                 if charge:
                     virtual_keys.record_usage_in(
@@ -1388,8 +1399,7 @@ class GatewayRouter:
                     )
                 elif reserved_tokens or reserved_usd:
                     virtual_keys.record_usage_in(db, vkey.id, cost_usd=-reserved_usd, tokens=-reserved_tokens, requests=0)
-            if entry is not None:
-                db.add(self._log_row(entry))
+            limiter.reconcile_in(db, project_id, window_start, est_tokens, actual_tokens)
             db.commit()
         if entry is not None:
             self._remember_log(entry)
@@ -1767,8 +1777,7 @@ class GatewayRouter:
 
             return response, "MISS", provider_name
 
-        # All providers failed — release reserved estimated tokens (keep RPM count)
-        await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
+        # All providers failed: the reservation goes back (the RPM count stays) with the ERROR row
         total_latency_ms = (time.monotonic() - req_start) * 1000.0
         await self._raise_all_failed(
             project_id=project_id,
@@ -1780,6 +1789,7 @@ class GatewayRouter:
             latency_ms=total_latency_ms,
             busy_errors=busy_errors,
             provider_failures=provider_failures,
+            release=(windows, est_tokens, virtual_key),
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -1795,6 +1805,7 @@ class GatewayRouter:
         latency_ms: float,
         busy_errors: list[ProviderBusyError] | None = None,
         provider_failures: int = 0,
+        release: tuple[_Windows, int, VirtualKeyContext | None] | None = None,
     ) -> None:
         """Log the failure and raise 503 (`provider_not_configured` when nothing is configured), or
         429 with `Retry-After` when every provider that was tried only said it is saturated (R-1).
@@ -1802,27 +1813,17 @@ class GatewayRouter:
         The `ERROR` row names the explicit `provider` only when a call reached it and failed
         (`provider_failures > 0`). Blocked by an open breaker, not configured or only saturated
         (`ProviderBusyError`), nothing failed at the provider: the row goes to `provider="none"`, like a
-        cascade, so the M1 availability of a healthy provider does not drop (Z1-M7)."""
+        cascade, so the M1 availability of a healthy provider does not drop (Z1-M7).
+
+        `release` (`windows, est_tokens, virtual_key`) hands the admission's reservation back in the same
+        transaction as the `ERROR` row (R1 of ciclo 7, G1-L2: before, the release and the row were two)."""
         provider = provider if provider is not None and provider_failures > 0 else None
+        exc: HTTPException
         if not_configured_errors and not other_errors:
             missing_vars = [e.env_var for e in not_configured_errors]
             err_msg = "; ".join(str(e) for e in not_configured_errors)
-            await run_in_threadpool(
-                self._record_log,
-                project_id=project_id,
-                route=route,
-                model=model,
-                provider=provider or "none",
-                status="ERROR",
-                latency_ms=latency_ms,
-                prompt_tokens=0,
-                completion_tokens=0,
-                total_tokens=0,
-                cost_usd=0.0,
-                simulated=False,
-                error_sanitized=f"provider_not_configured: {err_msg}"[:500],
-            )
-            raise HTTPException(
+            error_sanitized = f"provider_not_configured: {err_msg}"[:500]
+            exc = HTTPException(
                 status_code=503,
                 detail={
                     "code": "provider_not_configured",
@@ -1833,48 +1834,40 @@ class GatewayRouter:
                     "missing_env_vars": missing_vars,
                 },
             )
-
-        all_errs = [str(e) for e in not_configured_errors] + other_errors
-        err_msg = "All LLM providers unavailable: " + "; ".join(all_errs)
-        busy = busy_errors or []
-        if busy and len(busy) == len(other_errors):
-            await run_in_threadpool(
-                self._record_log,
-                project_id=project_id,
-                route=route,
-                model=model,
-                provider=provider or "none",
-                status="ERROR",
-                latency_ms=latency_ms,
-                prompt_tokens=0,
-                completion_tokens=0,
-                total_tokens=0,
-                cost_usd=0.0,
-                simulated=False,
-                error_sanitized=sanitize_provider_error(err_msg)[:500],
-            )
-            retry_after = max(e.retry_after for e in busy)
-            raise HTTPException(
-                status_code=429,
-                detail={"code": "local_model_busy", "message": str(busy[0]), "retry_after": retry_after},
-                headers={"Retry-After": str(retry_after)},
-            )
-        await run_in_threadpool(
-            self._record_log,
-            project_id=project_id,
-            route=route,
-            model=model,
-            provider=provider or "none",
-            status="ERROR",
-            latency_ms=latency_ms,
-            prompt_tokens=0,
-            completion_tokens=0,
-            total_tokens=0,
-            cost_usd=0.0,
-            simulated=False,
-            error_sanitized=sanitize_provider_error(err_msg)[:500],
-        )
-        raise HTTPException(status_code=503, detail=err_msg)
+        else:
+            all_errs = [str(e) for e in not_configured_errors] + other_errors
+            err_msg = "All LLM providers unavailable: " + "; ".join(all_errs)
+            error_sanitized = sanitize_provider_error(err_msg)[:500]
+            busy = busy_errors or []
+            if busy and len(busy) == len(other_errors):
+                retry_after = max(e.retry_after for e in busy)
+                exc = HTTPException(
+                    status_code=429,
+                    detail={"code": "local_model_busy", "message": str(busy[0]), "retry_after": retry_after},
+                    headers={"Retry-After": str(retry_after)},
+                )
+            else:
+                exc = HTTPException(status_code=503, detail=err_msg)
+        log = {
+            "project_id": project_id,
+            "route": route,
+            "model": model,
+            "provider": provider or "none",
+            "status": "ERROR",
+            "latency_ms": latency_ms,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "cost_usd": 0.0,
+            "simulated": False,
+            "error_sanitized": error_sanitized,
+        }
+        if release is None:
+            await run_in_threadpool(self._record_log, **log)
+        else:
+            windows, est_tokens, virtual_key = release
+            await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False, log=log)
+        raise exc
 
     # --- streaming -------------------------------------------------------------------------------
 
@@ -2026,7 +2019,6 @@ class GatewayRouter:
                 started_at=req_start,
             )
 
-        await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
         await self._raise_all_failed(
             project_id=project_id,
             route=route,
@@ -2037,6 +2029,7 @@ class GatewayRouter:
             latency_ms=(time.monotonic() - req_start) * 1000.0,
             busy_errors=busy_errors,
             provider_failures=provider_failures,
+            release=(windows, est_tokens, virtual_key),
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -2236,7 +2229,6 @@ class GatewayRouter:
                     },
                 )
                 return data, provider_name
-        await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
         await self._raise_all_failed(
             project_id=project_id,
             route=route,
@@ -2247,6 +2239,7 @@ class GatewayRouter:
             latency_ms=(time.monotonic() - req_start) * 1000.0,
             busy_errors=busy,
             provider_failures=failed,
+            release=(windows, est_tokens, virtual_key),
         )
         raise AssertionError("unreachable")  # pragma: no cover
 

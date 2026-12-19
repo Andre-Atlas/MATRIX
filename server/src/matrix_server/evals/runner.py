@@ -421,9 +421,53 @@ def run_cell(
     cell.input_tokens = int(completion.input_tokens or 0)
     cell.output_tokens = int(completion.output_tokens or 0)
     cell.error = "; ".join(notes) or None
+    _score_cell(cell, item, metrics, deps, budget)
+    return cell
+
+
+def rescore_cell(
+    item: dict[str, Any],
+    source: Any,
+    metrics: list[Metric],
+    deps: EvalDeps,
+    budget: Callable[[], AbstractContextManager[Any]] | None = None,
+) -> CellResult:
+    """One cell of a rejudged experiment: the stored output of `source` (an `ExperimentResult` of the
+    experiment being rejudged) scored again with the current judge. The variant is not called again,
+    so output, latency, cost and tokens are the source's; a source cell whose call failed stays failed."""
+    cell = CellResult(
+        item_id=source.item_id,
+        variant=source.variant,
+        output=source.output,
+        latency_ms=source.latency_ms,
+        cost_usd=source.cost_usd,
+        input_tokens=source.input_tokens,
+        output_tokens=source.output_tokens,
+        error=source.error,
+    )
+    if cell_errored(source):
+        cell.scores = _na_scores(metrics, "skipped: provider error")
+        cell.failed = True
+        return cell
+    _score_cell(cell, item, metrics, deps, budget)
+    return cell
+
+
+def _score_cell(
+    cell: CellResult,
+    item: dict[str, Any],
+    metrics: list[Metric],
+    deps: EvalDeps,
+    budget: Callable[[], AbstractContextManager[Any]] | None,
+) -> None:
+    """The metrics of a cell that has an output, with the judge's provenance on judged metrics.
+
+    `budget` (the judge's time budget) wraps only the metrics. A judge or embedder that errors (down,
+    5xx, refused model) leaves its metric `not_evaluated`: it is not a failed verdict and must not count
+    in pass_rate or regressions (ADR-018)."""
     case = EvalCase(
         input=item["input"],
-        output=completion.text or "",
+        output=cell.output or "",
         expected=item["expected_output"],
         contexts=list(item["context"] or []),
         latency_ms=cell.latency_ms,
@@ -446,7 +490,6 @@ def run_cell(
                 cell.scores[m.name].update(provenance, details=stored)
                 if details.get("not_evaluated") or details.get("error"):
                     cell.scores[m.name]["not_evaluated"] = True
-    return cell
 
 
 def resolve_variants(session: Session, exp: Experiment) -> list[ResolvedVariant]:
@@ -614,8 +657,32 @@ def _failure_reason(error: str | None) -> str:
     return text
 
 
+def _rejudge_tasks(session: Session, exp: Experiment, snapshots: list[dict[str, Any]]) -> list[tuple[dict[str, Any], Any]]:
+    """The cells of a rejudged experiment: each stored result of the experiment it rejudges whose
+    dataset item still exists (a deleted item has nothing to score against), with that item as it is now."""
+    sources = session.scalars(
+        select(ExperimentResult)
+        .where(
+            ExperimentResult.experiment_id == exp.rejudged_from_experiment_id,
+            ExperimentResult.project_id == exp.project_id,
+        )
+        .order_by(ExperimentResult.variant, ExperimentResult.created_at, ExperimentResult.item_id)
+    ).all()
+    by_id = {item["id"]: item for item in snapshots}
+    labels = {v.get("label") for v in exp.variants}
+    tasks = [(by_id[r.item_id], r) for r in sources if r.item_id in by_id and r.variant in labels]
+    if not tasks:
+        raise ExperimentConfigError("the experiment being rejudged has no results left to score")
+    if len(tasks) > max_cells():
+        raise ExperimentConfigError(f"experiment has {len(tasks)} cells; the limit is {max_cells()}")
+    return tasks
+
+
 def run_experiment(session: Session, exp: Experiment, on_deps: Callable[[EvalDeps], None] | None = None) -> None:
     """Compute every (item, variant) cell and upsert results + summary in `session` (no commit).
+
+    A rejudged experiment (`rejudged_from_experiment_id`) calls no variant: it scores the stored outputs of
+    the experiment it rejudges with the current judge (`rescore_cell`).
 
     `on_deps` gets the judge deps as soon as they are built, so a caller can audit the judge's calls
     when the run fails afterwards (its transaction, and the audit row in it, is rolled back)."""
@@ -630,32 +697,41 @@ def run_experiment(session: Session, exp: Experiment, on_deps: Callable[[EvalDep
         metrics = [build_metric(spec) for spec in exp.metrics]
     except ValueError as exc:
         raise ExperimentConfigError(f"invalid metric: {exc}") from exc
-    variants = resolve_variants(session, exp)
-    if len(items) * len(variants) > max_cells():
-        raise ExperimentConfigError(
-            f"experiment has {len(items) * len(variants)} cells (items x variants); the limit is {max_cells()}"
-        )
-    deps = build_eval_deps()
-    if on_deps is not None:
-        on_deps(deps)
     snapshots = [
         {"id": i.id, "input": i.input or {}, "expected_output": i.expected_output, "context": i.context or []}
         for i in items
     ]
-    tasks = [(item, variant) for item in snapshots for variant in variants]
+    tasks: list[tuple[dict[str, Any], Any]]
+    if exp.rejudged_from_experiment_id is None:
+        variants = resolve_variants(session, exp)
+        if len(items) * len(variants) > max_cells():
+            raise ExperimentConfigError(
+                f"experiment has {len(items) * len(variants)} cells (items x variants); the limit is {max_cells()}"
+            )
+        tasks = [(item, variant) for item in snapshots for variant in variants]
+    else:
+        tasks = _rejudge_tasks(session, exp, snapshots)
+    deps = build_eval_deps()
+    if on_deps is not None:
+        on_deps(deps)
     # Inside a worker: once the job lease is lost, pending cells are skipped and the run stops.
     lost = lost_event()
     job_deadline = budget_clock() + judge_job_timeout()
     cell_timeout = judge_cell_timeout()
 
-    def run(task: tuple[dict[str, Any], ResolvedVariant]) -> CellResult | None:
+    def run(task: tuple[dict[str, Any], Any]) -> CellResult | None:
         if lost is not None and lost.is_set():
             return None
+        item, target = task
+        # The budget is opened inside the cell (pool threads do not inherit the caller's context),
+        # around the metrics only.
+        def budget() -> AbstractContextManager[Any]:
+            return judge_budget(cell_timeout, deadline=job_deadline, cancel=lost)
+
         try:
-            # The budget is opened inside run_cell (pool threads do not inherit the caller's
-            # context), around the metrics only.
-            return run_cell(task[0], task[1], metrics, deps, budget=lambda: judge_budget(
-                cell_timeout, deadline=job_deadline, cancel=lost))
+            if isinstance(target, ResolvedVariant):
+                return run_cell(item, target, metrics, deps, budget=budget)
+            return rescore_cell(item, target, metrics, deps, budget=budget)
         except JudgeCancelled:
             return None
 
