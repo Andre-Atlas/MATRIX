@@ -220,11 +220,11 @@ def _migration_log():
         logger.removeHandler(handler)
 
 
-def _assert_discard_log(log: _Records) -> None:
+def _assert_discard_log(log: _Records, *, l6_columns: int = 2) -> None:
     lines = [r.getMessage() for r in log.records if "downgrade 0010 -> 0009 discards" in r.getMessage()]
     assert len(lines) == 1, lines
     for part in ("data_sets=1", "data_set_versions=1", "data_set_files=1", "(data_set_version edges)=1",
-                 "gateway_virtual_keys=1", "sandbox_runs.engine_info=2", "safety_scans (L6 columns)=2"):
+                 "gateway_virtual_keys=1", "sandbox_runs.engine_info=2", f"safety_scans (L6 columns)={l6_columns}"):
         assert part in lines[0], lines[0]
     assert "data_set_tags" not in lines[0]  # only what is there is reported
 
@@ -294,7 +294,8 @@ def test_0010_real_alembic_chain_postgres():
                 _seed_0010(conn)
             with _migration_log() as log:
                 command.downgrade(cfg, "0009")
-            _assert_discard_log(log)
+            # Through head, 0014's P-11 fix gave the old unjudged scan a `message`: one more L6 value dropped.
+            _assert_discard_log(log, l6_columns=3)
             _assert_downgraded(eng)
             command.upgrade(cfg, "head")
             assert db_revision(eng) == HEAD

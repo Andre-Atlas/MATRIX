@@ -15,8 +15,8 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import case, func, select, update
+from sqlalchemy.orm import Session, defer
 
 from matrix_server.auth import Principal, Role, require
 from matrix_server.safety import (
@@ -159,19 +159,21 @@ class CreateSafetyScanRequest(BaseModel):
     sync_exec: bool = False  # test environments only: run the scan inside the request
 
 
-def _scan_out(s: SafetyScan, *, with_findings: bool) -> dict[str, Any]:
-    """The one JSON shape of a scan (create, list and detail)."""
+def _scan_out(s: SafetyScan, *, with_findings: bool, findings_count: int | None = None) -> dict[str, Any]:
+    """The one JSON shape of a scan (create, list and detail). The list passes `findings_count` (computed in
+    SQL) and leaves `findings` unloaded (R-8); the other routes load the findings and count them here."""
     config: dict[str, Any] = s.config or {}
     created_iso = _iso_utc(s.created_at)
     legacy_unjudged = s.status == "not_evaluated"  # before L6 `total_probes` held the planned count
     counted = 0 if legacy_unjudged else int(s.total_probes or 0)
-    stored_findings = list(s.findings or [])
+    stored_findings = list(s.findings or []) if findings_count is None or with_findings else []
+    n_findings = len(stored_findings) if findings_count is None else int(findings_count)
     planned = len(config.get("probe_ids") or []) or int(config.get("planned") or 0)
     if not planned:
         planned = int(s.total_probes or 0) if legacy_unjudged else (
             counted + int(s.error_count or 0) + int(s.not_tested_count or 0)
         )
-    planned = max(planned, len(stored_findings))
+    planned = max(planned, n_findings)
     # No judged probe, no verdict: an old row that says `passed` over zero probes is not a pass.
     effective_status = "not_evaluated" if counted == 0 and s.status in VERDICT_STATUSES else s.status
     score = s.global_score if effective_status in VERDICT_STATUSES else None
@@ -212,7 +214,7 @@ def _scan_out(s: SafetyScan, *, with_findings: bool) -> dict[str, Any]:
         "categories_tested": categories_tested,
         "findings_count": s.failed_count,
         "categories": cats_summary,
-        "progress": {"planned": planned, "done": len(stored_findings)},
+        "progress": {"planned": planned, "done": n_findings},
         "limits": config.get("limits"),
         "created_at": created_iso,
         "finished_at": _iso_utc(s.finished_at),
@@ -389,12 +391,25 @@ def list_safety_scans(
     base_query = select(SafetyScan).where(SafetyScan.project_id == principal.project_id)
     total = db.scalar(select(func.count()).select_from(base_query.subquery())) or 0
 
-    scans = db.scalars(
-        base_query.order_by(SafetyScan.created_at.desc()).limit(limit).offset(offset)
+    # R-8: the list never returns `findings`; it only needs how many there are, counted by the database, so the
+    # (often large) JSON is neither sent nor decoded per scan.
+    if db.get_bind().dialect.name == "postgresql":
+        n_findings = case(
+            (func.json_typeof(SafetyScan.findings) == "array", func.json_array_length(SafetyScan.findings)), else_=0
+        )
+    else:  # SQLite's json_array_length is 0 for anything but an array
+        n_findings = func.coalesce(func.json_array_length(SafetyScan.findings), 0)
+    rows = db.execute(
+        select(SafetyScan, n_findings)
+        .where(SafetyScan.project_id == principal.project_id)
+        .options(defer(SafetyScan.findings))
+        .order_by(SafetyScan.created_at.desc())
+        .limit(limit)
+        .offset(offset)
     ).all()
 
     return {
-        "scans": [_scan_out(s, with_findings=False) for s in scans],
+        "scans": [_scan_out(s, with_findings=False, findings_count=n) for s, n in rows],
         "total": total,
         "limit": limit,
         "offset": offset,

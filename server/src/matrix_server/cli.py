@@ -97,6 +97,10 @@ def _build_admin_parser() -> argparse.ArgumentParser:
     p.add_argument("project_id")
     p = sub.add_parser("revoke-key", help="revoke an API key by its prefix")
     p.add_argument("prefix")
+    p = sub.add_parser(
+        "recount-online-eval-stats", help="rebuild the online-eval counts from the scores (D1; repairs drift)"
+    )
+    p.add_argument("--project", default=None, help="only this project (default: all)")
     return parser
 
 
@@ -186,6 +190,16 @@ def admin(argv: list[str] | None = None) -> None:
                 sys.exit(1)
             session.commit()
             print(f"revoked: {args.prefix}")
+        elif args.command == "recount-online-eval-stats":
+            from matrix_server.storage import online_eval_stats
+
+            evals = online_eval_stats.recount(session, args.project)
+            audit.record(
+                session, action="online_eval_stats.recount", project_id=args.project,
+                detail={"evals": evals, "via": "cli"},
+            )
+            session.commit()
+            print(f"recounted: {evals} online eval(s) with counts")
     finally:
         session.close()
         engine.dispose()
