@@ -124,7 +124,7 @@ export function AddItemForm({ datasetId }: { datasetId: string }) {
           Close
         </button>
         {error && (
-          <p role="alert" className="rounded border border-red-900/70 bg-red-950/40 px-2 py-0.5 text-red-200">
+          <p role="alert" className="rounded-sm border border-red-900/70 bg-red-950/40 px-2 py-0.5 text-red-200">
             {error}
           </p>
         )}

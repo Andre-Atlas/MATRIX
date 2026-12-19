@@ -53,9 +53,9 @@ export function UserMenu({ email, name }: { email: string; name: string }) {
         aria-expanded={open}
         aria-label={`User menu: ${name && name !== email ? `${name} ${email}` : email}`}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 rounded px-1.5 py-1.5 text-left hover:bg-zinc-800/60"
+        className="flex w-full items-center gap-2 rounded-sm px-1.5 py-1.5 text-left hover:bg-zinc-800/60"
       >
-        <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-zinc-800 text-zinc-200">
+        <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-zinc-800 text-zinc-200">
           <svg viewBox="0 0 16 16" fill="currentColor" className="h-3.5 w-3.5">
             <path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-5 6a5 5 0 0 1 10 0H3Z" />
           </svg>
@@ -71,7 +71,7 @@ export function UserMenu({ email, name }: { email: string; name: string }) {
         </span>
       </button>
       {warning && (
-        <p role="alert" className="mb-1 rounded border border-amber-800/60 bg-amber-950/40 px-2 py-1.5 text-xs text-amber-200">
+        <p role="alert" className="mb-1 rounded-sm border border-amber-800/60 bg-amber-950/40 px-2 py-1.5 text-xs text-amber-200">
           {warning}
         </p>
       )}
@@ -81,7 +81,7 @@ export function UserMenu({ email, name }: { email: string; name: string }) {
             role="menuitem"
             href="/settings"
             onClick={() => setOpen(false)}
-            className="block rounded px-2 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50"
+            className="block rounded-sm px-2 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50"
           >
             Account settings
           </Link>
@@ -90,7 +90,7 @@ export function UserMenu({ email, name }: { email: string; name: string }) {
             type="button"
             onClick={signOut}
             disabled={busy}
-            className="block w-full rounded px-2 py-1.5 text-left text-zinc-300 hover:bg-zinc-800 hover:text-red-300 disabled:opacity-60"
+            className="block w-full rounded-sm px-2 py-1.5 text-left text-zinc-300 hover:bg-zinc-800 hover:text-red-300 disabled:opacity-60"
           >
             {busy ? "Signing out…" : "Sign out"}
           </button>

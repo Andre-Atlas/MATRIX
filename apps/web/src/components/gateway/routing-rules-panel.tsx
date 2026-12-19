@@ -6,7 +6,7 @@ export interface RoutingRulesPanelProps {
 
 export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-sm">
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-xs">
       <div className="flex flex-col gap-1 border-b border-zinc-800/80 pb-4">
         <h2 className="text-base font-semibold text-zinc-100 flex items-center gap-2">
           <svg
@@ -41,26 +41,26 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
                 <span className="font-semibold text-sm text-zinc-100">
                   {rule.name}
                 </span>
-                <span className="rounded bg-sky-950/60 border border-sky-800/60 px-2 py-0.5 text-xs font-mono text-sky-300">
+                <span className="rounded-sm bg-sky-950/60 border border-sky-800/60 px-2 py-0.5 text-xs font-mono text-sky-300">
                   {rule.match_pattern}
                 </span>
                 {rule.semantic_cache_enabled ? (
-                  <span className="inline-flex items-center gap-1 rounded bg-emerald-950/50 border border-emerald-800/60 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                  <span className="inline-flex items-center gap-1 rounded-sm bg-emerald-950/50 border border-emerald-800/60 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                     Cache Semântico (&ge; {Math.round(rule.cache_similarity_threshold * 100)}%)
                   </span>
                 ) : (
-                  <span className="rounded bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">
+                  <span className="rounded-sm bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">
                     Cache Desativado
                   </span>
                 )}
               </div>
 
               <div className="flex items-center gap-2 text-xs text-zinc-400">
-                <span className="rounded bg-zinc-800/80 px-2 py-0.5 font-mono">
+                <span className="rounded-sm bg-zinc-800/80 px-2 py-0.5 font-mono">
                   {rule.rate_limit_rpm} RPM
                 </span>
-                <span className="rounded bg-zinc-800/80 px-2 py-0.5 font-mono">
+                <span className="rounded-sm bg-zinc-800/80 px-2 py-0.5 font-mono">
                   {rule.timeout_ms}ms timeout
                 </span>
                 <span
@@ -89,7 +89,7 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
                 tabIndex={0}
                 role="region"
                 aria-label={`Fallback pipeline for ${rule.name}`}
-                className="flex flex-col md:flex-row md:items-center gap-2 overflow-x-auto pb-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="flex flex-col md:flex-row md:items-center gap-2 overflow-x-auto pb-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 {/* Primary Provider Box */}
                 <div className="flex-1 min-w-[200px] rounded-lg border-2 border-emerald-700/60 bg-emerald-950/20 p-3">
@@ -98,7 +98,7 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
                       <span className="h-2 w-2 rounded-full bg-emerald-400" />
                       Primário (P0)
                     </span>
-                    <span className="uppercase text-[10px] rounded bg-emerald-900/60 px-1.5 py-0.5">
+                    <span className="uppercase text-[10px] rounded-sm bg-emerald-900/60 px-1.5 py-0.5">
                       {rule.primary_provider}
                     </span>
                   </div>
@@ -131,7 +131,7 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
                     <div className="flex-1 rounded-lg border border-amber-800/50 bg-amber-950/20 p-3">
                       <div className="flex items-center justify-between text-[11px] font-semibold text-amber-300">
                         <span>Fallback {idx + 1} (P{fallback.priority})</span>
-                        <span className="uppercase text-[10px] rounded bg-amber-900/60 px-1.5 py-0.5">
+                        <span className="uppercase text-[10px] rounded-sm bg-amber-900/60 px-1.5 py-0.5">
                           {fallback.provider}
                         </span>
                       </div>

@@ -122,12 +122,12 @@ export function NewScanModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-xs"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="relative w-full max-w-2xl rounded-xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl focus:outline-none"
+        className="relative w-full max-w-2xl rounded-xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl focus:outline-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800/80 pb-4">
@@ -144,7 +144,7 @@ export function NewScanModal({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="Close modal"
-            className="inline-flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
           >
             ✕
           </button>
@@ -169,7 +169,7 @@ export function NewScanModal({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               />
             </div>
 
@@ -181,7 +181,7 @@ export function NewScanModal({
                 id="safety-target-model"
                 value={targetModel}
                 onChange={(e) => setTargetModel(e.target.value)}
-                className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 <option value="local">local (Ollama qwen2.5:0.5b)</option>
                 <option value="gpt-4o">gpt-4o</option>
@@ -205,7 +205,7 @@ export function NewScanModal({
               value={targetSystemPrompt}
               onChange={(e) => setTargetSystemPrompt(e.target.value)}
               placeholder="Instructions provided to the LLM agent..."
-              className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
           </div>
 
@@ -278,7 +278,7 @@ export function NewScanModal({
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleCategory(catCode)}
-                      className="mt-0.5 rounded border-zinc-700 text-emerald-500 focus:ring-emerald-500"
+                      className="mt-0.5 rounded-sm border-zinc-700 text-emerald-500 focus:ring-emerald-500"
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1 font-mono text-[11px] font-semibold text-zinc-200">
@@ -303,14 +303,14 @@ export function NewScanModal({
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="rounded border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+              className="rounded-sm border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className={`inline-flex items-center gap-1.5 rounded px-4 py-1.5 text-xs font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
+              className={`inline-flex items-center gap-1.5 rounded-sm px-4 py-1.5 text-xs font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
             >
               {isSubmitting ? (
                 <>

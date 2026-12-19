@@ -11,7 +11,7 @@ const STATUS_STYLE: Record<RunStatus, { cls: string; dot: string }> = {
 export function RunStatusBadge({ status }: { status: RunStatus }) {
   const s = STATUS_STYLE[status] ?? STATUS_STYLE.killed;
   return (
-    <span className={`inline-flex items-center gap-1 rounded border px-1.5 text-[11px] leading-4 ${s.cls}`}>
+    <span className={`inline-flex items-center gap-1 rounded-sm border px-1.5 text-[11px] leading-4 ${s.cls}`}>
       <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
       {status}
     </span>
@@ -23,7 +23,7 @@ export function TagChips({ tags, max = 3 }: { tags: string[]; max?: number }) {
   return (
     <span className="flex flex-nowrap gap-1">
       {tags.slice(0, max).map((t) => (
-        <span key={t} className="rounded bg-zinc-800/80 px-1.5 font-mono text-[10px] leading-4 text-zinc-300">
+        <span key={t} className="rounded-sm bg-zinc-800/80 px-1.5 font-mono text-[10px] leading-4 text-zinc-300">
           {t}
         </span>
       ))}
@@ -51,4 +51,4 @@ export function FutureLink({ label, value }: { label: string; value: string }) {
 
 export const panel = "rounded-md border border-zinc-800 bg-zinc-900/40";
 export const toggleBtn = (on: boolean) =>
-  `h-7 rounded border px-2.5 text-xs ${on ? "border-emerald-700/70 bg-emerald-900/30 text-emerald-200" : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-600"}`;
+  `h-7 rounded-sm border px-2.5 text-xs ${on ? "border-emerald-700/70 bg-emerald-900/30 text-emerald-200" : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-600"}`;

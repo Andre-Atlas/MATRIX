@@ -55,9 +55,9 @@ export function CompareView({ runs, keys }: { runs: Run[]; keys: string[] }) {
               type="button"
               aria-pressed={!off}
               onClick={() => setHidden((h) => (off ? h.filter((x) => x !== r.id) : [...h, r.id]))}
-              className={`flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs ${off ? "border-zinc-800 text-zinc-600 line-through" : "border-zinc-700 text-zinc-200 hover:border-zinc-500"}`}
+              className={`flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs ${off ? "border-zinc-800 text-zinc-600 line-through" : "border-zinc-700 text-zinc-200 hover:border-zinc-500"}`}
             >
-              <span aria-hidden className="h-2 w-2 rounded-sm" style={{ background: color.get(r.id), opacity: off ? 0.3 : 1 }} />
+              <span aria-hidden className="h-2 w-2 rounded-xs" style={{ background: color.get(r.id), opacity: off ? 0.3 : 1 }} />
               {r.name}
             </button>
           );
@@ -77,7 +77,7 @@ export function CompareView({ runs, keys }: { runs: Run[]; keys: string[] }) {
           ))}
         </div>
       </details>
-      {error && <p role="alert" className="rounded border border-red-900/60 bg-red-950/30 px-3 py-2 text-sm text-red-300">Could not load the series: {error}</p>}
+      {error && <p role="alert" className="rounded-sm border border-red-900/60 bg-red-950/30 px-3 py-2 text-sm text-red-300">Could not load the series: {error}</p>}
       {!data && !error && chosen.length > 0 && (
         <div role="status" className="grid grid-cols-1 gap-3 xl:grid-cols-2">
           {chosen.slice(0, 4).map((k) => <div key={k} className="h-60 animate-pulse rounded-md bg-zinc-900/60" />)}
@@ -117,7 +117,7 @@ export function CompareView({ runs, keys }: { runs: Run[]; keys: string[] }) {
               <tr key={row.key} className={row.differs ? "bg-amber-950/20" : ""}>
                 <th scope="row" className={`${td} text-left font-mono text-xs font-normal ${row.differs ? "text-amber-200" : "text-zinc-400"}`}>{row.key}</th>
                 {row.values.map((v, i) => (
-                  <td key={i} className={`${td} max-w-[14rem] truncate font-mono text-xs ${v === undefined ? "text-zinc-600" : row.differs ? "text-zinc-100" : "text-zinc-400"}`} title={paramText(v)}>
+                  <td key={i} className={`${td} max-w-56 truncate font-mono text-xs ${v === undefined ? "text-zinc-600" : row.differs ? "text-zinc-100" : "text-zinc-400"}`} title={paramText(v)}>
                     {typeof v === "number" ? formatMetric(v) : paramText(v)}
                   </td>
                 ))}
@@ -165,8 +165,8 @@ function RunMatrix({ runs, color, children }: { runs: Run[]; color: Map<string, 
             {runs.map((r) => (
               <th key={r.id} scope="col" className={`${th} normal-case`}>
                 <span className="flex items-center gap-1.5">
-                  <span aria-hidden className="h-2 w-2 shrink-0 rounded-sm" style={{ background: color.get(r.id) }} />
-                  <Link href={`/runs/${encodeURIComponent(r.id)}`} className="max-w-[12rem] truncate text-zinc-200 hover:text-emerald-300">{r.name}</Link>
+                  <span aria-hidden className="h-2 w-2 shrink-0 rounded-xs" style={{ background: color.get(r.id) }} />
+                  <Link href={`/runs/${encodeURIComponent(r.id)}`} className="max-w-48 truncate text-zinc-200 hover:text-emerald-300">{r.name}</Link>
                   <RunStatusBadge status={r.status} />
                 </span>
               </th>

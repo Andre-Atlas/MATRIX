@@ -185,7 +185,7 @@ export function DataSetsListClient({
               type="button"
               onClick={() => void handleRefresh()}
               disabled={refreshing}
-              className="h-8 rounded border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
@@ -196,7 +196,7 @@ export function DataSetsListClient({
                   setCreateError(null);
                   setCreateOpen(true);
                 }}
-                className={`h-8 rounded px-3 text-xs font-semibold transition ${PRIMARY_BTN_CLASS}`}
+                className={`h-8 rounded-sm px-3 text-xs font-semibold transition ${PRIMARY_BTN_CLASS}`}
               >
                 New Data Set
               </button>
@@ -225,7 +225,7 @@ export function DataSetsListClient({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter by name or description…"
-            className="h-8 w-72 rounded border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="h-8 w-72 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           />
         </div>
         <div className="font-mono text-xs tabular-nums text-zinc-400">
@@ -266,13 +266,13 @@ export function DataSetsListClient({
                     <div className="min-w-0">
                       <Link
                         href={`/data-sets/${encodeURIComponent(ds.name)}`}
-                        className="font-mono font-medium text-emerald-300 hover:text-emerald-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="font-mono font-medium text-emerald-300 hover:text-emerald-200 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
                         {ds.name}
                       </Link>
                       {ds.description && (
                         <p
-                          className="mt-0.5 max-w-[26rem] truncate text-xs text-zinc-400"
+                          className="mt-0.5 max-w-104 truncate text-xs text-zinc-400"
                           title={ds.description}
                         >
                           {ds.description}
@@ -281,7 +281,7 @@ export function DataSetsListClient({
                     </div>
                   </td>
                   <td className={td}>
-                    <span className="inline-flex items-center rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+                    <span className="inline-flex items-center rounded-sm border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
                       {ds.kind}
                     </span>
                   </td>
@@ -308,7 +308,7 @@ export function DataSetsListClient({
                     <div className="inline-flex items-center justify-end gap-2">
                       <Link
                         href={`/data-sets/${encodeURIComponent(ds.name)}`}
-                        className="inline-flex h-7 items-center rounded border border-zinc-700 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="inline-flex h-7 items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
                         Inspect
                       </Link>
@@ -321,7 +321,7 @@ export function DataSetsListClient({
                             setDeleteTarget(ds);
                           }}
                           aria-label={`Delete data set ${ds.name}`}
-                          className="inline-flex h-7 items-center rounded border border-red-800/70 bg-red-950/40 px-2.5 text-xs font-medium text-red-200 hover:bg-red-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                          className="inline-flex h-7 items-center rounded-sm border border-red-800/70 bg-red-950/40 px-2.5 text-xs font-medium text-red-200 hover:bg-red-900/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-400"
                         >
                           Delete
                         </button>
@@ -341,7 +341,7 @@ export function DataSetsListClient({
             type="button"
             onClick={() => void handleLoadMore()}
             disabled={loadingMore}
-            className="h-8 rounded border border-zinc-700 bg-zinc-900 px-4 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-4 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             {loadingMore ? "Loading…" : "Load more"}
           </button>
@@ -369,7 +369,7 @@ export function DataSetsListClient({
               <button
                 type="button"
                 onClick={() => !creating && setCreateOpen(false)}
-                className="h-7 rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="h-7 rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-300 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 Close
               </button>
@@ -389,7 +389,7 @@ export function DataSetsListClient({
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g. rag-eval-docs"
-                  className="mt-1 h-9 w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="mt-1 h-9 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 />
                 <p className="mt-1 text-[11px] text-zinc-400">
                   Unique name matching <code className="font-mono">[A-Za-z0-9._-]+</code>.
@@ -406,7 +406,7 @@ export function DataSetsListClient({
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
                   placeholder="Purpose, schema notes, or provenance"
-                  className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 p-2.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 p-2.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 />
               </div>
 
@@ -415,14 +415,14 @@ export function DataSetsListClient({
                   type="button"
                   onClick={() => setCreateOpen(false)}
                   disabled={creating}
-                  className="h-8 rounded border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className={`h-8 rounded px-3 text-xs font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
+                  className={`h-8 rounded-sm px-3 text-xs font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
                 >
                   {creating ? "Creating…" : "Create data set"}
                 </button>
@@ -466,7 +466,7 @@ export function DataSetsListClient({
                   setForceRequired(false);
                 }}
                 disabled={deleting}
-                className="h-8 rounded border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 Cancel
               </button>
@@ -475,7 +475,7 @@ export function DataSetsListClient({
                   type="button"
                   onClick={() => void handleDelete(true)}
                   disabled={deleting}
-                  className="h-8 rounded border border-red-600 bg-red-800 px-3 text-xs font-semibold text-red-50 hover:bg-red-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                  className="h-8 rounded-sm border border-red-600 bg-red-800 px-3 text-xs font-semibold text-red-50 hover:bg-red-700 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-400"
                 >
                   {deleting ? "Deleting…" : "Force delete"}
                 </button>
@@ -484,7 +484,7 @@ export function DataSetsListClient({
                   type="button"
                   onClick={() => void handleDelete(false)}
                   disabled={deleting}
-                  className="h-8 rounded border border-red-700/80 bg-red-900/70 px-3 text-xs font-semibold text-red-100 hover:bg-red-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                  className="h-8 rounded-sm border border-red-700/80 bg-red-900/70 px-3 text-xs font-semibold text-red-100 hover:bg-red-800 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-400"
                 >
                   {deleting ? "Deleting…" : "Confirm delete"}
                 </button>

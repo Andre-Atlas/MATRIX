@@ -38,7 +38,7 @@ export function DeleteButton({ path, what, min = "member" }: { path: string; wha
   }
   if (!confirming) {
     return (
-      <button type="button" onClick={() => setConfirming(true)} aria-label={`Delete ${what}`} className="rounded px-1.5 text-xs text-zinc-400 hover:bg-red-950/50 hover:text-red-300">
+      <button type="button" onClick={() => setConfirming(true)} aria-label={`Delete ${what}`} className="rounded-sm px-1.5 text-xs text-zinc-400 hover:bg-red-950/50 hover:text-red-300">
         Delete
       </button>
     );
@@ -46,7 +46,7 @@ export function DeleteButton({ path, what, min = "member" }: { path: string; wha
   return (
     <span className="inline-flex items-center gap-1 text-xs">
       <span className="text-zinc-400">Delete?</span>
-      <button type="button" onClick={remove} disabled={busy} autoFocus className="rounded border border-red-800/70 bg-red-950/50 px-1.5 text-red-200 hover:bg-red-900/60 disabled:opacity-50">
+      <button type="button" onClick={remove} disabled={busy} autoFocus className="rounded-sm border border-red-800/70 bg-red-950/50 px-1.5 text-red-200 hover:bg-red-900/60 disabled:opacity-50">
         {busy ? "…" : "Yes"}
       </button>
       <button type="button" onClick={() => setConfirming(false)} className="px-1 text-zinc-400 hover:text-zinc-100">

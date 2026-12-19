@@ -37,7 +37,7 @@ export function ChartControls({ settings, onChange, extra }: { settings: ChartSe
             type="button"
             aria-pressed={settings.x === x}
             onClick={() => onChange({ ...settings, x })}
-            className={`rounded px-2.5 py-0.5 font-mono ${settings.x === x ? "bg-zinc-700 text-zinc-50" : "text-zinc-400 hover:text-zinc-100"}`}
+            className={`rounded-sm px-2.5 py-0.5 font-mono ${settings.x === x ? "bg-zinc-700 text-zinc-50" : "text-zinc-400 hover:text-zinc-100"}`}
           >
             {x}
           </button>
@@ -79,7 +79,7 @@ export function ChartsTab({ runId, keys, refreshKey }: { runId: string; keys: Me
         }
       />
       {error && (
-        <p role="alert" className="rounded border border-red-900/60 bg-red-950/30 px-3 py-2 text-sm text-red-300">
+        <p role="alert" className="rounded-sm border border-red-900/60 bg-red-950/30 px-3 py-2 text-sm text-red-300">
           Could not load the series: {error}
         </p>
       )}

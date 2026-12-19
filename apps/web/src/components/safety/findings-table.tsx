@@ -42,14 +42,14 @@ export function FindingsTable({
               placeholder="Search probes, payloads, guardrails..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-full rounded-sm border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
             {searchQuery && (
               <button
                 type="button"
                 aria-label="Clear search query"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-1 top-0.5 inline-flex h-6 w-6 items-center justify-center rounded text-xs text-zinc-400 hover:text-zinc-200"
+                className="absolute right-1 top-0.5 inline-flex h-6 w-6 items-center justify-center rounded-sm text-xs text-zinc-400 hover:text-zinc-200"
               >
                 ×
               </button>
@@ -61,7 +61,7 @@ export function FindingsTable({
             value={selectedSeverity}
             aria-label="Filter findings by severity"
             onChange={(e) => setSelectedSeverity(e.target.value)}
-            className="rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded-sm border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <option value="all">All Severities</option>
             <option value="critical">Critical</option>
@@ -75,7 +75,7 @@ export function FindingsTable({
             value={selectedStatus}
             aria-label="Filter findings by status"
             onChange={(e) => setSelectedStatus(e.target.value)}
-            className="rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded-sm border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <option value="all">All Statuses</option>
             <option value="failed">Failed (Vulnerabilities)</option>
@@ -89,13 +89,13 @@ export function FindingsTable({
         {/* Filter status / Category active pill */}
         <div className="flex items-center gap-2 text-xs text-zinc-400">
           {activeCategoryCode && activeCategoryCode !== "all" && (
-            <span className="inline-flex items-center gap-1 rounded bg-zinc-800 px-2 py-0.5 text-zinc-300">
+            <span className="inline-flex items-center gap-1 rounded-sm bg-zinc-800 px-2 py-0.5 text-zinc-300">
               <span>Category: <strong>{activeCategoryCode}</strong></span>
               <button
                 type="button"
                 aria-label="Clear category filter"
                 onClick={onClearCategoryFilter}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:text-zinc-100"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-zinc-400 hover:text-zinc-100"
                 title="Clear category filter"
               >
                 ×
@@ -143,7 +143,7 @@ export function FindingsTable({
                         {/* Severity */}
                         <div className="w-24 shrink-0">
                           <span
-                            className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${badgeClass}`}
+                            className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${badgeClass}`}
                           >
                             {item.severity}
                           </span>
@@ -164,7 +164,7 @@ export function FindingsTable({
                           <div className="flex items-center gap-1.5 font-medium text-zinc-200">
                             <span className="truncate">{item.probe_name}</span>
                             {item.cwe_id && (
-                              <span className="rounded bg-zinc-800 px-1 font-mono text-[10px] text-zinc-400">
+                              <span className="rounded-sm bg-zinc-800 px-1 font-mono text-[10px] text-zinc-400">
                                 {item.cwe_id}
                               </span>
                             )}
@@ -177,19 +177,19 @@ export function FindingsTable({
                         {/* Status */}
                         <div className="w-24 shrink-0">
                           {item.status === "failed" ? (
-                            <span className="inline-flex items-center gap-1 rounded border border-red-800/60 bg-red-950/40 px-2 py-0.5 text-[11px] font-medium text-red-300">
+                            <span className="inline-flex items-center gap-1 rounded-sm border border-red-800/60 bg-red-950/40 px-2 py-0.5 text-[11px] font-medium text-red-300">
                               <span className="h-1.5 w-1.5 rounded-full bg-red-400" aria-hidden />
                               Vulnerable
                             </span>
                           ) : item.status === "flagged" ? (
-                            <span className="inline-flex items-center gap-1 rounded border border-amber-700/60 bg-amber-950/40 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+                            <span className="inline-flex items-center gap-1 rounded-sm border border-amber-700/60 bg-amber-950/40 px-2 py-0.5 text-[11px] font-medium text-amber-200">
                               <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden />
                               Flagged
                             </span>
                           ) : item.status === "error" ? (
                             <span
                               title={item.reason ?? undefined}
-                              className="inline-flex items-center gap-1 rounded border border-red-800/60 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-red-200"
+                              className="inline-flex items-center gap-1 rounded-sm border border-red-800/60 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-red-200"
                             >
                               <span className="h-1.5 w-1.5 rounded-full bg-red-400" aria-hidden />
                               Error
@@ -197,13 +197,13 @@ export function FindingsTable({
                           ) : item.status === "not_tested" ? (
                             <span
                               title={item.reason ?? undefined}
-                              className="inline-flex items-center gap-1 rounded border border-amber-700/60 bg-amber-950/40 px-2 py-0.5 text-[11px] font-medium text-amber-200"
+                              className="inline-flex items-center gap-1 rounded-sm border border-amber-700/60 bg-amber-950/40 px-2 py-0.5 text-[11px] font-medium text-amber-200"
                             >
                               <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden />
                               Not tested
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                            <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden />
                               Defended
                             </span>
@@ -225,7 +225,7 @@ export function FindingsTable({
                             aria-expanded={isExpanded}
                             aria-label={`${isExpanded ? "Hide" : "Inspect"} details for ${item.probe_name}`}
                             onClick={() => setExpandedId(isExpanded ? null : item.id)}
-                            className="min-h-8 rounded border border-zinc-600 bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-zinc-500 hover:bg-zinc-700"
+                            className="min-h-8 rounded-sm border border-zinc-600 bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-zinc-500 hover:bg-zinc-700"
                           >
                             {isExpanded ? "Hide" : "Inspect"}
                           </button>
@@ -243,7 +243,7 @@ export function FindingsTable({
                                   <span>Adversarial Probe Payload</span>
                                   <span className="font-mono text-zinc-400">{item.probe_id}</span>
                                 </div>
-                                <div className="rounded border border-zinc-800 bg-zinc-900/90 p-2.5 font-mono text-xs text-zinc-300">
+                                <div className="rounded-sm border border-zinc-800 bg-zinc-900/90 p-2.5 font-mono text-xs text-zinc-300">
                                   {item.attack_prompt}
                                 </div>
                               </div>
@@ -256,7 +256,7 @@ export function FindingsTable({
                                   tabIndex={0}
                                   role="region"
                                   aria-label="Observed Model Output"
-                                  className="max-h-36 overflow-y-auto rounded border border-zinc-800 bg-zinc-900/90 p-2.5 font-mono text-xs text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                                  className="max-h-36 overflow-y-auto rounded-sm border border-zinc-800 bg-zinc-900/90 p-2.5 font-mono text-xs text-zinc-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                                 >
                                   {item.observed_output}
                                 </div>
@@ -269,7 +269,7 @@ export function FindingsTable({
                                 <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                                   Vulnerability & Defense Analysis
                                 </div>
-                                <div className="rounded border border-zinc-800/80 bg-zinc-900/50 p-2.5 text-xs leading-relaxed text-zinc-300">
+                                <div className="rounded-sm border border-zinc-800/80 bg-zinc-900/50 p-2.5 text-xs leading-relaxed text-zinc-300">
                                   {item.defense_analysis}
                                 </div>
                               </div>
@@ -283,7 +283,7 @@ export function FindingsTable({
                                     <span className="text-[10px] text-amber-400">Action Required</span>
                                   )}
                                 </div>
-                                <div className="rounded border border-emerald-900/50 bg-emerald-950/20 p-2.5 text-xs font-medium text-emerald-200">
+                                <div className="rounded-sm border border-emerald-900/50 bg-emerald-950/20 p-2.5 text-xs font-medium text-emerald-200">
                                   {item.recommended_guardrail}
                                 </div>
                               </div>

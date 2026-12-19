@@ -82,7 +82,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
                   <td className={td}>
                     <span className="flex gap-1">
                       {r.actions.map((a) => (
-                        <span key={a} className="rounded bg-zinc-800/80 px-1.5 font-mono text-[11px] leading-5 text-zinc-300">
+                        <span key={a} className="rounded-sm bg-zinc-800/80 px-1.5 font-mono text-[11px] leading-5 text-zinc-300">
                           {a}
                         </span>
                       ))}
@@ -172,7 +172,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
           )}
         </fieldset>
         {error && (
-          <p role="alert" className="rounded border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 text-red-200">
+          <p role="alert" className="rounded-sm border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 text-red-200">
             {error}
           </p>
         )}

@@ -195,7 +195,7 @@ export function WebhooksTab({ modelId }: WebhooksTabProps) {
             <button
               type="button"
               onClick={() => setOneTimeSecret(null)}
-              className="rounded px-2 py-0.5 text-amber-200 hover:bg-amber-900/60"
+              className="rounded-sm px-2 py-0.5 text-amber-200 hover:bg-amber-900/60"
             >
               Dismiss
             </button>
@@ -206,14 +206,14 @@ export function WebhooksTab({ modelId }: WebhooksTabProps) {
           <div className="flex flex-wrap items-center gap-2">
             <code
               data-testid="webhook-one-time-secret"
-              className="rounded border border-amber-700/80 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-amber-200 select-all"
+              className="rounded-sm border border-amber-700/80 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-amber-200 select-all"
             >
               {oneTimeSecret}
             </code>
             <button
               type="button"
               onClick={handleCopySecret}
-              className="rounded border border-amber-600 bg-amber-900/60 px-2.5 py-1.5 font-medium text-amber-100 hover:bg-amber-800/70"
+              className="rounded-sm border border-amber-600 bg-amber-900/60 px-2.5 py-1.5 font-medium text-amber-100 hover:bg-amber-800/70"
             >
               {copied ? "Copied" : "Copy secret"}
             </button>
@@ -238,7 +238,7 @@ export function WebhooksTab({ modelId }: WebhooksTabProps) {
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://ci.example.com/hooks/matrix"
-            className="mt-1 w-full rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
           />
         </div>
         <fieldset className="space-y-1.5">
@@ -250,7 +250,7 @@ export function WebhooksTab({ modelId }: WebhooksTabProps) {
                   type="checkbox"
                   checked={selectedEvents.includes(ev.id)}
                   onChange={() => toggleEvent(ev.id)}
-                  className="rounded border-zinc-700 bg-zinc-900 text-emerald-500"
+                  className="rounded-sm border-zinc-700 bg-zinc-900 text-emerald-500"
                 />
                 {ev.label}
               </label>
@@ -260,7 +260,7 @@ export function WebhooksTab({ modelId }: WebhooksTabProps) {
         <button
           type="submit"
           disabled={creating}
-          className={`rounded px-3.5 py-1.5 font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
+          className={`rounded-sm px-3.5 py-1.5 font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
         >
           {creating ? "Creating..." : "Create Webhook"}
         </button>
@@ -301,7 +301,7 @@ export function WebhooksTab({ modelId }: WebhooksTabProps) {
                       {wh.events.map((ev) => (
                         <span
                           key={ev}
-                          className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200"
+                          className="rounded-sm border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200"
                         >
                           {ev}
                         </span>
@@ -316,14 +316,14 @@ export function WebhooksTab({ modelId }: WebhooksTabProps) {
                       <button
                         type="button"
                         onClick={() => void loadDeliveries(wh.id)}
-                        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-800"
+                        className="rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-800"
                       >
                         Deliveries
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDelete(wh.id)}
-                        className="rounded border border-red-800/80 bg-red-950/50 px-2 py-0.5 text-[11px] text-red-200 hover:bg-red-900/60"
+                        className="rounded-sm border border-red-800/80 bg-red-950/50 px-2 py-0.5 text-[11px] text-red-200 hover:bg-red-900/60"
                       >
                         Delete
                       </button>

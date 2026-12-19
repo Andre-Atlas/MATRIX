@@ -66,7 +66,7 @@ export function MediaLightboxModal({
       aria-modal="true"
       aria-labelledby="media-lightbox-title"
       ref={containerRef}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -75,7 +75,7 @@ export function MediaLightboxModal({
         {/* Lightbox Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3">
           <div className="flex items-center gap-2">
-            <span className="rounded bg-emerald-950/60 border border-emerald-800/60 px-2 py-0.5 font-mono text-[11px] text-emerald-300 uppercase">
+            <span className="rounded-sm bg-emerald-950/60 border border-emerald-800/60 px-2 py-0.5 font-mono text-[11px] text-emerald-300 uppercase">
               {media.kind}
             </span>
             <h2 id="media-lightbox-title" className="text-sm font-semibold text-zinc-100">
@@ -99,7 +99,7 @@ export function MediaLightboxModal({
               type="button"
               onClick={onClose}
               aria-label="Close modal"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-sm text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-sm text-zinc-300 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               ✕
             </button>
@@ -117,7 +117,7 @@ export function MediaLightboxModal({
           ) : media.kind === "text_diff" ? (
             <TextDiffViewer diff={media.diff} />
           ) : (
-            <div className="rounded border border-zinc-800 bg-zinc-900/50 p-6 text-center text-xs text-zinc-300">
+            <div className="rounded-sm border border-zinc-800 bg-zinc-900/50 p-6 text-center text-xs text-zinc-300">
               <p>Generic Media Payload: {media.mime || media.kind}</p>
               <a
                 href={media.url}

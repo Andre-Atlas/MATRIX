@@ -332,7 +332,7 @@ export function TrainingStudioClient({
               type="button"
               onClick={handleRefresh}
               disabled={refreshing}
-              className="h-8 rounded border border-zinc-700 bg-zinc-800/80 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="h-8 rounded-sm border border-zinc-700 bg-zinc-800/80 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
@@ -340,7 +340,7 @@ export function TrainingStudioClient({
               type="button"
               disabled={runs.length === 0}
               onClick={() => setRegisterRun(selectedRuns[0] ?? runs[0] ?? null)}
-              className={`h-8 rounded px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
+              className={`h-8 rounded-sm px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
             >
               + Register Model
             </button>
@@ -401,7 +401,7 @@ export function TrainingStudioClient({
           <button
             type="button"
             onClick={handleRefresh}
-            className="h-7 rounded border border-red-700/70 bg-red-900/50 px-3 font-medium text-red-100 hover:bg-red-900/80"
+            className="h-7 rounded-sm border border-red-700/70 bg-red-900/50 px-3 font-medium text-red-100 hover:bg-red-900/80"
           >
             Retry
           </button>
@@ -411,8 +411,8 @@ export function TrainingStudioClient({
       {/* Loading Skeleton State */}
       {refreshing ? (
         <div role="status" aria-label="Refreshing training runs" className="space-y-3">
-          <div className="h-10 w-full animate-pulse rounded bg-zinc-800/60 motion-reduce:animate-none" />
-          <div className="h-64 w-full animate-pulse rounded bg-zinc-800/60 motion-reduce:animate-none" />
+          <div className="h-10 w-full animate-pulse rounded-sm bg-zinc-800/60 motion-reduce:animate-none" />
+          <div className="h-64 w-full animate-pulse rounded-sm bg-zinc-800/60 motion-reduce:animate-none" />
           <span className="sr-only">Refreshing training data…</span>
         </div>
       ) : runs.length === 0 && !error ? (
@@ -449,7 +449,7 @@ export function TrainingStudioClient({
                   tabIndex={isSelected ? 0 : -1}
                   onClick={() => handleTabChange(tab.id)}
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  className={`h-8 rounded border px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  className={`h-8 rounded border px-3 text-xs font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     isSelected
                       ? "border-emerald-700/70 bg-emerald-950/50 text-emerald-200"
                       : "border-transparent bg-transparent text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"

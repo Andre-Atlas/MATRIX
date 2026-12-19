@@ -270,7 +270,7 @@ export function SandboxesClient({
         <button
           type="button"
           onClick={() => setModalOpen(true)}
-          className={`rounded px-3.5 py-1.5 text-xs font-semibold shadow-sm ${PRIMARY_BTN_CLASS}`}
+          className={`rounded-sm px-3.5 py-1.5 text-xs font-semibold shadow-xs ${PRIMARY_BTN_CLASS}`}
         >
           + New Sandbox Run
         </button>
@@ -291,7 +291,7 @@ export function SandboxesClient({
           <button
             type="button"
             onClick={handleRefresh}
-            className="rounded border border-red-700 bg-red-900/60 px-3 py-1 font-medium text-red-100 hover:bg-red-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+            className="rounded-sm border border-red-700 bg-red-900/60 px-3 py-1 font-medium text-red-100 hover:bg-red-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-400"
           >
             Retry
           </button>
@@ -393,7 +393,7 @@ export function SandboxesClient({
               placeholder="Filter by Run ID, name, dataset..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-64 rounded border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="w-64 rounded-sm border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             />
           </div>
 
@@ -405,7 +405,7 @@ export function SandboxesClient({
               id="filter-status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded border border-zinc-600 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="rounded-sm border border-zinc-600 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <option value="all">All Statuses</option>
               <option value="queued">Queued</option>
@@ -425,7 +425,7 @@ export function SandboxesClient({
               id="filter-backend"
               value={backendFilter}
               onChange={(e) => setBackendFilter(e.target.value)}
-              className="rounded border border-zinc-600 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="rounded-sm border border-zinc-600 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               <option value="all">All Runtimes</option>
               <option value="inspect">Inspect AI</option>
@@ -448,10 +448,10 @@ export function SandboxesClient({
           aria-label="Loading sandbox runs"
           className="space-y-3 rounded-md border border-zinc-800 bg-zinc-950 p-6"
         >
-          <div className="h-6 w-full animate-pulse rounded bg-zinc-800/60 motion-reduce:animate-none" />
-          <div className="h-10 w-full animate-pulse rounded bg-zinc-800/40 motion-reduce:animate-none" />
-          <div className="h-10 w-full animate-pulse rounded bg-zinc-800/40 motion-reduce:animate-none" />
-          <div className="h-10 w-full animate-pulse rounded bg-zinc-800/40 motion-reduce:animate-none" />
+          <div className="h-6 w-full animate-pulse rounded-sm bg-zinc-800/60 motion-reduce:animate-none" />
+          <div className="h-10 w-full animate-pulse rounded-sm bg-zinc-800/40 motion-reduce:animate-none" />
+          <div className="h-10 w-full animate-pulse rounded-sm bg-zinc-800/40 motion-reduce:animate-none" />
+          <div className="h-10 w-full animate-pulse rounded-sm bg-zinc-800/40 motion-reduce:animate-none" />
           <span className="sr-only">Loading sandbox runs…</span>
         </div>
       ) : runs.length === 0 ? (
@@ -472,7 +472,7 @@ export function SandboxesClient({
           <button
             type="button"
             onClick={() => setModalOpen(true)}
-            className={`mt-4 rounded px-4 py-2 text-xs font-semibold shadow-sm ${PRIMARY_BTN_CLASS}`}
+            className={`mt-4 rounded-sm px-4 py-2 text-xs font-semibold shadow-xs ${PRIMARY_BTN_CLASS}`}
           >
             + New Sandbox Run
           </button>
@@ -580,7 +580,7 @@ export function SandboxesClient({
 
                     {/* Scorer */}
                     <td className={tableTd}>
-                      <span className="inline-flex items-center rounded border border-violet-800/70 bg-violet-950/40 px-1.5 py-0.5 font-mono text-[11px] text-violet-300">
+                      <span className="inline-flex items-center rounded-sm border border-violet-800/70 bg-violet-950/40 px-1.5 py-0.5 font-mono text-[11px] text-violet-300">
                         {String(r.scorer_config?.type || "pytest")}
                       </span>
                     </td>
@@ -598,7 +598,7 @@ export function SandboxesClient({
                           r.engine_info?.executed === false ? (
                           <NotEvaluatedBadge label="Not evaluated" />
                         ) : (
-                          <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+                          <span className="rounded-sm border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
                             inspect ({r.status})
                           </span>
                         )
@@ -607,7 +607,7 @@ export function SandboxesClient({
                         r.runner_backend === "local_sandbox" ? (
                         <SimulatedBadge reason={r.runner_backend || "fake"} />
                       ) : (
-                        <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+                        <span className="rounded-sm border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
                           {r.runner_backend === "docker"
                             ? "Docker"
                             : r.runner_backend === "k8s"
@@ -637,15 +637,15 @@ export function SandboxesClient({
                       {r.pass_rate === null && (r.status === "sandbox_unavailable" || r.runner_backend === "inspect") ? (
                         <NotEvaluatedBadge label="Not evaluated" />
                       ) : isPass ? (
-                        <span className="inline-flex items-center gap-1 rounded border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300">
+                        <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300">
                           <span aria-hidden="true">✓</span> Pass
                         </span>
                       ) : isFail ? (
-                        <span className="inline-flex items-center gap-1 rounded border border-red-800/70 bg-red-950/50 px-2 py-0.5 font-mono text-[11px] font-semibold text-red-300">
+                        <span className="inline-flex items-center gap-1 rounded-sm border border-red-800/70 bg-red-950/50 px-2 py-0.5 font-mono text-[11px] font-semibold text-red-300">
                           <span aria-hidden="true">✕</span> Fail
                         </span>
                       ) : isRunning ? (
-                        <span className="inline-flex items-center gap-1.5 rounded border border-sky-800/70 bg-sky-950/40 px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-300">
+                        <span className="inline-flex items-center gap-1.5 rounded-sm border border-sky-800/70 bg-sky-950/40 px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-300">
                           <span
                             aria-hidden="true"
                             className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-pulse motion-reduce:animate-none"
@@ -653,7 +653,7 @@ export function SandboxesClient({
                           Running
                         </span>
                       ) : (
-                        <span className="inline-flex items-center rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300">
+                        <span className="inline-flex items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300">
                           {r.status}
                         </span>
                       )}
@@ -672,7 +672,7 @@ export function SandboxesClient({
                             type="button"
                             aria-label={`Cancel sandbox run ${r.name}`}
                             onClick={(e) => handleCancelRun(r.id, e)}
-                            className="min-h-10 min-w-10 rounded border border-amber-800/70 bg-amber-950/40 px-2.5 py-1.5 font-mono text-[11px] text-amber-300 hover:bg-amber-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                            className="min-h-10 min-w-10 rounded-sm border border-amber-800/70 bg-amber-950/40 px-2.5 py-1.5 font-mono text-[11px] text-amber-300 hover:bg-amber-900/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-400"
                           >
                             Cancel
                           </button>
@@ -685,7 +685,7 @@ export function SandboxesClient({
                             handleSelectRun(r.id);
                           }}
                           aria-label={`Inspect run ${r.id}`}
-                          className={`min-h-10 rounded px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                          className={`min-h-10 rounded px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                             isSelected
                               ? "border border-emerald-600 bg-emerald-950 text-emerald-200"
                               : "border border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
@@ -725,7 +725,7 @@ export function SandboxesClient({
             </div>
           )}
           {selectedRun.engine_info?.truncated && (
-            <div className="inline-flex items-center gap-1.5 rounded border border-amber-700/60 bg-amber-950/40 px-2.5 py-1 text-xs text-amber-200">
+            <div className="inline-flex items-center gap-1.5 rounded-sm border border-amber-700/60 bg-amber-950/40 px-2.5 py-1 text-xs text-amber-200">
               <span>Truncated: transcript output exceeded 8 MiB limit.</span>
             </div>
           )}
@@ -734,7 +734,7 @@ export function SandboxesClient({
               <summary className="cursor-pointer font-medium text-zinc-300">
                 Container stderr tail (diagnostic)
               </summary>
-              <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-zinc-400">
+              <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap wrap-break-word font-mono text-[11px] text-zinc-400">
                 {selectedRun.engine_info.stderr_tail}
               </pre>
             </details>

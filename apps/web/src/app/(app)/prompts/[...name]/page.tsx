@@ -116,7 +116,7 @@ export default async function PromptPage({
           <section aria-label={`Version ${selected.version}`} className="space-y-3 rounded-md border border-zinc-800 p-4">
             <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
               <h2 className="font-mono text-sm font-semibold text-zinc-50">v{selected.version}</h2>
-              <span className="rounded border border-zinc-700 px-1.5 font-mono text-[11px] leading-4 text-zinc-400">{selected.type}</span>
+              <span className="rounded-sm border border-zinc-700 px-1.5 font-mono text-[11px] leading-4 text-zinc-400">{selected.type}</span>
               <Mono className="text-xs text-zinc-500">{formatTimestamp(selected.created_at)}</Mono>
               {selected.commit_message && <span className="text-zinc-300">{selected.commit_message}</span>}
             </header>
@@ -129,12 +129,12 @@ export default async function PromptPage({
                 <VariableChips variables={selected.variables} />
               </Block>
               <Block title="Config">
-                <pre className="overflow-auto rounded border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs text-zinc-300">{json(selected.config)}</pre>
+                <pre className="overflow-auto rounded-sm border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs text-zinc-300">{json(selected.config)}</pre>
               </Block>
             </div>
             {selected.response_schema != null && (
               <Block title="Response schema">
-                <pre className="max-h-64 overflow-auto rounded border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs text-emerald-100/90">{json(selected.response_schema)}</pre>
+                <pre className="max-h-64 overflow-auto rounded-sm border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs text-emerald-100/90">{json(selected.response_schema)}</pre>
               </Block>
             )}
           </section>

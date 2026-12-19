@@ -205,7 +205,7 @@ export function SafetyDashboard({
           <button
             type="button"
             onClick={() => setIsModalOpen(true)}
-            className={`inline-flex items-center justify-center rounded px-4 py-1.5 text-xs font-semibold transition-colors ${PRIMARY_BTN_CLASS}`}
+            className={`inline-flex items-center justify-center rounded-sm px-4 py-1.5 text-xs font-semibold transition-colors ${PRIMARY_BTN_CLASS}`}
           >
             Trigger New Scan
           </button>
@@ -243,7 +243,7 @@ export function SafetyDashboard({
               setSelectedScanId(e.target.value);
               setSelectedCategoryCode("all");
             }}
-            className="rounded border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded-sm border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             {scans.map((s) => {
               const scoreLabel =
@@ -306,7 +306,7 @@ export function SafetyDashboard({
                 disabled={cancellingScan}
                 aria-label={`Cancel safety scan ${activeScan.name || activeScan.id}`}
                 onClick={() => void handleCancelScan()}
-                className="min-h-10 min-w-10 rounded border border-amber-700/70 bg-amber-950/60 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/60 disabled:opacity-50"
+                className="min-h-10 min-w-10 rounded-sm border border-amber-700/70 bg-amber-950/60 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/60 disabled:opacity-50"
               >
                 {cancellingScan ? "Cancelling..." : "Cancel"}
               </button>
@@ -320,7 +320,7 @@ export function SafetyDashboard({
         <button
           type="button"
           onClick={() => setIsModalOpen(true)}
-          className={`inline-flex items-center justify-center gap-2 rounded px-4 py-1.5 text-xs font-semibold transition-colors ${PRIMARY_BTN_CLASS}`}
+          className={`inline-flex items-center justify-center gap-2 rounded-sm px-4 py-1.5 text-xs font-semibold transition-colors ${PRIMARY_BTN_CLASS}`}
         >
           <span>Trigger New Scan</span>
         </button>

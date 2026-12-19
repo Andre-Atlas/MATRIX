@@ -281,7 +281,7 @@ export function BenchmarksClient({
           <button
             type="button"
             onClick={() => setIsLaunchModalOpen(true)}
-            className={`rounded px-3.5 py-1.5 text-xs font-semibold shadow-sm transition ${PRIMARY_BTN_CLASS}`}
+            className={`rounded-sm px-3.5 py-1.5 text-xs font-semibold shadow-xs transition ${PRIMARY_BTN_CLASS}`}
           >
             + Launch Benchmark
           </button>
@@ -354,7 +354,7 @@ export function BenchmarksClient({
           {/* 4 KPIs Grid (Labels in text-zinc-400) */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {/* KPI 1: Benchmark Runs */}
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3.5 shadow-sm">
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3.5 shadow-xs">
               <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                 Benchmark Runs
               </div>
@@ -368,7 +368,7 @@ export function BenchmarksClient({
             </div>
 
             {/* KPI 2: Avg MMLU-Pro */}
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3.5 shadow-sm">
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3.5 shadow-xs">
               <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                 Avg MMLU-Pro
               </div>
@@ -381,7 +381,7 @@ export function BenchmarksClient({
             </div>
 
             {/* KPI 3: Avg Multimodal (MMMU/DocVQA) */}
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3.5 shadow-sm">
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3.5 shadow-xs">
               <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                 Avg Multimodal (MMMU/DocVQA)
               </div>
@@ -394,7 +394,7 @@ export function BenchmarksClient({
             </div>
 
             {/* KPI 4: Active GPU Runners */}
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3.5 shadow-sm">
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3.5 shadow-xs">
               <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                 Active GPU Runners
               </div>
@@ -428,7 +428,7 @@ export function BenchmarksClient({
                 tabIndex={activeTab === "lm_eval" ? 0 : -1}
                 onClick={() => handleTabChange("lm_eval")}
                 onKeyDown={(e) => handleTabKeyDown(e, "lm_eval")}
-                className={`border-b-2 pb-2.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`border-b-2 pb-2.5 text-xs font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   activeTab === "lm_eval"
                     ? "border-emerald-400 text-zinc-100 font-semibold"
                     : "border-transparent text-zinc-400 hover:text-zinc-200"
@@ -446,7 +446,7 @@ export function BenchmarksClient({
                 tabIndex={activeTab === "vlmevalkit" ? 0 : -1}
                 onClick={() => handleTabChange("vlmevalkit")}
                 onKeyDown={(e) => handleTabKeyDown(e, "vlmevalkit")}
-                className={`border-b-2 pb-2.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`border-b-2 pb-2.5 text-xs font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   activeTab === "vlmevalkit"
                     ? "border-emerald-400 text-zinc-100 font-semibold"
                     : "border-transparent text-zinc-400 hover:text-zinc-200"
@@ -477,7 +477,7 @@ export function BenchmarksClient({
                   placeholder="Search model, run, or task..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full rounded border border-zinc-600 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="w-full rounded-sm border border-zinc-600 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 />
               </div>
 
@@ -490,7 +490,7 @@ export function BenchmarksClient({
                   id="bench-filter-mode"
                   value={evalModeFilter}
                   onChange={(e) => setEvalModeFilter(e.target.value)}
-                  className="rounded border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="rounded-sm border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <option value="all">All Modes</option>
                   <option value="generate_until">generate_until (GEN)</option>
@@ -508,7 +508,7 @@ export function BenchmarksClient({
                   id="bench-filter-runner"
                   value={runnerFilter}
                   onChange={(e) => setRunnerFilter(e.target.value)}
-                  className="rounded border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="rounded-sm border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <option value="all">All Runners</option>
                   <option value="lm_eval">LM-Eval (Local)</option>
@@ -528,7 +528,7 @@ export function BenchmarksClient({
                   id="bench-filter-status"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="rounded border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="rounded-sm border border-zinc-600 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <option value="all">All Statuses</option>
                   <option value="completed">Completed</option>
@@ -549,7 +549,7 @@ export function BenchmarksClient({
                     setRunnerFilter("all");
                     setStatusFilter("all");
                   }}
-                  className="text-xs text-emerald-400 hover:text-emerald-300 focus-visible:outline-none focus-visible:underline"
+                  className="text-xs text-emerald-400 hover:text-emerald-300 focus-visible:outline-hidden focus-visible:underline"
                 >
                   Reset
                 </button>
@@ -558,7 +558,7 @@ export function BenchmarksClient({
 
             {/* Selected Models Comparison Banner */}
             {selectedRuns.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-zinc-400">Comparing:</span>
                   {selectedRuns.map((run, idx) => {
@@ -609,7 +609,7 @@ export function BenchmarksClient({
             />
 
             {/* Models × Benchmarks Matrix */}
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 shadow-sm overflow-hidden">
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 shadow-xs overflow-hidden">
               <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
                 <div>
                   <h3 className="text-sm font-semibold text-zinc-100">
@@ -636,7 +636,7 @@ export function BenchmarksClient({
                   <button
                     type="button"
                     onClick={() => setIsLaunchModalOpen(true)}
-                    className={`mt-4 rounded px-3.5 py-1.5 text-xs font-semibold ${PRIMARY_BTN_CLASS}`}
+                    className={`mt-4 rounded-sm px-3.5 py-1.5 text-xs font-semibold ${PRIMARY_BTN_CLASS}`}
                   >
                     + Launch Benchmark
                   </button>
@@ -693,7 +693,7 @@ export function BenchmarksClient({
                                 checked={isSelected}
                                 onChange={() => toggleModelSelection(run.id)}
                                 aria-label={`Select ${run.target_model} for comparison`}
-                                className="rounded border-zinc-700 bg-zinc-800 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0"
+                                className="rounded-sm border-zinc-700 bg-zinc-800 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0"
                               />
                             </td>
 
@@ -703,7 +703,7 @@ export function BenchmarksClient({
                                 {isSelected && swatchColor && (
                                   <span
                                     aria-hidden="true"
-                                    className="h-2.5 w-2.5 rounded-sm shrink-0"
+                                    className="h-2.5 w-2.5 rounded-xs shrink-0"
                                     style={{ backgroundColor: swatchColor }}
                                   />
                                 )}
@@ -733,7 +733,7 @@ export function BenchmarksClient({
                                   embedding={run.target_model}
                                 />
                               ) : (
-                                <span className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 text-[10px] uppercase">
+                                <span className="rounded-sm border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 text-[10px] uppercase">
                                   {run.runner_backend || "vllm"}
                                 </span>
                               )}
@@ -744,7 +744,7 @@ export function BenchmarksClient({
                               <div className="flex flex-col gap-1">
                                 <div className="flex items-center gap-1.5">
                                   <span
-                                    className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] uppercase tracking-wider ${statusStyle.badge}`}
+                                    className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[10px] uppercase tracking-wider ${statusStyle.badge}`}
                                   >
                                     <span
                                       aria-hidden="true"
@@ -758,7 +758,7 @@ export function BenchmarksClient({
                                       disabled={cancellingId === run.id}
                                       aria-label={`Cancel benchmark run ${run.name}`}
                                       onClick={() => void handleCancelRun(run.id)}
-                                      className="min-h-10 min-w-10 rounded border border-amber-700/70 bg-amber-950/60 px-2.5 py-1 text-[10px] font-medium text-amber-200 hover:bg-amber-900/60 disabled:opacity-50"
+                                      className="min-h-10 min-w-10 rounded-sm border border-amber-700/70 bg-amber-950/60 px-2.5 py-1 text-[10px] font-medium text-amber-200 hover:bg-amber-900/60 disabled:opacity-50"
                                     >
                                       {cancellingId === run.id ? "Cancelling..." : "Cancel"}
                                     </button>
@@ -795,7 +795,7 @@ export function BenchmarksClient({
                                       type="button"
                                       onClick={() => handleOpenBreakdown(run, t.key)}
                                       aria-label={`${formatPercent(score)} ${isLL ? "LL" : isMM ? "MM" : "GEN"} — ${t.label} for ${run.target_model} (${run.name})`}
-                                      className="inline-flex min-h-7 items-center gap-1.5 rounded px-2 py-1 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                                      className="inline-flex min-h-7 items-center gap-1.5 rounded-sm px-2 py-1 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                                       title={`Inspect ${t.label} breakdown`}
                                     >
                                       <span

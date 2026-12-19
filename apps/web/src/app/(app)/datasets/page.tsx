@@ -39,7 +39,7 @@ export default async function DatasetsPage() {
                       {d.name}
                     </Link>
                   </td>
-                  <td className={`${td} max-w-[28rem] truncate text-zinc-400`} title={d.description ?? undefined}>
+                  <td className={`${td} max-w-md truncate text-zinc-400`} title={d.description ?? undefined}>
                     {d.description ?? <span className="text-zinc-600">—</span>}
                   </td>
                   <td className={`${td} text-right`}>

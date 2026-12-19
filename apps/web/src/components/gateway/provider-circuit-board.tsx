@@ -33,7 +33,7 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
   const openCount = providers.filter((p) => String(getCircuit(p)).toLowerCase() === "open").length;
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-sm">
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-xs">
       {/* Header with summary counts */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-800/80 pb-4">
         <div>
@@ -109,7 +109,7 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
                       <span className="truncate text-sm font-semibold text-zinc-100">
                         {p.name}
                       </span>
-                      <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
+                      <span className="rounded-sm bg-zinc-800 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
                         {p.provider ?? p.name.toLowerCase()}
                       </span>
                       {m && m.requests > 0 ? (
@@ -129,7 +129,7 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
 
                   {/* Circuit Breaker Badge */}
                   <span
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${circuit.badgeClass}`}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${circuit.badgeClass}`}
                     title={circuit.description}
                   >
                     <span aria-hidden="true" className={`h-2 w-2 rounded-full ${circuit.dotClass} ${isWarning ? "animate-pulse motion-reduce:animate-none" : ""}`} />
@@ -211,7 +211,7 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
               <div className="mt-3 border-t border-zinc-800/80 pt-2.5">
                 <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1.5">
                   <span>Modelos Registrados ({modelCount}):</span>
-                  <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${health.badgeClass}`}>
+                  <span className={`inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[10px] ${health.badgeClass}`}>
                     <span className={`h-1.5 w-1.5 rounded-full ${health.dotClass}`} />
                     {health.label}
                   </span>
@@ -220,12 +220,12 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
                   tabIndex={0}
                   role="region"
                   aria-label={`Modelos registrados para ${p.name}`}
-                  className="flex flex-wrap gap-1 max-h-16 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                  className="flex flex-wrap gap-1 max-h-16 overflow-y-auto focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-emerald-400"
                 >
                   {models.map((m) => (
                     <span
                       key={m}
-                      className="inline-block rounded bg-zinc-800/80 px-1.5 py-0.5 text-[10px] font-mono text-zinc-300 hover:text-zinc-100"
+                      className="inline-block rounded-sm bg-zinc-800/80 px-1.5 py-0.5 text-[10px] font-mono text-zinc-300 hover:text-zinc-100"
                     >
                       {m}
                     </span>

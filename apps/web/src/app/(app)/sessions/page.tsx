@@ -71,7 +71,7 @@ async function SessionList({ cursor }: { cursor?: string }) {
         <nav aria-label="Pagination" className="mt-3 flex justify-end">
           <Link
             href={`/sessions?cursor=${encodeURIComponent(data.next_cursor)}`}
-            className="rounded border border-zinc-700 px-3 py-1 text-zinc-200 hover:bg-zinc-800"
+            className="rounded-sm border border-zinc-700 px-3 py-1 text-zinc-200 hover:bg-zinc-800"
           >
             Next →
           </Link>

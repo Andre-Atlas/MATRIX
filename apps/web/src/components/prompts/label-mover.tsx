@@ -84,7 +84,7 @@ export function LabelMover({ name, version, labelVersions }: { name: string; ver
               Move <span className="font-mono text-zinc-50">{label}</span> {from !== undefined ? <>from <span className="font-mono">v{from}</span> </> : null}to{" "}
               <span className="font-mono text-zinc-50">v{version}</span>? New fetches by label return this version immediately.
             </span>
-            <button type="button" autoFocus onClick={move} disabled={busy} className="h-7 rounded border border-amber-700/70 bg-amber-900/40 px-3 text-amber-100 hover:bg-amber-900/70 disabled:opacity-50">
+            <button type="button" autoFocus onClick={move} disabled={busy} className="h-7 rounded-sm border border-amber-700/70 bg-amber-900/40 px-3 text-amber-100 hover:bg-amber-900/70 disabled:opacity-50">
               {busy ? "Moving…" : "Confirm"}
             </button>
             <button type="button" onClick={() => setConfirming(false)} className="px-1 text-zinc-400 hover:text-zinc-100">
@@ -97,7 +97,7 @@ export function LabelMover({ name, version, labelVersions }: { name: string; ver
         <p className="mt-1.5 text-xs text-red-300">Lowercase letters, digits, _ and - only (max 50, must start with a letter or digit).</p>
       )}
       {error && (
-        <p role="alert" className="mt-2 rounded border border-red-900/70 bg-red-950/40 px-2 py-1 text-red-200">
+        <p role="alert" className="mt-2 rounded-sm border border-red-900/70 bg-red-950/40 px-2 py-1 text-red-200">
           {error}
         </p>
       )}

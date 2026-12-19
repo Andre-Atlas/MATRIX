@@ -52,7 +52,7 @@ export function RunsTable({ runs, now, sortHeaders }: { runs: Run[]; now: number
         </div>
         <div className="flex items-center gap-2">
           <details className="relative">
-            <summary className="flex h-7 cursor-pointer list-none items-center rounded border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-300 hover:border-zinc-600">
+            <summary className="flex h-7 cursor-pointer list-none items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-300 hover:border-zinc-600">
               Columns
             </summary>
             <div className="absolute right-0 z-20 mt-1 max-h-96 w-72 overflow-auto rounded-md border border-zinc-700 bg-zinc-900 p-2 shadow-xl">
@@ -61,11 +61,11 @@ export function RunsTable({ runs, now, sortHeaders }: { runs: Run[]; now: number
             </div>
           </details>
           {canCompare ? (
-            <Link href={compareHref(selected)} className="flex h-7 items-center rounded border border-emerald-700/70 bg-emerald-900/40 px-3 text-xs text-emerald-200 hover:bg-emerald-900/70">
+            <Link href={compareHref(selected)} className="flex h-7 items-center rounded-sm border border-emerald-700/70 bg-emerald-900/40 px-3 text-xs text-emerald-200 hover:bg-emerald-900/70">
               Compare ({selected.length})
             </Link>
           ) : (
-            <button type="button" disabled className="h-7 cursor-not-allowed rounded border border-zinc-800 px-3 text-xs text-zinc-500">
+            <button type="button" disabled className="h-7 cursor-not-allowed rounded-sm border border-zinc-800 px-3 text-xs text-zinc-500">
               Compare
             </button>
           )}
@@ -127,7 +127,7 @@ export function RunsTable({ runs, now, sortHeaders }: { runs: Run[]; now: number
                       {r.name}
                     </Link>
                   </td>
-                  <td className={`${td} max-w-[12rem] truncate text-xs text-zinc-400`}>{r.group ?? <span className="text-zinc-600">—</span>}</td>
+                  <td className={`${td} max-w-48 truncate text-xs text-zinc-400`}>{r.group ?? <span className="text-zinc-600">—</span>}</td>
                   <td className={td}>
                     <TagChips tags={r.tags} max={2} />
                   </td>
@@ -136,7 +136,7 @@ export function RunsTable({ runs, now, sortHeaders }: { runs: Run[]; now: number
                   {cols.params.map((k) => {
                     const v = flat[i][k];
                     return (
-                      <td key={`p-${k}`} className={`${td} max-w-[10rem] truncate font-mono text-xs text-zinc-300`} title={paramText(v)}>
+                      <td key={`p-${k}`} className={`${td} max-w-40 truncate font-mono text-xs text-zinc-300`} title={paramText(v)}>
                         {v === undefined ? <span className="text-zinc-600">—</span> : typeof v === "number" ? formatMetric(v) : paramText(v)}
                       </td>
                     );
@@ -162,7 +162,7 @@ function ColumnGroup({ title, keys, chosen, onToggle }: { title: string; keys: s
       <legend className="mb-1 text-[11px] uppercase tracking-wider text-zinc-500">{title}</legend>
       {keys.length === 0 && <p className="text-xs text-zinc-600">None on this page</p>}
       {keys.map((k) => (
-        <label key={k} className="flex items-center gap-2 rounded px-1 py-0.5 font-mono text-xs text-zinc-300 hover:bg-zinc-800">
+        <label key={k} className="flex items-center gap-2 rounded-sm px-1 py-0.5 font-mono text-xs text-zinc-300 hover:bg-zinc-800">
           <input type="checkbox" checked={chosen.includes(k)} onChange={() => onToggle(k)} className="accent-emerald-500" />
           <span className="truncate" title={k}>
             {k}

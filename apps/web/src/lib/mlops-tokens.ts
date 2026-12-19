@@ -17,7 +17,7 @@ export const VARIANT_COLORS = [
 ] as const;
 
 export const PRIMARY_BTN_CLASS =
-  "border border-emerald-700/70 bg-emerald-900/40 text-emerald-200 hover:bg-emerald-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400";
+  "border border-emerald-700/70 bg-emerald-900/40 text-emerald-200 hover:bg-emerald-900/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400";
 
 export type RunStatusStyle = {
   label: string;

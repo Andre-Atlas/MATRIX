@@ -111,7 +111,7 @@ export function PromptForm({ base }: { base: PromptVersion | null }) {
             {(["text", "chat"] as PromptType[]).map((t) => (
               <label key={t} className="cursor-pointer">
                 <input type="radio" name="type" value={t} checked={type === t} onChange={() => setType(t)} className="peer sr-only" />
-                <span className="block rounded px-2.5 py-0.5 font-mono text-xs normal-case tracking-normal text-zinc-400 peer-checked:bg-zinc-700 peer-checked:text-zinc-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-emerald-400">
+                <span className="block rounded-sm px-2.5 py-0.5 font-mono text-xs normal-case tracking-normal text-zinc-400 peer-checked:bg-zinc-700 peer-checked:text-zinc-50 peer-focus-visible:outline-solid peer-focus-visible:outline-2 peer-focus-visible:outline-emerald-400">
                   {t}
                 </span>
               </label>
@@ -155,10 +155,10 @@ export function PromptForm({ base }: { base: PromptVersion | null }) {
                     ))}
                   </select>
                   <span className="ml-auto flex gap-1">
-                    <button type="button" aria-label={`Move message ${i + 1} up`} disabled={i === 0} onClick={() => moveMessage(i, -1)} className="h-6 w-6 rounded text-zinc-400 hover:bg-zinc-800 disabled:opacity-30">
+                    <button type="button" aria-label={`Move message ${i + 1} up`} disabled={i === 0} onClick={() => moveMessage(i, -1)} className="h-6 w-6 rounded-sm text-zinc-400 hover:bg-zinc-800 disabled:opacity-30">
                       ↑
                     </button>
-                    <button type="button" aria-label={`Move message ${i + 1} down`} disabled={i === messages.length - 1} onClick={() => moveMessage(i, 1)} className="h-6 w-6 rounded text-zinc-400 hover:bg-zinc-800 disabled:opacity-30">
+                    <button type="button" aria-label={`Move message ${i + 1} down`} disabled={i === messages.length - 1} onClick={() => moveMessage(i, 1)} className="h-6 w-6 rounded-sm text-zinc-400 hover:bg-zinc-800 disabled:opacity-30">
                       ↓
                     </button>
                     <button
@@ -166,7 +166,7 @@ export function PromptForm({ base }: { base: PromptVersion | null }) {
                       aria-label={`Remove message ${i + 1}`}
                       disabled={messages.length === 1}
                       onClick={() => setMessages((cur) => cur.filter((_, k) => k !== i))}
-                      className="h-6 w-6 rounded text-zinc-400 hover:bg-red-950/50 hover:text-red-300 disabled:opacity-30"
+                      className="h-6 w-6 rounded-sm text-zinc-400 hover:bg-red-950/50 hover:text-red-300 disabled:opacity-30"
                     >
                       ×
                     </button>
@@ -245,7 +245,7 @@ export function PromptForm({ base }: { base: PromptVersion | null }) {
       </fieldset>
 
       {error && (
-        <p role="alert" className="rounded border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 text-red-200">
+        <p role="alert" className="rounded-sm border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 text-red-200">
           {error}
         </p>
       )}

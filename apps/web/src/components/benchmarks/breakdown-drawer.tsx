@@ -49,16 +49,16 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
       <div
         ref={drawerRef}
         tabIndex={-1}
-        className="relative flex h-full w-full max-w-lg flex-col border-l border-zinc-800 bg-zinc-950 p-6 shadow-2xl overflow-y-auto focus:outline-none"
+        className="relative flex h-full w-full max-w-lg flex-col border-l border-zinc-800 bg-zinc-950 p-6 shadow-2xl overflow-y-auto focus:outline-hidden"
       >
         {/* Drawer Header */}
         <div className="flex items-start justify-between border-b border-zinc-800 pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+              <span className="rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
                 {detail.suite}
               </span>
-              <span className="rounded border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300">
+              <span className="rounded-sm border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300">
                 {detail.evalMode}
               </span>
             </div>
@@ -73,7 +73,7 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
             type="button"
             onClick={onClose}
             aria-label="Close breakdown drawer"
-            className="rounded p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded-sm p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <svg
               className="h-4 w-4"
@@ -105,12 +105,12 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
 
           <div className="grid grid-cols-2 gap-3">
             {/* Log-likelihood Card */}
-            <div className="rounded border border-zinc-800 bg-zinc-900/60 p-3">
+            <div className="rounded-sm border border-zinc-800 bg-zinc-900/60 p-3">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                   Log-likelihood (LL)
                 </span>
-                <span className="rounded bg-sky-950/60 border border-sky-800/60 px-1.5 py-0.2 text-[10px] font-mono text-sky-300">
+                <span className="rounded-sm bg-sky-950/60 border border-sky-800/60 px-1.5 py-0.2 text-[10px] font-mono text-sky-300">
                   Logits
                 </span>
               </div>
@@ -126,12 +126,12 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
             </div>
 
             {/* Generation Card */}
-            <div className="rounded border border-zinc-800 bg-zinc-900/60 p-3">
+            <div className="rounded-sm border border-zinc-800 bg-zinc-900/60 p-3">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                   Generation (GEN)
                 </span>
-                <span className="rounded bg-violet-950/60 border border-violet-800/60 px-1.5 py-0.2 text-[10px] font-mono text-violet-300">
+                <span className="rounded-sm bg-violet-950/60 border border-violet-800/60 px-1.5 py-0.2 text-[10px] font-mono text-violet-300">
                   N-shot
                 </span>
               </div>
@@ -148,7 +148,7 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
           </div>
 
           {/* Section 2: Parse Error & Robustness */}
-          <div className="rounded border border-zinc-800 bg-zinc-900/50 p-3">
+          <div className="rounded-sm border border-zinc-800 bg-zinc-900/50 p-3">
             <h4 className="text-xs font-medium text-zinc-300">
               Format Compliance & Parse Error Rate
             </h4>
@@ -172,12 +172,12 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
           </div>
 
           {/* Section 3: SymPy Symbolic Verification (if applicable or math benchmark) */}
-          <div className="rounded border border-zinc-800 bg-zinc-900/50 p-3">
+          <div className="rounded-sm border border-zinc-800 bg-zinc-900/50 p-3">
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-medium text-zinc-300">
                 SymPy Symbolic Equivalence
               </h4>
-              <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+              <span className="rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
                 Algebraic Solver
               </span>
             </div>
@@ -193,7 +193,7 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
           </div>
 
           {/* Section 4: Latency & Sample Metrics */}
-          <div className="rounded border border-zinc-800 bg-zinc-900/50 p-3">
+          <div className="rounded-sm border border-zinc-800 bg-zinc-900/50 p-3">
             <h4 className="text-xs font-medium text-zinc-300">
               Runner Latency & Sample Size
             </h4>
@@ -224,7 +224,7 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
             <h4 className="text-xs font-medium text-zinc-300 mb-2">
               All Reported Metrics
             </h4>
-            <div className="divide-y divide-zinc-800 rounded border border-zinc-800 bg-zinc-900/30 text-xs">
+            <div className="divide-y divide-zinc-800 rounded-sm border border-zinc-800 bg-zinc-900/30 text-xs">
               {Object.entries(detail.allMetrics).length > 0 ? (
                 Object.entries(detail.allMetrics).map(([metricKey, val]) => (
                   <div
@@ -251,7 +251,7 @@ export function BreakdownDrawer({ isOpen, onClose, detail }: BreakdownDrawerProp
           <button
             type="button"
             onClick={onClose}
-            className="rounded border border-zinc-700 bg-zinc-800/80 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded-sm border border-zinc-700 bg-zinc-800/80 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             Close Breakdown
           </button>

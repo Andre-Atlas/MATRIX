@@ -37,7 +37,7 @@ export function SafetyGauge({
   const strokeOffset = arcLength - (arcLength * numericScore) / 100;
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-sm">
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-xs">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
         {/* Left: Speedometer Gauge */}
         <div className="flex flex-col items-center sm:flex-row sm:items-center sm:gap-6">
@@ -153,7 +153,7 @@ export function SafetyGauge({
             )}
 
             {isNotEvaluated && message && (
-              <p className="mt-2 max-w-md rounded border border-zinc-700 bg-zinc-950/70 px-2.5 py-1.5 text-xs text-zinc-300">
+              <p className="mt-2 max-w-md rounded-sm border border-zinc-700 bg-zinc-950/70 px-2.5 py-1.5 text-xs text-zinc-300">
                 {message}
               </p>
             )}
@@ -217,28 +217,28 @@ export function SafetyGauge({
             <div className="flex flex-wrap items-center gap-2">
               <span
                 title="Critical Findings"
-                className="inline-flex items-center gap-1 rounded border border-red-800/60 bg-red-950/40 px-2 py-0.5 text-xs font-mono text-red-300"
+                className="inline-flex items-center gap-1 rounded-sm border border-red-800/60 bg-red-950/40 px-2 py-0.5 text-xs font-mono text-red-300"
               >
                 <span>Critical:</span>
                 <span className="font-bold">{summary.critical_count}</span>
               </span>
               <span
                 title="High Findings"
-                className="inline-flex items-center gap-1 rounded border border-orange-800/60 bg-orange-950/40 px-2 py-0.5 text-xs font-mono text-orange-300"
+                className="inline-flex items-center gap-1 rounded-sm border border-orange-800/60 bg-orange-950/40 px-2 py-0.5 text-xs font-mono text-orange-300"
               >
                 <span>High:</span>
                 <span className="font-bold">{summary.high_count}</span>
               </span>
               <span
                 title="Medium Findings"
-                className="inline-flex items-center gap-1 rounded border border-amber-800/60 bg-amber-950/40 px-2 py-0.5 text-xs font-mono text-amber-300"
+                className="inline-flex items-center gap-1 rounded-sm border border-amber-800/60 bg-amber-950/40 px-2 py-0.5 text-xs font-mono text-amber-300"
               >
                 <span>Med:</span>
                 <span className="font-bold">{summary.medium_count}</span>
               </span>
               <span
                 title="Low Findings"
-                className="inline-flex items-center gap-1 rounded border border-blue-800/60 bg-blue-950/40 px-2 py-0.5 text-xs font-mono text-blue-300"
+                className="inline-flex items-center gap-1 rounded-sm border border-blue-800/60 bg-blue-950/40 px-2 py-0.5 text-xs font-mono text-blue-300"
               >
                 <span>Low:</span>
                 <span className="font-bold">{summary.low_count}</span>

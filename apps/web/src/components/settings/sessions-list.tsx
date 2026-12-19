@@ -50,7 +50,7 @@ export function SessionsList({ sessions }: { sessions: AuthSession[] }) {
                 <td className={td} title={s.user_agent ?? undefined}>
                   {device(s.user_agent)}
                   {s.current && (
-                    <span className="ml-2 rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 text-[11px] text-emerald-300">
+                    <span className="ml-2 rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-1.5 text-[11px] text-emerald-300">
                       this session
                     </span>
                   )}

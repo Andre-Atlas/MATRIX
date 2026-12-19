@@ -89,7 +89,7 @@ export function ReviewForm({
             ) : (
               <span className="inline-flex flex-wrap gap-1 align-middle">
                 {created.scores.map((s) => (
-                  <span key={s.name} className="inline-flex items-center gap-1 rounded bg-zinc-800/80 px-1.5 text-[11px] leading-5">
+                  <span key={s.name} className="inline-flex items-center gap-1 rounded-sm bg-zinc-800/80 px-1.5 text-[11px] leading-5">
                     <span className="text-zinc-400">{s.name}</span>
                     <span className={`font-mono tabular-nums ${scoreTone(s.value)}`}>{s.value}</span>
                   </span>
@@ -185,7 +185,7 @@ export function ReviewForm({
               placeholder="0..1"
               className={`${field} w-20 font-mono tabular-nums`}
             />
-            <button type="button" aria-label={`Remove score ${r.name}`} onClick={() => dispatch({ type: "remove", id: r.id })} className="h-6 w-6 rounded text-zinc-500 hover:bg-red-950/50 hover:text-red-300">
+            <button type="button" aria-label={`Remove score ${r.name}`} onClick={() => dispatch({ type: "remove", id: r.id })} className="h-6 w-6 rounded-sm text-zinc-500 hover:bg-red-950/50 hover:text-red-300">
               ×
             </button>
           </div>
@@ -254,7 +254,7 @@ export function ReviewForm({
       </label>
 
       {error && (
-        <p role="alert" className="rounded border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 text-red-200">
+        <p role="alert" className="rounded-sm border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 text-red-200">
           {error}
         </p>
       )}

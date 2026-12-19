@@ -48,7 +48,7 @@ export function Waterfall({
                 scroll={false}
                 replace
                 aria-current={selected ? "true" : undefined}
-                className={`grid grid-cols-[minmax(180px,38%)_1fr_64px] items-center rounded-sm border-l-2 py-[3px] ${
+                className={`grid grid-cols-[minmax(180px,38%)_1fr_64px] items-center rounded-xs border-l-2 py-[3px] ${
                   selected
                     ? "border-emerald-400 bg-zinc-800/80"
                     : "border-transparent hover:bg-zinc-900"
@@ -75,7 +75,7 @@ export function Waterfall({
                   {r.ttftPct !== null && (
                     <span
                       title={`TTFT ${formatDuration(s.ttft_ms ?? 0)}`}
-                      className="absolute top-0 h-4 w-0.5 -translate-x-1/2 rounded bg-amber-300"
+                      className="absolute top-0 h-4 w-0.5 -translate-x-1/2 rounded-sm bg-amber-300"
                       style={{ left: `${r.ttftPct}%` }}
                     />
                   )}
@@ -89,7 +89,7 @@ export function Waterfall({
         })}
       </ol>
       <p className="mt-2 flex items-center gap-1.5 text-[11px] text-zinc-500">
-        <span aria-hidden className="inline-block h-3 w-0.5 rounded bg-amber-300" /> time to first token
+        <span aria-hidden className="inline-block h-3 w-0.5 rounded-sm bg-amber-300" /> time to first token
       </p>
     </div>
   );

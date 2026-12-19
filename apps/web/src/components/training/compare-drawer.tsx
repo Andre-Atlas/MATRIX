@@ -81,7 +81,7 @@ export function CompareDrawer({ open, runs, onClose }: CompareDrawerProps) {
             ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            className="h-8 rounded border border-zinc-700 bg-zinc-800/80 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="h-8 rounded-sm border border-zinc-700 bg-zinc-800/80 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             Close (Esc)
           </button>
@@ -107,21 +107,21 @@ export function CompareDrawer({ open, runs, onClose }: CompareDrawerProps) {
                       <div className="flex items-center gap-2">
                         <span
                           aria-hidden="true"
-                          className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                          className="h-2.5 w-2.5 shrink-0 rounded-xs"
                           style={{ backgroundColor: color }}
                         />
                         <span className="truncate text-sm font-medium text-zinc-100">
                           {run.name}
                         </span>
                         {idx === 0 && (
-                          <span className="ml-auto rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                          <span className="ml-auto rounded-sm border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
                             Baseline
                           </span>
                         )}
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                         <span
-                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] ${statusStyle.badge}`}
+                          className={`inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[11px] ${statusStyle.badge}`}
                         >
                           <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusStyle.dot}`} />
                           {statusStyle.label}
@@ -159,10 +159,10 @@ export function CompareDrawer({ open, runs, onClose }: CompareDrawerProps) {
                             <span className="inline-flex items-center gap-1.5">
                               <span
                                 aria-hidden="true"
-                                className="h-2 w-2 rounded-sm"
+                                className="h-2 w-2 rounded-xs"
                                 style={{ backgroundColor: VARIANT_COLORS[idx % VARIANT_COLORS.length] }}
                               />
-                              <span className="max-w-[10rem] truncate">{run.name}</span>
+                              <span className="max-w-40 truncate">{run.name}</span>
                             </span>
                           </th>
                         ))}
@@ -235,7 +235,7 @@ export function CompareDrawer({ open, runs, onClose }: CompareDrawerProps) {
                       type="checkbox"
                       checked={diffOnly}
                       onChange={(e) => setDiffOnly(e.target.checked)}
-                      className="h-4 w-4 rounded border-zinc-700 bg-zinc-900 accent-emerald-400"
+                      className="h-4 w-4 rounded-sm border-zinc-700 bg-zinc-900 accent-emerald-400"
                     />
                     Show differences only
                   </label>
@@ -252,10 +252,10 @@ export function CompareDrawer({ open, runs, onClose }: CompareDrawerProps) {
                             <span className="inline-flex items-center gap-1.5">
                               <span
                                 aria-hidden="true"
-                                className="h-2 w-2 rounded-sm"
+                                className="h-2 w-2 rounded-xs"
                                 style={{ backgroundColor: VARIANT_COLORS[idx % VARIANT_COLORS.length] }}
                               />
-                              <span className="max-w-[10rem] truncate">{run.name}</span>
+                              <span className="max-w-40 truncate">{run.name}</span>
                             </span>
                           </th>
                         ))}
@@ -280,7 +280,7 @@ export function CompareDrawer({ open, runs, onClose }: CompareDrawerProps) {
                               <span className="inline-flex items-center gap-1.5">
                                 {row.key}
                                 {row.hasDiff && (
-                                  <span className="rounded border border-amber-800/70 bg-amber-950/40 px-1 py-0.5 text-[10px] text-amber-300">
+                                  <span className="rounded-sm border border-amber-800/70 bg-amber-950/40 px-1 py-0.5 text-[10px] text-amber-300">
                                     diff
                                   </span>
                                 )}

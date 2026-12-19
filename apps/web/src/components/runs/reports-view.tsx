@@ -26,7 +26,7 @@ export function ReportsView({ reports }: { reports: Report[] }) {
     <div className="space-y-6">
       <nav aria-label="Reports" className="flex flex-wrap gap-2 text-xs">
         {reports.map((r) => (
-          <a key={r.id} href={`#report-${r.id}`} className="rounded border border-zinc-800 px-2 py-0.5 text-zinc-400 hover:text-zinc-100">
+          <a key={r.id} href={`#report-${r.id}`} className="rounded-sm border border-zinc-800 px-2 py-0.5 text-zinc-400 hover:text-zinc-100">
             <span className="text-zinc-500">{r.kind}</span> · {r.name}
           </a>
         ))}
@@ -35,7 +35,7 @@ export function ReportsView({ reports }: { reports: Report[] }) {
         <section key={r.id} id={`report-${r.id}`} aria-labelledby={`h-${r.id}`} className="scroll-mt-4">
           <h2 id={`h-${r.id}`} className="mb-2 flex items-baseline gap-2 text-sm font-medium text-zinc-100">
             {r.name}
-            <span className="rounded border border-zinc-700 px-1.5 font-mono text-[10px] font-normal text-zinc-400">{r.kind}</span>
+            <span className="rounded-sm border border-zinc-700 px-1.5 font-mono text-[10px] font-normal text-zinc-400">{r.kind}</span>
           </h2>
           {r.kind === "classification" ? (
             <ClassificationView data={r.data} />
@@ -289,7 +289,7 @@ function TableView({ data }: { data: TableReport }) {
       <p className="mb-1 text-xs text-zinc-500">
         {data.rows.length} rows × {data.columns.length} columns
         {data.truncated && (
-          <span className="ml-2 rounded border border-amber-800/60 bg-amber-950/40 px-1.5 text-[11px] text-amber-300">truncated: the full table is an artifact</span>
+          <span className="ml-2 rounded-sm border border-amber-800/60 bg-amber-950/40 px-1.5 text-[11px] text-amber-300">truncated: the full table is an artifact</span>
         )}
       </p>
       <div className="max-h-96 overflow-auto rounded-md border border-zinc-800">
@@ -304,7 +304,7 @@ function TableView({ data }: { data: TableReport }) {
                   const s = cell(v);
                   const cut = s.length > CELL_MAX;
                   return (
-                    <td key={j} className="max-w-[28rem] px-3 py-1 align-top text-zinc-300" title={cut ? s : undefined}>
+                    <td key={j} className="max-w-md px-3 py-1 align-top text-zinc-300" title={cut ? s : undefined}>
                       {cut ? `${s.slice(0, CELL_MAX)}…` : s}
                     </td>
                   );

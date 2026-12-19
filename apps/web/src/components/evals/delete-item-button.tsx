@@ -42,7 +42,7 @@ export function DeleteItemButton({ datasetId, itemId }: { datasetId: string; ite
         type="button"
         onClick={() => setConfirming(true)}
         aria-label={`Delete item ${itemId}`}
-        className="rounded px-1.5 text-xs text-zinc-500 hover:bg-red-950/50 hover:text-red-300"
+        className="rounded-sm px-1.5 text-xs text-zinc-500 hover:bg-red-950/50 hover:text-red-300"
       >
         Delete
       </button>
@@ -56,7 +56,7 @@ export function DeleteItemButton({ datasetId, itemId }: { datasetId: string; ite
         onClick={remove}
         disabled={busy}
         autoFocus
-        className="rounded border border-red-800/70 bg-red-950/50 px-1.5 text-red-200 hover:bg-red-900/60 disabled:opacity-50"
+        className="rounded-sm border border-red-800/70 bg-red-950/50 px-1.5 text-red-200 hover:bg-red-900/60 disabled:opacity-50"
       >
         {busy ? "…" : "Yes"}
       </button>

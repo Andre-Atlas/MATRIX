@@ -78,7 +78,7 @@ export function OwaspMatrix({
                     {catCode}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none ${statusMeta.badge}`}
+                    className={`inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-none ${statusMeta.badge}`}
                   >
                     <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} aria-hidden />
                     {statusMeta.label}

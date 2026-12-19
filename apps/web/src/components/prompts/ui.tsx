@@ -32,7 +32,7 @@ export function VariableChips({ variables }: { variables: string[] }) {
   return (
     <span className="flex flex-wrap gap-1">
       {variables.map((v) => (
-        <code key={v} className="rounded bg-zinc-800/80 px-1.5 font-mono text-[11px] leading-5 text-violet-300">
+        <code key={v} className="rounded-sm bg-zinc-800/80 px-1.5 font-mono text-[11px] leading-5 text-violet-300">
           {`{{${v}}}`}
         </code>
       ))}
@@ -43,7 +43,7 @@ export function VariableChips({ variables }: { variables: string[] }) {
 export function TemplateView({ type, template }: { type: "text" | "chat"; template: string | { role: string; content: string }[] }) {
   if (typeof template === "string" || type === "text") {
     return (
-      <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs leading-relaxed text-zinc-200">
+      <pre className="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded-sm border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs leading-relaxed text-zinc-200">
         {typeof template === "string" ? template : JSON.stringify(template, null, 2)}
       </pre>
     );
@@ -51,9 +51,9 @@ export function TemplateView({ type, template }: { type: "text" | "chat"; templa
   return (
     <ol className="space-y-1.5" aria-label="Messages">
       {template.map((m, i) => (
-        <li key={i} className="rounded border border-zinc-800 bg-zinc-950">
+        <li key={i} className="rounded-sm border border-zinc-800 bg-zinc-950">
           <div className="border-b border-zinc-800/80 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">{m.role}</div>
-          <pre className="whitespace-pre-wrap break-words p-2.5 font-mono text-xs leading-relaxed text-zinc-200">{m.content}</pre>
+          <pre className="whitespace-pre-wrap wrap-break-word p-2.5 font-mono text-xs leading-relaxed text-zinc-200">{m.content}</pre>
         </li>
       ))}
     </ol>
@@ -64,7 +64,7 @@ export function NewLink({ href, children }: { href: string; children: React.Reac
   return (
     <Link
       href={href}
-      className="inline-flex h-7 items-center rounded border border-emerald-700/70 bg-emerald-900/40 px-3 text-emerald-200 hover:bg-emerald-900/70"
+      className="inline-flex h-7 items-center rounded-sm border border-emerald-700/70 bg-emerald-900/40 px-3 text-emerald-200 hover:bg-emerald-900/70"
     >
       {children}
     </Link>

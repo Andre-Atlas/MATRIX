@@ -39,14 +39,14 @@ export function ImageBBoxViewer({
   return (
     <div className={`flex flex-col gap-3 ${className}`}>
       {showControls && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
           <div className="flex items-center gap-3">
             <label className="flex cursor-pointer items-center gap-2 text-zinc-300">
               <input
                 type="checkbox"
                 checked={showBoxes}
                 onChange={(e) => setShowBoxes(e.target.checked)}
-                className="h-4 w-4 rounded border-zinc-700 bg-zinc-800 text-emerald-500 focus:ring-emerald-400"
+                className="h-4 w-4 rounded-sm border-zinc-700 bg-zinc-800 text-emerald-500 focus:ring-emerald-400"
               />
               <span>Show Bounding Boxes ({boxes.length})</span>
             </label>
@@ -58,7 +58,7 @@ export function ImageBBoxViewer({
                   aria-label="Filter bounding boxes by class"
                   value={selectedClass}
                   onChange={(e) => setSelectedClass(e.target.value)}
-                  className="h-6 rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200 focus:border-emerald-400 focus:outline-none"
+                  className="h-6 rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200 focus:border-emerald-400 focus:outline-hidden"
                 >
                   <option value="all">All Classes ({boxes.length})</option>
                   {classes.map((cls) => (
@@ -75,7 +75,7 @@ export function ImageBBoxViewer({
             <span>
               {width} × {height}
             </span>
-            {media.mime && <span className="rounded bg-zinc-800 px-1 text-zinc-300">{media.mime}</span>}
+            {media.mime && <span className="rounded-sm bg-zinc-800 px-1 text-zinc-300">{media.mime}</span>}
           </div>
         </div>
       )}
@@ -92,7 +92,7 @@ export function ImageBBoxViewer({
             <button
               type="button"
               onClick={() => setLoadError(false)}
-              className="mt-3 inline-flex items-center rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="mt-3 inline-flex items-center rounded-sm border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               Retry loading
             </button>
@@ -105,7 +105,7 @@ export function ImageBBoxViewer({
               alt={alt}
               loading="lazy"
               onError={() => setLoadError(true)}
-              className="max-h-[32rem] w-full object-contain"
+              className="max-h-128 w-full object-contain"
             />
 
             {showBoxes && boxes.length > 0 && (
@@ -198,7 +198,7 @@ export function ImageBBoxViewer({
 
       {/* Keyboard-focusable object list */}
       {interactive && boxes.length > 0 && (
-        <div className="rounded border border-zinc-800 bg-zinc-900/40 p-3">
+        <div className="rounded-sm border border-zinc-800 bg-zinc-900/40 p-3">
           <h4 className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-400">
             Detected Objects ({filteredBoxes.length} of {boxes.length})
           </h4>
@@ -227,7 +227,7 @@ export function ImageBBoxViewer({
                       setHighlightedIndex(isHighlighted ? null : box.originalIndex);
                     }
                   }}
-                  className={`flex cursor-pointer items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  className={`flex cursor-pointer items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-xs transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     isHighlighted
                       ? "border-emerald-500/80 bg-emerald-950/30 text-zinc-100"
                       : "border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900"
@@ -236,7 +236,7 @@ export function ImageBBoxViewer({
                   <div className="flex min-w-0 items-center gap-2">
                     <span
                       aria-hidden
-                      className="h-3 w-3 shrink-0 rounded-sm"
+                      className="h-3 w-3 shrink-0 rounded-xs"
                       style={{ backgroundColor: color }}
                     />
                     <span className="truncate font-medium">{box.label || `Object #${box.originalIndex + 1}`}</span>

@@ -129,7 +129,7 @@ export function GatewayDashboard({
                 scroll={false}
                 aria-current={active ? "true" : undefined}
                 aria-label={`Janela de ${o.label}`}
-                className={`rounded px-2.5 py-1 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`rounded px-2.5 py-1 font-mono text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   active ? "bg-zinc-700 text-zinc-50" : "text-zinc-400 hover:text-zinc-100"
                 }`}
               >
@@ -174,7 +174,7 @@ export function GatewayDashboard({
                 onClick={() => setActiveTab(t.key)}
                 className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                   selected
-                    ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                    ? "bg-zinc-800 text-zinc-100 shadow-xs"
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >

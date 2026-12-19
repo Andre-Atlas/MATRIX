@@ -185,7 +185,7 @@ export function InspectView({
             {run.id}
           </span>
           <h2 className="text-sm font-semibold text-zinc-100 text-balance">{run.name}</h2>
-          <span className="inline-flex items-center rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-300">
+          <span className="inline-flex items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-300">
             {run.runner_backend === "inspect"
               ? "Inspect AI"
               : run.runner_backend === "docker"
@@ -213,7 +213,7 @@ export function InspectView({
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="inline-flex items-center gap-1 rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-3 w-3">
             <path d="M2 2l8 8M10 2l-8 8" />
@@ -232,7 +232,7 @@ export function InspectView({
               type="button"
               aria-pressed={selectedTaskIndex === idx}
               onClick={() => setSelectedTaskIndex(idx)}
-              className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 selectedTaskIndex === idx
                   ? "border border-emerald-700/80 bg-emerald-950/40 text-emerald-300"
                   : "border border-zinc-800 bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
@@ -273,12 +273,12 @@ export function InspectView({
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
                   Steps Timeline
                 </h3>
-                <span className="rounded bg-zinc-800 px-1.5 py-0.2 font-mono text-[11px] text-zinc-400">
+                <span className="rounded-sm bg-zinc-800 px-1.5 py-0.2 font-mono text-[11px] text-zinc-400">
                   {steps.length} {steps.length === 1 ? "step" : "steps"}
                 </span>
               </div>
               <span className="text-[11px] text-zinc-400">
-                Navigate with <kbd className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[10px] text-zinc-300">↑</kbd> <kbd className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[10px] text-zinc-300">↓</kbd>
+                Navigate with <kbd className="rounded-sm border border-zinc-700 bg-zinc-900 px-1 font-mono text-[10px] text-zinc-300">↑</kbd> <kbd className="rounded-sm border border-zinc-700 bg-zinc-900 px-1 font-mono text-[10px] text-zinc-300">↓</kbd>
               </span>
             </div>
 
@@ -288,7 +288,7 @@ export function InspectView({
               aria-label="Steps Timeline navigation"
               tabIndex={0}
               onKeyDown={handleTimelineKeyDown}
-              className="max-h-[620px] space-y-2 overflow-y-auto rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400/50"
+              className="max-h-[620px] space-y-2 overflow-y-auto rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-emerald-400/50"
             >
               {steps.map((st, index) => {
                 const style = getSandboxStepStyle(st.kind);
@@ -301,7 +301,7 @@ export function InspectView({
                     key={st.step || index}
                     className={`relative w-full rounded-md border p-2.5 text-left transition-colors ${
                       isSelected
-                        ? "border-emerald-500/70 bg-zinc-800/90 shadow ring-1 ring-emerald-400/40"
+                        ? "border-emerald-500/70 bg-zinc-800/90 shadow-sm ring-1 ring-emerald-400/40"
                         : "border-zinc-800 bg-zinc-900/60 hover:border-zinc-700 hover:bg-zinc-800/60"
                     }`}
                   >
@@ -324,7 +324,7 @@ export function InspectView({
                                 : `, exit code ${st.exit_code} failure`
                               : ""
                           }`}
-                          className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold focus-visible:outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-emerald-400 ${style.badge}`}
+                          className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 text-[11px] font-semibold focus-visible:outline-hidden after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-emerald-400 ${style.badge}`}
                         >
                           {style.label}
                         </button>
@@ -388,13 +388,13 @@ export function InspectView({
                     </span>
                     {activeStepStyle && (
                       <span
-                        className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-semibold ${activeStepStyle.badge}`}
+                        className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-xs font-semibold ${activeStepStyle.badge}`}
                       >
                         {activeStepStyle.label}
                       </span>
                     )}
                     {activeStep.tool_name && (
-                      <code className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-300">
+                      <code className="rounded-sm bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-300">
                         {activeStep.tool_name}
                       </code>
                     )}
@@ -430,7 +430,7 @@ export function InspectView({
 
                 {/* Agent Thought */}
                 {activeStep.thought && (
-                  <div className="my-3 rounded border border-zinc-800/80 bg-zinc-950 p-2.5">
+                  <div className="my-3 rounded-sm border border-zinc-800/80 bg-zinc-950 p-2.5">
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                       Agent Thought
                     </div>
@@ -448,7 +448,7 @@ export function InspectView({
                     </div>
                     <pre
                       tabIndex={0}
-                      className="max-h-36 overflow-x-auto rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      className="max-h-36 overflow-x-auto rounded-sm border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       {typeof activeStep.tool_args.cmd === "string"
                         ? `$ ${activeStep.tool_args.cmd}`
@@ -477,7 +477,7 @@ export function InspectView({
                     tabIndex={activeTab === "stdout_stderr" ? 0 : -1}
                     onKeyDown={(e) => handleTabKeyDown(e, "stdout_stderr")}
                     onClick={() => setActiveTab("stdout_stderr")}
-                    className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                       activeTab === "stdout_stderr"
                         ? "border-emerald-400 text-emerald-300"
                         : "border-transparent text-zinc-400 hover:text-zinc-200"
@@ -504,7 +504,7 @@ export function InspectView({
                     tabIndex={activeTab === "files_diff" ? 0 : -1}
                     onKeyDown={(e) => handleTabKeyDown(e, "files_diff")}
                     onClick={() => setActiveTab("files_diff")}
-                    className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                       activeTab === "files_diff"
                         ? "border-emerald-400 text-emerald-300"
                         : "border-transparent text-zinc-400 hover:text-zinc-200"
@@ -512,7 +512,7 @@ export function InspectView({
                   >
                     <span>Modified Files Diff</span>
                     {activeStep.diff && (
-                      <span className="rounded bg-cyan-950 px-1 py-0.2 font-mono text-[10px] text-cyan-300 border border-cyan-800/60">
+                      <span className="rounded-sm bg-cyan-950 px-1 py-0.2 font-mono text-[10px] text-cyan-300 border border-cyan-800/60">
                         Δ diff
                       </span>
                     )}
@@ -530,7 +530,7 @@ export function InspectView({
                     tabIndex={activeTab === "scorer_verdict" ? 0 : -1}
                     onKeyDown={(e) => handleTabKeyDown(e, "scorer_verdict")}
                     onClick={() => setActiveTab("scorer_verdict")}
-                    className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                       activeTab === "scorer_verdict"
                         ? "border-emerald-400 text-emerald-300"
                         : "border-transparent text-zinc-400 hover:text-zinc-200"
@@ -577,7 +577,7 @@ export function InspectView({
                       <div className="mb-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                         {activeStep.role ?? "message"}
                       </div>
-                      <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed">
+                      <pre className="whitespace-pre-wrap wrap-break-word font-sans text-xs leading-relaxed">
                         {activeStep.content ?? ""}
                       </pre>
                     </div>
@@ -598,7 +598,7 @@ export function InspectView({
                             type="checkbox"
                             checked={wrapLines}
                             onChange={(e) => setWrapLines(e.target.checked)}
-                            className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-400"
+                            className="h-3.5 w-3.5 rounded-sm border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-400"
                           />
                           <span>Wrap lines</span>
                         </label>
@@ -607,7 +607,7 @@ export function InspectView({
                       <button
                         type="button"
                         onClick={handleCopyOutput}
-                        className="min-h-10 rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="min-h-10 rounded-sm border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
                         {copied ? "✓ Copied" : "Copy Output"}
                       </button>
@@ -625,7 +625,7 @@ export function InspectView({
                           </div>
                           <pre
                             tabIndex={0}
-                            className={`max-h-80 overflow-auto rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                            className={`max-h-80 overflow-auto rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                               wrapLines ? "whitespace-pre-wrap break-all" : "whitespace-pre"
                             }`}
                           >
@@ -642,7 +642,7 @@ export function InspectView({
                           </div>
                           <pre
                             tabIndex={0}
-                            className={`max-h-80 overflow-auto rounded border border-red-800/50 bg-red-950/20 p-3 font-mono text-xs text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                            className={`max-h-80 overflow-auto rounded border border-red-800/50 bg-red-950/20 p-3 font-mono text-xs text-red-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                               wrapLines ? "whitespace-pre-wrap break-all" : "whitespace-pre"
                             }`}
                           >
@@ -682,13 +682,13 @@ export function InspectView({
                         tabIndex={0}
                         role="region"
                         aria-label="Modified files diff"
-                        className="max-h-80 overflow-auto rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="max-h-80 overflow-auto rounded-sm border border-zinc-800 bg-zinc-950 p-2 font-mono text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
                         {diffRows.type === "hunks" ? (
                           diffRows.hunks.map((hunk, hIdx) => (
                             <div key={hIdx} className="mb-3 last:mb-0">
                               {hunk.header && (
-                                <div className="rounded bg-zinc-900/80 px-2 py-0.5 text-cyan-300 text-[11px]">
+                                <div className="rounded-sm bg-zinc-900/80 px-2 py-0.5 text-cyan-300 text-[11px]">
                                   {hunk.header}
                                 </div>
                               )}
@@ -778,7 +778,7 @@ export function InspectView({
                   >
                     {activeTranscript ? (
                       <>
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-zinc-800 bg-zinc-950 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-zinc-800 bg-zinc-950 p-3">
                           <div className="flex items-center gap-2">
                             <span
                               className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-semibold ${
@@ -818,7 +818,7 @@ export function InspectView({
                             <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">
                               Scorer Assertions & Verification Data
                             </div>
-                            <div className="grid grid-cols-2 gap-2 rounded border border-zinc-800 bg-zinc-950 p-3 sm:grid-cols-3">
+                            <div className="grid grid-cols-2 gap-2 rounded-sm border border-zinc-800 bg-zinc-950 p-3 sm:grid-cols-3">
                               {Object.entries(activeTranscript.scorer_details).map(
                                 ([key, val]) => (
                                   <div key={key} className="text-xs">
@@ -848,7 +848,7 @@ export function InspectView({
                               <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">
                                 Verified Artifacts
                               </div>
-                              <ul className="divide-y divide-zinc-800 rounded border border-zinc-800 bg-zinc-950 text-xs">
+                              <ul className="divide-y divide-zinc-800 rounded-sm border border-zinc-800 bg-zinc-950 text-xs">
                                 {activeTranscript.verified_artifacts.map(
                                   (art, aIdx) => (
                                     <li
@@ -872,7 +872,7 @@ export function InspectView({
 
                         {/* Error info if present */}
                         {activeTranscript.error && (
-                          <div className="rounded border border-red-800/70 bg-red-950/40 p-3 text-xs text-red-200">
+                          <div className="rounded-sm border border-red-800/70 bg-red-950/40 p-3 text-xs text-red-200">
                             <div className="font-semibold text-red-300 mb-1">
                               Execution Error
                             </div>

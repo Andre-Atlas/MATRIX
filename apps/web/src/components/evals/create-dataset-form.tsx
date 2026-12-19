@@ -59,7 +59,7 @@ export function CreateDatasetForm() {
         {busy ? "Creating…" : "Create dataset"}
       </button>
       {error && (
-        <p role="alert" className="h-7 rounded border border-red-900/70 bg-red-950/40 px-2 leading-7 text-red-200">
+        <p role="alert" className="h-7 rounded-sm border border-red-900/70 bg-red-950/40 px-2 leading-7 text-red-200">
           {error}
         </p>
       )}

@@ -28,7 +28,7 @@ export function DraftSetBadge() {
   return (
     <span
       title={full}
-      className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/70 bg-amber-950/70 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-amber-200"
+      className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-amber-500/70 bg-amber-950/70 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-amber-200"
     >
       <span aria-hidden className="font-mono">✎</span>
       <span aria-hidden>Draft labels</span>

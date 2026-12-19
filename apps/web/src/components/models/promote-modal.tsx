@@ -139,7 +139,7 @@ export function PromoteModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="promote-modal-title"
-        className="w-full max-w-lg rounded-lg border border-zinc-800 bg-zinc-950 p-5 shadow-2xl focus:outline-none"
+        className="w-full max-w-lg rounded-lg border border-zinc-800 bg-zinc-950 p-5 shadow-2xl focus:outline-hidden"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -154,7 +154,7 @@ export function PromoteModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="inline-flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800"
           >
             ✕
           </button>
@@ -210,7 +210,7 @@ export function PromoteModal({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-[11px] font-medium ${style.badge}`}
+                          className={`inline-flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-[11px] font-medium ${style.badge}`}
                         >
                           <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
                           {s.label}
@@ -239,7 +239,7 @@ export function PromoteModal({
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   placeholder="e.g., Passed OWASP safety audit and eval gate"
-                  className="mt-1.5 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                  className="mt-1.5 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
                 />
               </div>
             </fieldset>
@@ -255,7 +255,7 @@ export function PromoteModal({
                   value={aliasInput}
                   onChange={(e) => setAliasInput(e.target.value)}
                   placeholder="champion"
-                  className="mt-1.5 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                  className="mt-1.5 h-8 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
                 />
               </div>
 

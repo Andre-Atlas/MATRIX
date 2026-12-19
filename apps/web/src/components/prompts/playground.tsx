@@ -42,15 +42,15 @@ export function Playground({ type, template }: { type: PromptType; template: Pro
             </p>
           )}
           {typeof rendered === "string" ? (
-            <pre aria-label="Rendered prompt" className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs leading-relaxed text-zinc-200">
+            <pre aria-label="Rendered prompt" className="max-h-80 overflow-auto whitespace-pre-wrap wrap-break-word rounded-sm border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs leading-relaxed text-zinc-200">
               {rendered}
             </pre>
           ) : (
             <ol aria-label="Rendered messages" className="max-h-80 space-y-1.5 overflow-auto">
               {rendered.map((m, i) => (
-                <li key={i} className="rounded border border-zinc-800 bg-zinc-950">
+                <li key={i} className="rounded-sm border border-zinc-800 bg-zinc-950">
                   <div className="border-b border-zinc-800/80 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">{m.role}</div>
-                  <pre className="whitespace-pre-wrap break-words p-2.5 font-mono text-xs leading-relaxed text-zinc-200">{m.content}</pre>
+                  <pre className="whitespace-pre-wrap wrap-break-word p-2.5 font-mono text-xs leading-relaxed text-zinc-200">{m.content}</pre>
                 </li>
               ))}
             </ol>

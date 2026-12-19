@@ -1,33 +1,66 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
-html,
-body {
-  background: #09090b;
-  color: #e4e4e7;
-  color-scheme: dark;
-}
-
-/* Visible keyboard focus everywhere; mouse clicks stay clean. */
-:focus-visible {
-  outline: 2px solid #34d399;
-  outline-offset: 2px;
-  border-radius: 3px;
-}
-
-@media (prefers-reduced-motion: reduce) {
+/*
+  Tailwind 4 changed three preflight defaults. These rules keep the Tailwind 3 look, so the
+  upgrade changes no screen by itself (U2, Ciclo 6):
+  - borders without a color class were gray-200, not currentcolor;
+  - placeholders without a color class were gray-400, not the text color at 50%;
+  - buttons showed the pointer cursor.
+*/
+@layer base {
   *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-gray-400);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
   }
 }
 
-/* React Flow, dark and calm. */
+/*
+  Global rules live in the base layer. Tailwind 4 puts utilities in a cascade layer, and an
+  unlayered rule would beat every utility (for example `focus-visible:outline-hidden`), which
+  was not the case in Tailwind 3.
+*/
+@layer base {
+  html,
+  body {
+    background: #09090b;
+    color: #e4e4e7;
+    color-scheme: dark;
+  }
+
+  /* Visible keyboard focus everywhere; mouse clicks stay clean. */
+  :focus-visible {
+    outline: 2px solid #34d399;
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* React Flow, dark and calm. Unlayered on purpose: it must override @xyflow/react/dist/style.css,
+   which is unlayered too. */
 .react-flow {
   --xy-background-color: #09090b;
   --xy-edge-stroke: #52525b;

@@ -30,7 +30,7 @@ export function AttributesTable({ attributes }: { attributes: Record<string, unk
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder={`Search ${entries.length} attributes`}
-        className="mb-2 h-7 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 placeholder:text-zinc-600"
+        className="mb-2 h-7 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 placeholder:text-zinc-600"
       />
       {shown.length === 0 ? (
         <p className="text-xs text-zinc-500">No attribute matches “{q}”.</p>

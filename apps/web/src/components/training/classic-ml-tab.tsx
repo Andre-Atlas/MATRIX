@@ -98,7 +98,7 @@ export function ClassicMlTab({ runs, selectedRunId, onSelectRun }: ClassicMlTabP
             aria-label="Select run for classic ML evaluation"
             value={defaultRun?.id ?? ""}
             onChange={(e) => onSelectRun(e.target.value)}
-            className="h-8 rounded border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-none"
+            className="h-8 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
           >
             {runs.map((r) => (
               <option key={r.id} value={r.id}>
@@ -170,18 +170,18 @@ export function ClassicMlTab({ runs, selectedRunId, onSelectRun }: ClassicMlTabP
                   type="button"
                   aria-pressed={rocShowTable}
                   onClick={() => setRocShowTable((v) => !v)}
-                  className="h-7 rounded border border-zinc-700 bg-zinc-800/80 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="h-7 rounded-sm border border-zinc-700 bg-zinc-800/80 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   {rocShowTable ? "Chart View" : "Data Table"}
                 </button>
               </div>
 
               {rocCurve.length === 0 ? (
-                <div className="flex h-64 items-center justify-center rounded border border-dashed border-zinc-800 text-xs text-zinc-400">
+                <div className="flex h-64 items-center justify-center rounded-sm border border-dashed border-zinc-800 text-xs text-zinc-400">
                   No ROC curve points recorded.
                 </div>
               ) : rocShowTable ? (
-                <div className="max-h-64 overflow-auto rounded border border-zinc-800">
+                <div className="max-h-64 overflow-auto rounded-sm border border-zinc-800">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-zinc-800 bg-zinc-950">
                       <tr>
@@ -333,7 +333,7 @@ export function ClassicMlTab({ runs, selectedRunId, onSelectRun }: ClassicMlTabP
                   </h3>
                   <p className="text-[11px] text-zinc-400">Rows: Actual · Columns: Predicted</p>
                 </div>
-                <div className="inline-flex rounded border border-zinc-700 bg-zinc-950 p-0.5">
+                <div className="inline-flex rounded-sm border border-zinc-700 bg-zinc-950 p-0.5">
                   <button
                     type="button"
                     aria-pressed={cmMode === "counts"}
@@ -358,7 +358,7 @@ export function ClassicMlTab({ runs, selectedRunId, onSelectRun }: ClassicMlTabP
               </div>
 
               {!confusion || confusion.labels.length === 0 ? (
-                <div className="flex h-64 items-center justify-center rounded border border-dashed border-zinc-800 text-xs text-zinc-400">
+                <div className="flex h-64 items-center justify-center rounded-sm border border-dashed border-zinc-800 text-xs text-zinc-400">
                   No confusion matrix recorded.
                 </div>
               ) : (
@@ -432,18 +432,18 @@ export function ClassicMlTab({ runs, selectedRunId, onSelectRun }: ClassicMlTabP
                 type="button"
                 aria-pressed={fiShowTable}
                 onClick={() => setFiShowTable((v) => !v)}
-                className="h-7 rounded border border-zinc-700 bg-zinc-800/80 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="h-7 rounded-sm border border-zinc-700 bg-zinc-800/80 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 {fiShowTable ? "Chart View" : "Data Table"}
               </button>
             </div>
 
             {features.length === 0 ? (
-              <div className="flex h-36 items-center justify-center rounded border border-dashed border-zinc-800 text-xs text-zinc-400">
+              <div className="flex h-36 items-center justify-center rounded-sm border border-dashed border-zinc-800 text-xs text-zinc-400">
                 No feature importance data recorded.
               </div>
             ) : fiShowTable ? (
-              <div className="overflow-x-auto rounded border border-zinc-800">
+              <div className="overflow-x-auto rounded-sm border border-zinc-800">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-zinc-800 bg-zinc-950">
                     <tr>

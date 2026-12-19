@@ -65,12 +65,12 @@ async function AuditTable({ projectId, sp }: { projectId: string; sp: SP }) {
                     <span className="text-zinc-300">{(e.actor.id && who.get(e.actor.id)) || e.actor.id || e.actor.kind}</span>
                   </td>
                   <td className={td}>
-                    <span className={`inline-flex rounded border px-1.5 font-mono text-[11px] leading-4 ${tone(e.action)}`}>{e.action}</span>
+                    <span className={`inline-flex rounded-sm border px-1.5 font-mono text-[11px] leading-4 ${tone(e.action)}`}>{e.action}</span>
                   </td>
-                  <td className={`${td} max-w-[14rem] truncate font-mono text-xs text-zinc-400`} title={e.target ?? undefined}>
+                  <td className={`${td} max-w-56 truncate font-mono text-xs text-zinc-400`} title={e.target ?? undefined}>
                     {e.target ?? "—"}
                   </td>
-                  <td className={`${td} max-w-[26rem] truncate font-mono text-xs text-zinc-500`} title={detailText(e.detail)}>
+                  <td className={`${td} max-w-104 truncate font-mono text-xs text-zinc-500`} title={detailText(e.detail)}>
                     {detailText(e.detail) || "—"}
                   </td>
                 </tr>
@@ -88,7 +88,7 @@ async function AuditTable({ projectId, sp }: { projectId: string; sp: SP }) {
         {log.next_cursor && (
           <Link
             href={`/settings/audit${qs(sp.action, log.next_cursor)}`}
-            className="rounded border border-zinc-700 px-3 py-1 text-zinc-200 hover:bg-zinc-800"
+            className="rounded-sm border border-zinc-700 px-3 py-1 text-zinc-200 hover:bg-zinc-800"
           >
             Older →
           </Link>

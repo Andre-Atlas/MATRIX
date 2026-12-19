@@ -113,7 +113,7 @@ export function LineageExplorerClient({
             value={nodeInput}
             onChange={(e) => setNodeInput(e.target.value)}
             placeholder="e.g. model_version:mv_01 or run:run_01"
-            className="mt-1 w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-hidden"
           />
         </div>
 
@@ -125,7 +125,7 @@ export function LineageExplorerClient({
             id="lineage-direction"
             value={direction}
             onChange={(e) => setDirection(e.target.value as "up" | "down" | "both")}
-            className="mt-1 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
           >
             <option value="both">Both (upstream &amp; downstream)</option>
             <option value="up">Upstream only</option>
@@ -141,7 +141,7 @@ export function LineageExplorerClient({
             id="lineage-depth"
             value={depth}
             onChange={(e) => setDepth(Number(e.target.value))}
-            className="mt-1 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+            className="mt-1 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
           >
             {[1, 2, 3, 4, 5].map((d) => (
               <option key={d} value={d}>
@@ -154,7 +154,7 @@ export function LineageExplorerClient({
         <button
           type="submit"
           disabled={loading}
-          className={`rounded px-4 py-1.5 text-xs font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
+          className={`rounded-sm px-4 py-1.5 text-xs font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
         >
           {loading ? "Loading…" : "Explore"}
         </button>
@@ -193,7 +193,7 @@ export function LineageExplorerClient({
             <button
               type="button"
               onClick={() => void runQuery(nodeInput, direction, depth)}
-              className="rounded border border-red-700 bg-red-900/50 px-3 py-1 font-medium text-red-100"
+              className="rounded-sm border border-red-700 bg-red-900/50 px-3 py-1 font-medium text-red-100"
             >
               Retry
             </button>

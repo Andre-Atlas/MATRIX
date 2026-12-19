@@ -67,7 +67,7 @@ export function RowInspectorDrawer({
       aria-modal="true"
       aria-labelledby="row-inspector-title"
       ref={containerRef}
-      className="fixed inset-0 z-50 flex justify-end bg-black/80 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex justify-end bg-black/80 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -83,7 +83,7 @@ export function RowInspectorDrawer({
                   {itemKey}
                 </h2>
                 {contentHash && (
-                  <span className="rounded bg-zinc-900 border border-zinc-800 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400">
+                  <span className="rounded-sm bg-zinc-900 border border-zinc-800 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400">
                     {contentHash.slice(0, 12)}
                   </span>
                 )}
@@ -103,7 +103,7 @@ export function RowInspectorDrawer({
                 onClick={() => onSelectItem(items[currentIndex - 1])}
                 title="Previous row (Alt+←)"
                 aria-label="Previous row"
-                className="inline-flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 ←
               </button>
@@ -113,7 +113,7 @@ export function RowInspectorDrawer({
                 onClick={() => onSelectItem(items[currentIndex + 1])}
                 title="Next row (Alt+→)"
                 aria-label="Next row"
-                className="inline-flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 →
               </button>
@@ -123,7 +123,7 @@ export function RowInspectorDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close inspector drawer"
-              className="inline-flex h-8 w-8 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               ✕
             </button>
@@ -132,7 +132,7 @@ export function RowInspectorDrawer({
 
         {/* View Mode Tabs */}
         <div className="flex border-b border-zinc-800 bg-zinc-900/60 px-5 py-2">
-          <div className="inline-flex rounded border border-zinc-800 bg-zinc-900 p-0.5" role="tablist">
+          <div className="inline-flex rounded-sm border border-zinc-800 bg-zinc-900 p-0.5" role="tablist">
             <button
               type="button"
               role="tab"
@@ -140,7 +140,7 @@ export function RowInspectorDrawer({
               onClick={() => setActiveTab("multimodal")}
               className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
                 activeTab === "multimodal"
-                  ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                  ? "bg-zinc-800 text-zinc-100 shadow-xs"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
@@ -153,7 +153,7 @@ export function RowInspectorDrawer({
               onClick={() => setActiveTab("raw")}
               className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
                 activeTab === "raw"
-                  ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                  ? "bg-zinc-800 text-zinc-100 shadow-xs"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
@@ -249,7 +249,7 @@ export function RowInspectorDrawer({
                     {item.context.map((ctx, idx) => (
                       <li
                         key={idx}
-                        className="rounded border border-zinc-800 bg-zinc-900/40 p-2 font-mono text-xs text-zinc-300"
+                        className="rounded-sm border border-zinc-800 bg-zinc-900/40 p-2 font-mono text-xs text-zinc-300"
                       >
                         {ctx}
                       </li>

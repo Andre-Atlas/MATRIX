@@ -143,7 +143,7 @@ export function VersionsTab({
                       checked={isChecked}
                       onChange={() => toggleSelect(v.version)}
                       aria-label={`Select version v${v.version} for comparison`}
-                      className="h-4 w-4 rounded border-zinc-700 bg-zinc-900 text-emerald-400 focus-visible:ring-emerald-400"
+                      className="h-4 w-4 rounded-sm border-zinc-700 bg-zinc-900 text-emerald-400 focus-visible:ring-emerald-400"
                     />
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 align-middle">
@@ -163,7 +163,7 @@ export function VersionsTab({
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 align-middle">
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium leading-4 ${stageStyle.badge}`}
+                      className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[11px] font-medium leading-4 ${stageStyle.badge}`}
                     >
                       <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${stageStyle.dot}`} />
                       {stageStyle.label}
@@ -182,7 +182,7 @@ export function VersionsTab({
                     {v.run_id ? (
                       <Link
                         href={`/training?run=${encodeURIComponent(v.run_id)}`}
-                        className="inline-flex h-7 items-center rounded border border-sky-800/60 bg-sky-950/30 px-2 font-mono text-[11px] text-sky-300 transition hover:bg-sky-950/60"
+                        className="inline-flex h-7 items-center rounded-sm border border-sky-800/60 bg-sky-950/30 px-2 font-mono text-[11px] text-sky-300 transition hover:bg-sky-950/60"
                       >
                         {v.run_id}
                       </Link>
@@ -196,7 +196,7 @@ export function VersionsTab({
                         {metricEntries.slice(0, 3).map(([k, val]) => (
                           <span
                             key={k}
-                            className="inline-flex items-center gap-1 rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] tabular-nums"
+                            className="inline-flex items-center gap-1 rounded-sm bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] tabular-nums"
                           >
                             <span className="text-zinc-400">{k}:</span>
                             <span className="text-zinc-100">
@@ -217,14 +217,14 @@ export function VersionsTab({
                       <button
                         type="button"
                         onClick={() => onPromoteStage(v)}
-                        className="inline-flex h-7 items-center rounded border border-zinc-700 bg-zinc-900 px-2.5 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-800"
+                        className="inline-flex h-7 items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-800"
                       >
                         Promote Stage
                       </button>
                       <button
                         type="button"
                         onClick={() => onMoveAlias(v)}
-                        className="inline-flex h-7 items-center rounded border border-zinc-700 bg-zinc-900 px-2.5 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-800"
+                        className="inline-flex h-7 items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-800"
                       >
                         Move Alias
                       </button>

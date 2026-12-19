@@ -295,7 +295,7 @@ export function VectorProjector({
               type="button"
               aria-pressed={projectionMode === "2d"}
               onClick={() => setProjectionMode("2d")}
-              className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 projectionMode === "2d" ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
@@ -311,7 +311,7 @@ export function VectorProjector({
                 setError3D(null);
                 setProjectionMode("3d");
               }}
-              className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+              className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 projectionMode === "3d"
                   ? "bg-zinc-800 text-zinc-100"
                   : webgl === false
@@ -331,7 +331,7 @@ export function VectorProjector({
             <span className="text-[11px] text-zinc-400">Reduced motion: camera moves without animation.</span>
           )}
           <span
-            className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300"
+            className="rounded-sm border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300"
             title="engine · embedding"
           >
             <span className="sr-only">Engine </span>
@@ -356,7 +356,7 @@ export function VectorProjector({
             value={activeClusterFilter ?? "all"}
             onChange={(e) => handleClusterChange(e.target.value)}
             aria-label="Filter by cluster"
-            className="rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <option value="all">All Clusters ({clusters.length})</option>
             {clusters.map((c) => (
@@ -419,7 +419,7 @@ export function VectorProjector({
             placeholder="Search vectors..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-36 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="w-36 rounded-sm border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           />
         </div>
       </div>
@@ -438,7 +438,7 @@ export function VectorProjector({
         {/* Subtle grid background */}
         <div
           aria-hidden
-          className="absolute inset-0 bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none"
+          className="absolute inset-0 bg-[radial-gradient(#27272a_1px,transparent_1px)] bg-size-[24px_24px] opacity-40 pointer-events-none"
         />
 
         {/* Floating toolbar: zoom/reset in 2D, keyboard camera controls in 3D */}
@@ -464,7 +464,7 @@ export function VectorProjector({
                 aria-label={label}
                 title={label}
                 onClick={() => setView3D((v) => stepView3D(v, action))}
-                className="flex h-7 w-7 items-center justify-center rounded text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="flex h-7 w-7 items-center justify-center rounded-sm text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 {glyph}
               </button>
@@ -474,7 +474,7 @@ export function VectorProjector({
               onClick={handleReset}
               aria-label="Reset 3D camera"
               title="Reset camera"
-              className="col-span-3 flex h-7 items-center justify-center rounded font-mono text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="col-span-3 flex h-7 items-center justify-center rounded-sm font-mono text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               reset
             </button>
@@ -486,7 +486,7 @@ export function VectorProjector({
             onClick={handleZoomIn}
             title="Zoom In"
             aria-label="Zoom in"
-            className="flex h-7 w-7 items-center justify-center rounded text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="flex h-7 w-7 items-center justify-center rounded-sm text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             +
           </button>
@@ -495,7 +495,7 @@ export function VectorProjector({
             onClick={handleZoomOut}
             title="Zoom Out"
             aria-label="Zoom out"
-            className="flex h-7 w-7 items-center justify-center rounded text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="flex h-7 w-7 items-center justify-center rounded-sm text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             −
           </button>
@@ -504,7 +504,7 @@ export function VectorProjector({
             onClick={handleReset}
             title="Reset View"
             aria-label="Reset zoom to 1x"
-            className="flex h-7 w-7 items-center justify-center rounded font-mono text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="flex h-7 w-7 items-center justify-center rounded-sm font-mono text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             1x
           </button>
@@ -675,7 +675,7 @@ export function VectorProjector({
                   tabIndex={point.id === rovingId ? 0 : -1}
                   role="button"
                   aria-label={`${point.type}: ${point.label}${point.cluster_name ? ` (${point.cluster_name})` : ""}`}
-                  className="cursor-pointer transition-transform focus:outline-none"
+                  className="cursor-pointer transition-transform focus:outline-hidden"
                   onFocus={() => {
                     setFocusId(point.id);
                     setHoveredPoint(point);
@@ -746,7 +746,7 @@ export function VectorProjector({
         {/* Hover Tooltip Overlay */}
         {hoveredPoint && (
           <div
-            className="pointer-events-none absolute left-4 top-4 z-30 max-w-sm rounded-md border border-zinc-700 bg-zinc-900/95 p-2.5 shadow-xl backdrop-blur"
+            className="pointer-events-none absolute left-4 top-4 z-30 max-w-sm rounded-md border border-zinc-700 bg-zinc-900/95 p-2.5 shadow-xl backdrop-blur-sm"
             style={{ pointerEvents: "none" }}
           >
             <div className="flex items-center gap-2">
@@ -832,7 +832,7 @@ export function VectorProjector({
             <button
               type="button"
               onClick={() => setActivePoint(null)}
-              className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+              className="rounded-sm p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
               aria-label="Close details"
             >
               ✕
@@ -843,7 +843,7 @@ export function VectorProjector({
 
       {/* Accessible alternative: every visible point as a table (2D and 3D alike) */}
       <details className="border-t border-zinc-800 px-4 py-2 text-xs text-zinc-400">
-        <summary className="cursor-pointer select-none py-1 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+        <summary className="cursor-pointer select-none py-1 hover:text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400">
           Data table ({filteredPoints.length} points)
         </summary>
         {filteredPoints.length === 0 ? (
@@ -885,7 +885,7 @@ export function VectorProjector({
                         type="button"
                         onClick={() => setActivePoint(p)}
                         aria-label={`Inspect ${p.type} ${p.label}`}
-                        className="rounded px-1.5 py-0.5 font-sans text-[11px] text-sky-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="rounded-sm px-1.5 py-0.5 font-sans text-[11px] text-sky-300 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
                         Inspect
                       </button>

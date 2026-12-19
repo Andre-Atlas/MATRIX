@@ -417,7 +417,7 @@ export function DataSetDetailClient({
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-zinc-400">
         <Link
           href="/data-sets"
-          className="text-emerald-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="text-emerald-300 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           Data Sets
         </Link>
@@ -435,7 +435,7 @@ export function DataSetDetailClient({
             type="button"
             onClick={() => void handleRefreshAll()}
             disabled={refreshing}
-            className="h-8 rounded border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             {refreshing ? "Refreshing…" : "Refresh"}
           </button>
@@ -514,12 +514,12 @@ export function DataSetDetailClient({
             sortedTags.map(([tag, ver]) => (
               <div
                 key={tag}
-                className="inline-flex items-center gap-1 rounded border border-emerald-800/60 bg-emerald-950/40 pl-2 pr-1 py-0.5 text-xs text-emerald-200"
+                className="inline-flex items-center gap-1 rounded-sm border border-emerald-800/60 bg-emerald-950/40 pl-2 pr-1 py-0.5 text-xs text-emerald-200"
               >
                 <button
                   type="button"
                   onClick={() => handleSelectVersion(ver)}
-                  className="font-mono hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="font-mono hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   title={`Jump to v${ver}`}
                 >
                   {tag} → v{ver}
@@ -530,7 +530,7 @@ export function DataSetDetailClient({
                     disabled={tagBusy}
                     onClick={() => void handleRemoveTag(tag)}
                     aria-label={`Remove tag ${tag}`}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-zinc-300 hover:bg-red-900/50 hover:text-red-200 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-zinc-300 hover:bg-red-900/50 hover:text-red-200 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-400"
                   >
                     ×
                   </button>
@@ -555,7 +555,7 @@ export function DataSetDetailClient({
                 value={tagNameDraft}
                 onChange={(e) => setTagNameDraft(e.target.value)}
                 placeholder="e.g. prod"
-                className="mt-1 h-8 w-44 rounded border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="mt-1 h-8 w-44 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               />
             </div>
 
@@ -567,7 +567,7 @@ export function DataSetDetailClient({
                 id={tagVersionSelectId}
                 value={tagVersionDraft}
                 onChange={(e) => setTagVersionDraft(e.target.value)}
-                className="mt-1 h-8 rounded border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="mt-1 h-8 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 {versions.map((v) => (
                   <option key={v.version} value={String(v.version)}>
@@ -580,7 +580,7 @@ export function DataSetDetailClient({
             <button
               type="submit"
               disabled={tagBusy}
-              className={`h-8 rounded px-3 text-xs font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
+              className={`h-8 rounded-sm px-3 text-xs font-semibold disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
             >
               {tagBusy ? "Saving…" : "Assign tag"}
             </button>
@@ -612,7 +612,7 @@ export function DataSetDetailClient({
                   id={versionSelectId}
                   value={selectedVersion ?? ""}
                   onChange={(e) => handleSelectVersion(Number(e.target.value))}
-                  className="h-8 rounded border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="h-8 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   {versions.map((v) => (
                     <option key={v.version} value={String(v.version)}>
@@ -626,7 +626,7 @@ export function DataSetDetailClient({
                   <button
                     type="button"
                     onClick={() => void handleLoadOlderVersions()}
-                    className="h-8 rounded border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-300 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
                     Load older versions
                   </button>
@@ -647,7 +647,7 @@ export function DataSetDetailClient({
                         ? "Copied manifest SHA-256"
                         : "Copy SHA-256 for manifest"
                     }
-                    className="inline-flex h-7 items-center rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="inline-flex h-7 items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                   >
                     {copiedKey === "manifest" ? "Copied" : "Copy SHA-256"}
                   </button>
@@ -711,7 +711,7 @@ export function DataSetDetailClient({
                   tabIndex={selected ? 0 : -1}
                   onClick={() => handleSwitchTab(tab.id)}
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  className={`h-8 rounded border px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  className={`h-8 rounded border px-3 text-xs font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     selected
                       ? "border-emerald-700/70 bg-emerald-950/50 text-emerald-200"
                       : "border-transparent bg-transparent text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
@@ -745,12 +745,12 @@ export function DataSetDetailClient({
                       value={prefixDraft}
                       onChange={(e) => setPrefixDraft(e.target.value)}
                       placeholder="e.g. train/"
-                      className="h-8 w-60 rounded border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      className="h-8 w-60 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     />
                     <button
                       type="submit"
                       disabled={loadingFiles}
-                      className="h-8 rounded border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       Filter
                     </button>
@@ -764,7 +764,7 @@ export function DataSetDetailClient({
                             void fetchVersionFiles(selectedVersion, "");
                           }
                         }}
-                        className="h-8 rounded border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-300 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
                         Clear
                       </button>
@@ -786,8 +786,8 @@ export function DataSetDetailClient({
 
                 {loadingFiles ? (
                   <div role="status" className="space-y-2 py-4">
-                    <div className="h-8 w-full animate-pulse rounded bg-zinc-800/60 motion-reduce:animate-none" />
-                    <div className="h-24 w-full animate-pulse rounded bg-zinc-800/60 motion-reduce:animate-none" />
+                    <div className="h-8 w-full animate-pulse rounded-sm bg-zinc-800/60 motion-reduce:animate-none" />
+                    <div className="h-24 w-full animate-pulse rounded-sm bg-zinc-800/60 motion-reduce:animate-none" />
                     <span className="sr-only">Loading version files…</span>
                   </div>
                 ) : files.length === 0 && !filesError ? (
@@ -850,7 +850,7 @@ export function DataSetDetailClient({
                                         ? `Copied SHA-256 for ${file.path}`
                                         : `Copy SHA-256 for ${file.path}`
                                     }
-                                    className="inline-flex h-7 items-center rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                                    className="inline-flex h-7 items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200 hover:bg-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                                   >
                                     {copiedKey === file.path ? "Copied" : "Copy"}
                                   </button>
@@ -861,7 +861,7 @@ export function DataSetDetailClient({
                                   href={downloadHref}
                                   download
                                   aria-label={`Download ${file.path}`}
-                                  className="inline-flex h-7 items-center rounded border border-zinc-700 bg-zinc-900 px-2.5 text-xs font-medium text-emerald-300 hover:bg-zinc-800 hover:text-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                                  className="inline-flex h-7 items-center rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-xs font-medium text-emerald-300 hover:bg-zinc-800 hover:text-emerald-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                                 >
                                   Download
                                 </a>
@@ -882,7 +882,7 @@ export function DataSetDetailClient({
                       onClick={() =>
                         void fetchVersionFiles(selectedVersion, activePrefix, filesNextCursor)
                       }
-                      className="h-8 rounded border border-zinc-700 bg-zinc-900 px-4 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-4 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       {loadingMoreFiles ? "Loading…" : "Load more files"}
                     </button>
@@ -906,7 +906,7 @@ export function DataSetDetailClient({
                             handleDiffSelectionChange(nextFrom, diffTo, diffKind);
                           }
                         }}
-                        className="mt-1 h-8 rounded border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="mt-1 h-8 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
                         {versions.map((v) => (
                           <option key={v.version} value={String(v.version)}>
@@ -929,7 +929,7 @@ export function DataSetDetailClient({
                             handleDiffSelectionChange(diffFrom, nextTo, diffKind);
                           }
                         }}
-                        className="mt-1 h-8 rounded border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="mt-1 h-8 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
                         {versions.map((v) => (
                           <option key={v.version} value={String(v.version)}>
@@ -947,7 +947,7 @@ export function DataSetDetailClient({
                           handleDiffSelectionChange(diffTo, diffFrom, diffKind);
                         }
                       }}
-                      className="h-8 rounded border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       Swap
                     </button>
@@ -976,7 +976,7 @@ export function DataSetDetailClient({
                               setDiffKind(k);
                             }
                           }}
-                          className={`h-8 rounded border px-2.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                          className={`h-8 rounded border px-2.5 text-xs font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                             active
                               ? "border-emerald-700/70 bg-emerald-950/50 text-emerald-200"
                               : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
@@ -1000,23 +1000,23 @@ export function DataSetDetailClient({
 
                 {loadingDiff ? (
                   <div role="status" className="space-y-2 py-4">
-                    <div className="h-8 w-full animate-pulse rounded bg-zinc-800/60 motion-reduce:animate-none" />
-                    <div className="h-24 w-full animate-pulse rounded bg-zinc-800/60 motion-reduce:animate-none" />
+                    <div className="h-8 w-full animate-pulse rounded-sm bg-zinc-800/60 motion-reduce:animate-none" />
+                    <div className="h-24 w-full animate-pulse rounded-sm bg-zinc-800/60 motion-reduce:animate-none" />
                     <span className="sr-only">Computing version diff…</span>
                   </div>
                 ) : diffData ? (
                   <>
                     <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-                      <span className="inline-flex items-center gap-1 rounded border border-emerald-700/70 bg-emerald-950/50 px-2 py-1 text-emerald-200">
+                      <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-700/70 bg-emerald-950/50 px-2 py-1 text-emerald-200">
                         + {diffData.counts?.added ?? "—"} Added
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded border border-red-700/70 bg-red-950/50 px-2 py-1 text-red-200">
+                      <span className="inline-flex items-center gap-1 rounded-sm border border-red-700/70 bg-red-950/50 px-2 py-1 text-red-200">
                         - {diffData.counts?.removed ?? "—"} Removed
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded border border-amber-700/70 bg-amber-950/50 px-2 py-1 text-amber-200">
+                      <span className="inline-flex items-center gap-1 rounded-sm border border-amber-700/70 bg-amber-950/50 px-2 py-1 text-amber-200">
                         ~ {diffData.counts?.modified ?? "—"} Modified
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-300">
+                      <span className="inline-flex items-center gap-1 rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-300">
                         = {diffData.unchanged_count ?? "—"} Unchanged
                       </span>
                     </div>
@@ -1058,7 +1058,7 @@ export function DataSetDetailClient({
                                 <tr key={`${row.kind}:${row.path}`} className="hover:bg-zinc-900/50">
                                   <td className={td}>
                                     <span
-                                      className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${badge.cls}`}
+                                      className={`inline-flex items-center rounded-sm border px-2 py-0.5 font-mono text-[11px] font-semibold ${badge.cls}`}
                                     >
                                       {badge.label}
                                     </span>
@@ -1096,7 +1096,7 @@ export function DataSetDetailClient({
                           onClick={() =>
                             void loadDiff(diffFrom, diffTo, diffKind, diffData.next_cursor ?? undefined)
                           }
-                          className="h-8 rounded border border-zinc-700 bg-zinc-900 px-4 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                          className="h-8 rounded-sm border border-zinc-700 bg-zinc-900 px-4 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
                         >
                           {loadingMoreDiff ? "Loading…" : "Load more changes"}
                         </button>

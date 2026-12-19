@@ -202,7 +202,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
           <button
             type="button"
             onClick={onClose}
-            className="h-7 rounded border border-zinc-700 bg-zinc-800/80 px-2.5 text-xs text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="h-7 rounded-sm border border-zinc-700 bg-zinc-800/80 px-2.5 text-xs text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             Close
           </button>
@@ -218,13 +218,13 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
               <button
                 type="button"
                 onClick={onClose}
-                className="h-8 rounded border border-zinc-700 bg-zinc-800/80 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+                className="h-8 rounded-sm border border-zinc-700 bg-zinc-800/80 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
                 Done
               </button>
               <Link
                 href={`/models?model=${encodeURIComponent(created.modelId)}`}
-                className={`inline-flex h-8 items-center rounded px-3 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
+                className={`inline-flex h-8 items-center rounded-sm px-3 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
               >
                 View in Model Registry
               </Link>
@@ -235,7 +235,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
             {error && (
               <div
                 role="alert"
-                className="rounded border border-red-800/70 bg-red-950/50 px-3 py-2 text-xs text-red-300"
+                className="rounded-sm border border-red-800/70 bg-red-950/50 px-3 py-2 text-xs text-red-300"
               >
                 {error}
               </div>
@@ -284,7 +284,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="e.g. support-copilot-lora"
-                    className="h-8 w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
+                    className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-hidden"
                   />
                 </label>
 
@@ -294,7 +294,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                     <select
                       value={modelType}
                       onChange={(e) => setModelType(e.target.value as ModelType)}
-                      className="h-8 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-none"
+                      className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                     >
                       <option value="llm">LLM</option>
                       <option value="lora">LoRA Adapter</option>
@@ -309,7 +309,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                     <select
                       value={stage}
                       onChange={(e) => setStage(e.target.value as ModelStage)}
-                      className="h-8 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-none"
+                      className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                     >
                       <option value="none">None</option>
                       <option value="staging">Staging</option>
@@ -325,7 +325,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                     value={newDescription}
                     onChange={(e) => setNewDescription(e.target.value)}
                     placeholder="Optional model summary"
-                    className="h-8 w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
+                    className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-hidden"
                   />
                 </label>
               </>
@@ -336,7 +336,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                   <select
                     value={selectedModelId}
                     onChange={(e) => setSelectedModelId(e.target.value)}
-                    className="h-8 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-none"
+                    className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                   >
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -351,7 +351,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                   <select
                     value={stage}
                     onChange={(e) => setStage(e.target.value as ModelStage)}
-                    className="h-8 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-none"
+                    className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                   >
                     <option value="none">None</option>
                     <option value="staging">Staging</option>
@@ -367,7 +367,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                 rows={3}
                 value={modelCard}
                 onChange={(e) => setModelCard(e.target.value)}
-                className="w-full rounded border border-zinc-700 bg-zinc-900 p-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-sm border border-zinc-700 bg-zinc-900 p-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-hidden"
               />
             </label>
 
@@ -375,14 +375,14 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
               <button
                 type="button"
                 onClick={onClose}
-                className="h-8 rounded border border-zinc-700 bg-zinc-800/80 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+                className="h-8 rounded-sm border border-zinc-700 bg-zinc-800/80 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className={`h-8 rounded px-4 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
+                className={`h-8 rounded-sm px-4 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
               >
                 {submitting ? "Registering…" : "Register Version"}
               </button>

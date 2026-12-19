@@ -252,7 +252,7 @@ export function SweepsTab({
                 setBrushes({});
                 onSelectSweep(e.target.value);
               }}
-              className="h-8 rounded border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-none"
+              className="h-8 rounded-sm border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
             >
               {sweeps.map((sw) => (
                 <option key={sw.id} value={sw.id}>
@@ -264,16 +264,16 @@ export function SweepsTab({
 
           {activeSweep && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-zinc-300">
+              <span className="rounded-sm border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-zinc-300">
                 {activeSweep.metric_goal} {activeSweep.metric_name}
               </span>
               {activeSweep.best_metric_value !== null && (
-                <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 font-mono tabular-nums text-emerald-300">
+                <span className="rounded-sm border border-emerald-800/60 bg-emerald-950/40 px-2 py-0.5 font-mono tabular-nums text-emerald-300">
                   best: {activeSweep.best_metric_value.toFixed(4)}
                 </span>
               )}
               {activeSweep.early_stopping?.strategy && activeSweep.early_stopping.strategy !== "none" && (
-                <span className="rounded border border-sky-800/70 bg-sky-950/40 px-2 py-0.5 font-mono text-sky-300">
+                <span className="rounded-sm border border-sky-800/70 bg-sky-950/40 px-2 py-0.5 font-mono text-sky-300">
                   early stop: {activeSweep.early_stopping.strategy}
                 </span>
               )}
@@ -286,7 +286,7 @@ export function SweepsTab({
             <button
               type="button"
               onClick={() => setBrushes({})}
-              className="h-7 rounded border border-amber-800/70 bg-amber-950/40 px-2.5 text-xs font-medium text-amber-200 hover:bg-amber-950/60"
+              className="h-7 rounded-sm border border-amber-800/70 bg-amber-950/40 px-2.5 text-xs font-medium text-amber-200 hover:bg-amber-950/60"
             >
               Clear Brushes ({activeBrushCount})
             </button>
@@ -295,7 +295,7 @@ export function SweepsTab({
             type="button"
             aria-pressed={showTable}
             onClick={() => setShowTable((v) => !v)}
-            className="h-7 rounded border border-zinc-700 bg-zinc-800/80 px-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="h-7 rounded-sm border border-zinc-700 bg-zinc-800/80 px-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             {showTable ? "Chart View" : "Data Table"}
           </button>
@@ -322,11 +322,11 @@ export function SweepsTab({
           </div>
 
           {axes.length === 0 || pcTrials.length === 0 ? (
-            <div className="flex h-64 items-center justify-center rounded border border-dashed border-zinc-800 text-sm text-zinc-400">
+            <div className="flex h-64 items-center justify-center rounded-sm border border-dashed border-zinc-800 text-sm text-zinc-400">
               No trial coordinates recorded for this sweep yet.
             </div>
           ) : showTable ? (
-            <div className="max-h-72 overflow-auto rounded border border-zinc-800">
+            <div className="max-h-72 overflow-auto rounded-sm border border-zinc-800">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-zinc-800 bg-zinc-950">
                   <tr>
@@ -505,7 +505,7 @@ export function SweepsTab({
                 return (
                   <fieldset
                     key={ax.name}
-                    className="rounded border border-zinc-800 bg-zinc-950/60 px-2.5 py-2"
+                    className="rounded-sm border border-zinc-800 bg-zinc-950/60 px-2.5 py-2"
                   >
                     <legend className="px-1 font-mono text-[11px] text-zinc-300">
                       {ax.name}
@@ -527,7 +527,7 @@ export function SweepsTab({
                             const v = Number(e.target.value);
                             if (Number.isFinite(v)) updateBrush(ax, "min", v);
                           }}
-                          className="h-7 w-full rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[11px] text-zinc-100 focus:border-emerald-400 focus:outline-none"
+                          className="h-7 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[11px] text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                         />
                       </label>
                       <label className="flex flex-1 items-center gap-1 text-[11px] text-zinc-400">
@@ -543,7 +543,7 @@ export function SweepsTab({
                             const v = Number(e.target.value);
                             if (Number.isFinite(v)) updateBrush(ax, "max", v);
                           }}
-                          className="h-7 w-full rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[11px] text-zinc-100 focus:border-emerald-400 focus:outline-none"
+                          className="h-7 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[11px] text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                         />
                       </label>
                     </div>
@@ -567,7 +567,7 @@ export function SweepsTab({
           </p>
 
           {analysis.importance.length === 0 ? (
-            <div className="mt-6 rounded border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-400">
+            <div className="mt-6 rounded-sm border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-400">
               Insufficient completed trials to compute parameter importance.
             </div>
           ) : (
@@ -649,7 +649,7 @@ export function SweepsTab({
                       </td>
                       <td className="px-3 py-2">
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-[11px] ${st.badge}`}
+                          className={`inline-flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-[11px] ${st.badge}`}
                         >
                           <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
                           {st.label}
@@ -670,7 +670,7 @@ export function SweepsTab({
                           <button
                             type="button"
                             onClick={() => onInspectRun(trial.run_id)}
-                            className="h-7 rounded border border-zinc-700 bg-zinc-800/80 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700"
+                            className="h-7 rounded-sm border border-zinc-700 bg-zinc-800/80 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700"
                           >
                             Inspect Run
                           </button>
