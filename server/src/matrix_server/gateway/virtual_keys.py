@@ -219,28 +219,40 @@ def reserve_budget(
     else the exhausted budget (`usd` or `tokens`), or `gone` if the key no longer exists."""
     if session_factory is None:
         return None
+    with session_factory() as db:
+        if reserve_budget_in(db, key_id, tokens=tokens, usd=usd):
+            db.commit()
+            return None
+        db.rollback()
+        return budget_refusal(db, key_id)
+
+
+def reserve_budget_in(db: Session, key_id: str, *, tokens: int, usd: float = 0.0) -> bool:
+    """`reserve_budget` inside the caller's transaction (G1): the conditional `UPDATE`, no commit.
+    True when reserved; on False the caller explains the refusal with `budget_refusal`."""
     tokens = max(0, int(tokens))
     usd = max(0.0, float(usd))
-    with session_factory() as db:
-        res = db.execute(
-            update(GatewayVirtualKey)
-            .where(
-                GatewayVirtualKey.id == key_id,
-                or_(GatewayVirtualKey.budget_tokens.is_(None), GatewayVirtualKey.spent_tokens < GatewayVirtualKey.budget_tokens),
-                or_(GatewayVirtualKey.budget_usd.is_(None), GatewayVirtualKey.spent_usd < GatewayVirtualKey.budget_usd),
-            )
-            .values(
-                spent_tokens=GatewayVirtualKey.spent_tokens + tokens,
-                spent_usd=GatewayVirtualKey.spent_usd + usd,
-            )
+    res = db.execute(
+        update(GatewayVirtualKey)
+        .where(
+            GatewayVirtualKey.id == key_id,
+            or_(GatewayVirtualKey.budget_tokens.is_(None), GatewayVirtualKey.spent_tokens < GatewayVirtualKey.budget_tokens),
+            or_(GatewayVirtualKey.budget_usd.is_(None), GatewayVirtualKey.spent_usd < GatewayVirtualKey.budget_usd),
         )
-        db.commit()
-        if res.rowcount:
-            return None
-        row = db.get(GatewayVirtualKey, key_id)
-        if row is None:
-            return "gone"
-        return _context(row).budget_exhausted() or "tokens"
+        .values(
+            spent_tokens=GatewayVirtualKey.spent_tokens + tokens,
+            spent_usd=GatewayVirtualKey.spent_usd + usd,
+        )
+    )
+    return bool(res.rowcount)
+
+
+def budget_refusal(db: Session, key_id: str) -> str:
+    """Why a reservation was refused: the exhausted budget (`usd` or `tokens`), or `gone`."""
+    row = db.get(GatewayVirtualKey, key_id)
+    if row is None:
+        return "gone"
+    return _context(row).budget_exhausted() or "tokens"
 
 
 def record_usage(
@@ -255,27 +267,53 @@ def record_usage(
     may be negative (the real spend is below what `reserve_budget` took), never below zero overall."""
     if session_factory is None:
         return
-    spent_usd = GatewayVirtualKey.spent_usd + float(cost_usd)
-    spent_tokens = GatewayVirtualKey.spent_tokens + int(tokens)
     with session_factory() as db:
-        if cost_usd < 0 or tokens < 0:
-            current = db.execute(
-                select(GatewayVirtualKey.spent_usd, GatewayVirtualKey.spent_tokens).where(GatewayVirtualKey.id == key_id)
-            ).first()
-            if current is not None and (current[0] + float(cost_usd) < 0 or current[1] + int(tokens) < 0):
-                # F-17: the spend would go below zero (a reservation given back twice, or a stale one);
-                # clamping hides an accounting drift unless it is said.
-                log.warning("virtual key %s: a spend adjustment (%s USD, %s tokens) was clamped at zero", key_id, cost_usd, tokens)
-        db.execute(
+        record_usage_in(db, key_id, cost_usd=cost_usd, tokens=tokens, requests=requests)
+        db.commit()
+
+
+def record_usage_in(db: Session, key_id: str, *, cost_usd: float, tokens: int, requests: int = 1) -> None:
+    """`record_usage` inside the caller's transaction (G1), no commit. A negative delta tries the plain
+    `UPDATE` guarded by "stays at or above zero" first, so the usual settlement is one statement; only
+    when that guard fails is the spend read (for the F-17 warning) and clamped at zero."""
+    cost_usd = float(cost_usd)
+    tokens = int(tokens)
+    added_requests = GatewayVirtualKey.request_count + max(0, int(requests))
+    if cost_usd < 0 or tokens < 0:
+        res = db.execute(
             update(GatewayVirtualKey)
-            .where(GatewayVirtualKey.id == key_id)
+            .where(
+                GatewayVirtualKey.id == key_id,
+                GatewayVirtualKey.spent_usd + cost_usd >= 0,
+                GatewayVirtualKey.spent_tokens + tokens >= 0,
+            )
             .values(
-                spent_usd=case((spent_usd < 0, 0.0), else_=spent_usd),
-                spent_tokens=case((spent_tokens < 0, 0), else_=spent_tokens),
-                request_count=GatewayVirtualKey.request_count + max(0, int(requests)),
+                spent_usd=GatewayVirtualKey.spent_usd + cost_usd,
+                spent_tokens=GatewayVirtualKey.spent_tokens + tokens,
+                request_count=added_requests,
             )
         )
-        db.commit()
+        if res.rowcount:
+            return
+        current = db.execute(
+            select(GatewayVirtualKey.spent_usd, GatewayVirtualKey.spent_tokens).where(GatewayVirtualKey.id == key_id)
+        ).first()
+        if current is None:
+            return  # the key is gone: nothing to settle
+        # F-17: the spend would go below zero (a reservation given back twice, or a stale one);
+        # clamping hides an accounting drift unless it is said.
+        log.warning("virtual key %s: a spend adjustment (%s USD, %s tokens) was clamped at zero", key_id, cost_usd, tokens)
+    spent_usd = GatewayVirtualKey.spent_usd + cost_usd
+    spent_tokens = GatewayVirtualKey.spent_tokens + tokens
+    db.execute(
+        update(GatewayVirtualKey)
+        .where(GatewayVirtualKey.id == key_id)
+        .values(
+            spent_usd=case((spent_usd < 0, 0.0), else_=spent_usd),
+            spent_tokens=case((spent_tokens < 0, 0), else_=spent_tokens),
+            request_count=added_requests,
+        )
+    )
 
 
 def key_out(row: GatewayVirtualKey) -> dict[str, Any]:

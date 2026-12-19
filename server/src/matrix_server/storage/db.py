@@ -7,13 +7,14 @@ portable column types are used. Production schema is managed by Alembic
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Request
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, exc
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
@@ -71,10 +72,44 @@ def postgres_connect_args(url: str) -> dict[str, int]:
     return {name: value for name, value in POSTGRES_CONNECTION_DEFAULTS.items() if name not in query}
 
 
-def make_engine(url: str, pool_size: int | None = None) -> Engine:
+# A pooled connection idle at least this long is pinged when it is checked out (G1, R-10). `pool_pre_ping`
+# pinged on every checkout: one extra round trip per transaction, several per gateway request. A connection
+# used a moment ago is alive, or its failure is found by the statement itself: SQLAlchemy then invalidates
+# the pool, and the TCP keepalives above notice a silent peer within about a minute anyway.
+POOL_PING_IDLE_SECONDS = 30.0
+
+_CHECKED_IN_AT = "matrix_checked_in_at"
+
+
+def install_idle_ping(engine: Engine, idle_seconds: float = POOL_PING_IDLE_SECONDS) -> None:
+    """Ping a pooled connection on checkout only when it sat idle `idle_seconds` or more (0: always).
+
+    A failed ping on a lost connection raises `DisconnectionError`, so the pool drops that connection and
+    checks out (or opens) another, as `pool_pre_ping` did. A fresh connection is never pinged."""
+
+    @event.listens_for(engine, "checkin")
+    def _checked_in(_dbapi_conn: Any, record: Any) -> None:
+        if record is not None:
+            record.info[_CHECKED_IN_AT] = time.monotonic()
+
+    @event.listens_for(engine, "checkout")
+    def _checked_out(dbapi_conn: Any, record: Any, _proxy: Any) -> None:
+        last = record.info.get(_CHECKED_IN_AT)
+        if last is None or time.monotonic() - last < idle_seconds:
+            return
+        try:
+            engine.dialect.do_ping(dbapi_conn)
+        except Exception as error:
+            if engine.dialect.is_disconnect(error, dbapi_conn, None):
+                raise exc.DisconnectionError() from error
+            raise
+
+
+def make_engine(url: str, pool_size: int | None = None, ping_idle_seconds: float = POOL_PING_IDLE_SECONDS) -> Engine:
     """`pool_size` (PostgreSQL only): connections kept in the pool, e.g. sized from the worker's slots.
     PostgreSQL connections get `connect_timeout` (`POSTGRES_CONNECT_TIMEOUT_SECONDS`), TCP keepalives and
-    `tcp_user_timeout` (`POSTGRES_CONNECTION_DEFAULTS`), each unless the URL sets it."""
+    `tcp_user_timeout` (`POSTGRES_CONNECTION_DEFAULTS`), each unless the URL sets it. A pooled connection
+    is pinged on checkout only after `ping_idle_seconds` idle (`install_idle_ping`), not on every checkout."""
     url = _normalize_url(url)
     if make_url(url).get_backend_name() == "sqlite":
         engine = create_engine(url, connect_args={"check_same_thread": False})
@@ -86,14 +121,16 @@ def make_engine(url: str, pool_size: int | None = None) -> Engine:
             cursor.close()
 
         return engine
-    kwargs: dict[str, Any] = {"pool_pre_ping": True}
+    kwargs: dict[str, Any] = {}
     if make_url(url).get_backend_name() == "postgresql":
         connect_args = postgres_connect_args(url)
         if connect_args:
             kwargs["connect_args"] = connect_args
     if pool_size is not None:
         kwargs.update(pool_size=pool_size, max_overflow=5)
-    return create_engine(url, **kwargs)
+    engine = create_engine(url, **kwargs)
+    install_idle_ping(engine, ping_idle_seconds)
+    return engine
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:
