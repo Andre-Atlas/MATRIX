@@ -18,6 +18,12 @@ xgboost = ["xgboost"]
 lightgbm = ["lightgbm"]
 shap = ["shap"]
 gpu = ["nvidia-ml-py"]
+# Fine-tuning on Apple Silicon (Metal). Installs nothing elsewhere: `matrix_sdk.integrations.mlx` then
+# fails to import with the install hint.
+mlx = [
+    "mlx>=0.32; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-lm[train]>=0.32; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
 
 [dependency-groups]
 dev = [
@@ -53,3 +59,7 @@ line-length = 110
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `mlx_live` needs Apple Silicon and a local MLX model: deselected here (no skip lines in CI), selected
+# on the Mac with `-m mlx_live` (a later -m wins over this one).
+addopts = "-m 'not mlx_live'"
+markers = ["mlx_live: real MLX-LM fine-tune on the MacBook (Apple Silicon); run with -m mlx_live"]
