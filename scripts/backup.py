@@ -45,6 +45,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
@@ -63,7 +64,7 @@ RUSTFS_FILE = "rustfs.tar.gz"
 PG_DATABASE = "matrix"
 PG_OWNER = "matrix"
 PG_RESTORE_DATABASE = "matrix_restore"
-PG_OLD_DATABASE = "matrix_before_restore"
+OLD_SUFFIX = "_before_restore"  # + _<UTC>: o banco anterior de cada restauração, apagado só quando ela termina
 ARTIFACTS_DIR = "/app/artifacts"
 RUSTFS_DIR = "/data"
 RUSTFS_SYSTEM = ".rustfs.sys"  # metadados internos do RustFS: copiados, mas fora das contagens
@@ -373,9 +374,9 @@ def pg_dump(compose: Compose, dest: Path) -> None:
     compose.stream_out(command, dest, compress=False)
 
 
-def pg_restore(compose: Compose, source: Path) -> None:
-    """Restaura num banco novo e troca os nomes; o banco anterior fica como matrix_before_restore até o fim."""
-    restore_db, old_db, live_db = quote_pg(PG_RESTORE_DATABASE), quote_pg(PG_OLD_DATABASE), quote_pg(PG_DATABASE)
+def pg_restore(compose: Compose, source: Path, old_name: str) -> None:
+    """Restaura num banco novo e troca os nomes; o banco anterior fica como `old_name` até o fim."""
+    restore_db, old_db, live_db = quote_pg(PG_RESTORE_DATABASE), quote_pg(old_name), quote_pg(PG_DATABASE)
     _psql(compose, f"DROP DATABASE IF EXISTS {restore_db} WITH (FORCE)", "postgres")
     _psql(compose, f"CREATE DATABASE {restore_db} OWNER {quote_pg(PG_OWNER)} TEMPLATE template0", "postgres")
     log(f"PostgreSQL: pg_restore em {PG_RESTORE_DATABASE} (uma transação)")
@@ -384,7 +385,6 @@ def pg_restore(compose: Compose, source: Path) -> None:
         "--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction", "--no-password",
     )
     compose.stream_in(command, source, compressed=False)
-    _psql(compose, f"DROP DATABASE IF EXISTS {old_db} WITH (FORCE)", "postgres")
     if pg_database_exists(compose, PG_DATABASE):
         _psql(
             compose,
@@ -393,6 +393,7 @@ def pg_restore(compose: Compose, source: Path) -> None:
             "postgres",
         )
         _psql(compose, f"ALTER DATABASE {live_db} RENAME TO {old_db}", "postgres")
+        log(f"PostgreSQL: o banco anterior ficou como {old_name} até o fim da restauração")
     _psql(compose, f"ALTER DATABASE {restore_db} RENAME TO {live_db}", "postgres")
     log(f"PostgreSQL: {PG_RESTORE_DATABASE} agora é {PG_DATABASE}")
 
@@ -400,11 +401,25 @@ def pg_restore(compose: Compose, source: Path) -> None:
 # --------------------------------------------------------------------------------------------- ClickHouse
 
 
-def ch_database() -> str:
-    name = os.environ.get("MATRIX_CLICKHOUSE_DATABASE") or "matrix"
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
-        raise BackupError(f"nome de banco do ClickHouse inesperado: {name!r}")
+def valid_name(name: Any) -> str:
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        raise BackupError(f"nome de banco inesperado: {name!r}")
     return name
+
+
+def ch_database() -> str:
+    return valid_name(os.environ.get("MATRIX_CLICKHOUSE_DATABASE") or "matrix")
+
+
+def ch_wait_mutations(compose: Compose, database: str, timeout: float = 120.0) -> int:
+    """Espera as mutações pendentes (o DELETE de spans de um projeto apagado) terminarem; devolve as que sobraram."""
+    deadline = time.monotonic() + timeout
+    query = f"SELECT count() FROM system.mutations WHERE database = '{database}' AND NOT is_done"
+    while True:
+        pending = int(_ch(compose, query))
+        if pending == 0 or time.monotonic() >= deadline:
+            return pending
+        time.sleep(2)
 
 
 def _ch_cmd(compose: Compose, query: str, *extra: str) -> list[str]:
@@ -453,6 +468,9 @@ def ch_backup(compose: Compose, directory: Path, database: str) -> dict[str, Any
     if not ch_database_exists(compose, database):
         log(f"ClickHouse: o banco {database} não existe; nada a copiar")
         return {"database": database, "tables": tables}
+    pending = ch_wait_mutations(compose, database)
+    if pending:
+        log(f"ClickHouse: {pending} mutação(ões) ainda pendentes; o backup leva as linhas como estão agora")
     for table, engine in ch_tables(compose, database).items():
         name = f"clickhouse.{table}.native.gz"
         ddl = _ch(compose, f"SHOW CREATE TABLE {quote_ch(database)}.{quote_ch(table)} FORMAT TSVRaw")
@@ -464,12 +482,14 @@ def ch_backup(compose: Compose, directory: Path, database: str) -> dict[str, Any
     return {"database": database, "tables": tables}
 
 
-def ch_restore(compose: Compose, directory: Path, section: dict[str, Any], target: str) -> None:
+def ch_restore(compose: Compose, directory: Path, section: dict[str, Any], target: str, old: str) -> None:
     staging = f"{target}_restore"
-    old = f"{target}_before_restore"
     _ch(compose, f"DROP DATABASE IF EXISTS {quote_ch(staging)} SYNC")
     _ch(compose, f"CREATE DATABASE {quote_ch(staging)}")
     for table, meta in sorted(section.get("tables", {}).items()):
+        engine = str(meta.get("engine", ""))
+        if not engine.endswith("MergeTree") or f"ENGINE = {engine}" not in meta["create"]:
+            raise BackupError(f"ClickHouse: {table} com motor inesperado no manifesto ({engine!r})")
         _ch(compose, rewrite_create_table(meta["create"], staging, table))
         # One INSERT per table may cover every monthly partition the table ever had.
         command = _ch_cmd(compose, f"INSERT INTO {quote_ch(staging)}.{quote_ch(table)} FORMAT Native",
@@ -479,9 +499,9 @@ def ch_restore(compose: Compose, directory: Path, section: dict[str, Any], targe
         if got != meta["rows"]:
             raise BackupError(f"ClickHouse: {table} tem {got} linhas depois da carga; o backup tinha {meta['rows']}")
         log(f"ClickHouse: {table} ({got} linhas) em {staging}")
-    _ch(compose, f"DROP DATABASE IF EXISTS {quote_ch(old)} SYNC")
     if ch_database_exists(compose, target):
         _ch(compose, f"RENAME DATABASE {quote_ch(target)} TO {quote_ch(old)}")
+        log(f"ClickHouse: o banco anterior ficou como {old} até o fim da restauração")
     _ch(compose, f"RENAME DATABASE {quote_ch(staging)} TO {quote_ch(target)}")
     log(f"ClickHouse: {staging} agora é {target}")
 
@@ -530,6 +550,14 @@ def _utcnow() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)  # noqa: UP017 - o python3 do sistema (macOS) pode ser < 3.11
 
 
+def secret_key_fingerprint(compose: Compose) -> str | None:
+    """Impressão (sha256 com prefixo, 16 hex) do MATRIX_SECRET_KEY do compose: os segredos de webhook no banco só
+    abrem com a mesma chave. A chave em si nunca sai do contêiner."""
+    script = 'test -n "$MATRIX_SECRET_KEY" || exit 0; printf "matrix-backup:%s" "$MATRIX_SECRET_KEY" | sha256sum'
+    out = compose.run(*_volume_cmd(compose, "api", script)[len(compose.base):], capture=True).strip()
+    return out.split()[0][:16] if out else None
+
+
 def git_commit() -> str | None:
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False)
@@ -574,6 +602,7 @@ def cmd_backup(compose: Compose, out: Path | None) -> Path:
         manifest["postgres"] = {"database": PG_DATABASE, "file": PG_FILE, "tables": counts}
         manifest["clickhouse"] = ch_backup(compose, directory, ch_database())
         log("artefatos: volume artifacts-data")
+        manifest["secret_key_fingerprint"] = secret_key_fingerprint(compose)
         manifest["artifacts"] = {"file": ARTIFACTS_FILE, **volume_backup(compose, "api", ARTIFACTS_DIR,
                                                                          directory / ARTIFACTS_FILE)}
         if "rustfs" in running:
@@ -593,7 +622,12 @@ def cmd_backup(compose: Compose, out: Path | None) -> Path:
             log(f"backup incompleto em {directory} (sem manifesto, a restauração recusa); pode apagar a pasta")
         if stopped:
             log(f"subindo de novo {', '.join(reversed(stopped))}")
-            compose.run("start", *reversed(stopped))
+            try:
+                compose.run("start", *reversed(stopped))
+            except BackupError as exc:
+                if ok:
+                    raise
+                log(f"também falhou ao subir de novo ({exc}); suba com make up")
     manifest["files"] = {
         path.name: {"bytes": path.stat().st_size, "sha256": sha256_file(path)}
         for path in sorted(directory.iterdir())
@@ -607,9 +641,11 @@ def cmd_backup(compose: Compose, out: Path | None) -> Path:
     return directory
 
 
-def live_problems(compose: Compose, manifest: dict[str, Any]) -> list[str]:
-    """Contagens da stack agora contra as do manifesto."""
-    problems = compare_counts(manifest["postgres"]["tables"], pg_counts(compose), "PostgreSQL")
+def live_problems(compose: Compose, manifest: dict[str, Any], postgres: bool = True) -> list[str]:
+    """Contagens da stack agora contra as do manifesto (`postgres=False` depois de um migrate que mudou o schema)."""
+    problems: list[str] = []
+    if postgres:
+        problems += compare_counts(manifest["postgres"]["tables"], pg_counts(compose), "PostgreSQL")
     section = manifest["clickhouse"]
     database = section["database"]
     actual = {}
@@ -649,7 +685,9 @@ def cmd_restore(compose: Compose, directory: Path, confirm: bool) -> None:
     revisions = code_revisions()
     head = check_schema_revision(manifest.get("alembic_revision"), revisions)
     rev = manifest["alembic_revision"]
-    ch_target = manifest["clickhouse"]["database"]
+    ch_target = valid_name(manifest["clickhouse"]["database"])
+    if ch_target != ch_database():
+        raise Refused(f"o backup é do banco {ch_target} do ClickHouse; esta stack usa {ch_database()}")
     log(f"backup de {manifest.get('created_at')}, schema {rev} (código em {head}); arquivos conferem")
     plan = [
         f"PostgreSQL: o banco {PG_DATABASE} é substituído pelo do backup",
@@ -672,31 +710,43 @@ def cmd_restore(compose: Compose, directory: Path, confirm: bool) -> None:
         log(f"parando {', '.join(stopped)}")
         compose.run("stop", *stopped)
     rustfs_was_running = "rustfs" in running
-    pg_restore(compose, directory / PG_FILE)
-    log("migrate: alembic upgrade head e permissões da role da aplicação")
-    compose.run("run", "--rm", "migrate")
-    ch_restore(compose, directory, manifest["clickhouse"], ch_target)
-    log("artefatos: volume artifacts-data")
-    volume_restore(compose, "api", ARTIFACTS_DIR, directory / ARTIFACTS_FILE)
-    if manifest.get("rustfs"):
-        if rustfs_was_running:
-            compose.run("stop", "rustfs", profiles=("dev",))
-        log("RustFS: diretório de dados")
-        volume_restore(compose, "rustfs", RUSTFS_DIR, directory / RUSTFS_FILE)
-        if rustfs_was_running:
-            compose.run("start", "rustfs", profiles=("dev",))
-    if rev == head:
-        problems = live_problems(compose, manifest)
+    stamp = _utcnow().strftime("%Y%m%dt%H%M%S")
+    pg_old, ch_old = f"{PG_DATABASE}{OLD_SUFFIX}_{stamp}", f"{ch_target}{OLD_SUFFIX}_{stamp}"
+    pg_restore(compose, directory / PG_FILE, pg_old)  # falha aqui = banco atual intacto
+    try:
+        log("migrate: alembic upgrade head e permissões da role da aplicação")
+        compose.run("run", "--rm", "migrate")
+        ch_restore(compose, directory, manifest["clickhouse"], ch_target, ch_old)
+        log("artefatos: volume artifacts-data")
+        volume_restore(compose, "api", ARTIFACTS_DIR, directory / ARTIFACTS_FILE)
+        if manifest.get("rustfs"):
+            if rustfs_was_running:
+                compose.run("stop", "rustfs", profiles=("dev",))
+            log("RustFS: diretório de dados")
+            volume_restore(compose, "rustfs", RUSTFS_DIR, directory / RUSTFS_FILE)
+            if rustfs_was_running:
+                compose.run("start", "rustfs", profiles=("dev",))
+        problems = live_problems(compose, manifest, postgres=rev == head)
         if problems:
-            raise BackupError(
-                "a restauração terminou, mas as contagens não batem; os dados anteriores continuam em "
-                f"{PG_OLD_DATABASE} (PostgreSQL) e {ch_target}_before_restore (ClickHouse):\n  " + "\n  ".join(problems)
-            )
-        log("contagens batem com o manifesto")
-    else:
-        log(f"contagens não conferidas: o migrate levou o schema de {rev} para {head}")
-    _psql(compose, f"DROP DATABASE IF EXISTS {quote_pg(PG_OLD_DATABASE)} WITH (FORCE)", "postgres")
-    _ch(compose, f"DROP DATABASE IF EXISTS {quote_ch(ch_target + '_before_restore')} SYNC")
+            raise BackupError("as contagens não batem com o manifesto:\n  " + "\n  ".join(problems))
+        log("contagens batem com o manifesto" + ("" if rev == head else f" (PostgreSQL fora: o migrate levou {rev} a {head})"))
+    except Exception as exc:
+        raise BackupError(
+            f"a restauração parou no meio: {exc}\nO PostgreSQL já é o do backup. Os dados de antes continuam em "
+            f"{pg_old} (PostgreSQL, se havia banco) e {ch_old} (ClickHouse, se a troca chegou lá); os volumes só "
+            f"mudam depois que o tar inteiro foi lido."
+            + (f" {', '.join(stopped)} ficou parado de propósito." if stopped else "")
+            + " "
+            "Corrija a causa e rode a restauração de novo: ela não apaga esses bancos."
+        ) from exc
+    _psql(compose, f"DROP DATABASE IF EXISTS {quote_pg(pg_old)} WITH (FORCE)", "postgres")
+    _ch(compose, f"DROP DATABASE IF EXISTS {quote_ch(ch_old)} SYNC")
+    leftovers = [d for d in _psql(compose, f"SELECT datname FROM pg_database WHERE datname LIKE '{PG_DATABASE}{OLD_SUFFIX}%'", "postgres").splitlines() if d]
+    leftovers += _ch(compose, f"SELECT name FROM system.databases WHERE startsWith(name, '{ch_target}{OLD_SUFFIX}')").splitlines()
+    if leftovers:
+        log(f"ainda há bancos de restaurações que falharam antes (dados antigos): {', '.join(leftovers)}")
+    if manifest.get("secret_key_fingerprint") and manifest["secret_key_fingerprint"] != secret_key_fingerprint(compose):
+        log("AVISO: o MATRIX_SECRET_KEY desta stack não é o do backup; segredos de webhook gravados não vão abrir")
     if stopped:
         log(f"subindo de novo {', '.join(reversed(stopped))}")
         compose.run("start", *reversed(stopped))
@@ -734,6 +784,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 3
     except BackupError as exc:
         print(f"[backup] ERRO: {exc}", file=sys.stderr)
+        return 1
+    except (OSError, EOFError, ValueError, KeyError, tarfile.TarError) as exc:
+        print(f"[backup] ERRO: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
     return 0
 

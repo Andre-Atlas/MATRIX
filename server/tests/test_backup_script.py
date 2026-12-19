@@ -179,3 +179,13 @@ def test_restore_without_confirm_or_with_a_newer_schema_never_calls_docker(tmp_p
     (directory / "manifest.json").write_text(json.dumps(manifest))
     with pytest.raises(backup.Refused, match="mais novo"):
         backup.cmd_restore(NoDocker(), directory, confirm=True)
+
+
+def test_database_names_from_the_manifest_or_the_environment_are_validated(monkeypatch):
+    assert backup.valid_name("matrix_2") == "matrix_2"
+    for bad in ("matrix'; DROP", "a-b", "", None, "1abc"):
+        with pytest.raises(backup.BackupError):
+            backup.valid_name(bad)
+    monkeypatch.setenv("MATRIX_CLICKHOUSE_DATABASE", "x' OR 1")
+    with pytest.raises(backup.BackupError):
+        backup.ch_database()
