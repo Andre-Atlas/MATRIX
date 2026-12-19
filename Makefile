@@ -16,8 +16,17 @@ dev-api:
 dev-web:
 	cd apps/web && npm run dev
 
-# Local model server (ADR-016): only the ollama service of the `llm` profile, then the default models.
-COMPOSE ?= docker compose -f deploy/compose.yaml
+# Local model server (ADR-016). Where it runs (Ciclo 9 M0, AND-112): `native` = Ollama on the host (app or
+# `ollama serve`; on macOS it uses Metal, which Docker does not), `container` = the ollama service of the `llm`
+# profile. Default: native on macOS, container elsewhere. Native adds deploy/compose.ollama-native.yaml, which
+# points api/worker at http://host.docker.internal:11434 unless deploy/.env sets the two URLs.
+UNAME_S := $(shell uname -s 2>/dev/null)
+MATRIX_OLLAMA ?= $(if $(filter Darwin,$(UNAME_S)),native,container)
+ifeq ($(filter native container,$(MATRIX_OLLAMA)),)
+$(error MATRIX_OLLAMA must be native or container, not '$(MATRIX_OLLAMA)')
+endif
+OLLAMA_NATIVE_URL ?= http://127.0.0.1:11434
+COMPOSE ?= docker compose -f deploy/compose.yaml$(if $(filter native,$(MATRIX_OLLAMA)), -f deploy/compose.ollama-native.yaml)
 LOCAL_CHAT_MODEL ?= qwen2.5:0.5b
 LOCAL_EMBED_MODEL ?= all-minilm
 LOCAL_VISION_MODEL ?= moondream
@@ -28,10 +37,40 @@ _COMPOSE_LLM_ENV = if [ -f deploy/.env ]; then :; else export POSTGRES_PASSWORD=
 up:
 	@test -f deploy/.env || { echo "Missing deploy/.env. Run: cp deploy/.env.example deploy/.env (and replace change-me)" >&2; exit 1; }
 	@python3 scripts/ensure_app_password.py deploy/.env
+	@$(_OLLAMA_ENV_CHECK)
 	$(COMPOSE) up --build
 
+# Native mode warns when deploy/.env still pins the container URL (an old copy of .env.example): it wins over
+# the native default, and api/worker would look for the ollama service that is not running.
+_OLLAMA_ENV_CHECK = if [ "$(MATRIX_OLLAMA)" = native ] && [ -f deploy/.env ] && grep -Eq '^[[:space:]]*MATRIX_LOCAL_(MODEL_ENDPOINTS|LLM_URL)=.*//ollama:11434' deploy/.env; then \
+	echo "WARN: deploy/.env aponta MATRIX_LOCAL_MODEL_ENDPOINTS/MATRIX_LOCAL_LLM_URL para o conteiner (http://ollama:11434)."; \
+	echo "      Com o Ollama nativo (MATRIX_OLLAMA=native), deixe as duas vazias em deploy/.env (docs/local.md, 2.2)."; \
+	fi
+
 llm-up:
+ifeq ($(MATRIX_OLLAMA),native)
+	@command -v ollama >/dev/null 2>&1 || { \
+		echo "llm-up: Ollama nativo nao encontrado (MATRIX_OLLAMA=native, padrao no macOS: o conteiner nao usa o Metal)." >&2; \
+		echo "        Instale o app (https://ollama.com/download) ou 'brew install ollama', ou use o conteiner: MATRIX_OLLAMA=container." >&2; \
+		exit 1; }
+	@$(_OLLAMA_ENV_CHECK)
+	@if curl -fsS --max-time 2 $(OLLAMA_NATIVE_URL)/api/version >/dev/null 2>&1; then \
+		echo "llm-up: Ollama nativo ja no ar em $(OLLAMA_NATIVE_URL)"; exit 0; \
+	fi; \
+	if [ "$(UNAME_S)" = Darwin ] && open -ga Ollama >/dev/null 2>&1; then \
+		echo "llm-up: abrindo o app Ollama"; \
+	else \
+		echo "llm-up: iniciando 'ollama serve' (log em $${TMPDIR:-/tmp}/matrix-ollama.log)"; \
+		nohup ollama serve >"$${TMPDIR:-/tmp}/matrix-ollama.log" 2>&1 & \
+	fi; \
+	for i in $$(seq 1 30); do \
+		curl -fsS --max-time 2 $(OLLAMA_NATIVE_URL)/api/version >/dev/null 2>&1 && { echo "llm-up: Ollama nativo no ar em $(OLLAMA_NATIVE_URL)"; exit 0; }; \
+		sleep 1; \
+	done; \
+	echo "llm-up: o Ollama nativo nao respondeu em $(OLLAMA_NATIVE_URL) em 30 s" >&2; exit 1
+else
 	@$(_COMPOSE_LLM_ENV); $(COMPOSE) --profile llm up -d --wait ollama
+endif
 
 llm-pull:
 	@$(_COMPOSE_LLM_ENV); \
@@ -47,7 +86,7 @@ llm-pull:
 	esac; \
 	for m in "$${chat:-$(LOCAL_CHAT_MODEL)}" "$${embed:-$(LOCAL_EMBED_MODEL)}" "$${vision:-$(LOCAL_VISION_MODEL)}" "$$judge"; do \
 		[ -n "$$m" ] || continue; \
-		$(COMPOSE) --profile llm exec -T ollama ollama pull "$$m" || exit 1; \
+		$(if $(filter native,$(MATRIX_OLLAMA)),ollama pull "$$m",$(COMPOSE) --profile llm exec -T ollama ollama pull "$$m") || exit 1; \
 	done
 
 # Inspect AI sandbox image (L4). Must be listed in MATRIX_SANDBOX_IMAGES. Behind a TLS-intercepting

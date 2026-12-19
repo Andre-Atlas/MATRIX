@@ -41,3 +41,20 @@ A política de saída (ADR-012) bloqueia loopback e redes privadas para qualquer
 - O cliente atual lê a resposta inteira (com limite de tamanho); streaming (SSE) para o gateway fica para L2.
 - O Ollama ocupa alguns GB de disco no volume `ollama-data` e fica fora do `docker compose up` padrão (perfil `llm`).
 - A API do Ollama não tem autenticação e, dentro do contêiner, escuta em `0.0.0.0`, então o Ollama não confere o cabeçalho `Host`. Com a porta publicada em `127.0.0.1:11434`, uma página maliciosa aberta no navegador da mesma máquina pode usar DNS rebinding para chamar `pull`/`create`/`delete`. Risco aceito para uso local (revisão C3); em servidor compartilhado, retire a porta publicada e use só `http://ollama:11434` pela rede do compose. `scripts/check_compose.py` recusa `network_mode: host` e `OLLAMA_ORIGINS`/`OLLAMA_HOST` no compose.
+
+## Nota de 2026-12-19: Ollama nativo no Mac (Ciclo 9, M0, AND-112)
+Regra do André: o projeto roda todo local, no MacBook Pro M5 Pro, sem custo. No macOS o Docker não usa o Metal,
+então o serviço `ollama` do perfil `llm` roda só na CPU. Mudou o padrão, não a exceção:
+
+- No macOS o `make` usa o Ollama nativo (`MATRIX_OLLAMA=native`): `make llm-up` sobe o app ou `ollama serve` em
+  `127.0.0.1:11434` e `make llm-pull` roda `ollama pull` no host. O compose ganha `deploy/compose.ollama-native.yaml`,
+  que só troca o padrão de `MATRIX_LOCAL_MODEL_ENDPOINTS` e `MATRIX_LOCAL_LLM_URL` de api e worker para
+  `http://host.docker.internal:11434` e mapeia esse nome ao `host-gateway`. No Linux o padrão segue o contêiner.
+- A exceção continua com as mesmas regras: um host e uma porta listados, só caminhos de inferência, e o nome tem de
+  resolver para endereço privado ou loopback (no Docker Desktop, `192.168.65.254`). Se `host.docker.internal`
+  resolvesse para endereço público, a chamada seria recusada. `scripts/check_compose.py` recusa nesse arquivo
+  qualquer outra variável (como `MATRIX_EGRESS_ALLOW_PRIVATE`), outro valor das duas URLs, porta, rede ou serviço.
+- O `deploy/.env.example` deixa as duas URLs vazias, para valer o padrão de cada sistema.
+- O Ollama nativo escuta só em `127.0.0.1` (padrão dele): `OLLAMA_HOST=0.0.0.0` exporia a API sem autenticação à rede
+  local e não é necessário, porque o Docker Desktop leva `host.docker.internal` ao loopback do Mac. O risco de DNS
+  rebinding descrito acima vale igual para o Ollama nativo em `127.0.0.1:11434`.

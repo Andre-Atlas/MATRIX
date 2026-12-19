@@ -427,6 +427,7 @@ jobs:
           docker compose -f deploy/compose.yaml config --quiet
           docker compose -f deploy/compose.yaml --profile dev config --quiet
           docker compose -f deploy/compose.yaml --profile observability config --quiet
+          docker compose -f deploy/compose.yaml -f deploy/compose.ollama-native.yaml config --quiet  # Mac (M0)
           rm -f deploy/.env
       - name: Compose file checks (ports, volumes, depends_on; no database role warning, B1)
         run: |
