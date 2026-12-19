@@ -11,7 +11,7 @@ A API e o worker expõem cada um o seu `/metrics` no formato de texto do Prometh
 - **Worker:** `GET http://worker:9464/metrics` (`MATRIX_WORKER_METRICS_PORT`, `MATRIX_WORKER_METRICS_HOST`, padrão `0.0.0.0` para o Prometheus alcançar o worker pela rede do compose). A porta fica só na rede interna do compose; não é publicada no host. Fora do compose, use `MATRIX_WORKER_METRICS_HOST=127.0.0.1` ou o endereço da rede de monitoramento. O worker atende no máximo 4 conexões ao mesmo tempo e fecha as demais.
 - As respostas vêm com `Cache-Control: no-store`.
 
-Exemplo de scrape no Prometheus:
+O Prometheus do perfil `observability` do compose já lê os dois, com regras de alerta: veja [`docs/local.md`](local.md), seção 2.9. Exemplo de scrape num Prometheus seu:
 
 ```yaml
 scrape_configs:
