@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from matrix_server.egress.local_models import resolve_local_model_base_url
 from matrix_server.evals.budget import JudgeCancelled, judge_budget
+from matrix_server.evals.budget import monotonic as budget_clock
 from matrix_server.evals.judge import HeuristicJudge, LLMJudge
 from matrix_server.evals.judge_audit import record_judge_calls
 from matrix_server.evals.metrics import EvalCase, EvalDeps, Metric, build_metric, evaluate_case
@@ -615,7 +616,7 @@ def run_experiment(session: Session, exp: Experiment) -> None:
     tasks = [(item, variant) for item in snapshots for variant in variants]
     # Inside a worker: once the job lease is lost, pending cells are skipped and the run stops.
     lost = lost_event()
-    job_deadline = time.monotonic() + judge_job_timeout()
+    job_deadline = budget_clock() + judge_job_timeout()
     cell_timeout = judge_cell_timeout()
 
     def run(task: tuple[dict[str, Any], ResolvedVariant]) -> CellResult | None:

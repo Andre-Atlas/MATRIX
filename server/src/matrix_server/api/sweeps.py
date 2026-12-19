@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from matrix_server.api.runs import capacity_http
+from matrix_server.api.runs import RefId, capacity_http
 from matrix_server.auth import Principal, Role, require
 from matrix_server.runs import service as runs_service
 from matrix_server.runs.models import Run
@@ -44,6 +44,8 @@ class SweepNextIn(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, extra="ignore")
 
     agent_id: str | None = Field(default=None, max_length=128)
+    # The trial's run records the data-set version it trains on, checked like `POST /runs` (T-19).
+    dataset_version_id: RefId | None = None
 
 
 class SweepReportIn(BaseModel):
@@ -143,6 +145,7 @@ def next_trial(
             sweep_id,
             agent_id=body.agent_id,
             created_by=principal.user_id,
+            dataset_version_id=body.dataset_version_id,
         )
     except runs_service.CapacityError as exc:
         raise capacity_http(exc) from None

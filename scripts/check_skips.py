@@ -9,7 +9,9 @@ performance em `tests/test_runs_api.py` (só roda em 1 das combinações de stor
 motivo que apenas contenha o texto permitido, ou o mesmo motivo noutro arquivo, não passa. Linhas
 XFAIL/XPASS (e contagens `xfailed`/`xpassed` no resumo) e contagens de `skipped` no resumo que não
 correspondem às linhas `SKIPPED` listadas derrubam o job (saída 1). A única exceção são os xfail de
-bugs conhecidos em `KNOWN_XFAILS`.
+bugs conhecidos em `KNOWN_XFAILS`; uma entrada de `KNOWN_XFAILS` sem nenhuma linha XFAIL na saída
+(o bug foi corrigido e o `xfail` saiu do teste) também derruba o job, para a lista não guardar exceções
+velhas. Por isso a checagem vale para a suíte inteira, como no CI.
 """
 
 from __future__ import annotations
@@ -96,12 +98,16 @@ def _allowed(path: str, reason: str, *, strict_local: bool = False, require_dock
     return any((path == f or path.endswith("/" + f)) and reason.strip() == r for f, r in allowed_set)
 
 
-def _known_xfail(line: str) -> bool:
+def _known_xfail(line: str) -> tuple[str, str] | None:
+    """The `KNOWN_XFAILS` entry that this XFAIL line matches, if any."""
     m = XFAIL_LINE.match(line)
     if not m:
-        return False
+        return None
     path = m.group(1).replace("\\", "/")
-    return any((path == f or path.endswith("/" + f)) and m.group(2) == bug for f, bug in KNOWN_XFAILS)
+    for f, bug in KNOWN_XFAILS:
+        if (path == f or path.endswith("/" + f)) and m.group(2) == bug:
+            return f, bug
+    return None
 
 
 def unexpected(output: str, *, strict_local: bool = False, require_docker: bool = False) -> list[str]:
@@ -109,6 +115,7 @@ def unexpected(output: str, *, strict_local: bool = False, require_docker: bool 
     parsed_skipped = 0
     summary_skips: list[tuple[int, str]] = []
     known_xfails = 0
+    seen_known: set[tuple[str, str]] = set()
     summary_xfails: list[tuple[int, str]] = []
     for raw in output.splitlines():
         line = _strip_ansi(raw).strip()
@@ -120,8 +127,10 @@ def unexpected(output: str, *, strict_local: bool = False, require_docker: bool 
         elif line.startswith("SKIPPED"):
             bad.append(line)  # a skip line we cannot parse is not trusted
         elif XLINE.match(line):
-            if _known_xfail(line):
+            entry = _known_xfail(line)
+            if entry is not None:
                 known_xfails += 1
+                seen_known.add(entry)
             else:
                 bad.append(line)
         else:
@@ -145,6 +154,8 @@ def unexpected(output: str, *, strict_local: bool = False, require_docker: bool 
                 if known_xfails
                 else summary_line
             )
+    for f, bug in sorted(KNOWN_XFAILS - seen_known):
+        bad.append(f"stale KNOWN_XFAILS entry (no XFAIL line for it; remove it): {f} {bug}")
     return bad
 
 

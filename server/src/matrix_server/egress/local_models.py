@@ -25,7 +25,11 @@ import contextlib
 import contextvars
 import ipaddress
 import logging
+import os
 import re
+import ssl
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -35,7 +39,8 @@ import httpx
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.orm import Session
 
-from matrix_server.egress.client import EgressClient
+from matrix_server.egress import client as _client_mod
+from matrix_server.egress.client import EgressClient, _PinnedTransport
 from matrix_server.egress.policy import (
     _DEFAULT_PORTS,
     _FORBIDDEN_URL_CHARS,
@@ -234,12 +239,64 @@ def aggregate_success_audit() -> Iterator[SuccessTally]:
         _SUCCESS_TALLY.reset(token)
 
 
+# Pooled connections to the operator's local model servers (audit R-10). No cap on open connections
+# (the local model gate caps the callers); a few idle ones are kept briefly for the next call.
+LOCAL_POOL_LIMITS = httpx.Limits(max_connections=None, max_keepalive_connections=8, keepalive_expiry=5.0)
+_MAX_POOLED_TARGETS = 32
+
+
+class _LocalClientPool:
+    """One `httpx.Client` per pinned local endpoint (scheme, host, validated IP, port, TLS context).
+
+    The key holds the IP that `check_local_url` validated for this request, so pooling never widens the
+    policy: a client only ever dials that IP, and a DNS change yields a new key (a new pinned client).
+    httpx clients are thread-safe; the pool is shared by every thread of the process. Past
+    `_MAX_POOLED_TARGETS` endpoints the oldest entry is dropped (not closed: a request may still be
+    using it; its idle connections expire on their own)."""
+
+    def __init__(self) -> None:
+        self._clients: OrderedDict[tuple[Any, ...], httpx.Client] = OrderedDict()
+        self._lock = threading.Lock()
+        self.created = 0  # clients built since start (tests assert reuse)
+
+    def get(self, target: EgressTarget, ssl_context: ssl.SSLContext) -> httpx.Client:
+        scheme = target.url.split(":", 1)[0]
+        # The test dialer (`set_dialer_for_tests`) changes where the IP is dialed: part of the key, so a
+        # kept connection is never reused for another mapping. None in production.
+        dialer = _client_mod._dialer
+        dialed = dialer(target.ip, target.port) if dialer is not None else None
+        key = (scheme, target.host, target.ip, target.port, dialed, ssl_context)
+        with self._lock:
+            client = self._clients.get(key)
+            if client is not None and not client.is_closed:
+                self._clients.move_to_end(key)
+                return client
+            transport = _PinnedTransport(target, ssl_context, limits=LOCAL_POOL_LIMITS)
+            client = httpx.Client(transport=transport, trust_env=False, follow_redirects=False)
+            self._clients[key] = client
+            self.created += 1
+            while len(self._clients) > _MAX_POOLED_TARGETS:
+                self._clients.popitem(last=False)
+            return client
+
+    def _forget_after_fork(self) -> None:
+        # A forked child must not share its parent's sockets: it starts with an empty pool.
+        self._clients = OrderedDict()
+        self._lock = threading.Lock()
+
+
+_LOCAL_POOL = _LocalClientPool()
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_LOCAL_POOL._forget_after_fork)
+
+
 class LocalModelClient(EgressClient):
     """`EgressClient` whose every hop is checked by `check_local_url` against a frozen endpoint list.
 
     Same pinning, caps, redirect handling and audit rows as the user-URL client (`trust_env=False`,
     no proxy), restricted to GET/HEAD/POST. Without a `session_factory` (health probes) attempts are
-    logged instead of audited.
+    logged instead of audited. The object itself is cheap (it freezes the endpoint list when built);
+    the HTTP connections behind it come from a process-wide pool per pinned endpoint (R-10).
     """
 
     allowed_methods = LOCAL_MODEL_METHODS
@@ -276,6 +333,10 @@ class LocalModelClient(EgressClient):
 
     def _check(self, url: str) -> EgressTarget:
         return check_local_url(url, endpoints=self._endpoints, purpose=self.purpose)
+
+    def _http_client(self, target: EgressTarget) -> tuple[httpx.Client, bool]:
+        # Shared and kept open: the TCP connection and the TLS context are reused across calls (R-10).
+        return _LOCAL_POOL.get(target, self._ssl_context), False
 
     def _audit(self, host: str | None, **detail: Any) -> None:
         if self.session_factory is None:

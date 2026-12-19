@@ -782,3 +782,57 @@ def test_next_trial_refuses_a_dataset_version_of_another_project(env: dict[str, 
         assert db.scalar(select(Sweep.next_index).where(Sweep.id == sid)) == 1
     legacy = next_with("hf://org/corpus@main")  # opaque external ref of a project without commits: allowed
     assert legacy is not None and legacy.outcome == "ok"
+
+
+def test_next_trial_over_http_records_the_projects_data_set_version_and_refuses_another(
+    env: dict[str, Any],
+) -> None:
+    """T-19: the route itself forwards `dataset_version_id` (it used to drop it), with the same check as
+    `POST /runs`: another project's version is a 422 that allocates no trial; the project's own is recorded."""
+    from matrix_server.data_sets.models import DataSet, DataSetVersion
+
+    app, client = env["app"], env["client"]
+    pid_a, pid_b = env["project_a"], env["project_b"]
+    sid = client.post(
+        "/api/v1/sweeps",
+        headers=env["member_a"],
+        json={
+            "name": "ds-http",
+            "config": {
+                "method": "random",
+                "metric": {"key": "loss", "goal": "minimize"},
+                "parameters": {"lr": {"type": "float", "min": 0.001, "max": 0.1}},
+                "max_runs": 10,
+            },
+        },
+    ).json()["id"]
+    with app.state.session_factory() as db:
+        own_ds, other_ds = DataSet(project_id=pid_a, name="a"), DataSet(project_id=pid_b, name="b")
+        db.add_all([own_ds, other_ds])
+        db.flush()
+        own_ver, other_ver = (
+            DataSetVersion(project_id=p, data_set_id=ds.id, version=1, manifest_sha256="0" * 64, file_count=0,
+                           total_bytes=0, source_type="upload")
+            for p, ds in ((pid_a, own_ds), (pid_b, other_ds))
+        )
+        db.add_all([own_ver, other_ver])
+        db.commit()
+        own_id, other_id = own_ver.id, other_ver.id
+
+    nxt = f"/api/v1/sweeps/{sid}/next"
+    refused = client.post(nxt, headers=env["member_a"], json={"agent_id": "a1", "dataset_version_id": other_id})
+    assert refused.status_code == 422 and "data-set version not found" in refused.text
+    malformed = client.post(nxt, headers=env["member_a"], json={"dataset_version_id": "../x y"})
+    assert malformed.status_code == 422
+    with app.state.session_factory() as db:  # the refused calls allocated nothing
+        assert db.scalar(select(Sweep.next_index).where(Sweep.id == sid)) == 0
+        assert db.scalars(select(Run.id).where(Run.sweep_id == sid)).all() == []
+
+    ok = client.post(nxt, headers=env["member_a"], json={"agent_id": "a1", "dataset_version_id": own_id})
+    assert ok.status_code == 200, ok.text
+    plain = client.post(nxt, headers=env["member_a"], json={"agent_id": "a1"})
+    assert plain.status_code == 200, plain.text
+    with app.state.session_factory() as db:
+        assert db.scalar(select(Run.dataset_version_id).where(Run.id == ok.json()["run"]["id"])) == own_id
+        assert db.scalar(select(Run.dataset_version_id).where(Run.id == plain.json()["run"]["id"])) is None
+        assert db.scalar(select(Sweep.next_index).where(Sweep.id == sid)) == 2

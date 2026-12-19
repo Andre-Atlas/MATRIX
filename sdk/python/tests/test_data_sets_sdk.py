@@ -265,3 +265,37 @@ def test_diff_all_walks_the_pages_and_keeps_the_counts_of_the_first():
     assert whole["counts"] == {"added": 2, "removed": 1, "modified": 1} and whole["unchanged_count"] == 7
     assert whole["next_cursor"] is None
     c._http.close()
+
+
+def test_redirected_downloads_share_one_storage_client_and_tls_context(client, server, tmp_path, monkeypatch):
+    """C3-H4 / R-10 (cycle 5, D2): the storage-host client and its TLS context are built once, on the first
+    redirect, and reused by every later file (pull, download, module helpers); shutdown closes it."""
+    from matrix_sdk import _net
+    from matrix_sdk._net import client_kwargs
+
+    built: list[int] = []
+
+    def counting_kwargs():
+        built.append(1)
+        return client_kwargs(httpx.MockTransport(server.handler))
+
+    monkeypatch.setattr(data_sets, "client_kwargs", counting_kwargs)
+    src = tmp_path / "src"
+    _tree(src)
+    client.data_sets.upload_version("corpus", src)
+    client.data_sets.pull("corpus", 1, tmp_path / "plain")
+    assert built == []  # no redirect, no storage client
+    server.redirect_downloads = True
+    files = client.data_sets.pull("corpus", 1, tmp_path / "dst")
+    assert len(files) == 3
+    client.data_sets.download("corpus", 1, "a.txt", tmp_path / "again.txt")
+    data_sets.download("corpus", 1, "sub/b.csv", tmp_path / "b.csv", client=client)
+    assert built == [1]  # one client for five redirected files
+    assert ("storage.test", None) in server.auth_seen  # still without the MATRIX key
+    storage = client.data_sets._storage
+    assert storage is not None and not storage.is_closed
+    client.shutdown()
+    assert storage.is_closed
+    # The TLS context honouring SSL_CERT_FILE/SSL_CERT_DIR is built once per value of those variables.
+    assert _net.env_ssl_context() is _net.env_ssl_context()
+    assert client_kwargs()["verify"] is _net.env_ssl_context()

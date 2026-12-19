@@ -1,8 +1,8 @@
 """A throwaway Ollama on 127.0.0.1 for hermetic judge tests, including the ways it degrades.
 
 `replies` is a queue of chat contents; when empty, `default_reply` is used. Degraded modes:
-invalid JSON (`default_reply = "garbage"`), empty (`default_reply = ""`), slow (`delay_s`) and down
-(`fail_status`). `on_chat` runs on every chat request (e.g. to simulate a lost job lease).
+invalid JSON (`default_reply = "garbage"`), empty (`default_reply = ""`), slow (`delay_s`: the reply
+waits that long, or until the fake is torn down) and down (`fail_status`). `on_chat` runs on every chat request (e.g. to simulate a lost job lease).
 """
 
 from __future__ import annotations
@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import threading
-import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +28,7 @@ class FakeOllama:
         self.redirect_to: str | None = None
         self.dim = 4
         self.delay_s = 0.0
+        self.released = threading.Event()  # set on teardown: ends the slow replies still waiting
         self.fail_status: int | None = None
         self.on_chat: Callable[[], None] | None = None
         self.url = ""
@@ -72,7 +72,7 @@ def _handler(fake: FakeOllama):
                 if fake.on_chat is not None:
                     fake.on_chat()
                 if fake.delay_s:
-                    time.sleep(fake.delay_s)
+                    fake.released.wait(fake.delay_s)
                 if fake.fail_status is not None:
                     self._reply(fake.fail_status, {"error": "model server failure"})
                     return
@@ -119,6 +119,7 @@ def serve_fake_ollama(monkeypatch) -> Iterator[FakeOllama]:
     try:
         yield state
     finally:
+        state.released.set()
         srv.shutdown()
         srv.server_close()
         egress.set_resolver_for_tests(None)
