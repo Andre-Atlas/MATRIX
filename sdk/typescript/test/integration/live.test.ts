@@ -125,6 +125,17 @@ describe("SDK against a live MATRIX server", { timeout: 240_000 }, () => {
     assert.equal(done.experiment.status, "done", `experiment ended ${done.experiment.status}: ${done.experiment.error}\n${server.log()}`);
     assert.equal(done.results.length, 2);
     assert.ok(done.results.every((r) => r.variant === "inline/fake-a" && typeof r.output === "string"));
+
+    // J1 (ciclo 8): the same outputs, scored again with the current judge, as a new experiment.
+    const rejudge = await client.experiments.rejudge(created.id, { name: "live-rejudged" });
+    assert.equal(rejudge.rejudged_from_experiment_id, created.id);
+    const rejudged = await client.experiments.waitFor(rejudge.id, { timeoutMs: 120_000, intervalMs: 500 });
+    assert.equal(rejudged.experiment.status, "done", `rejudge ended ${rejudged.experiment.status}: ${rejudged.experiment.error}`);
+    assert.equal(rejudged.experiment.rejudged_from_experiment_id, created.id);
+    assert.deepEqual(
+      rejudged.results.map((r) => r.output).sort(),
+      done.results.map((r) => r.output).sort(),
+    );
   });
 
   it("uploads a file data-set version, dedupes, downloads and diffs", async () => {

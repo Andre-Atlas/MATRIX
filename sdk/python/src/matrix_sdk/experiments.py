@@ -3,9 +3,12 @@
 Every judged value says who judged it: `judge_kind` is `"llm"` (a real model, named in `judge_model`)
 or `"heuristic"` (the offline lexical judge, `simulated=True`), and `None` when no judge scored it
 (latency, `contains`, a human score). A cell the judge could not score is `not_evaluated`: it has no
-value and no verdict, which is neither 0 nor "passed". Real and simulated values never compare, so
-`ExperimentDetail.regressions_incomparable` lists the cells where the baseline and the run were judged
-differently.
+value and no verdict, which is neither 0 nor "passed". A metric compares with its baseline only when both
+were scored by the same judge (`judge_kind` and `judge_model`), so `ExperimentDetail.regressions_incomparable`
+lists the cells where the baseline and the run were judged differently, with the `reason`:
+`"judge_changed"` (another judge or model, cycle 8) or `"simulated_mixed"` (heuristic against a model).
+`ExperimentsClient.rejudge` scores an experiment's outputs again with the current judge, as a new
+experiment (`Experiment.rejudged_from_experiment_id` points at the source).
 
 All the provenance fields are optional: a server from before E2 does not send them, and the models
 then carry `None` (or `False`). `raw` keeps the response untouched for anything not modelled here.
@@ -22,6 +25,8 @@ if TYPE_CHECKING:
     from .client import MatrixClient
 
 __all__ = [
+    "INCOMPARABLE_JUDGE_CHANGED",
+    "INCOMPARABLE_SIMULATED_MIXED",
     "Experiment",
     "ExperimentDetail",
     "ExperimentMeta",
@@ -37,6 +42,9 @@ __all__ = [
 ]
 
 SUMMARY_META_KEY = "_meta"
+# `IncomparableCell.reason`: why a cell was not compared with its baseline.
+INCOMPARABLE_JUDGE_CHANGED = "judge_changed"
+INCOMPARABLE_SIMULATED_MIXED = "simulated_mixed"
 
 
 def _kind(data: dict[str, Any]) -> str | None:
@@ -209,6 +217,7 @@ class Experiment:
     dataset_id: str
     status: str
     baseline_experiment_id: str | None = None
+    rejudged_from_experiment_id: str | None = None  # the experiment this one rejudged (None from older servers)
     error: str | None = None
     created_at: str | None = None
     finished_at: str | None = None
@@ -234,6 +243,7 @@ class Experiment:
             dataset_id=data.get("dataset_id", ""),
             status=data.get("status", ""),
             baseline_experiment_id=data.get("baseline_experiment_id"),
+            rejudged_from_experiment_id=data.get("rejudged_from_experiment_id"),
             error=data.get("error"),
             created_at=data.get("created_at"),
             finished_at=data.get("finished_at"),
@@ -274,11 +284,24 @@ class Regression:
 
 @dataclass(frozen=True)
 class IncomparableCell:
-    """Baseline and current scores were judged differently (heuristic vs model): no regression was computed."""
+    """Baseline and current scores were judged differently: no regression was computed.
+
+    `reason` is `"judge_changed"` (another judge kind or model, e.g. a 1.5b baseline against a 7b run) or
+    `"simulated_mixed"` (the offline heuristic against a model); None from a server before cycle 8, which
+    only marked the latter. Rejudging the baseline (`ExperimentsClient.rejudge`) makes them comparable."""
 
     item_id: str
     variant: str
     metric: str
+    reason: str | None = None
+
+    @property
+    def judge_changed(self) -> bool:
+        return self.reason == INCOMPARABLE_JUDGE_CHANGED
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> IncomparableCell:
+        return cls(data["item_id"], data["variant"], data["metric"], data.get("reason"))
 
 
 @dataclass(frozen=True)
@@ -295,10 +318,7 @@ class ExperimentDetail:
             experiment=Experiment.from_api(data["experiment"]),
             results=[ExperimentResult.from_api(r) for r in data.get("results") or []],
             regressions=[Regression.from_api(r) for r in data.get("regressions") or []],
-            regressions_incomparable=[
-                IncomparableCell(c["item_id"], c["variant"], c["metric"])
-                for c in data.get("regressions_incomparable") or []
-            ],
+            regressions_incomparable=[IncomparableCell.from_api(c) for c in data.get("regressions_incomparable") or []],
             raw=data,
         )
 
@@ -353,7 +373,8 @@ class OnlineEval:
 
 
 class ExperimentsClient:
-    """Read experiments and online evals with their judge provenance (`client.experiments`)."""
+    """Read experiments and online evals with their judge provenance, and rejudge an experiment
+    (`client.experiments`)."""
 
     def __init__(self, client: MatrixClient) -> None:
         self._client = client
@@ -365,6 +386,21 @@ class ExperimentsClient:
     def get(self, experiment_id: str) -> ExperimentDetail:
         res = self._client._request("GET", f"/api/v1/experiments/{_seg(experiment_id)}")
         return ExperimentDetail.from_api(res)
+
+    def rejudge(
+        self, experiment_id: str, *, name: str | None = None, baseline_experiment_id: str | None | object = ...
+    ) -> dict[str, Any]:
+        """Score a finished experiment's stored outputs again with the judge the server has now.
+
+        Creates and queues a new experiment (the variants are not called again; the source is left as it
+        was) and returns `{id, status, rejudged_from_experiment_id}`; read it with `get` once it ran.
+        `baseline_experiment_id` defaults to the source's baseline; pass None for no baseline."""
+        body: dict[str, Any] = {}
+        if name is not None:
+            body["name"] = name
+        if baseline_experiment_id is not ...:
+            body["baseline_experiment_id"] = baseline_experiment_id
+        return self._client._request("POST", f"/api/v1/experiments/{_seg(experiment_id)}/rejudge", json=body)
 
     def list_online_evals(self) -> list[OnlineEval]:
         res = self._client._request("GET", "/api/v1/online-evals")

@@ -1,7 +1,10 @@
 """Experiments API: prompt x model matrix over a dataset (spec section 4, Datasets e experimentos).
 
 Regressions against the baseline are computed on read from the stored results (no extra column):
-they always reflect the current baseline/experiment results.
+they always reflect the current baseline/experiment results. A metric whose baseline and current scores
+come from different judges is not compared (`regressions_incomparable`, reason `judge_changed` or
+`simulated_mixed`); `POST /experiments/{id}/rejudge` scores an experiment's outputs again with the
+current judge, as a new experiment (J1, ciclo 8).
 """
 
 from __future__ import annotations
@@ -47,6 +50,12 @@ MAX_METRICS = 20
 MAX_PARAMS_BYTES = 10_000
 # Keys the caller must not override in the provider request payload.
 RESERVED_PARAMS = frozenset({"model", "messages", "stream", "system"})
+
+
+class ExperimentRejudge(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    # Omitted: the rejudged experiment's own baseline. Null: no baseline.
+    baseline_experiment_id: str | None = Field(default=None, max_length=32)
 
 
 class ExperimentCreate(BaseModel):
@@ -172,6 +181,7 @@ def _experiment_out(exp: Experiment) -> dict[str, Any]:
         "name": exp.name,
         "dataset_id": exp.dataset_id,
         "baseline_experiment_id": exp.baseline_experiment_id,
+        "rejudged_from_experiment_id": exp.rejudged_from_experiment_id,
         "variants": exp.variants,
         "metrics": exp.metrics,
         "status": exp.status,
@@ -225,15 +235,7 @@ def create_experiment(
     variants = _validate_variants(db, project_id, body.variants)
     metrics = _validate_metrics(body.metrics)
     if body.baseline_experiment_id is not None:
-        baseline = db.scalars(
-            select(Experiment).where(
-                Experiment.id == body.baseline_experiment_id, Experiment.project_id == project_id
-            )
-        ).first()
-        if baseline is None:
-            raise _bad("baseline experiment not found")
-        if baseline.status != "done" or baseline.dataset_id != dataset.id:
-            raise _bad("baseline must be a finished experiment on the same dataset")
+        _check_baseline(db, project_id, body.baseline_experiment_id, dataset.id)
     exp = Experiment(
         project_id=project_id,
         name=body.name,
@@ -255,6 +257,71 @@ def create_experiment(
     return {"id": exp.id, "status": exp.status}
 
 
+@router.post("/experiments/{experiment_id}/rejudge", status_code=201)
+def rejudge_experiment(
+    experiment_id: str,
+    request: Request,
+    db: DbSession,
+    project_id: MemberProjectId,
+    payload: Annotated[dict[str, Any] | None, Body()] = None,
+) -> dict[str, Any]:
+    """Score a finished experiment's stored outputs again with the current judge, as a new experiment.
+
+    The new experiment copies the variants and metrics, points at the source in
+    `rejudged_from_experiment_id`, and its run calls no variant (same outputs, latency and cost); its
+    provenance names the judge configured now. The source experiment is left as it was."""
+    body = parse_body(ExperimentRejudge, payload or {})
+    source = db.scalars(
+        select(Experiment).where(Experiment.id == experiment_id, Experiment.project_id == project_id)
+    ).first()
+    if source is None:
+        raise HTTPException(status_code=404, detail="experiment not found")
+    if source.status != "done":
+        raise _bad("only a finished experiment can be rejudged")
+    cells = db.scalar(select(func.count(ExperimentResult.item_id)).where(ExperimentResult.experiment_id == source.id))
+    if not cells:
+        raise _bad("experiment has no results to rejudge")
+    if cells > max_cells():
+        raise _bad(f"experiment too large: {cells} cells exceeds {max_cells()} (MATRIX_MAX_EXPERIMENT_CELLS)")
+    if "baseline_experiment_id" in body.model_fields_set:
+        baseline_id = body.baseline_experiment_id
+    else:
+        baseline_id = source.baseline_experiment_id
+    if baseline_id is not None:
+        _check_baseline(db, project_id, baseline_id, source.dataset_id)
+    name = body.name or f"{source.name} (rejudged)"[:200]
+    exp = Experiment(
+        project_id=project_id,
+        name=name,
+        dataset_id=source.dataset_id,
+        baseline_experiment_id=baseline_id,
+        rejudged_from_experiment_id=source.id,
+        variants=source.variants,
+        metrics=source.metrics,
+        status="queued",
+    )
+    db.add(exp)
+    db.flush()
+    jobs.enqueue(
+        db,
+        project_id,
+        "experiment.run",
+        {"experiment_id": exp.id},
+        quota=request.app.state.settings.max_open_jobs_per_project,
+    )
+    return {"id": exp.id, "status": exp.status, "rejudged_from_experiment_id": source.id}
+
+
+def _check_baseline(db: Session, project_id: str, baseline_id: str, dataset_id: str) -> None:
+    baseline = db.scalars(
+        select(Experiment).where(Experiment.id == baseline_id, Experiment.project_id == project_id)
+    ).first()
+    if baseline is None:
+        raise _bad("baseline experiment not found")
+    if baseline.status != "done" or baseline.dataset_id != dataset_id:
+        raise _bad("baseline must be a finished experiment on the same dataset")
+
+
 @router.get("/experiments")
 def list_experiments(db: DbSession, project_id: ProjectId) -> dict[str, Any]:
     rows = db.scalars(
@@ -271,6 +338,7 @@ def list_experiments(db: DbSession, project_id: ProjectId) -> dict[str, Any]:
                 "status": e.status,
                 "created_at": iso_utc(e.created_at),
                 "finished_at": iso_utc(e.finished_at),
+                "rejudged_from_experiment_id": e.rejudged_from_experiment_id,
                 "summary": e.summary,
                 **_provenance(e.summary),
             }

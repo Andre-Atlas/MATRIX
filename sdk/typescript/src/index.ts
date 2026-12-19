@@ -26,10 +26,13 @@ export {
   type ExperimentResult,
   type ExperimentStatus,
   type ExperimentSummary,
+  type IncomparableCell,
+  type IncomparableReason,
   type JudgeProvenance,
   type MetricSpec,
   type NewExperiment,
   type PromptRef,
+  type RejudgeOptions,
   type Variant,
 } from "./experiments.js";
 export { TracesClient, type NewScore, type TraceListQuery } from "./traces.js";
