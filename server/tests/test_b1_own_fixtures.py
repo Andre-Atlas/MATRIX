@@ -28,7 +28,6 @@ from matrix_server.app import create_app
 from matrix_server.benchmarks import code_engine, lm_eval_engine, own_scoring
 from matrix_server.benchmarks.catalog import OWN_FIXTURE_LABEL, TASK_CATALOG
 from matrix_server.config import Settings
-from matrix_server.sandboxes.runner import is_docker_available
 
 needs_lm_eval = pytest.mark.skipif(
     importlib.util.find_spec("lm_eval") is None, reason="lm-eval is not installed (uv sync --extra engines)"
@@ -452,7 +451,7 @@ def test_a_sandbox_that_cannot_start_fails_the_run(env, fake, monkeypatch):
 
 @pytest.mark.docker
 def test_code_runs_in_the_real_docker_sandbox(env, fake):
-    if not is_docker_available():
+    if not code_engine.docker_ready():
         pytest.skip("Docker daemon not available")
     reason = code_engine.sandbox_reason()
     assert reason is None, reason  # CI pulls the sandbox image

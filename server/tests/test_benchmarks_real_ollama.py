@@ -129,9 +129,8 @@ def test_own_fixtures_run_for_real_on_ollama(env):
     model = _require_model(vision=False)
     from matrix_server.benchmarks import code_engine
     from matrix_server.benchmarks.catalog import OWN_FIXTURE_LABEL
-    from matrix_server.sandboxes.runner import is_docker_available
 
-    if not is_docker_available():
+    if not code_engine.docker_ready():
         pytest.skip("Docker daemon not available")
     assert code_engine.sandbox_reason() is None, code_engine.sandbox_reason()
     resp = env["client"].post(

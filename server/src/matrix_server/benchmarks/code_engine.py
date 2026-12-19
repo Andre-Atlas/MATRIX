@@ -37,6 +37,7 @@ from matrix_server.storage.models import BenchmarkRun, BenchmarkTaskResult
 
 DEFAULT_CODE_TOKENS = MAX_OUTPUT_TOKENS
 PROBLEM_TIMEOUT_SECONDS = 15.0  # one container: start, run the tests, exit
+DOCKER_PROBE_TIMEOUT_SECONDS = 15.0
 SANDBOX_POLICY: dict[str, Any] = {"memory": "256m", "pids_limit": 64, "cpus": 1.0}
 MAX_EXAMPLES = 3
 _EXAMPLE_CHARS = 200
@@ -71,11 +72,30 @@ def _image_present(image: str) -> bool:
     return proc.returncode == 0
 
 
+def docker_ready(timeout: float = DOCKER_PROBE_TIMEOUT_SECONDS) -> bool:
+    """Is the Docker daemon answering? Same probe as `sandboxes.runner.is_docker_available`, with a
+    longer wait: the first `docker info` of a fresh machine can take more than its 2 s."""
+    from matrix_server.sandboxes.runner import _docker_cli_env
+
+    if not shutil.which("docker"):
+        return False
+    try:
+        proc = subprocess.run(
+            ["docker", "info"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+            env=_docker_cli_env(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
 def sandbox_reason() -> str | None:
     """Why the code tests cannot run in the sandbox right now, or None."""
-    from matrix_server.sandboxes.runner import is_docker_available
-
-    if not is_docker_available():
+    if not docker_ready():
         return "the Docker sandbox is not available (code tasks run their tests in a container)"
     image = _sandbox_image()
     if not _image_present(image):
