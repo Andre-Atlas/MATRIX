@@ -11,7 +11,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import func, literal_column, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from matrix_server.auth import Role, project_of
@@ -19,7 +19,8 @@ from matrix_server.domain.spans import SpanKind
 from matrix_server.evals import build_metric, get_provider
 from matrix_server.online_evals import invalidate_cache
 from matrix_server.storage.db import as_utc, get_db
-from matrix_server.storage.models import OnlineEval, OnlineEvalNotEvaluated, Score
+from matrix_server.storage.models import OnlineEval
+from matrix_server.storage.online_eval_stats import stats_by_eval
 
 DbSession = Annotated[Session, Depends(get_db)]
 ProjectId = Annotated[str, Depends(project_of(Role.VIEWER))]  # reads
@@ -77,52 +78,6 @@ def _parse(payload: Any) -> OnlineEvalCreate:
     return body
 
 
-_PREFIX = "online:"  # online-eval score dedup keys: "online:{eval_id}:{trace_id}:{span_id}"
-
-
-def _stats_by_eval(db: Session, project_id: str, evals: list[OnlineEval]) -> dict[str, dict[str, Any]]:
-    """Counts of spans each eval scored and could not evaluate (rate None before any), for all `evals` in two
-    grouped queries: one pass over the project's online scores, grouped by the eval id inside the dedup key,
-    and one over `online_eval_not_evaluated` (database review: it was one LIKE scan of `scores` per eval).
-    Eval ids are `new_id()` hex of a fixed length, so the id is a fixed-position substring of the key."""
-    scored: dict[str, int] = {}
-    simulated: dict[str, int] = {}
-    lengths = {len(ev.id) for ev in evals}
-    for length in lengths:  # one length in practice (32); a different one costs one more grouped query
-        # Literal positions, not bind parameters: PostgreSQL would see `substr(k, $1, $2)` in SELECT and
-        # `substr(k, $3, $4)` in GROUP BY as different expressions.
-        eval_key = func.substr(
-            Score.dedup_key, literal_column(str(len(_PREFIX) + 1)), literal_column(str(int(length)))
-        )
-        rows = db.execute(
-            select(eval_key, Score.simulated, func.count(Score.id))
-            .where(Score.project_id == project_id, Score.dedup_key.like(f"{_PREFIX}%"))
-            .group_by(eval_key, Score.simulated)
-        ).all()
-        for eval_id, is_simulated, n in rows:
-            scored[eval_id] = scored.get(eval_id, 0) + int(n)
-            if is_simulated:
-                simulated[eval_id] = simulated.get(eval_id, 0) + int(n)
-    not_evaluated = dict(
-        db.execute(
-            select(OnlineEvalNotEvaluated.online_eval_id, func.count(OnlineEvalNotEvaluated.id))
-            .where(OnlineEvalNotEvaluated.project_id == project_id)
-            .group_by(OnlineEvalNotEvaluated.online_eval_id)
-        ).all()
-    ) if evals else {}
-    out: dict[str, dict[str, Any]] = {}
-    for ev in evals:
-        n_scored, n_missed = scored.get(ev.id, 0), int(not_evaluated.get(ev.id, 0))
-        total = n_scored + n_missed
-        out[ev.id] = {
-            "scored": n_scored,
-            "scored_simulated": simulated.get(ev.id, 0),
-            "not_evaluated": n_missed,
-            "not_evaluated_rate": n_missed / total if total else None,
-        }
-    return out
-
-
 def _out(ev: OnlineEval) -> dict[str, Any]:
     created = as_utc(ev.created_at)
     return {
@@ -173,7 +128,8 @@ def list_online_evals(db: DbSession, project_id: ProjectId) -> dict[str, Any]:
         .where(OnlineEval.project_id == project_id)
         .order_by(OnlineEval.created_at, OnlineEval.id)
     ).all()
-    stats = _stats_by_eval(db, project_id, list(rows))
+    # D1: the counts come from `online_eval_stats` (one primary-key lookup), kept by the online-eval worker.
+    stats = stats_by_eval(db, project_id, [r.id for r in rows])
     return {"items": [{**_out(r), "stats": stats[r.id]} for r in rows]}
 
 

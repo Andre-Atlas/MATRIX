@@ -15,6 +15,7 @@ import asyncio
 import os
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -724,7 +725,15 @@ def test_online_eval_not_evaluated_stores_a_clean_reason():
         def flush(self):
             pass
 
+        def get_bind(self):  # D1: the new record is counted (`online_eval_stats.bump`) in the same session
+            return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+
+        def execute(self, stmt):
+            bumps.append(stmt)
+
+    bumps = []
     online_handlers._record_not_evaluated(_Session(), "p", ("e", "t", "s"), _DIRTY, {})
+    assert len(bumps) == 1
     [row] = calls
     assert isinstance(row, OnlineEvalNotEvaluated)
     assert "\x00" not in row.reason

@@ -39,6 +39,7 @@ from matrix_server.evals.runner import (
     resolve_judge_deps,
 )
 from matrix_server.online_evals import JOB_KIND
+from matrix_server.storage import online_eval_stats
 from matrix_server.storage.models import Job, OnlineEval, OnlineEvalNotEvaluated, Score
 from matrix_server.storage.text import storable_text
 from matrix_server.workers.context import JobLost, lost_event
@@ -183,6 +184,7 @@ def _record_not_evaluated(
     record = session.scalars(
         select(OnlineEvalNotEvaluated).where(*_record_of(project_id, *key))
     ).first()
+    created = record is None
     if record is None:
         record = OnlineEvalNotEvaluated(
             project_id=project_id, online_eval_id=online_eval_id, trace_id=trace_id, span_id=span_id
@@ -195,6 +197,9 @@ def _record_not_evaluated(
         session.flush()
     except IntegrityError:  # a concurrent duplicate job recorded it first
         session.rollback()
+        return
+    if created:  # D1: counted in the same transaction as the row
+        online_eval_stats.bump(session, project_id, online_eval_id, not_evaluated=1)
 
 
 def _run_score_hooks(session: Session, project_id: str, score: Score) -> None:
@@ -282,10 +287,19 @@ def handle_online_eval_score(session: Session, job: Job) -> None:
         session.rollback()
         logger.info("job %s: span already scored by online eval %s", job.id, online_eval_id)
         return
-    session.execute(
+    replaced = session.execute(
         delete(OnlineEvalNotEvaluated).where(*_record_of(project_id, online_eval_id, trace_id, span_id))
-    )
+    ).rowcount
     _run_score_hooks(session, project_id, score)
+    # D1: last write of the job, so the counter's row lock is held only until the commit.
+    online_eval_stats.bump(
+        session,
+        project_id,
+        online_eval_id,
+        scored=1,
+        scored_simulated=1 if score.simulated else 0,
+        not_evaluated=-int(replaced or 0),
+    )
 
 
 @on_final_failure(JOB_KIND)
