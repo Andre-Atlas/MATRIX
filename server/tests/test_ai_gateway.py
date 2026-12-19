@@ -305,8 +305,25 @@ def test_cache_key_hash_consistency():
 # ============================================================================
 
 
+def _frozen_clock() -> float:
+    """A clock in the middle of a window: the counts of a test never roll over (audit T-16)."""
+    return 1_800_000_030.0
+
+
+def test_rate_limiter_windows_follow_the_injected_clock():
+    now = [1_800_000_030.0]
+    limiter = GatewayRateLimiter(default_rpm=1, default_tpm=1000, window_seconds=60.0, clock=lambda: now[0])
+    assert limiter.acquire("p")[0:2] == (True, None)
+    assert limiter.acquire("p")[0] is False  # same window: the one request is used
+    now[0] += 29.0  # still the same window (it started at ...000)
+    assert limiter.acquire("p")[0] is False
+    now[0] += 1.0  # the next window starts at ...060
+    ok, reason, window_start = limiter.acquire("p")
+    assert (ok, reason, window_start) == (True, None, 1_800_000_060)
+
+
 def test_rate_limiter_rpm_and_tpm():
-    limiter = GatewayRateLimiter(default_rpm=2, default_tpm=50, window_seconds=60.0)
+    limiter = GatewayRateLimiter(default_rpm=2, default_tpm=50, window_seconds=60.0, clock=_frozen_clock)
     project_id = "proj-123"
 
     # 1. First request allowed
@@ -1004,7 +1021,7 @@ def test_gateway_retention_cleanup(app, auth_setup):
 
 
 def test_rate_limiter_db_acquire_rpm_and_tpm(db_factory):
-    limiter = GatewayRateLimiter(default_rpm=5, default_tpm=100, session_factory=db_factory)
+    limiter = GatewayRateLimiter(default_rpm=5, default_tpm=100, session_factory=db_factory, clock=_frozen_clock)
     project_id = "proj-db-rl"
     limiter.set_project_limits(project_id, rpm=3, tpm=50)
 
@@ -1044,7 +1061,7 @@ def test_rate_limiter_db_acquire_rpm_and_tpm(db_factory):
 
 
 def test_rate_limiter_db_reconcile_tokens_and_cache_refund(db_factory):
-    limiter = GatewayRateLimiter(default_rpm=10, default_tpm=100, session_factory=db_factory)
+    limiter = GatewayRateLimiter(default_rpm=10, default_tpm=100, session_factory=db_factory, clock=_frozen_clock)
     project_id = "proj-db-reconcile"
 
     ok1, _, ws = limiter.acquire(project_id, estimated_tokens=40)

@@ -1,8 +1,8 @@
 """Admission gate for blocking calls to the local model server (audit R-1, residual gaps a to c).
 
-Every buffered call that waits on the local model from inside the API process passes here: the
-gateway's non-streaming chat and embeddings (`OllamaProvider`) and the vector routes that embed with
-the local model (`/vectors/projection`, `/vectors/drift`). The gate gives:
+Every call that waits on the local model from inside the API process passes here: the gateway's
+non-streaming chat and embeddings (`OllamaProvider`), its streams (Ciclo 5, D2) and the vector routes
+that embed with the local model (`/vectors/projection`, `/vectors/drift`). The gate gives:
 
 - a global cap (`MATRIX_LOCAL_MODEL_CONCURRENCY`, default 8) of calls running at once, each in a thread
   counted apart from the shared pool, so a slow model never starves `/health` or the sync routes;
@@ -16,11 +16,17 @@ the local model (`/vectors/projection`, `/vectors/drift`). The gate gives:
 - lanes: the vector routes hold their slot for the whole computation (span reads, projection and the
   embedding batches), so they also take a `vectors` lane capped at one per project.
 
-Streams are not gated: they hold no thread while they wait on the model.
+Streams take a slot too (`lease()`), held from the open until the stream is closed: they hold no
+thread, but they keep the model just as busy, so they count against the same global and per-project
+caps and wait in the same bounded queue (a full gate answers 429 before the stream opens). The lease
+is released by whichever task closes the stream.
 
 The caps are per API process: the gate's primitives belong to an event loop, so there is one gate per
 running loop (a single one in the API process; several API replicas each have their own). Settings are
 read when a loop first uses the gate.
+
+The wait's deadline is injectable (audit T-16): `fail_after` defaults to `anyio.fail_after` (the event
+loop's clock), and tests pass a manual clock so the deadline is tested without real waiting.
 """
 
 from __future__ import annotations
@@ -30,7 +36,7 @@ import math
 import threading
 import weakref
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,9 +67,32 @@ class _Queue:
     waiting: int = 0
 
 
+class GateLease:
+    """One slot of the gate, held on behalf of a token rather than a task, so any task of the loop can
+    give it back. `release()` is synchronous and idempotent."""
+
+    def __init__(self, release: Callable[[], None]) -> None:
+        self._release: Callable[[], None] | None = release
+
+    @property
+    def released(self) -> bool:
+        return self._release is None
+
+    def release(self) -> None:
+        release, self._release = self._release, None
+        if release is not None:
+            release()
+
+
 class LocalModelGate:
-    def __init__(self, settings: LocalModelGateSettings | None = None) -> None:
+    def __init__(
+        self,
+        settings: LocalModelGateSettings | None = None,
+        *,
+        fail_after: Callable[[float], AbstractContextManager[Any]] = anyio.fail_after,
+    ) -> None:
         s = settings or LocalModelGateSettings()
+        self._fail_after = fail_after
         self.capacity = s.concurrency
         # With more than one slot, a project never holds them all (review M1).
         self.per_project = 1 if s.concurrency == 1 else min(s.per_project, s.concurrency - 1)
@@ -87,9 +116,9 @@ class LocalModelGate:
         return ProviderBusyError(f"local model busy: {why}", retry_after=min(max(retry, 1), 60))
 
     @staticmethod
-    def _try(limiter: anyio.CapacityLimiter) -> bool:
+    def _try(limiter: anyio.CapacityLimiter, borrower: object) -> bool:
         try:
-            limiter.acquire_nowait()
+            limiter.acquire_on_behalf_of_nowait(borrower)
         except anyio.WouldBlock:
             return False
         return True
@@ -106,15 +135,9 @@ class LocalModelGate:
         if queue.users == 0 and self._projects.get(key) is queue:
             del self._projects[key]
 
-    @asynccontextmanager
-    async def slot(
-        self, project_id: str | None, *, lane: str | None = None, lane_cap: int = 1
-    ) -> AsyncIterator[None]:
-        """Hold one slot of the gate for `project_id` (None: calls made outside a project).
-
-        With `lane`, the caller also holds one of `lane_cap` slots kept for that kind of call in this
-        project (the vector routes use it so a project runs at most one of them at once)."""
+    async def _take(self, project_id: str | None, lane: str | None, lane_cap: int) -> GateLease:
         key = project_id or ""
+        borrower = object()  # tokens are held by this object, not by the task that took them
         queues: list[tuple[str, _Queue]] = []
         if lane is not None:
             lane_key = f"{lane}\x00{key}"
@@ -123,9 +146,17 @@ class LocalModelGate:
         queues.append((key, project))
         limiters = [q.limiter for _, q in queues] + [self._global]
         held: list[anyio.CapacityLimiter] = []
+
+        def give_back() -> None:
+            for limiter in reversed(held):
+                limiter.release_on_behalf_of(borrower)
+            held.clear()
+            for qkey, queue in queues:
+                self._drop(qkey, queue)
+
         try:
             for limiter in limiters:
-                if not self._try(limiter):
+                if not self._try(limiter, borrower):
                     break
                 held.append(limiter)
             if len(held) < len(limiters):
@@ -138,21 +169,40 @@ class LocalModelGate:
                 self.waiting += 1
                 project.waiting += 1
                 try:
-                    with anyio.fail_after(self.queue_seconds):
+                    with self._fail_after(self.queue_seconds):
                         for limiter in limiters[len(held):]:
-                            await limiter.acquire()
+                            await limiter.acquire_on_behalf_of(borrower)
                             held.append(limiter)
                 except TimeoutError:
                     raise self._busy(f"no slot within {self.queue_seconds:g} s") from None
                 finally:
                     self.waiting -= 1
                     project.waiting -= 1
+        except BaseException:
+            give_back()
+            raise
+        return GateLease(give_back)
+
+    @asynccontextmanager
+    async def slot(
+        self, project_id: str | None, *, lane: str | None = None, lane_cap: int = 1
+    ) -> AsyncIterator[None]:
+        """Hold one slot of the gate for `project_id` (None: calls made outside a project).
+
+        With `lane`, the caller also holds one of `lane_cap` slots kept for that kind of call in this
+        project (the vector routes use it so a project runs at most one of them at once)."""
+        lease = await self._take(project_id, lane, lane_cap)
+        try:
             yield
         finally:
-            for limiter in reversed(held):
-                limiter.release()
-            for qkey, queue in queues:
-                self._drop(qkey, queue)
+            lease.release()
+
+    async def lease(self, project_id: str | None) -> GateLease:
+        """Take one slot for a call that runs no gate thread (a stream) and hold it until `release()`.
+
+        Same caps, queue and 429 as `slot()`; the caller must release it once the call is over, from
+        any task of this loop (the stream's `aclose()` does)."""
+        return await self._take(project_id, None, 1)
 
     async def run_sync[T](self, fn: Callable[..., T], *args: Any) -> T:
         """Run `fn(*args)` in a gate thread; call it while holding `slot()`."""
@@ -179,4 +229,4 @@ def local_model_gate() -> LocalModelGate:
         return gate
 
 
-__all__ = ["DEFAULT_CONCURRENCY", "LocalModelGate", "LocalModelGateSettings", "local_model_gate"]
+__all__ = ["DEFAULT_CONCURRENCY", "GateLease", "LocalModelGate", "LocalModelGateSettings", "local_model_gate"]

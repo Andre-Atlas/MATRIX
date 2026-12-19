@@ -939,14 +939,28 @@ def test_live_inspect_eval_with_ollama(env, inspect_image_built):
 def test_live_parallel_runs_leave_no_orphans(env, inspect_image_built):
     _require_docker()
     ids = [_run_row(env["factory"], env["project"], sandbox_policy={"timeout_seconds": 3}) for _ in range(3)]
-    threads = [
-        threading.Thread(target=_execute, args=(env, rid, None),
-                         kwargs={"relay": echo_relay, "sandbox_policy": {"timeout_seconds": 3}})
-        for rid in ids
-    ]
+    errors: dict[str, BaseException] = {}
+    finished: dict[str, str] = {}
+
+    def go(rid: str) -> None:  # T-18: an exception in a thread no longer vanishes with the thread
+        try:
+            run, _ts = _execute(env, rid, None, relay=echo_relay, sandbox_policy={"timeout_seconds": 3})
+            finished[rid] = run.status
+        except BaseException as exc:  # noqa: BLE001 - reported below
+            errors[rid] = exc
+
+    threads = [threading.Thread(target=go, args=(rid,)) for rid in ids]
     for t in threads:
         t.start()
     for t in threads:
         t.join(120)
+    assert not any(t.is_alive() for t in threads), "a parallel run never finished"
+    assert errors == {}
+    assert sorted(finished) == sorted(ids)
+    with env["factory"]() as s:  # every run reached an end state, none was left queued or running
+        final = {rid: (s.get(SandboxRun, rid).status, s.get(SandboxRun, rid).error) for rid in ids}
+    for rid, (status, error) in final.items():
+        assert status in ("completed", "failed", "cancelled") and status == finished[rid], (rid, status, error)
+        assert "internal error" not in (error or ""), (rid, error)
     assert all(_no_containers_for(rid) for rid in ids)
     assert shutil.which("docker")

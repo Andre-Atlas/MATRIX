@@ -101,13 +101,17 @@ def test_cache_is_isolated_between_projects(env):
     calls = len(state["calls"])
     auth_b = _create_project(client, "other-tenant")  # no traces: synthetic baseline, simulated
     b = client.get(PROJ, headers=auth_b).json()
-    assert a["simulated"] is False
-    assert b["simulated"] is True and b != a  # B did not get A's cached answer
+    # Told apart by what does not depend on the optional `vectors-engines` extra (without it the projection
+    # engine is the simulated PCA fallback for A too, and the old `simulated is False` check failed outside
+    # CI): A's own 11 traces embedded by the local model, B's synthetic demo baseline.
+    assert a["embedding"] == "ollama/all-minilm" and a["metadata"]["total_points"] == 17
+    assert b["simulated"] is True and b["embedding"] == "hash-3gram (demo)" and b != a  # not A's cached answer
     assert client.get(PROJ, headers=auth_a).json() == a
     assert len(state["calls"]) == calls  # A is still served from its own entry
     da = client.get(DRIFT, headers=auth_a).json()
     db = client.get(DRIFT, headers=auth_b).json()
-    assert da["simulated"] is False and db["simulated"] is True
+    assert da["embedding"] == "ollama/all-minilm" and da["metadata"]["reference_sample_count"] == 6
+    assert db["simulated"] is True and db["embedding"] == "hash-3gram (demo)"
 
 
 def test_repeated_gets_do_not_flood_the_audit_log(env):

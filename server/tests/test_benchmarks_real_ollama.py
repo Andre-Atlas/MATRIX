@@ -85,6 +85,9 @@ def test_lm_eval_runs_for_real_on_ollama_through_the_worker(env):
     assert task["simulated"] is False and task["sample_count"] == 2
     assert 0.0 <= task["primary_score"] <= 1.0 and task["primary_metric"] == "exact_match"
     assert task["details"]["engine"] == "lm-eval" and task["details"]["model"] == model
+    # T-15: the measurement itself, not just the score's range: every answer came back filled in.
+    assert task["details"]["empty_answers"] == 0 and task["details"]["samples"] == 2
+    assert task["details"]["examples"] and all(e["response"].strip() for e in task["details"]["examples"])
     assert task["latency_ms_p50"] > 0
     assert run["progress"]["tasks_done"] == 1
 
@@ -113,4 +116,6 @@ def test_vision_adapter_runs_for_real_on_moondream(env):
     assert task["simulated"] is False and task["sample_count"] == 2  # one image, two probes
     assert 0.0 <= task["primary_score"] <= 1.0 and task["primary_metric"] == "f1"
     assert task["details"]["engine"] == "ollama-vision-adapter" and task["details"]["model"] == model
-    assert task["details"]["examples"][0]["caption"]
+    # T-15: every caption came back filled in, not only the first one.
+    assert task["details"]["empty_answers"] == 0 and task["details"]["images"] == 1
+    assert task["details"]["examples"] and all(e["caption"].strip() for e in task["details"]["examples"])
