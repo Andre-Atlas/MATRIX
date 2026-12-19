@@ -119,3 +119,44 @@ def test_vision_adapter_runs_for_real_on_moondream(env):
     # T-15: every caption came back filled in, not only the first one.
     assert task["details"]["empty_answers"] == 0 and task["details"]["images"] == 1
     assert task["details"]["examples"] and all(e["caption"].strip() for e in task["details"]["examples"])
+
+
+def test_own_fixtures_run_for_real_on_ollama(env):
+    """B1 (Ciclo 9): IFEval, multiple choice, BBH and code on the own fixtures, against the real model.
+    The code task runs its tests in the Docker sandbox (Docker Desktop or OrbStack on the Mac)."""
+    if importlib.util.find_spec("lm_eval") is None:
+        pytest.skip("lm-eval is not installed (uv sync --extra engines)")
+    model = _require_model(vision=False)
+    from matrix_server.benchmarks import code_engine
+    from matrix_server.benchmarks.catalog import OWN_FIXTURE_LABEL
+
+    if not code_engine.docker_ready():
+        pytest.skip("Docker daemon not available")
+    assert code_engine.sandbox_reason() is None, code_engine.sandbox_reason()
+    resp = env["client"].post(
+        "/api/v1/benchmarks/runs",
+        headers=env["member"],
+        json={
+            "name": "real own fixtures",
+            "suite": "lm_eval",
+            "tasks": ["ifeval", "mmlu_pro", "bbh", "humaneval"],
+            "runner_backend": "lm_eval",
+            "eval_mode": "generate_until",
+            "target_model": model,
+            "runner_config": {"limit": 2, "require_real": True, "timeout_seconds": 240, "max_seconds": 1800},
+            "sync_exec": True,
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    run = resp.json()
+    assert run["status"] == "completed", run["error"]
+    assert run["simulated"] is False and run["simulated_reason"] is None
+    assert run["summary_metrics"]["fixture_label"] == OWN_FIXTURE_LABEL
+    by_task = {t["task_name"]: t for t in run["task_results"]}
+    assert set(by_task) == {"ifeval", "mmlu_pro", "bbh", "humaneval"}
+    for name, metric in [("ifeval", "strict_acc"), ("mmlu_pro", "acc"), ("bbh", "exact_match"), ("humaneval", "pass@1")]:
+        task = by_task[name]
+        assert task["simulated"] is False and task["primary_metric"] == metric and task["sample_count"] == 2
+        assert 0.0 <= task["primary_score"] <= 1.0
+        assert task["details"]["fixture_label"] == OWN_FIXTURE_LABEL and task["details"]["model"] == model
+        assert task["details"]["empty_answers"] == 0

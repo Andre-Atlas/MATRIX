@@ -367,6 +367,30 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # B1 (Ciclo 9): the real benchmark engines on the own fixtures, on every push. Hermetic: a fake local model
+  # server on 127.0.0.1 and the Docker sandbox for the code task; lm-eval has no torch, so the extra is light.
+  engines-fixtures:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen --extra engines
+      - name: Pull sandbox image for the code benchmark
+        run: |
+          docker pull python:3.12-slim
+          time docker info --format '{{.ServerVersion}}'
+      - name: Real engines on the own fixtures (no skips)
+        run: |
+          set -o pipefail
+          uv run --no-sync pytest -q -rxXs \
+            tests/test_b1_own_fixtures.py \
+            tests/test_benchmarks_real_engines.py \
+            tests/test_lm_eval_engine_numbers.py | tee "$RUNNER_TEMP/pytest-b1.out"
+          python3 ../scripts/check_skips.py --strict-local "$RUNNER_TEMP/pytest-b1.out"
+
   engines:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -408,6 +432,7 @@ jobs:
           set -o pipefail
           uv run --no-sync pytest -q -rxXs \
             tests/test_benchmarks_real_engines.py \
+            tests/test_b1_own_fixtures.py \
             tests/test_benchmarks_real_ollama.py \
             tests/test_sandboxes_inspect.py \
             tests/test_safety_real_ollama.py \

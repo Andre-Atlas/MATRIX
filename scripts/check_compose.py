@@ -63,6 +63,7 @@ NOT_PASSED: dict[str, str] = {
     "MATRIX_HOST": "bind do contêiner, fixo na imagem",
     "MATRIX_PORT": "porta do contêiner, fixa na imagem e no healthcheck",
     "MATRIX_ENV": "só test/dev liberam o sandbox `fake`; a pilha de produção não o define",
+    "MATRIX_BENCHMARK_DATA_DIR": "desligado (B1, ADR-017): dados de benchmark do operador, só à mão e com o OK do dono",
     "MATRIX_CLICKHOUSE_DATABASE": "banco do ClickHouse da própria pilha",
     "MATRIX_WORKER_HEALTH_FILE": "arquivo de vida do worker, lido pelo healthcheck da imagem",
     "MATRIX_WORKER_METRICS_HOST": "bind do /metrics do worker no contêiner (0.0.0.0, só a rede do compose; M1)",

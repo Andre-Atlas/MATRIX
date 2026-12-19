@@ -1,0 +1,3 @@
+{"answer": "B", "answer_index": 1, "category": "geography", "cot_content": "", "options": ["Atlantic Ocean", "Indian Ocean", "Arctic Ocean", "Southern Ocean"], "question": "Which ocean lies between Africa and Australia?", "question_id": 9001, "src": "matrix-own"}
+{"answer": "C", "answer_index": 2, "category": "math", "cot_content": "", "options": ["15", "20", "30", "45", "50"], "question": "What is 15% of 200?", "question_id": 9002, "src": "matrix-own"}
+{"answer": "D", "answer_index": 3, "category": "biology", "cot_content": "", "options": ["Lungs", "Liver", "Kidneys", "Heart"], "question": "Which organ pumps blood through the human body?", "question_id": 9003, "src": "matrix-own"}

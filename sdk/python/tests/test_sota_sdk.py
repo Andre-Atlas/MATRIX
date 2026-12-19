@@ -527,3 +527,17 @@ def test_datasets_branching_and_versioning() -> None:
     )
     assert revert_res["id"] == "c_revert"
     assert calls[-1][2]["target_commit_id"] == "c_0"
+
+
+def test_benchmarks_fixture_labels_of_a_run() -> None:
+    from matrix_sdk.benchmarks import OWN_FIXTURE_LABEL, fixture_labels
+
+    run = {
+        "task_results": [
+            {"task_name": "ifeval", "simulated": False, "details": {"fixture_label": OWN_FIXTURE_LABEL}},
+            {"task_name": "gpqa_diamond", "simulated": True, "details": {"simulated_reason": "no fixture"}},
+            {"task_name": "old", "simulated": False, "details": None},
+        ]
+    }
+    assert fixture_labels(run) == {"ifeval": OWN_FIXTURE_LABEL}
+    assert fixture_labels({}) == {}

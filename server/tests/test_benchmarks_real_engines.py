@@ -220,6 +220,10 @@ def test_lm_eval_real_run_scores_the_model_answers(env, fake):
     details = task["details"]
     assert details["engine"] == "lm-eval" and details["engine_version"]
     assert details["fixture"] == "fixture:gsm8k_mini" and details["model"] == "qwen2.5:0.5b"
+    assert details["fixture_label"] == "fixture própria, não comparável com números publicados"
+    assert details["comparable_with_published"] is False and details["data_source"] == "bundled"
+    assert data["summary_metrics"]["fixture_label"] == details["fixture_label"]
+    assert data["summary_metrics"]["comparable_with_published"] is False
     assert details["samples"] == 3 and details["limit"] == 3 and len(details["examples"]) == 3
     assert data["progress"]["tasks_done"] == 1 and data["progress"]["task_samples_done"] == 3
     assert "task_details" not in data["summary_metrics"]
@@ -368,15 +372,15 @@ def test_lm_eval_missing_falls_back(env, fake, monkeypatch):
 @needs_lm_eval
 def test_loglikelihood_and_unknown_tasks_are_simulated_per_task(env, fake):
     _assert_simulated(_post(env, _text_body(eval_mode="loglikelihood")), "prompt log-probabilities")
-    mixed = _post(env, _text_body(tasks=["gsm8k", "ifeval"], runner_config={"limit": 1}))
+    mixed = _post(env, _text_body(tasks=["gsm8k", "gpqa_diamond"], runner_config={"limit": 1}))
     assert mixed["status"] == "completed" and mixed["simulated"] is True
     by_task = {t["task_name"]: t for t in mixed["task_results"]}
-    assert by_task["gsm8k"]["simulated"] is False and by_task["ifeval"]["simulated"] is True
-    assert "task 'ifeval' has no local fixture" in mixed["simulated_reason"]
-    assert by_task["ifeval"]["details"]["simulated_reason"].startswith("task 'ifeval'")
+    assert by_task["gsm8k"]["simulated"] is False and by_task["gpqa_diamond"]["simulated"] is True
+    assert "task 'gpqa_diamond' has no local fixture" in mixed["simulated_reason"]
+    assert by_task["gpqa_diamond"]["details"]["simulated_reason"].startswith("task 'gpqa_diamond'")
     assert mixed["summary_metrics"]["real_tasks"] == ["gsm8k"]
-    assert mixed["summary_metrics"]["simulated_tasks"] == ["ifeval"]
-    failed = _post(env, _text_body(tasks=["ifeval"], runner_config={"require_real": True}))
+    assert mixed["summary_metrics"]["simulated_tasks"] == ["gpqa_diamond"]
+    failed = _post(env, _text_body(tasks=["gpqa_diamond"], runner_config={"require_real": True}))
     assert failed["status"] == "failed" and "no local fixture" in failed["error"]
     assert _post(env, _text_body(num_fewshot=5))["simulated"] is True
 
@@ -474,7 +478,8 @@ def test_limits_are_capped_even_if_the_server_is_slow_to_answer(env, fake):
 def test_engines_endpoint_reports_availability_and_reason(env, fake, monkeypatch):
     got = env["client"].get("/api/v1/benchmarks/engines", headers=env["viewer"]).json()
     assert got["engines"]["lm_eval"]["available"] is True and got["engines"]["lm_eval"]["reason"] is None
-    assert got["engines"]["lm_eval"]["tasks"] == ["gsm8k"] and got["engines"]["lm_eval"]["package_version"]
+    assert got["engines"]["lm_eval"]["tasks"] == ["bbh", "gsm8k", "humaneval", "ifeval", "mmlu_pro"]
+    assert got["engines"]["lm_eval"]["package_version"]
     assert got["engines"]["lm_eval"]["approved_models"] == ["qwen2.5:0.5b"]
     assert got["engines"]["vlmeval"]["available"] is True and got["engines"]["vlmeval"]["tasks"] == ["pope"]
     assert got["engines"]["vlmeval"]["adapter"] == "ollama-vision-adapter"
@@ -499,9 +504,10 @@ def test_engines_endpoint_without_the_extra(env, fake, monkeypatch):
 
 def test_catalog_marks_the_tasks_the_real_engines_run():
     real = {t["name"] for t in list_catalog() if t["real_engine"]}
-    assert real == {"gsm8k", "pope"}
+    assert real == {"gsm8k", "pope", "ifeval", "mmlu_pro", "bbh", "humaneval"}
     assert TASK_CATALOG["gsm8k"].to_dict()["real_fixture"] == "gsm8k_mini"
-    assert TASK_CATALOG["mmlu_pro"].to_dict()["real_fixture"] is None
+    assert TASK_CATALOG["mmlu_pro"].to_dict()["real_fixture"] == "mcq_mini"
+    assert TASK_CATALOG["gpqa_diamond"].to_dict()["real_fixture"] is None
 
 
 # --- vision: the Ollama adapter ----------------------------------------------------------------

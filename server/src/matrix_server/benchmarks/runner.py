@@ -253,8 +253,12 @@ class LmEvalBenchmarkEngine(BenchmarkEngine):
     ) -> list[BenchmarkTaskResult]:
         from matrix_server.benchmarks import lm_eval_engine
 
+        # B1: the code task runs in the Docker sandbox, not in the harness; without lm-eval it still runs
+        # (the harness tasks of a mixed run are then simulated per task, with the reason).
+        harness_only = all(t.name not in lm_eval_engine.CODE_FIXTURES for t in task_defs)
+
         def preflight() -> None:
-            if lm_eval_engine.lm_eval_version() is None:
+            if harness_only and lm_eval_engine.lm_eval_version() is None:
                 raise EngineUnavailable("lm-eval is not installed (uv sync --extra engines)")
 
         return _execute_real_engine(
@@ -266,6 +270,7 @@ class LmEvalBenchmarkEngine(BenchmarkEngine):
             preflight=preflight,
             unsupported=lm_eval_engine.unsupported_reason,
             run_task=lm_eval_engine.run_lm_eval_task,
+            task_config=lm_eval_engine.task_run_config,
         )
 
 
@@ -307,6 +312,7 @@ def _execute_real_engine(
     preflight: Callable[[], None],
     unsupported: Callable[[BenchmarkTaskDef, BenchmarkRun], str | None],
     run_task: Callable[..., tuple[BenchmarkTaskResult, dict[str, Any]]],
+    task_config: Callable[[BenchmarkTaskDef, Any, BenchmarkRun], Any] | None = None,
 ) -> list[BenchmarkTaskResult]:
     """Run each task on the real engine when it can, else as a labelled simulation.
 
@@ -349,15 +355,16 @@ def _execute_real_engine(
             engine.task_details[task.name] = {"engine": "local_sim", "simulated_reason": reason}
         else:
             assert base_url is not None  # no reason means the server was resolved
+            task_cfg = task_config(task, cfg, run) if task_config is not None else cfg
             session = LocalModelSession(
                 base_url=base_url,
                 model=run.target_model,
                 project_id=run.project_id,
                 factory=factory,
                 control=control,
-                cfg=cfg,
+                cfg=task_cfg,
             )
-            result, details = run_task(task, run=run, cfg=cfg, session=session, control=control)
+            result, details = run_task(task, run=run, cfg=task_cfg, session=session, control=control)
             results.append(result)
             engine.task_details[task.name] = details
         control.update(tasks_done=index + 1, force=True)
@@ -718,6 +725,17 @@ def run_benchmark_job(
                     if isinstance(reason, str) and reason not in reasons:
                         reasons.append(reason)
             summary["simulated_reason"] = "; ".join(reasons)[:1000] or None
+            # B1: real numbers come from small own fixtures; say so next to the headline number
+            labels = sorted(
+                {
+                    str(d["fixture_label"])
+                    for d in engine.task_details.values()
+                    if isinstance(d, dict) and d.get("fixture_label")
+                }
+            )
+            if labels:
+                summary["fixture_label"] = "; ".join(labels)
+                summary["comparable_with_published"] = False
             previous = (persisted_run.summary_metrics or {}).get("progress")
             summary["progress"] = {
                 **(previous if isinstance(previous, dict) else {}),

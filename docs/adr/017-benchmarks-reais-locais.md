@@ -24,3 +24,24 @@ O ADR-010 previa os motores `lm-evaluation-harness` e `VLMEvalKit`; até aqui er
 - `lm-eval` fica no extra opcional `engines` (`uv sync --extra engines`); sem ele o servidor sobe normalmente.
 - O processo do worker, enquanto o harness roda, tem `HF_HUB_OFFLINE`/`HF_DATASETS_OFFLINE` ligados; o ambiente anterior é restaurado depois.
 - Um benchmark de visão em CPU leva dezenas de segundos por imagem (carga do modelo incluída): por isso o padrão é 4 imagens.
+
+## Adendo B1 · Ciclo 9 (2026-12-19, AND-109): fixtures próprias de IFEval, múltipla escolha, BBH e código
+
+**Decisão.** Mais quatro tarefas do catálogo rodam de verdade, sobre fixtures nossas, pequenas e versionadas em `server/src/matrix_server/benchmarks/fixtures/`, no mesmo formato das tarefas oficiais:
+
+| Tarefa do catálogo | Fixture | Formato | Onde roda | Métrica principal do resultado real |
+|---|---|---|---|---|
+| `ifeval` | `ifeval_mini` (12) | IFEval (`key`, `prompt`, `instruction_id_list`, `kwargs`) | lm-eval | `strict_acc` (também `loose_acc` e por instrução) |
+| `mmlu_pro` | `mcq_mini` (12 + 3 de few-shot) | MMLU-Pro (`question`, `options`, `answer`, `answer_index`, `category`) | lm-eval | `acc` (letra escolhida, resposta direta) |
+| `bbh` | `bbh_mini` (12 + 3) | BBH (`input`, `target`) | lm-eval | `exact_match` (geração; não há log-verossimilhança normalizada no Ollama) |
+| `humaneval` | `code_mini` (8) | HumanEval (`prompt`, `test`, `entry_point`) | sandbox Docker | `pass@1` |
+
+- **IFEval:** as checagens são nossas (`benchmarks/own_scoring.py`), com os mesmos ids de instrução, os mesmos `kwargs` e as mesmas regras estrita e frouxa da implementação de referência, para um subconjunto que não precisa de tokenizador. O módulo `lm_eval.tasks.ifeval` não é importado: ele chama `nltk.download` ao carregar, o que sairia para a rede pública.
+- **Código:** cada resposta vira um programa (a função, o `check` do problema e a chamada) que roda com `python -c` num contêiner novo do sandbox endurecido (`--network none`, somente leitura, uid 65534, sem capacidades, memória 256 MB, 64 pids, 1 CPU, 15 s). Passa quem sai com código 0. Nada roda no processo do worker; sem Docker ou sem a imagem, a tarefa vira simulação rotulada (ou falha com `require_real`). O `humaneval` do lm-eval não é usado: ele baixa o dataset e executa o código no próprio processo.
+- **Rótulo:** todo resultado real dessas fixtures (e do `gsm8k`) leva `fixture_label` = "fixture própria, não comparável com números publicados" e `comparable_with_published: false` nos detalhes da tarefa e no resumo do run; o catálogo traz `real_fixture_label`. O SDK Python tem `benchmarks.fixture_labels(run)`.
+- **Tokens:** sem `runner_config.max_tokens`, cada fixture usa o seu padrão (IFEval e código 256, múltipla escolha 16, BBH 32, GSM8K 64).
+- **Few-shot:** até 3 em `mmlu_pro`, `bbh` e `gsm8k`; `ifeval` e `humaneval` são zero-shot.
+
+**Datasets oficiais: desligado, aguardando o OK do André.** O servidor nunca baixa os datasets do Hugging Face. A opção que existe é `MATRIX_BENCHMARK_DATA_DIR` (vazia por padrão): se apontar para um diretório com `<fixture>/test.jsonl` (e `train.jsonl` quando houver few-shot) no mesmo formato, a tarefa lê dali e o resultado diz `data_source: "operator"`, com o rótulo "dados do operador em MATRIX_BENCHMARK_DATA_DIR, avaliados pelo protocolo reduzido do MATRIX: não comparável com números publicados". Mesmo com os dados oficiais, o protocolo daqui (até 50 amostras, resposta direta sem cadeia de raciocínio, só geração) não reproduz o publicado. Trazer os arquivos oficiais para esse diretório é um passo manual, feito uma vez, que está na lista de aprovações em lote do Ciclo 9 e ainda não foi feito.
+
+**CI.** O job `engines-fixtures` roda a cada push: instala o extra `engines` (o lm-eval 0.4.13 não puxa `torch`), baixa `python:3.12-slim` e roda as quatro fixtures no lm-eval e no sandbox contra um servidor compatível falso em 127.0.0.1, com `simulated=false`, sem skip. O teste ao vivo (`test_benchmarks_real_ollama.py`, marcador `engines`) roda as quatro contra o Ollama do Mac.
