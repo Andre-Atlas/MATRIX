@@ -637,6 +637,14 @@ class OllamaEmbedder:
     def __repr__(self) -> str:
         return f"OllamaEmbedder(model={self.model!r})"
 
+    def resolved_model(self) -> str:
+        """The model asked for: `model`, else the operator's `MATRIX_LOCAL_EMBED_MODEL`."""
+        if self.model:
+            return self.model
+        from matrix_server.egress.local_models import get_local_model_settings
+
+        return get_local_model_settings().local_embed_model
+
     def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
@@ -644,8 +652,10 @@ class OllamaEmbedder:
         from matrix_server.vectors.embeddings import embed_texts_ollama
         from matrix_server.vectors.projection import EngineUnavailable
 
+        model = self.resolved_model()
+        OllamaProvider._check_model(model)  # operator-approved, never `*-cloud` (J3, E1 LOW 6)
         try:
-            return embed_texts_ollama(list(texts), model=self.model, timeout=call_timeout(self.timeout))
+            return embed_texts_ollama(list(texts), model=model, timeout=call_timeout(self.timeout))
         except EngineUnavailable as exc:
             raise ProviderError(None, self.provider_name, _sanitize(str(exc), None)) from None
 

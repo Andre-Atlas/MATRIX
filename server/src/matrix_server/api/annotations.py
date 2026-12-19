@@ -338,6 +338,7 @@ def list_alerts(
             {
                 "id": a.id,
                 "rule_id": a.rule_id,
+                "online_eval_id": a.online_eval_id,
                 "trace_id": a.trace_id,
                 "message": a.message,
                 "created_at": _iso(a.created_at),

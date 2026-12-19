@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
 from collections.abc import Callable
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
@@ -31,7 +32,10 @@ _T = TypeVar("_T")
 
 
 class JudgeParseError(ValueError):
-    """The judge's output could not be parsed into the expected JSON."""
+    """The judge's output could not be parsed into the expected JSON.
+
+    The message names what was wrong, never the judge's text: it ends up in a metric's `reason`
+    (stored, shown in the UI, sent to alerts), and hostile output must not ride along (J3)."""
 
 
 @runtime_checkable
@@ -74,7 +78,7 @@ def extract_json(text: str) -> Any:
                 return obj
             except ValueError:
                 continue
-    raise JudgeParseError(f"no JSON found in judge output: {s[:120]!r}")
+    raise JudgeParseError("no JSON found in judge output")
 
 
 def _as_bool(v: Any) -> bool:
@@ -84,7 +88,7 @@ def _as_bool(v: Any) -> bool:
         return v >= 1
     if isinstance(v, str):
         return v.strip().lower() in {"1", "yes", "true", "supported", "relevant", "sim"}
-    raise JudgeParseError(f"invalid verdict: {v!r}")
+    raise JudgeParseError(f"invalid verdict of type {type(v).__name__}")
 
 
 def _require(obj: Any, key: str) -> Any:
@@ -215,6 +219,11 @@ class LLMJudge:
         self.logprobs = isinstance(provider, OpenAICompatibleProvider) if logprobs is None else logprobs
         self.params = {"temperature": 0, **(params or {})}
         self.parse_retries = max(int(parse_retries), 0)
+        # Model calls made and failed (provider error), for the judge's audit row (J3). Experiments
+        # share one judge across a thread pool, hence the lock.
+        self.calls = 0
+        self.failed_calls = 0
+        self._count_lock = threading.Lock()
 
     def __repr__(self) -> str:
         return f"LLMJudge(provider={self.provider!r}, model={self.model!r})"
@@ -225,13 +234,24 @@ class LLMJudge:
         attempt = 0
         while True:
             check_budget()
-            comp = self.provider.complete(msgs, self.model, {**self.params, **(extra or {})})
+            try:
+                comp = self.provider.complete(msgs, self.model, {**self.params, **(extra or {})})
+            except Exception:
+                self._count(failed=True)
+                raise
+            self._count(failed=False)
             try:
                 return parse(extract_json(comp.text), comp)
             except JudgeParseError:
                 if attempt >= self.parse_retries:
                     raise
                 attempt += 1
+
+    def _count(self, *, failed: bool) -> None:
+        with self._count_lock:
+            self.calls += 1
+            if failed:
+                self.failed_calls += 1
 
     def extract_statements(self, question: str, answer: str) -> list[str]:
         def parse(obj: Any, _comp: Any) -> list[str]:
@@ -280,9 +300,9 @@ class LLMJudge:
             try:
                 parsed = float(raw_score)
             except (TypeError, ValueError):
-                raise JudgeParseError(f"invalid score: {raw_score!r}") from None
+                raise JudgeParseError(f"invalid score of type {type(raw_score).__name__}") from None
             if not 1 <= parsed <= 5:
-                raise JudgeParseError(f"score out of range 1..5: {parsed}")
+                raise JudgeParseError("score out of range 1..5")
             weighted = logprob_weighted_score(comp.raw) if self.logprobs else None
             score = weighted if weighted is not None else parsed
             return min(max(score, 1.0), 5.0), str(obj.get("reasoning", ""))

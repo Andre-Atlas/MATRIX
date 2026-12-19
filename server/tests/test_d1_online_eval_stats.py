@@ -71,14 +71,16 @@ def test_the_worker_keeps_the_counts_through_not_evaluated_and_replacement(env, 
     kept = _assert_kept(app)
     assert kept[faith][0] == 0 and kept[faith][2] >= 1
     assert kept[plain][0] >= 1 and kept[plain][2] == 0
-    fake.default_reply = GOOD  # the next delivery scores the spans: the records go, so do their counts
+    fake.default_reply = GOOD
+    # J3: a reingested trace does not make the judge try a not-evaluated span again, so the records and their
+    # counts stay as they were.
     _ingest(client, auth)
     _drain(app)
-    kept = _assert_kept(app)
-    assert kept[faith][0] >= 1 and kept[faith][2] == 0
+    assert _assert_kept(app) == kept
     items = {i["id"]: i["stats"] for i in client.get("/api/v1/online-evals", headers=auth).json()["items"]}
-    assert items[faith]["scored"] == kept[faith][0] and items[faith]["not_evaluated_rate"] == 0.0
-    _ingest(client, auth)  # delivered again: already scored, nothing counted twice
+    assert items[faith]["scored"] == kept[faith][0] == 0 and items[faith]["not_evaluated"] == kept[faith][2]
+    assert items[faith]["not_evaluated_rate"] == 1.0
+    _ingest(client, auth)  # delivered again: nothing counted twice
     _drain(app)
     assert _assert_kept(app) == kept
 

@@ -32,13 +32,14 @@ from matrix_server.evals import (
     get_provider,
 )
 from matrix_server.evals.budget import JudgeCancelled, judge_budget
+from matrix_server.evals.judge_audit import record_judge_calls
 from matrix_server.evals.runner import (
     JUDGE_METRIC_TYPES,
     judge_cell_timeout,
     judge_provenance,
     resolve_judge_deps,
 )
-from matrix_server.online_evals import JOB_KIND
+from matrix_server.online_evals import JOB_KIND, check_not_evaluated_rate
 from matrix_server.storage import online_eval_stats
 from matrix_server.storage.models import Job, OnlineEval, OnlineEvalNotEvaluated, Score
 from matrix_server.storage.text import storable_text
@@ -172,6 +173,10 @@ def _record_of(project_id: str, online_eval_id: str, trace_id: str, span_id: str
     )
 
 
+def _not_evaluated_recorded(session: Session, project_id: str, key: tuple[str, str, str]) -> bool:
+    return session.scalars(select(OnlineEvalNotEvaluated.id).where(*_record_of(project_id, *key))).first() is not None
+
+
 def _record_not_evaluated(
     session: Session,
     project_id: str,
@@ -198,8 +203,9 @@ def _record_not_evaluated(
     except IntegrityError:  # a concurrent duplicate job recorded it first
         session.rollback()
         return
-    if created:  # D1: counted in the same transaction as the row
-        _bump(session, project_id, online_eval_id, not_evaluated=1)
+    if created and not _bump(session, project_id, online_eval_id, not_evaluated=1):  # D1: same transaction
+        return
+    check_not_evaluated_rate(session, project_id, online_eval_id)  # J3
 
 
 def _bump(session: Session, project_id: str, online_eval_id: str, **deltas: int) -> bool:
@@ -240,6 +246,9 @@ def handle_online_eval_score(session: Session, job: Job) -> None:
         return
     if _existing_score(session, project_id, online_eval_id, trace_id, span_id, ev.name):
         return
+    if _not_evaluated_recorded(session, project_id, (online_eval_id, trace_id, span_id)):
+        # Judged before and not evaluated (J3): a reingested trace does not make the judge try again.
+        return
 
     found = get_span_store().get_trace(project_id, trace_id)
     span = None
@@ -263,7 +272,15 @@ def handle_online_eval_score(session: Session, job: Job) -> None:
         raise JobLost
     judged = metric.type in JUDGE_METRIC_TYPES
     provenance = judge_provenance(deps if judged else None, metric.type)
+    target = f"online_eval:{online_eval_id}:{trace_id}:{span_id}"
+
+    def audit_calls() -> None:
+        record_judge_calls(session, project_id, deps, job_kind=JOB_KIND, target=target)
+
     if result.details.get("error"):
+        session.rollback()  # release the read before the side session writes (SQLite locking)
+        with Session(bind=session.get_bind()) as side, side.begin():
+            record_judge_calls(side, project_id, deps, job_kind=JOB_KIND, target=target)
         raise RuntimeError(f"metric evaluation failed: {result.reason[:200]}")
     if result.value is None:
         if result.details.get("not_evaluated"):
@@ -271,6 +288,7 @@ def handle_online_eval_score(session: Session, job: Job) -> None:
             _record_not_evaluated(
                 session, project_id, (online_eval_id, trace_id, span_id), result.reason, provenance
             )
+        audit_calls()
         return  # not applicable (e.g. no contexts): nothing to record
 
     heuristic = provenance["simulated"]
@@ -298,10 +316,12 @@ def handle_online_eval_score(session: Session, job: Job) -> None:
         # A duplicate job (or a concurrent worker) already recorded this span: nothing more to do.
         session.rollback()
         logger.info("job %s: span already scored by online eval %s", job.id, online_eval_id)
+        audit_calls()
         return
     replaced = session.execute(
         delete(OnlineEvalNotEvaluated).where(*_record_of(project_id, online_eval_id, trace_id, span_id))
     ).rowcount
+    audit_calls()
     _run_score_hooks(session, project_id, score)
     # D1: last write of the job, so the counter's row lock is held only until the commit.
     _bump(

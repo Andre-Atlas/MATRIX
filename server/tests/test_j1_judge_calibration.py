@@ -13,6 +13,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from fake_ollama import DEFAULT_JUDGE_MODEL, serve_fake_ollama
+from sqlalchemy import select
 from test_datasets_api import ADMIN, db_url, make_client  # noqa: F401  (db_url is a fixture)
 
 from matrix_server.evals import calibration as cal
@@ -20,7 +21,7 @@ from matrix_server.evals.judge import HeuristicJudge, LLMJudge
 from matrix_server.evals.metrics import context_precision_score
 from matrix_server.evals.providers import FakeProvider
 from matrix_server.storage.db import Base, make_engine
-from matrix_server.storage.models import JudgeCalibration
+from matrix_server.storage.models import AuditLog, JudgeCalibration
 from matrix_server.workers import calibration_handlers, runner
 from matrix_server.workers.context import JobContext, JobLost, current_job
 
@@ -219,6 +220,10 @@ def test_ollama_calibration_is_reproducible_with_a_deterministic_fake(env, fake)
         return summary, cases, out["prompt_hash"], out["set"]
 
     assert stable(first) == stable(second)
+    with env["client"].app.state.session_factory() as s:  # J3: one audit row per calibration run
+        rows = list(s.scalars(select(AuditLog).where(AuditLog.action == "judge.calls")))
+    assert sorted(r.target for r in rows) == sorted(f"judge_calibration:{o['id']}" for o in (first, second))
+    assert all(r.detail["calls"] >= _starter_pairs() and r.detail["model"] == DEFAULT_JUDGE_MODEL for r in rows)
     assert first["prompt_hash"] != cal.judge_prompt_hash(HeuristicJudge())
     faith = [c for c in first["cases"] if c["metric"] == "faithfulness"]
     assert faith and all(c["judge"] == 1.0 for c in faith)  # every statement "supported" by the fake
