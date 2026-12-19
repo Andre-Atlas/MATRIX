@@ -19,6 +19,10 @@ lightgbm = ["lightgbm"]
 shap = ["shap"]
 gpu = ["nvidia-ml-py"]
 
+[project.scripts]
+# S1 (ciclo 9): the operator's `serve-version`, run on the machine with Ollama (see matrix_sdk/serving.py).
+matrix-serve-version = "matrix_sdk.serving:main"
+
 [dependency-groups]
 dev = [
     "accelerate>=1.15.0",

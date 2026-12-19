@@ -29,6 +29,14 @@ from matrix_server.mlops.lineage import (
     query_bounded_lineage,
 )
 from matrix_server.mlops.registry_models import ModelStageHistory, ModelWebhook, WebhookDelivery
+from matrix_server.mlops.serving import (
+    ServingError,
+    check_ollama_tag,
+    normalize_digest,
+    resolve_served,
+    validate_serving_model,
+    version_serving,
+)
 from matrix_server.mlops.webhooks import (
     SecretKeyMissingError,
     WebhookValidationError,
@@ -328,7 +336,15 @@ def _version_out(mv: ModelVersion) -> dict[str, Any]:
         "model_card": mv.model_card,
         "created_by": mv.created_by,
         "created_at": _iso_utc(mv.created_at),
+        "serving": _serving_out(mv),
     }
+
+
+def _serving_out(mv: ModelVersion) -> dict[str, Any] | None:
+    serving = version_serving(mv)
+    if serving is not None:
+        serving["bound_at"] = _iso_utc(serving["bound_at"])
+    return serving
 
 
 def _history_out(h: ModelStageHistory) -> dict[str, Any]:
@@ -428,6 +444,15 @@ class ModelAliasVersionIn(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, extra="ignore")
 
     version: int = Field(ge=1)
+
+
+class ModelServingIn(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False, extra="ignore")
+
+    provider: Literal["ollama"] = "ollama"
+    model: str = Field(min_length=1, max_length=200)
+    # Digest the operator's own Ollama reported after `ollama create`; must match what the server sees.
+    digest: str | None = Field(default=None, max_length=100, pattern=r"^(?:sha256:)?[0-9a-fA-F]{12,64}$")
 
 
 class WebhookCreate(BaseModel):
@@ -1286,6 +1311,149 @@ def delete_model_alias(
     model.updated_at = now
     db.flush()
     return {"deleted": True, "model_id": model.id, "alias": cleaned}
+
+
+# ---------------------------------------------------------------------------
+# Serving: a version bound to a model on the operator's local Ollama (S1, ciclo 9)
+# ---------------------------------------------------------------------------
+
+_SERVING_STATUS = {"invalid": 422, "not_found": 422, "not_served": 409, "unavailable": 503}
+
+
+def _ensure_serving_role(db: Session, principal: Principal, mv: ModelVersion) -> None:
+    """Changing what a production or `@champion`/`@production` version calls is an ADMIN decision."""
+    if mv.stage == "production":
+        ensure_role(principal, Role.ADMIN)
+        return
+    protected = db.scalar(
+        select(ModelAlias.id).where(
+            ModelAlias.project_id == mv.project_id,
+            ModelAlias.model_id == mv.model_id,
+            ModelAlias.version == mv.version,
+            ModelAlias.alias.in_(ADMIN_ONLY_ALIASES),
+        )
+    )
+    if protected is not None:
+        ensure_role(principal, Role.ADMIN)
+
+
+@router.put("/models/{model_id}/versions/{version}/serving")
+@canonical_router.put("/models/{model_id}/versions/{version}/serving")
+def put_model_version_serving(
+    model_id: str,
+    version: int,
+    request: Request,
+    db: DbSession,
+    principal: MemberAuth,
+    payload: Annotated[dict[str, Any], Body()],
+) -> dict[str, Any]:
+    """Bind a version to a model that already exists on the local Ollama (the operator creates it).
+
+    The server checks the tag with `GET /api/tags` (or `POST /api/show`) and never calls `create`.
+    422 if the tag does not exist there, 409 if `digest` differs from the one Ollama reports, 503 if
+    no local model server is configured or it does not answer.
+    """
+    body: ModelServingIn = _parse_body(ModelServingIn, payload)
+    model = _get_model_or_404(db, principal.project_id, model_id)
+    mv = _get_model_version_or_404(db, principal.project_id, model.id, version)
+    _ensure_serving_role(db, principal, mv)
+    try:
+        name = validate_serving_model(body.provider, body.model)
+        reported = check_ollama_tag(
+            name,
+            project_id=principal.project_id,
+            session_factory=getattr(request.app.state, "session_factory", None),
+        )
+    except ServingError as exc:
+        raise HTTPException(status_code=_SERVING_STATUS[exc.code], detail=str(exc)) from exc
+    expected = normalize_digest(body.digest)
+    if expected is not None and reported is not None and not (
+        reported.startswith(expected) or expected.startswith(reported)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=f"digest mismatch: the local Ollama reports '{reported[:12]}' for '{name}'",
+        )
+    previous = version_serving(mv)
+    now = utcnow()
+    mv.serving_provider = body.provider
+    mv.serving_model = name
+    mv.serving_digest = reported or expected
+    mv.serving_bound_at = now
+    mv.serving_bound_by = principal.actor_id
+    audit.record(
+        db,
+        action="model.serving_set",
+        project_id=principal.project_id,
+        actor_kind=principal.actor_kind,
+        actor_id=principal.actor_id,
+        target=f"{model.id}:v{mv.version}",
+        detail={
+            "model_id": model.id,
+            "version": mv.version,
+            "provider": body.provider,
+            "model": name,
+            "digest": mv.serving_digest,
+            "previous_model": previous["model"] if previous else None,
+        },
+    )
+    model.updated_at = now
+    db.flush()
+    return _version_out(mv)
+
+
+@router.delete("/models/{model_id}/versions/{version}/serving")
+@canonical_router.delete("/models/{model_id}/versions/{version}/serving")
+def delete_model_version_serving(
+    model_id: str,
+    version: int,
+    db: DbSession,
+    principal: MemberAuth,
+) -> dict[str, Any]:
+    """Unbind a version from its local model (the model on Ollama is left as it is)."""
+    model = _get_model_or_404(db, principal.project_id, model_id)
+    mv = _get_model_version_or_404(db, principal.project_id, model.id, version)
+    _ensure_serving_role(db, principal, mv)
+    previous = version_serving(mv)
+    if previous is None:
+        raise HTTPException(status_code=404, detail="model version is not served")
+    mv.serving_provider = None
+    mv.serving_model = None
+    mv.serving_digest = None
+    mv.serving_bound_at = None
+    mv.serving_bound_by = None
+    now = utcnow()
+    audit.record(
+        db,
+        action="model.serving_clear",
+        project_id=principal.project_id,
+        actor_kind=principal.actor_kind,
+        actor_id=principal.actor_id,
+        target=f"{model.id}:v{mv.version}",
+        detail={"model_id": model.id, "version": mv.version, "previous_model": previous["model"]},
+    )
+    model.updated_at = now
+    db.flush()
+    return _version_out(mv)
+
+
+@router.get("/serving/resolve")
+@canonical_router.get("/serving/resolve")
+def resolve_serving(
+    db: DbSession,
+    principal: ViewerAuth,
+    ref: Annotated[str, Query(min_length=3, max_length=260)],
+) -> dict[str, Any]:
+    """`<model name>@<alias>` (or `@<version>`) -> the local model that serves it.
+
+    404 if the model, alias or version does not exist in this project; 409 if that version is not served.
+    """
+    try:
+        target = resolve_served(db, principal.project_id, ref)
+    except ServingError as exc:
+        status = 404 if exc.code == "not_found" else _SERVING_STATUS[exc.code]
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    return target.as_dict()
 
 
 # ---------------------------------------------------------------------------

@@ -109,7 +109,26 @@ def _build_admin_parser() -> argparse.ArgumentParser:
         "recount-online-eval-stats", help="rebuild the online-eval counts from the scores (D1; repairs drift)"
     )
     p.add_argument("--project", default=None, help="only this project (default: all)")
+    sub.add_parser(
+        "serve-version",
+        add_help=False,
+        help="create a registry version's model on this machine's Ollama and bind the version to it (S1; "
+        "needs the matrix-sdk package; arguments as in `matrix-serve-version --help`)",
+    )
     return parser
+
+
+def _serve_version(argv: list[str]) -> None:
+    """`matrix-admin serve-version ...`: the SDK's operator command, run where Ollama runs (the Mac).
+
+    The server never creates models on Ollama (ADR-016); this goes through the API with the SDK's own
+    endpoint and key settings, like any client, so it needs no database access.
+    """
+    try:
+        from matrix_sdk import serving
+    except ImportError:
+        _fail("serve-version needs the matrix-sdk package on this machine (uv sync in sdk/python)")
+    sys.exit(serving.main(argv))
 
 
 def _read_password() -> str:
@@ -135,6 +154,10 @@ def admin(argv: list[str] | None = None) -> None:
     from matrix_server.storage.db import init_db, make_engine, make_session_factory
     from matrix_server.storage.models import Membership, Project
 
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["serve-version"]:
+        _serve_version(raw[1:])
+        return
     args = _build_admin_parser().parse_args(argv)
     database_url = os.environ.get("MATRIX_DATABASE_URL", "sqlite:///./matrix.db")
     engine = make_engine(database_url)
