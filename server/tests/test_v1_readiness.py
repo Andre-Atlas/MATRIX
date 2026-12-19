@@ -110,7 +110,7 @@ def test_a_job_past_the_shutdown_grace_is_released_for_another_worker(tmp_path, 
         target=worker_runner.run_forever,
         kwargs={
             "session_factory": factory, "poll_interval": 0.05, "stop_event": stop, "worker_id": "w",
-            "slots": 1, "kinds": ["v1.slow"], "shutdown_grace": 0.3,
+            "slots": 1, "kinds": ["v1.slow"], "shutdown_grace": 0.3, "release_wait": 0.3,
         },
     )
     t.start()
@@ -123,7 +123,7 @@ def test_a_job_past_the_shutdown_grace_is_released_for_another_worker(tmp_path, 
             row = s.scalars(select(Job).where(Job.id == job_id)).one()
             assert row.status == "queued"
             assert row.locked_by is None
-            assert row.attempts == 0  # the forced release does not spend an attempt
+            assert row.attempts == 1  # the forced release spends the attempt (Z1-L14 of the ciclo 4)
     finally:
         release.set()
         time.sleep(0.2)

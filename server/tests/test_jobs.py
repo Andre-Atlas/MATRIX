@@ -121,7 +121,11 @@ def test_fail_without_retry(factory):
 
 def _expire_lease(factory, job_id) -> None:
     with factory() as s, s.begin():
-        s.execute(update(Job).where(Job.id == job_id).values(locked_at=utcnow() - timedelta(seconds=600)))
+        s.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(locked_at=utcnow() - timedelta(seconds=600), lease_expires_at=utcnow() - timedelta(seconds=1))
+        )
 
 
 def test_expired_lease_is_reclaimed(factory):

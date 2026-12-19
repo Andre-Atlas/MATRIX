@@ -78,34 +78,40 @@ def _enqueue(factory, kind, payload=None, project_id="p1", **kw) -> str:
 
 def test_heartbeat_renews_only_own_running_job(factory):
     job_id = _enqueue(factory, "k")
-    assert not jobs.heartbeat(factory, job_id, "w1")  # queued, not ours yet
+    assert not jobs.heartbeat(factory, job_id, "w1", lease_seconds=60)  # queued, not ours yet
     job = jobs.claim(factory, "w1")
     assert job.id == job_id
     with factory() as s, s.begin():
-        s.execute(update(Job).values(locked_at=utcnow() - timedelta(hours=1)))
-    assert jobs.heartbeat(factory, job_id, "w1")
+        s.execute(update(Job).values(lease_expires_at=utcnow() - timedelta(hours=1)))
+    assert jobs.heartbeat(factory, job_id, "w1", lease_seconds=120)
     with factory() as s:
-        locked_at = s.get(Job, job_id).locked_at
-    assert locked_at.replace(tzinfo=locked_at.tzinfo or UTC) > datetime.now(UTC) - timedelta(minutes=1)
-    assert not jobs.heartbeat(factory, job_id, "w2")
+        expires = s.get(Job, job_id).lease_expires_at
+    expires = expires.replace(tzinfo=expires.tzinfo or UTC)
+    # the holder's own lease, from now (F1): about two minutes ahead
+    assert datetime.now(UTC) + timedelta(seconds=100) < expires < datetime.now(UTC) + timedelta(seconds=130)
+    assert not jobs.heartbeat(factory, job_id, "w2", lease_seconds=60)
     jobs.complete(factory, job_id, "w1")
-    assert not jobs.heartbeat(factory, job_id, "w1")
+    assert not jobs.heartbeat(factory, job_id, "w1", lease_seconds=60)
 
 
 def test_long_job_keeps_its_lease_and_runs_once(factory, scratch_kinds):
     calls = []
 
+    # The job runs three lease lengths; the heartbeat (every third of the lease) keeps it. A 0.4 s lease let a
+    # heartbeat that waited behind the other worker's SQLite writes on a loaded CI runner miss its window, and the
+    # other worker then took the expired lease, as it should (CI of PR #31): 1 s keeps the test about the renewal.
     @runner.register("slow")
     def slow(session, job):
         calls.append(job.attempts)
-        time.sleep(1.2)
+        time.sleep(3.0)
 
     scratch_kinds.append("slow")
     job_id = _enqueue(factory, "slow")
 
     def work(name):
-        for _ in range(5):
-            runner.run_once(factory, name, lease_seconds=0.4)
+        until = time.monotonic() + 4.0
+        while time.monotonic() < until:
+            runner.run_once(factory, name, lease_seconds=1.0)
             time.sleep(0.1)
 
     threads = [threading.Thread(target=work, args=(f"w{i}",)) for i in range(2)]

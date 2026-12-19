@@ -98,12 +98,30 @@ def run_final_failure_hooks(session_factory: sessionmaker[Session], job: Job) ->
                       getattr(hook, "__qualname__", repr(hook)), type(exc).__name__)
 
 
+# The job each slot of this process is running, by slot worker id: `run_forever` flags them lost when the
+# shutdown grace runs out, so their handlers stop and clean up (a sandbox removes its container) before the
+# jobs go back to the queue (Z1-L14 of the ciclo 4).
+_ACTIVE: dict[str, JobContext] = {}
+_ACTIVE_LOCK = threading.Lock()
+
+
+def _flag_active_jobs(worker_ids: list[str]) -> int:
+    """Set `lost` on the jobs these slots are running; returns how many were flagged."""
+    with _ACTIVE_LOCK:
+        contexts = [_ACTIVE[wid] for wid in worker_ids if wid in _ACTIVE]
+    for ctx in contexts:
+        ctx.lost.set()
+    return len(contexts)
+
+
 class _Heartbeat:
-    """Renews the job lease every `lease_seconds / 3`; sets `ctx.lost` once the job is no longer ours."""
+    """Renews the job lease every `lease_seconds / 3`, for `lease_seconds` each time (the lease this worker
+    claimed with, F1); sets `ctx.lost` once the job is no longer ours."""
 
     def __init__(self, session_factory: sessionmaker[Session], ctx: JobContext, lease_seconds: float):
         self._factory = session_factory
         self._ctx = ctx
+        self._lease_seconds = lease_seconds
         self._interval = max(lease_seconds / 3, 0.01)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, name=f"heartbeat-{ctx.job_id}", daemon=True)
@@ -119,7 +137,9 @@ class _Heartbeat:
     def _loop(self) -> None:
         while not self._stop.wait(self._interval):
             try:
-                owned = jobs.heartbeat(self._factory, self._ctx.job_id, self._ctx.worker_id)
+                owned = jobs.heartbeat(
+                    self._factory, self._ctx.job_id, self._ctx.worker_id, lease_seconds=self._lease_seconds
+                )
             except Exception as exc:  # noqa: BLE001 - transient DB error: retry on the next tick
                 log.warning("job %s: lease renewal failed: %s", self._ctx.job_id, type(exc).__name__)
                 continue
@@ -162,6 +182,8 @@ def run_once(
         return True
     ctx = JobContext(job_id=job.id, worker_id=worker_id)
     token = current_job.set(ctx)
+    with _ACTIVE_LOCK:
+        _ACTIVE[worker_id] = ctx
     session = session_factory()
     try:
         with _Heartbeat(session_factory, ctx, lease_seconds):
@@ -190,6 +212,9 @@ def run_once(
                     job.error = jobs._truncate(detail)
                     run_final_failure_hooks(session_factory, job)
     finally:
+        with _ACTIVE_LOCK:
+            if _ACTIVE.get(worker_id) is ctx:
+                del _ACTIVE[worker_id]
         session.close()
         current_job.reset(token)
     return True
@@ -254,20 +279,46 @@ def _liveness_loop(
         stop_event.wait(interval)
 
 
-def _release_worker_jobs(session_factory: sessionmaker[Session], worker_ids: list[str]) -> int:
+RELEASED_AFTER_LAST_ATTEMPT_ERROR = "worker shut down during the last attempt"
+
+
+def _release_worker_jobs(
+    session_factory: sessionmaker[Session], worker_ids: list[str], busy_ids: frozenset[str] = frozenset()
+) -> tuple[int, list[Job]]:
     """Hand back the jobs these slots still hold, for another worker to take at once instead of
-    waiting for the lease to expire (P-8). The forced release does not spend an attempt."""
+    waiting for the lease to expire (P-8). Returns how many went back to the queue and the jobs failed.
+
+    The attempt counts (Z1-L14): a job that always outlives the shutdown grace would otherwise go back to
+    the queue forever. One released after its last attempt is failed instead, and the caller runs its
+    final-failure hooks. A last-attempt job of a slot in `busy_ids` (its handler has not returned) is left
+    `running`: failing it now would settle its object while the handler may still write; it fails through
+    lease expiry once this process is gone (`claim`, with the same hooks)."""
+    failed: list[Job] = []
     with session_factory() as session, session.begin():
         rows = session.scalars(
-            select(Job).where(Job.status == "running", Job.locked_by.in_(worker_ids)).with_for_update()
+            select(Job)
+            .where(Job.status == "running", Job.locked_by.in_(worker_ids))
+            .order_by(Job.id)
+            .with_for_update()
         ).all()
+        now = utcnow()
+        kept = 0
         for job in rows:
+            if job.attempts >= job.max_attempts and job.locked_by in busy_ids:
+                kept += 1
+                continue
+            job.lease_expires_at = None
+            if job.attempts >= job.max_attempts:
+                job.status = "failed"
+                job.error = RELEASED_AFTER_LAST_ATTEMPT_ERROR
+                job.finished_at = now
+                failed.append(job)
+                continue
             job.status = "queued"
             job.locked_by = None
             job.locked_at = None
-            job.run_after = utcnow()
-            job.attempts = max(job.attempts - 1, 0)
-        return len(rows)
+            job.run_after = now
+    return len(rows) - len(failed) - kept, failed
 
 
 def run_forever(
@@ -282,6 +333,7 @@ def run_forever(
     health_file: Path | str | None = None,
     health_interval: float = 5.0,
     shutdown_grace: float | None = None,
+    release_wait: float = 5.0,
 ) -> None:
     """Loop until `stop_event` is set; each slot sleeps `poll_interval` when it finds no job.
 
@@ -290,8 +342,10 @@ def run_forever(
     slot that holds the lease: a job is never run by two slots, here or in another process.
     `system_slot` adds one slot that only takes `SYSTEM_JOB_KINDS` (audit P-7). On stop, each slot
     finishes its current job and the call returns once all have; with `shutdown_grace` it waits at most
-    that long, then releases the jobs still running to the queue and returns (audit P-8: the compose
-    `stop_grace_period` must be longer, or the orchestrator SIGKILLs first). `health_file` is touched
+    that long, then flags the jobs still running as lost (their handlers stop and clean up, e.g. a sandbox
+    removes its container; Z1-L14), waits up to `release_wait` more for the slots to return, and releases
+    those jobs to the queue, spending the attempt (a job on its last attempt is failed). The compose
+    `stop_grace_period` must be longer than both together, or the orchestrator SIGKILLs first (audit P-8). `health_file` is touched
     every `health_interval` seconds while the slots and the database are alive (audit P-5). A slot that
     dies on a `BaseException` stops the others, and the call raises."""
     stop_event = stop_event or threading.Event()
@@ -336,13 +390,24 @@ def run_forever(
                 break
         if deadline is not None and time.monotonic() >= deadline:
             break
-    stragglers = [t for t in threads if t.is_alive()]
-    if stragglers:
-        released = _release_worker_jobs(session_factory, [wid for wid, _ in lanes])
+    busy = [t for t in threads if t.is_alive()]
+    if busy:
+        worker_ids = [wid for wid, _ in lanes]
+        flagged = _flag_active_jobs(worker_ids)
+        wait_until = time.monotonic() + max(release_wait, 0)
+        for t in busy:
+            t.join(max(wait_until - time.monotonic(), 0))
+        stragglers = [t for t in busy if t.is_alive()]
+        straggler_ids = frozenset(wid for (wid, _), t in zip(lanes, threads, strict=True) if t in stragglers)
+        released, failed = _release_worker_jobs(session_factory, worker_ids, straggler_ids)
         log.warning(
-            "worker %s: %d slot(s) still busy after %.0fs; released %d job(s) to the queue",
-            worker_id, len(stragglers), shutdown_grace or 0, released,
+            "worker %s: %d slot(s) still busy after %.0fs; stopped %d job(s) (%d slot(s) did not return in "
+            "%.0fs); released %d to the queue, failed %d on their last attempt",
+            worker_id, len(busy), shutdown_grace or 0, flagged, len(stragglers), release_wait, released,
+            len(failed),
         )
+        for job in failed:
+            run_final_failure_hooks(session_factory, job)
     if died:
         raise RuntimeError(f"worker {worker_id}: {len(died)} slot(s) died") from died[0]
     log.info("worker %s stopped", worker_id)
