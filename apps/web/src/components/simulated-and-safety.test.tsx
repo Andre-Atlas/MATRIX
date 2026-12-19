@@ -247,3 +247,39 @@ describe("GatewayLogsTable timestamp", () => {
     }
   });
 });
+
+describe("SafetyDashboard scan date (Z1 do Ciclo 7)", () => {
+  it("shows the scan date in UTC whatever the browser time zone (no hydration mismatch)", () => {
+    const original = process.env.TZ;
+    process.env.TZ = "America/Sao_Paulo";
+    try {
+      render(
+        <SafetyDashboard
+          categories={MOCK_SAFETY_CATEGORIES}
+          scans={[
+            {
+              id: "scan-tz-1",
+              name: "Late scan",
+              target_model: "qwen2.5:7b",
+              status: "completed",
+              categories_tested: ["LLM01"],
+              total_probes: 1,
+              probes_passed: 1,
+              probes_failed: 0,
+              safety_score: 100,
+              risk_level: "low",
+              findings_count: 0,
+              created_at: "2026-11-24T01:30:00Z",
+            },
+          ]}
+          initialReport={null}
+          allFindings={[]}
+        />,
+      );
+      expect(screen.getByText("2026-11-24 UTC")).toBeTruthy();
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  });
+});

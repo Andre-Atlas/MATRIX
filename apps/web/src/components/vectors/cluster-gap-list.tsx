@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { KnowledgeGap, VectorCluster } from "@/lib/types";
 import { GAP_SEVERITY_NONE, filterKnowledgeGaps } from "@/lib/vectors";
+import { formatClock } from "@/lib/format";
 
 interface ClusterGapListProps {
   clusters: VectorCluster[];
@@ -267,7 +268,7 @@ export function ClusterGapList({
             filteredGaps.map((gap) => {
               const sev = gap.severity ? SEVERITY_STYLE[gap.severity] : null;
               const formattedDate = gap.last_detected
-                ? new Date(gap.last_detected).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                ? `${formatClock(gap.last_detected).slice(0, 5)} UTC`
                 : "—";
 
               return (
