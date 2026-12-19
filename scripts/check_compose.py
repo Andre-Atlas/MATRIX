@@ -4,7 +4,7 @@ web sem MATRIX_API_KEY e com MATRIX_WEB_ORIGIN obrigatória, nenhum network_mode
 perfil llm com tag fixa e sem OLLAMA_ORIGINS/OLLAMA_HOST; as variáveis de operador (OPERATOR_VARS) chegam
 a api e worker, toda variável MATRIX_* citada no código chega a eles ou está em NOT_PASSED, e toda variável
 repassada por `${...}` aparece em deploy/.env.example (auditoria P-4).
-`--pins` lista, sem falhar, as imagens sem digest `@sha256:` (auditoria S-7). Requer PyYAML. Saída 1 se algo falhar."""
+`--pins` lista as imagens sem digest `@sha256:` (auditoria S-7); o teste do repositório exige que não haja nenhuma. Requer PyYAML. Saída 1 se algo falhar."""
 
 from __future__ import annotations
 
@@ -209,7 +209,11 @@ def check(doc: dict, env_example: str | None = None, code_vars: set[str] | None 
         if ollama.get("profiles") != ["llm"]:
             errors.append("ollama deve restringir-se a profiles: ['llm']")
         image = str(ollama.get("image", ""))
-        repo, _, tag = image.rpartition(":")
+        # The digest pin (S-7) goes after the tag: `ollama/ollama:X.Y.Z@sha256:<64 hex>`.
+        ref, _, digest = image.partition("@")
+        if digest and not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            errors.append(f"ollama: digest inválido em '{image}'")
+        repo, _, tag = ref.rpartition(":")
         if not repo.endswith("ollama/ollama") or not re.fullmatch(r"\d+\.\d+\.\d+", tag):
             errors.append(f"ollama: imagem precisa de tag fixa (ollama/ollama:X.Y.Z), não '{image}'")
         if not any(str(v).startswith("ollama-data:") for v in ollama.get("volumes") or []):

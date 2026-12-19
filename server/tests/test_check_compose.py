@@ -38,6 +38,8 @@ def test_ollama_service_shape(doc):
     [
         (lambda d: d["services"]["ollama"].update(image="ollama/ollama:latest"), "tag fixa"),
         (lambda d: d["services"]["ollama"].update(image="ollama/ollama"), "tag fixa"),
+        (lambda d: d["services"]["ollama"].update(image="ollama/ollama:latest@sha256:" + "a" * 64), "tag fixa"),
+        (lambda d: d["services"]["ollama"].update(image="ollama/ollama:0.12.6@sha256:abc"), "digest inválido"),
         (lambda d: d["services"]["ollama"].pop("profiles"), "profiles"),
         (lambda d: d["services"]["ollama"].update(ports=["11434:11434"]), "127.0.0.1"),
         (lambda d: d["services"]["ollama"].update(volumes=["/tmp/x:/root/.ollama"]), "ollama-data"),
@@ -109,13 +111,28 @@ def test_compose_operator_defaults_match_the_code(doc):
     assert default("MATRIX_API_DOCS") == "false"  # the stack keeps /docs off
 
 
+def test_repository_compose_images_are_pinned(doc):
+    # S-7 (ciclo 5, O1): every image of the compose carries its multi-arch index digest, and no `latest`.
+    assert check_compose.unpinned_images(doc) == []
+    assert not any(":latest" in str(svc.get("image", "")) for svc in doc["services"].values())
+
+
 def test_unpinned_images_report(doc):
-    unpinned = check_compose.unpinned_images(doc)
-    assert "rustfs/rustfs:latest" in unpinned and "pgvector/pgvector:pg16" in unpinned
-    pinned = copy.deepcopy(doc)
-    pinned["services"]["postgres"]["image"] = "pgvector/pgvector:pg16@sha256:" + "a" * 64
-    assert "pgvector/pgvector:pg16@sha256:" + "a" * 64 not in check_compose.unpinned_images(pinned)
-    assert not any("@sha256:" in i for i in check_compose.unpinned_images(pinned))
+    unpinned = copy.deepcopy(doc)
+    unpinned["services"]["postgres"]["image"] = "pgvector/pgvector:pg16"
+    unpinned["services"]["rustfs"]["image"] = "rustfs/rustfs:latest"
+    assert check_compose.unpinned_images(unpinned) == ["pgvector/pgvector:pg16", "rustfs/rustfs:latest"]
+    assert not any("@sha256:" in i for i in check_compose.unpinned_images(unpinned))
+
+
+def test_dockerfiles_pin_base_images():
+    # S-7: the FROM lines (and COPY --from) of the images the CI builds name a digest too.
+    for rel in ("server/Dockerfile", "apps/web/Dockerfile"):
+        text = (ROOT / rel).read_text()
+        refs = [line.split()[1] for line in text.splitlines() if line.startswith("FROM ")]
+        refs += [line.split()[1].removeprefix("--from=") for line in text.splitlines() if line.startswith("COPY --from=") and "/" in line.split()[1]]
+        assert refs, rel
+        assert all("@sha256:" in r for r in refs), (rel, refs)
 
 
 def _code_env_vars() -> set[str]:

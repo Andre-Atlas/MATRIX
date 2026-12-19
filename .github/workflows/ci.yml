@@ -134,7 +134,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U matrix" --health-interval 5s --health-timeout 5s --health-retries 10
       rustfs:
-        image: rustfs/rustfs:latest
+        image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620  # same pin as deploy/compose.yaml
         env:
           RUSTFS_ACCESS_KEY: matrixminio
           RUSTFS_SECRET_KEY: matrixminio-secret
