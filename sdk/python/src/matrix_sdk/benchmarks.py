@@ -11,6 +11,23 @@ if TYPE_CHECKING:
     from .client import MatrixClient
 
 TERMINAL_STATUSES: set[str] = {"completed", "failed", "cancelled"}
+# The label the server puts on every real result of an own fixture (catalog, task details, run summary).
+OWN_FIXTURE_LABEL = "fixture própria, não comparável com números publicados"
+
+
+def fixture_labels(run: dict[str, Any]) -> dict[str, str]:
+    """Task name -> the fixture label of each real task result of a run (`get_run`/`wait` output).
+
+    Real benchmark numbers in MATRIX come from small own fixtures (or the operator's data dir): they
+    show that the model ran on real data, not its place on a public leaderboard. Simulated tasks and
+    results from servers older than B1 have no label and are left out."""
+    labels: dict[str, str] = {}
+    for result in run.get("task_results") or []:
+        details = result.get("details") or {}
+        label = details.get("fixture_label")
+        if not result.get("simulated", True) and isinstance(label, str) and label:
+            labels[str(result.get("task_name"))] = label
+    return labels
 
 
 class BenchmarksClient:
@@ -20,7 +37,10 @@ class BenchmarksClient:
         self._client = client
 
     def catalog(self, suite: str | None = None) -> dict[str, Any]:
-        """Retrieve catalog of supported benchmark tasks (filtered optionally by suite)."""
+        """Retrieve catalog of supported benchmark tasks (filtered optionally by suite).
+
+        Tasks with `real_engine: true` run for real on a local fixture; `real_fixture_label` says that
+        their numbers are not comparable with published ones (`comparable_with_published: false`)."""
         params: dict[str, Any] = {}
         if suite is not None:
             params["suite"] = suite

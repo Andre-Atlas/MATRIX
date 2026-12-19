@@ -30,6 +30,9 @@ DOCKER_SKIPS = frozenset(
     {
         ("tests/test_sandboxes_api.py", "Docker daemon not available"),
         ("tests/test_sandboxes_inspect.py", "Docker daemon not available"),
+        # B1: the code benchmark runs its tests in the Docker sandbox.
+        ("tests/test_b1_own_fixtures.py", "Docker daemon not available"),
+        ("tests/test_benchmarks_real_ollama.py", "Docker daemon not available"),
     }
 )
 ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
@@ -46,6 +49,8 @@ ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
         ("tests/test_benchmarks_real_ollama.py", "Ollama not available"),
         # Real engines the plain CI job does not install or start (audit T-4).
         ("tests/test_benchmarks_real_engines.py", "lm-eval is not installed (uv sync --extra engines)"),
+        # B1: the harness tasks on the own fixtures (the `engines-fixtures` job runs them with the extra).
+        ("tests/test_b1_own_fixtures.py", "lm-eval is not installed (uv sync --extra engines)"),
         ("tests/test_benchmarks_real_ollama.py", "lm-eval is not installed (uv sync --extra engines)"),
         ("tests/test_benchmarks_real_ollama.py", "Ollama model not available"),
         ("tests/test_gateway_ollama_live.py", "Ollama not available"),

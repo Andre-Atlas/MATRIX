@@ -1,0 +1,3 @@
+{"input": "True and not False is", "subtask": "boolean_expressions", "target": "True"}
+{"input": "I have a chair, two tables, and a lamp. How many objects do I have?", "subtask": "object_counting", "target": "4"}
+{"input": "If you follow these instructions, do you return to the starting point? Always face forward. Take 2 steps forward. Take 2 steps backward.\nOptions:\n- Yes\n- No", "subtask": "navigate", "target": "Yes"}

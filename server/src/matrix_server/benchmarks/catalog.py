@@ -37,13 +37,27 @@ class BenchmarkTaskDef:
             "description": self.description,
             "real_engine": self.real_fixture is not None,
             "real_fixture": self.real_fixture,
+            # B1: every real fixture is our own small data set, never the published one
+            "real_fixture_label": OWN_FIXTURE_LABEL if self.real_fixture is not None else None,
+            "comparable_with_published": False,
         }
 
 
 # Catalog tasks the real engines can run, with their local fixture (ADR-016, L3): small original data
 # on disk under `benchmarks/fixtures/`, so a run never downloads a dataset. Other tasks run only as a
 # labelled simulation.
-REAL_ENGINE_FIXTURES: dict[str, str] = {"gsm8k": "gsm8k_mini", "pope": "pope_mini"}
+REAL_ENGINE_FIXTURES: dict[str, str] = {
+    "gsm8k": "gsm8k_mini",
+    "pope": "pope_mini",
+    # B1 (Ciclo 9): own fixtures in the official formats; `humaneval` runs in the Docker sandbox.
+    "ifeval": "ifeval_mini",
+    "mmlu_pro": "mcq_mini",
+    "bbh": "bbh_mini",
+    "humaneval": "code_mini",
+}
+# The label every result of a real fixture carries (API, SDK, run summary): the numbers prove that the
+# model ran on real data, not where it stands on a public leaderboard.
+OWN_FIXTURE_LABEL = "fixture própria, não comparável com números publicados"
 
 # --- LM-Eval Tasks (Foundational Text Benchmarks) ---------------------------
 

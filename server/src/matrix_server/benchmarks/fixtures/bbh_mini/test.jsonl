@@ -1,0 +1,12 @@
+{"input": "not True or False is", "subtask": "boolean_expressions", "target": "False"}
+{"input": "( False or True ) and True is", "subtask": "boolean_expressions", "target": "True"}
+{"input": "not ( True and False ) is", "subtask": "boolean_expressions", "target": "True"}
+{"input": "If you follow these instructions, do you return to the starting point? Always face forward. Take 3 steps left. Take 3 steps right. Take 1 step forward.\nOptions:\n- Yes\n- No", "subtask": "navigate", "target": "No"}
+{"input": "If you follow these instructions, do you return to the starting point? Take 4 steps. Turn around. Take 4 steps.\nOptions:\n- Yes\n- No", "subtask": "navigate", "target": "Yes"}
+{"input": "I have a violin, two drums, and a flute. How many musical instruments do I have?", "subtask": "object_counting", "target": "4"}
+{"input": "I have three apples, a banana, a carrot, and two pears. How many fruits do I have?", "subtask": "object_counting", "target": "6"}
+{"input": "((4 + 3) * (2 - 5)) =", "subtask": "multistep_arithmetic_two", "target": "-21"}
+{"input": "((9 - 1) * (6 + 2)) =", "subtask": "multistep_arithmetic_two", "target": "64"}
+{"input": "Sort the following words alphabetically: List: pear apple mango", "subtask": "word_sorting", "target": "apple mango pear"}
+{"input": "Sort the following words alphabetically: List: zebra lion cat", "subtask": "word_sorting", "target": "cat lion zebra"}
+{"input": "Three books sit on a shelf: a red, a green and a blue one. The red book is to the left of the green book. The blue book is the rightmost.\nWhich book is the leftmost?\nOptions:\n(A) The red book\n(B) The green book\n(C) The blue book", "subtask": "logical_deduction_three_objects", "target": "(A)"}
