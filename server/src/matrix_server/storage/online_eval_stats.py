@@ -1,4 +1,4 @@
-"""Running counts of the online evals (D1, ciclo 5; table `online_eval_stats`, revision 0013).
+"""Running counts of the online evals (D1, ciclo 5; table `online_eval_stats`, revision 0014).
 
 `GET /online-evals` used to count every online score of the project on each call (one grouped pass over
 `scores`, 493 ms with 500 thousand scores on PostgreSQL 16). The counts now live in one row per eval:
@@ -9,7 +9,7 @@
 
 Every writer of those two tables calls `bump()` in the same transaction as the row it counts, so a count commits
 or rolls back with its row; today the only writer is `workers.online_handlers`. A new writer (or a delete) must
-bump too. `recount()` rebuilds the rows from `scores` and `online_eval_not_evaluated`: revision 0013 runs the
+bump too. `recount()` rebuilds the rows from `scores` and `online_eval_not_evaluated`: revision 0014 runs the
 same computation as its backfill, and it repairs the counts if they ever drift.
 
 The upsert takes a row lock on the eval's counter until the transaction ends, so jobs of the same eval serialise

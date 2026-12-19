@@ -2,7 +2,7 @@
 
 Since D1 the counts live in `online_eval_stats`: the list does one lookup there and none in `scores` or
 `online_eval_not_evaluated`. Rows written straight to the tables (as here) are counted by `recount()`, the repair
-path and the computation revision 0013 backfills with; the worker keeps the counts itself
+path and the computation revision 0014 backfills with; the worker keeps the counts itself
 (`test_d1_online_eval_stats.py`)."""
 
 from __future__ import annotations

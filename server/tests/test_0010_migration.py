@@ -294,7 +294,7 @@ def test_0010_real_alembic_chain_postgres():
                 _seed_0010(conn)
             with _migration_log() as log:
                 command.downgrade(cfg, "0009")
-            # Through head, 0013's P-11 fix gave the old unjudged scan a `message`: one more L6 value dropped.
+            # Through head, 0014's P-11 fix gave the old unjudged scan a `message`: one more L6 value dropped.
             _assert_discard_log(log, l6_columns=3)
             _assert_downgraded(eng)
             command.upgrade(cfg, "head")

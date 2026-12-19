@@ -1,6 +1,6 @@
-"""Tests for Alembic revision 0013 (`20261219_0013_ciclo5.py`, D1).
+"""Tests for Alembic revision 0014 (`20261219_0014_ciclo5_d1.py`, D1).
 
-`0012 -> 0013 -> 0012 -> 0013` with rows the 0012 code wrote: online scores (one of a deleted eval, one whose key
+`0013 -> 0014 -> 0013 -> 0014` with rows the 0012 and 0013 code wrote: online scores (one of a deleted eval, one whose key
 only starts with an eval's id), "not evaluated" records, old safety scans and jobs. Checks the counter backfill
 against the rows, the job indexes (and `ix_jobs_project_id` coming back on downgrade), the P-11 fix, the schema
 against the models at head, on SQLite and on PostgreSQL (real Alembic chain, when `MATRIX_TEST_DATABASE_URL` is
@@ -39,7 +39,7 @@ def _diff(eng: sa.Engine) -> list:
         return compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
 
 
-def _seed_0012(conn: sa.Connection) -> None:
+def _seed_0013(conn: sa.Connection) -> None:
     conn.execute(sa.text("INSERT INTO projects (id, name, created_at) VALUES ('p1', 'p', CURRENT_TIMESTAMP)"))
     for eval_id in (EV_A, EV_B):
         conn.execute(
@@ -125,7 +125,7 @@ def _assert_upgraded(eng: sa.Engine) -> None:
 
 
 def _assert_downgraded(eng: sa.Engine) -> None:
-    assert db_revision(eng) == "0012"
+    assert db_revision(eng) == "0013"
     assert "online_eval_stats" not in sa.inspect(eng).get_table_names()
     indexes = _job_indexes(eng)
     assert "ix_jobs_project_id" in indexes and not NEW_INDEXES & indexes
@@ -138,14 +138,14 @@ def _round_trip(url: str) -> None:
     cfg = alembic_cfg(url, ini=False)
     eng = make_engine(url)
     try:
-        command.upgrade(cfg, "0012")
+        command.upgrade(cfg, "0013")
         with eng.begin() as conn:
-            _seed_0012(conn)
+            _seed_0013(conn)
         command.upgrade(cfg, "head")
         _assert_upgraded(eng)
-        command.downgrade(cfg, "0012")
+        command.downgrade(cfg, "0013")
         _assert_downgraded(eng)
-        with eng.begin() as conn:  # a record written while at 0012 is counted by the next upgrade
+        with eng.begin() as conn:  # a record written while at 0013 is counted by the next upgrade
             conn.execute(
                 sa.text(
                     "INSERT INTO online_eval_not_evaluated (id, project_id, online_eval_id, trace_id, span_id, reason,"
@@ -166,25 +166,25 @@ def _round_trip(url: str) -> None:
         eng.dispose()
 
 
-def test_0013_round_trip_with_0012_data_sqlite(tmp_path):
-    _round_trip(f"sqlite:///{tmp_path / 'mig_0013.db'}")
+def test_0014_round_trip_with_0013_data_sqlite(tmp_path):
+    _round_trip(f"sqlite:///{tmp_path / 'mig_0014.db'}")
 
 
 @pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
-def test_0013_round_trip_with_0012_data_postgres():
-    with private_pg_schema("m13") as url:
+def test_0014_round_trip_with_0013_data_postgres():
+    with private_pg_schema("m14") as url:
         _round_trip(url)
 
 
 def test_offline_sql_for_postgres_renders_every_statement():
-    """`alembic upgrade 0012:0013 --sql` renders without a database; the backfill needs rows, so it is left to
+    """`alembic upgrade 0013:0014 --sql` renders without a database; the backfill needs rows, so it is left to
     `matrix-admin recount-online-eval-stats` there, and the P-11 fix is printed."""
     out = io.StringIO()
     cfg = alembic_cfg("postgresql+psycopg://u:p@127.0.0.1:1/x", ini=False)
     cfg.output_buffer = out
     with contextlib.redirect_stdout(out):
-        command.upgrade(cfg, "0012:0013", sql=True)
-        command.downgrade(cfg, "0013:0012", sql=True)
+        command.upgrade(cfg, "0013:0014", sql=True)
+        command.downgrade(cfg, "0014:0013", sql=True)
     sql = out.getvalue()
     assert "CREATE TABLE online_eval_stats" in sql
     assert "ON DELETE CASCADE" in sql
@@ -196,5 +196,5 @@ def test_offline_sql_for_postgres_renders_every_statement():
     assert "UPDATE safety_scans SET message=" in sql
     assert "CREATE INDEX ix_jobs_project_id ON jobs (project_id)" in sql
     assert "DROP TABLE online_eval_stats" in sql
+    assert "UPDATE alembic_version SET version_num='0014'" in sql
     assert "UPDATE alembic_version SET version_num='0013'" in sql
-    assert "UPDATE alembic_version SET version_num='0012'" in sql

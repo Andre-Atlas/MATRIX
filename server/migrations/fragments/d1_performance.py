@@ -1,6 +1,6 @@
 """D1 migration fragment (ciclo 5, AND-78): online-eval counters, job indexes and the P-11 fix.
 
-Assembled into revision 0013 (`versions/20261219_0013_ciclo5.py`). Requires revision 0012.
+Assembled into revision 0014 (`versions/20261219_0014_ciclo5_d1.py`). Requires revision 0013.
 
 - Table `online_eval_stats` (one row per online eval, FK to `online_evals` with ON DELETE CASCADE):
   `scored`, `scored_simulated`, `not_evaluated` and `updated_at`. `GET /online-evals` reads it instead of
@@ -191,6 +191,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     for name, _columns, _where in reversed(INDEXES):
-        op.drop_index(name, table_name=JOBS, if_exists=True)  # a dev database may predate an index (one 0013)
+        op.drop_index(name, table_name=JOBS, if_exists=True)  # tolerant of a dev database that predates one
     op.create_index(OLD_PROJECT_INDEX, JOBS, ["project_id"], unique=False)
     op.drop_table(STATS)
