@@ -94,13 +94,13 @@ def enqueue(
     return job
 
 
-def open_job_count(session: Session, project_id: str) -> int:
-    """Jobs of the project, of the `QUOTA_KINDS`, that are `queued` or `running`."""
+def open_job_count(session: Session, project_id: str, kinds: frozenset[str] = QUOTA_KINDS) -> int:
+    """Jobs of the project, of `kinds` (default: the `QUOTA_KINDS`), that are `queued` or `running`."""
     return int(
         session.scalar(
             select(func.count())
             .select_from(Job)
-            .where(Job.project_id == project_id, Job.status.in_(OPEN_STATUSES), Job.kind.in_(QUOTA_KINDS))
+            .where(Job.project_id == project_id, Job.status.in_(OPEN_STATUSES), Job.kind.in_(kinds))
         )
         or 0
     )

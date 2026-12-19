@@ -27,7 +27,9 @@ def _uninstall_previous_hooks() -> None:
             hooks.remove(hook)
 
 
-def install_api_hooks(session_factory: sessionmaker[Session], span_store: Any) -> None:
+def install_api_hooks(
+    session_factory: sessionmaker[Session], span_store: Any, *, max_open_online_eval_jobs: int | None = None
+) -> None:
     """API process: rules + online-eval sampling on ingest, rules on every new score."""
     from matrix_server import online_evals as online_evals_engine
     from matrix_server import rules as rules_engine
@@ -35,7 +37,7 @@ def install_api_hooks(session_factory: sessionmaker[Session], span_store: Any) -
 
     _uninstall_previous_hooks()
     _install_hook(ingest.on_spans_ingested, rules_engine.make_ingest_hook(session_factory, span_store))
-    _install_hook(ingest.on_spans_ingested, online_evals_engine.make_ingest_hook(session_factory))
+    _install_hook(ingest.on_spans_ingested, online_evals_engine.make_ingest_hook(session_factory, max_open_online_eval_jobs))
     _install_hook(query.on_score_created, rules_engine.make_score_hook(span_store))
 
 

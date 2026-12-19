@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     # the routes that start work (`jobs.QUOTA_KINDS`: benchmarks, sandboxes, experiments, model
     # evaluations, safety scans); 429 beyond it.
     max_open_jobs_per_project: int = Field(default=200, ge=1)
+    # Open `online_eval.score` jobs a project may have (Ciclo 5, S1). They stay out of the quota above
+    # (review H1: a scoring backlog must not lock users out of starting work), so they get their own
+    # cap: past it, ingestion goes on and new samples are skipped (logged with a count) until the
+    # worker catches up. Spans skipped this way are not scored later.
+    max_open_online_eval_jobs_per_project: int = Field(default=2000, ge=1)
     # Worker process (`matrix-worker`): job slots run at once, each in its own thread and lease. The
     # worker sizes its database pool from them (3 connections per slot); for more, `--scale worker=N`.
     worker_slots: int = Field(default=2, ge=1, le=16)
