@@ -1055,6 +1055,25 @@ def test_project_limit_follows_ownership_not_authorship(db_url):
         app.state.db_engine.dispose()
 
 
+def test_project_limit_is_not_freed_by_demoting_yourself(db_url):
+    """Z1 do ciclo 6 (K2-M1): adding any user as owner and stepping down to admin kept the creator
+    running the project from a freed slot, so the limit never held."""
+    app, client = _make(db_url, max_projects_per_user=1)
+    try:
+        factory = _factory(app)
+        ana, _bia = make_user(factory, "ana@example.com"), make_user(factory, "bia@example.com")
+        ta = session_token(factory, ana)
+        pid = _create(client, ta, "first").json()["project"]["id"]
+        base = f"/api/v1/projects/{pid}/members"
+        assert client.post(base, json={"email": "bia@example.com", "role": "owner"}, headers=_bearer(ta, pid)).status_code == 202
+        assert client.patch(f"{base}/{ana}", json={"role": "admin"}, headers=_bearer(ta, pid)).status_code == 200
+        refused = _create(client, ta, "second")
+        assert refused.status_code == 403
+        assert refused.json()["detail"]["code"] == "project_limit_reached"
+    finally:
+        app.state.db_engine.dispose()
+
+
 def test_project_limit_holds_under_concurrent_requests(db_url):
     """Count and insert happen under a lock per user: parallel requests cannot share the last slot."""
     from concurrent.futures import ThreadPoolExecutor

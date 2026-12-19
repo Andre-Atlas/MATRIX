@@ -1,11 +1,9 @@
-"""J1 (ciclo 8, AND-101): a regression is computed only when the baseline and the run had the same judge
-(`judge_kind` and `judge_model`); otherwise the cell is `regressions_incomparable` with reason
-`judge_changed`. `POST /experiments/{id}/rejudge` scores an experiment's stored outputs again with the
-current judge, as a new experiment that points at the source; the source is left as it was."""
+"""J1 (ciclo 8, AND-101): `POST /experiments/{id}/rejudge` scores an experiment's stored outputs again with the
+current judge, as a new experiment that points at the source; the source is left as it was. Against a baseline
+judged by another model the judged metrics are `regressions_incomparable` with reason `judge_model` (Z1 do
+ciclo 6, `test_e2_experiments_judge.py`), end to end here; the rejudged baseline makes them comparable again."""
 
 from __future__ import annotations
-
-from types import SimpleNamespace
 
 import pytest
 from fake_ollama import serve_fake_ollama
@@ -25,78 +23,6 @@ from matrix_server.storage.models import Experiment, ExperimentResult
 OLD_JUDGE = "qwen2.5:1.5b"
 NEW_JUDGE = "qwen2.5:7b"
 FAITH = [{"type": "faithfulness"}, {"type": "contains"}]
-
-
-def _row(item, value, *, kind="llm", model=NEW_JUDGE, metric="f", **extra):
-    score = {"value": value, "passed": None if value is None else value >= 0.7, "judge_kind": kind,
-             "judge_model": model, "simulated": kind == "heuristic", **extra}
-    return SimpleNamespace(item_id=item, variant="v", scores={metric: score}, output="o", error=None)
-
-
-# --- comparison ----------------------------------------------------------------------------------------------------
-
-
-def test_another_judge_model_is_judge_changed_not_a_regression():
-    """Failed before J1: a 1.5b baseline against a 7b run was compared (the 0.9 -> 0.2 drop was a regression)."""
-    base = [_row("1", 0.9, model=OLD_JUDGE)]
-    current = [_row("1", 0.2, model=NEW_JUDGE)]
-    assert eval_runner.find_regressions(base, current) == []
-    assert eval_runner.find_incomparable(base, current) == [
-        {"item_id": "1", "variant": "v", "metric": "f", "reason": "judge_changed"}
-    ]
-
-
-def test_same_judge_still_regresses_and_is_comparable():
-    base = [_row("1", 0.9)]
-    current = [_row("1", 0.2)]
-    assert [r["metric"] for r in eval_runner.find_regressions(base, current)] == ["f"]
-    assert eval_runner.find_incomparable(base, current) == []
-
-
-def test_not_evaluated_under_another_judge_is_incomparable_not_a_regression():
-    base = [_row("1", 0.9, model=OLD_JUDGE)]
-    current = [_row("1", None, not_evaluated=True)]
-    assert eval_runner.find_regressions(base, current) == []
-    assert [c["reason"] for c in eval_runner.find_incomparable(base, current)] == ["judge_changed"]
-
-
-def test_real_against_simulated_keeps_its_own_reason():
-    base = [_row("1", 1.0, kind="heuristic", model=None)]
-    current = [_row("1", 0.0)]
-    assert eval_runner.find_regressions(base, current) == []
-    assert [c["reason"] for c in eval_runner.find_incomparable(base, current)] == ["simulated_mixed"]
-
-
-def test_a_judge_whose_model_was_never_stored_does_not_compare_with_a_known_one():
-    legacy = SimpleNamespace(item_id="1", variant="v", output="o", error=None,
-                             scores={"f": {"value": 0.9, "passed": True, "details": {"judge": "llm"}}})
-    current = [_row("1", 0.2)]
-    assert eval_runner.find_regressions([legacy], current) == []
-    assert [c["reason"] for c in eval_runner.find_incomparable([legacy], current)] == ["judge_changed"]
-
-
-def test_heuristic_on_both_sides_and_unjudged_metrics_still_compare():
-    base = [_row("1", 0.9, kind="heuristic", model=None)]
-    current = [_row("1", 0.2, kind="heuristic", model=None)]
-    assert [r["metric"] for r in eval_runner.find_regressions(base, current)] == ["f"]
-
-    def plain(v):
-        return SimpleNamespace(item_id="1", variant="v", output="o", error=None,
-                               scores={"contains": {"value": v, "passed": v == 1.0}})
-
-    assert [r["metric"] for r in eval_runner.find_regressions([plain(1.0)], [plain(0.0)])] == ["contains"]
-    assert eval_runner.find_incomparable([plain(1.0)], [plain(0.0)]) == []
-
-
-def test_an_errored_cell_is_a_regression_whoever_judged_the_baseline():
-    base = [_row("1", 0.9, model=OLD_JUDGE)]
-    errored = SimpleNamespace(item_id="1", variant="v", output=None, error="boom",
-                              scores={"f": {"value": None, "passed": None, "reason": "skipped: provider error"}})
-    assert [r["errored"] for r in eval_runner.find_regressions(base, [errored])] == [True]
-    assert eval_runner.find_incomparable(base, [errored]) == []
-
-
-# --- end to end with the local judge --------------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -122,7 +48,7 @@ def test_rejudge_scores_the_same_outputs_with_the_current_judge(env, fake, monke
     new = _run_with_judge(env, monkeypatch, NEW_JUDGE, baseline_experiment_id=old["experiment"]["id"])
     assert new["regressions"] == []
     reasons = {(c["metric"], c["reason"]) for c in new["regressions_incomparable"]}
-    assert reasons == {("faithfulness", "judge_changed")}  # `contains` is not judged: it still compares
+    assert reasons == {("faithfulness", "judge_model")}  # `contains` is not judged: it still compares
 
     # The judge is now the 7b: rejudge the old baseline. No variant is called again (the variants use the
     # `fake` provider; the judge is `ollama`).
@@ -198,7 +124,7 @@ def test_rejudge_keeps_the_source_baseline_by_default_and_failed_cells_stay_fail
     assert failed[0]["scores"]["faithfulness"]["value"] is None
     assert rejudged["summary"]["_meta"]["cells_failed"] == 1
     # The base was judged by the 1.5b: judged metrics do not compare, the failed cell is still a regression.
-    assert {c["reason"] for c in rejudged["regressions_incomparable"]} == {"judge_changed"}
+    assert {c["reason"] for c in rejudged["regressions_incomparable"]} == {"judge_model"}
     assert {(r["item_id"], r["errored"]) for r in rejudged["regressions"]} >= {(failed_item, True)}
 
 

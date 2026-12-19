@@ -40,6 +40,12 @@ Nenhum rótulo leva projeto, chave, usuário, e-mail, nome de modelo, caminho cr
 | `matrix_http_requests_in_flight` | gauge | — | API | Requisições sendo atendidas agora. |
 | `matrix_jobs` | gauge | `kind`, `state` | API | Jobs abertos na fila por tipo e estado: `queued` (pode rodar já), `scheduled` (esperando o `run_after`: espera de nova tentativa ou job periódico do sistema) e `running`. Lido do banco a cada scrape. |
 | `matrix_jobs_oldest_queued_age_seconds` | gauge | `kind` | API | Quanto o job `queued` mais antigo de cada tipo esperou desde que pôde rodar. |
+| `matrix_otlp_queue_spans` | gauge | — | API | Spans que o `POST /v1/traces` aceitou no modo `queued` e ainda não gravou no armazenamento de spans (a gravação em andamento conta). Perdidos se o processo cair. Sem série no modo `sync`. Ver `docs/otlp-ingest.md`. |
+| `matrix_otlp_queue_capacity_spans` | gauge | — | API | Tamanho máximo da fila (`MATRIX_OTLP_QUEUE_MAX_SPANS`); um lote que não cabe recebe 503. |
+| `matrix_otlp_queue_rejected_spans_total` | counter | — | API | Spans recusados com 503 porque a fila estava cheia (o exportador tenta de novo). |
+| `matrix_otlp_queue_flushes_total` | counter | `outcome` | API | Gravações da fila no armazenamento de spans por resultado: `ok` ou `error` (tentada de novo com espera crescente). |
+| `matrix_otlp_queue_flush_duration_seconds` | histogram | — | API | Duração de uma gravação da fila. |
+| `matrix_otlp_queue_dropped_spans_total` | counter | `reason` | API | Spans que a fila aceitou (200) e nunca gravou: `store_error` (todas as tentativas falharam, ~1 min) ou `shutdown` (ainda na fila quando acabou o tempo de esvaziar na parada). |
 | `matrix_gateway_requests_total` | counter | `endpoint`, `provider`, `outcome` | API e worker | Requisições do gateway por endpoint (`chat`, `embeddings`), provedor que respondeu (`openai`, `anthropic`, `ollama`, `mock`, `cache`; outro vira `other`) e resultado (`direct`, `fallback`, `cache_hit`, `error`, `cancelled`). A taxa de cache é `cache_hit` sobre o total. |
 | `matrix_gateway_attempt_errors_total` | counter | `endpoint`, `provider` | API e worker | Tentativas que falharam dentro de uma cascata de fallback (a requisição ainda pode ter sido atendida). |
 | `matrix_gateway_request_duration_seconds` | histogram | `endpoint`, `outcome` | API e worker | Latência da requisição como o gateway a registra. |
@@ -63,3 +69,4 @@ Os histogramas de requisição e do juiz usam os limites `0.005 … 60` segundos
 - Taxa de cache do gateway: `sum(rate(matrix_gateway_requests_total{outcome="cache_hit"}[15m])) / sum(rate(matrix_gateway_requests_total[15m]))`
 - Taxa de `not_evaluated` do juiz: `sum(rate(matrix_judge_not_evaluated_total[1h]))`
 - Vagas ocupadas: `sum(matrix_worker_slots_busy) / sum(matrix_worker_slots)`
+- Fila de ingestão OTLP (modo `queued`): ocupação `matrix_otlp_queue_spans / matrix_otlp_queue_capacity_spans`; perda `increase(matrix_otlp_queue_dropped_spans_total[1h]) > 0`

@@ -68,11 +68,11 @@ export interface ExperimentResult {
 }
 
 /**
- * Why a cell was not compared with its baseline: `judge_changed` (another judge kind or model, e.g. a
- * 1.5b baseline against a 7b run) or `simulated_mixed` (the offline heuristic against a model). Absent
- * from a server before ciclo 8, which only marked the latter. Rejudging the baseline makes them comparable.
+ * Why a cell was not compared with its baseline: `judge_model` (two judge models, e.g. a 1.5b baseline
+ * against a 7b run) or `simulated` (the offline heuristic against a model). Absent from older servers,
+ * which only marked the latter. Rejudging the baseline makes them comparable.
  */
-export type IncomparableReason = "judge_changed" | "simulated_mixed" | (string & {});
+export type IncomparableReason = "judge_model" | "simulated" | (string & {});
 
 export interface IncomparableCell {
   item_id: string;

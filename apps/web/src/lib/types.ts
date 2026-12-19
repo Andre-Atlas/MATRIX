@@ -360,7 +360,13 @@ export type Regression = {
 };
 
 /** A cell whose baseline and current scores come from different judge kinds: no regression is computed. */
-export type IncomparableCell = { item_id: string; variant: string; metric: string };
+export type IncomparableCell = {
+  item_id: string;
+  variant: string;
+  metric: string;
+  /** Why the cell does not compare: one side simulated, or two different judge models. */
+  reason?: "simulated" | "judge_model";
+};
 
 export type ExperimentDetail = {
   experiment: Experiment;

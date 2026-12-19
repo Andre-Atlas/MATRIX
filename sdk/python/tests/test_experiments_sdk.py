@@ -133,8 +133,8 @@ def test_dot_path_segments_are_refused(bad):
 
 
 def test_incomparable_cells_say_why_and_rejudge_posts_to_the_server():
-    # J1 (ciclo 8): another judge model gives `judge_changed`; a server before it sends no reason.
-    from matrix_sdk.experiments import INCOMPARABLE_JUDGE_CHANGED, IncomparableCell
+    # Two judge models give `judge_model` (Z1 do ciclo 6); an older server sends no reason. Rejudge: J1, ciclo 8.
+    from matrix_sdk.experiments import INCOMPARABLE_JUDGE_MODEL, IncomparableCell
 
     c, seen = _client({
         ("GET", "/api/v1/experiments/e2"): {
@@ -142,16 +142,16 @@ def test_incomparable_cells_say_why_and_rejudge_posts_to_the_server():
                            "rejudged_from_experiment_id": "e1", **LLM, "summary": {}},
             "results": [], "summary": {}, "regressions": [],
             "regressions_incomparable": [
-                {"item_id": "i1", "variant": "A", "metric": "faithfulness", "reason": "judge_changed"},
-                {"item_id": "i2", "variant": "A", "metric": "faithfulness", "reason": "simulated_mixed"},
+                {"item_id": "i1", "variant": "A", "metric": "faithfulness", "reason": "judge_model"},
+                {"item_id": "i2", "variant": "A", "metric": "faithfulness", "reason": "simulated"},
             ],
         },
         ("POST", "/api/v1/experiments/e1/rejudge"): {"id": "e3", "status": "queued", "rejudged_from_experiment_id": "e1"},
     })
     d = c.experiments.get("e2")
     assert d.experiment.rejudged_from_experiment_id == "e1"
-    assert [(x.item_id, x.reason, x.judge_changed) for x in d.regressions_incomparable] == [
-        ("i1", INCOMPARABLE_JUDGE_CHANGED, True), ("i2", "simulated_mixed", False)]
+    assert [(x.item_id, x.reason, x.judge_model_changed) for x in d.regressions_incomparable] == [
+        ("i1", INCOMPARABLE_JUDGE_MODEL, True), ("i2", "simulated", False)]
     assert IncomparableCell.from_api({"item_id": "i", "variant": "v", "metric": "m"}).reason is None
     assert c.experiments.rejudge("e1") == {"id": "e3", "status": "queued", "rejudged_from_experiment_id": "e1"}
     c.experiments.rejudge("e1", name="7b", baseline_experiment_id=None)

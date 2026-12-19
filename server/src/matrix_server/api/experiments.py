@@ -2,9 +2,9 @@
 
 Regressions against the baseline are computed on read from the stored results (no extra column):
 they always reflect the current baseline/experiment results. A metric whose baseline and current scores
-come from different judges is not compared (`regressions_incomparable`, reason `judge_changed` or
-`simulated_mixed`); `POST /experiments/{id}/rejudge` scores an experiment's outputs again with the
-current judge, as a new experiment (J1, ciclo 8).
+come from different judges is not compared (`regressions_incomparable`, reason `judge_model` or
+`simulated`); `POST /experiments/{id}/rejudge` scores an experiment's outputs again with the current
+judge, as a new experiment (J1, ciclo 8), so a baseline can be brought to the judge used now.
 """
 
 from __future__ import annotations

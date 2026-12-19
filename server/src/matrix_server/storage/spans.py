@@ -959,7 +959,13 @@ SETTINGS index_granularity = 8192
 def build_span_store(settings: Settings) -> SpanStore:
     """Store selected by `settings.span_store`; the ClickHouse schema is created if missing."""
     if settings.span_store == "clickhouse":
-        store = ClickHouseSpanStore(settings.clickhouse_url, settings.clickhouse_database)
+        # In queued OTLP ingestion (O1) the queue already batches, so its writes are plain synchronous inserts:
+        # an async insert waited on would add the server's flush time (~200 ms) to every queue write.
+        store = ClickHouseSpanStore(
+            settings.clickhouse_url,
+            settings.clickhouse_database,
+            async_insert=settings.otlp_ingest_mode != "queued",
+        )
         store.ensure_schema()
         return store
     return MemorySpanStore()

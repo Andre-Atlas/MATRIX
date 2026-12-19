@@ -1,0 +1,207 @@
+{
+  "meta": {
+    "commit": "66e3847",
+    "database": "postgresql",
+    "span_store": "clickhouse",
+    "cpus": 15,
+    "python": "3.14.9",
+    "duration_s": 15.0,
+    "warmup_s": 2.0,
+    "otlp_spans": 10,
+    "provider": "mock (simulated_latency_ms=0)",
+    "model": "gpt-4o-mini",
+    "server": "uvicorn, 1 process, 127.0.0.1",
+    "load": "closed loop, httpx.AsyncClient, one connection per client"
+  },
+  "rows": [
+    {
+      "scenario": "chat-miss",
+      "concurrency": 1,
+      "seconds": 15.0,
+      "requests": 2626,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 175.0,
+      "p50_ms": 5.83,
+      "p95_ms": 7.71,
+      "p99_ms": 8.8,
+      "max_ms": 10.9,
+      "cache": {
+        "MISS": 2626
+      },
+      "cache_hit_rate": 0.0
+    },
+    {
+      "scenario": "chat-miss",
+      "concurrency": 16,
+      "seconds": 15.02,
+      "requests": 7516,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 500.4,
+      "p50_ms": 27.36,
+      "p95_ms": 68.75,
+      "p99_ms": 94.41,
+      "max_ms": 180.61,
+      "cache": {
+        "MISS": 7516
+      },
+      "cache_hit_rate": 0.0
+    },
+    {
+      "scenario": "chat-miss",
+      "concurrency": 64,
+      "seconds": 15.35,
+      "requests": 4296,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 279.9,
+      "p50_ms": 137.91,
+      "p95_ms": 757.52,
+      "p99_ms": 1391.29,
+      "max_ms": 2700.4,
+      "cache": {
+        "MISS": 4296
+      },
+      "cache_hit_rate": 0.0
+    },
+    {
+      "scenario": "chat-hit",
+      "concurrency": 1,
+      "seconds": 15.0,
+      "requests": 2327,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 155.1,
+      "p50_ms": 6.49,
+      "p95_ms": 7.92,
+      "p99_ms": 9.31,
+      "max_ms": 10.99,
+      "cache": {
+        "HIT": 2327
+      },
+      "cache_hit_rate": 1.0
+    },
+    {
+      "scenario": "chat-hit",
+      "concurrency": 16,
+      "seconds": 15.02,
+      "requests": 7774,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 517.6,
+      "p50_ms": 26.44,
+      "p95_ms": 66.82,
+      "p99_ms": 92.77,
+      "max_ms": 204.59,
+      "cache": {
+        "HIT": 7774
+      },
+      "cache_hit_rate": 1.0
+    },
+    {
+      "scenario": "chat-hit",
+      "concurrency": 64,
+      "seconds": 15.3,
+      "requests": 2975,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 194.4,
+      "p50_ms": 164.72,
+      "p95_ms": 1056.0,
+      "p99_ms": 1640.14,
+      "max_ms": 2808.7,
+      "cache": {
+        "HIT": 2975
+      },
+      "cache_hit_rate": 1.0
+    },
+    {
+      "scenario": "stream",
+      "concurrency": 1,
+      "seconds": 15.01,
+      "requests": 2351,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 156.7,
+      "p50_ms": 6.59,
+      "p95_ms": 8.48,
+      "p99_ms": 9.47,
+      "max_ms": 12.34,
+      "ttfb_p50_ms": 4.37,
+      "ttfb_p99_ms": 6.32
+    },
+    {
+      "scenario": "stream",
+      "concurrency": 16,
+      "seconds": 15.02,
+      "requests": 7215,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 480.3,
+      "p50_ms": 28.57,
+      "p95_ms": 70.36,
+      "p99_ms": 99.88,
+      "max_ms": 239.09,
+      "ttfb_p50_ms": 15.34,
+      "ttfb_p99_ms": 78.9
+    },
+    {
+      "scenario": "stream",
+      "concurrency": 64,
+      "seconds": 15.35,
+      "requests": 3251,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 211.8,
+      "p50_ms": 162.19,
+      "p95_ms": 969.89,
+      "p99_ms": 1607.55,
+      "max_ms": 2534.43,
+      "ttfb_p50_ms": 118.48,
+      "ttfb_p99_ms": 1597.96
+    },
+    {
+      "scenario": "otlp",
+      "concurrency": 1,
+      "seconds": 15.05,
+      "requests": 205,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 13.6,
+      "p50_ms": 71.75,
+      "p95_ms": 80.23,
+      "p99_ms": 81.87,
+      "max_ms": 82.8,
+      "spans_per_s": 136.2
+    },
+    {
+      "scenario": "otlp",
+      "concurrency": 16,
+      "seconds": 15.17,
+      "requests": 1073,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 70.7,
+      "p50_ms": 232.42,
+      "p95_ms": 269.08,
+      "p99_ms": 278.37,
+      "max_ms": 295.16,
+      "spans_per_s": 707.5
+    },
+    {
+      "scenario": "otlp",
+      "concurrency": 64,
+      "seconds": 15.35,
+      "requests": 2543,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 165.6,
+      "p50_ms": 435.27,
+      "p95_ms": 494.79,
+      "p99_ms": 513.09,
+      "max_ms": 721.49,
+      "spans_per_s": 1656.5
+    }
+  ]
+}

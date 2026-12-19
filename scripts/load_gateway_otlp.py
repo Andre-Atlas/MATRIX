@@ -13,6 +13,7 @@ Scenarios:
     stream     : `stream: true`, a new prompt each time; latency to the end of the stream and to the
                  first chunk (TTFB)
     otlp       : `POST /v1/traces`, protobuf, a batch of OTLP_SPANS spans with new trace ids each time
+                 (in the ingestion mode of `MATRIX_OTLP_INGEST_MODE`: sync by default, or queued)
 
 Report: requests/s, p50/p95/p99 and errors per scenario and concurrency, as Markdown on stdout and,
 with --json, as JSON. `--smoke` is the short CI run (a few seconds per scenario) that fails on any
@@ -115,11 +116,14 @@ def summarize(scenario: str, concurrency: int, seconds: float, samples: Samples)
     return row
 
 
-def smoke_failures(rows: list[dict[str, Any]]) -> list[str]:
-    """Why a smoke run fails (empty when it passes)."""
+def smoke_failures(rows: list[dict[str, Any]], max_otlp_p50_ms: float | None = None) -> list[str]:
+    """Why a smoke run fails (empty when it passes). `max_otlp_p50_ms` also bounds the p50 of the otlp rows
+    (O1: the queued ingestion mode in CI)."""
     problems: list[str] = []
     for row in rows:
         name = f"{row['scenario']}@{row['concurrency']}"
+        if max_otlp_p50_ms is not None and row["scenario"] == "otlp" and row["p50_ms"] > max_otlp_p50_ms:
+            problems.append(f"{name}: p50 {row['p50_ms']} ms > {max_otlp_p50_ms} ms")
         if row["requests"] == 0:
             problems.append(f"{name}: no successful request")
         if row["errors"]:
@@ -136,7 +140,7 @@ def render_markdown(meta: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         (
             f"backend `{meta['database']}` · spans `{meta['span_store']}` · {meta['cpus']} CPUs · "
             f"Python {meta['python']} · {meta['duration_s']} s per scenario after {meta['warmup_s']} s of warm-up · "
-            f"OTLP batch of {meta['otlp_spans']} spans"
+            f"OTLP batch of {meta['otlp_spans']} spans, ingestion `{meta.get('otlp_ingest_mode', 'sync')}`"
         ),
         "",
         "| Cenário | Concorrência | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Máx (ms) | Erros | Observação |",
@@ -236,6 +240,7 @@ def serve(port: int, ready_file: Path) -> int:
         "write_key": write_key,
         "database": app.state.db_engine.dialect.name,
         "span_store": settings.span_store,
+        "otlp_ingest_mode": settings.otlp_ingest_mode,
     }
     tmp_ready = ready_file.with_suffix(".tmp")
     tmp_ready.write_text(json.dumps(meta))
@@ -339,8 +344,8 @@ async def one_request(client, scenario: str, headers: dict[str, str], samples: S
         else:
             content = "always the same prompt" if scenario == "chat-hit" else f"miss {uuid.uuid4()}"
             body = {
-                "model": "gpt-4o-mini",
-                "provider": "mock",
+                "model": CHAT_MODEL,
+                "provider": CHAT_PROVIDER,
                 "messages": [{"role": "user", "content": content}],
             }
             resp = await client.post(CHAT_ROUTE, json=body, headers=headers)
@@ -421,6 +426,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scenarios", default=",".join(SCENARIOS), help=f"subset of {','.join(SCENARIOS)}")
     parser.add_argument("--json", type=Path, help="also write the report as JSON here")
     parser.add_argument(
+        "--max-otlp-p50-ms",
+        type=float,
+        default=None,
+        help="with --smoke, also fail when an otlp row has a p50 above this (O1: queued ingestion)",
+    )
+    parser.add_argument(
         "--provider",
         default=CHAT_PROVIDER,
         help="gateway provider for the chat scenarios (default mock; V1 on the Mac: a local model provider)",
@@ -476,6 +487,7 @@ def main(argv: list[str] | None = None) -> int:
         "duration_s": duration,
         "warmup_s": warmup,
         "otlp_spans": OTLP_SPANS,
+        "otlp_ingest_mode": server.get("otlp_ingest_mode", "sync"),
         "provider": "mock (simulated_latency_ms=0)" if CHAT_PROVIDER == "mock" else CHAT_PROVIDER,
         "model": CHAT_MODEL,
         "server": "uvicorn, 1 process, 127.0.0.1",
@@ -485,7 +497,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         args.json.write_text(json.dumps({"meta": meta, "rows": rows}, indent=2) + "\n")
     if args.smoke:
-        problems = smoke_failures(rows)
+        problems = smoke_failures(rows, args.max_otlp_p50_ms)
         for problem in problems:
             print(f"SMOKE FAIL {problem}", file=sys.stderr)
         if problems:

@@ -46,7 +46,7 @@ export function BranchSelector({
   return (
     <div className={`flex flex-wrap items-center gap-3 ${className}`}>
       {/* Branch selector dropdown */}
-      <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 p-1">
+      <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 p-1 focus-within:ring-2 focus-within:ring-emerald-400">
         <span aria-hidden className="pl-2 text-emerald-400 font-mono text-xs">
           ⑂
         </span>

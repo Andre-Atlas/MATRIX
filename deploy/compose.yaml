@@ -123,6 +123,13 @@ services:
       MATRIX_ARTIFACT_BACKEND: ${MATRIX_ARTIFACT_BACKEND:-local}
       MATRIX_ARTIFACT_LOCAL_DIR: /app/artifacts
       MATRIX_SECRET_KEY: ${MATRIX_SECRET_KEY:-}
+      # OTLP ingestion (O1, ciclo 8; docs/otlp-ingest.md): sync = answer after the spans are written (default);
+      # queued = answer at once from a bounded in-memory queue (503 when full; lost if the API process dies).
+      MATRIX_OTLP_INGEST_MODE: ${MATRIX_OTLP_INGEST_MODE:-sync}
+      MATRIX_OTLP_QUEUE_MAX_SPANS: ${MATRIX_OTLP_QUEUE_MAX_SPANS:-100000}
+      MATRIX_OTLP_QUEUE_FLUSH_SPANS: ${MATRIX_OTLP_QUEUE_FLUSH_SPANS:-10000}
+      MATRIX_OTLP_QUEUE_FLUSH_INTERVAL_MS: ${MATRIX_OTLP_QUEUE_FLUSH_INTERVAL_MS:-1000}
+      MATRIX_OTLP_QUEUE_DRAIN_SECONDS: ${MATRIX_OTLP_QUEUE_DRAIN_SECONDS:-5}
       # Prometheus /metrics of the API and the worker (M1, ciclo 7; docs/metrics.md). Empty = off.
       MATRIX_METRICS_TOKEN: ${MATRIX_METRICS_TOKEN:-}
       # Sandbox images the API accepts (first = default of the docker backend). The second is the Inspect

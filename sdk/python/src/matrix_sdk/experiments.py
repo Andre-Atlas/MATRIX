@@ -3,10 +3,9 @@
 Every judged value says who judged it: `judge_kind` is `"llm"` (a real model, named in `judge_model`)
 or `"heuristic"` (the offline lexical judge, `simulated=True`), and `None` when no judge scored it
 (latency, `contains`, a human score). A cell the judge could not score is `not_evaluated`: it has no
-value and no verdict, which is neither 0 nor "passed". A metric compares with its baseline only when both
-were scored by the same judge (`judge_kind` and `judge_model`), so `ExperimentDetail.regressions_incomparable`
-lists the cells where the baseline and the run were judged differently, with the `reason`:
-`"judge_changed"` (another judge or model, cycle 8) or `"simulated_mixed"` (heuristic against a model).
+value and no verdict, which is neither 0 nor "passed". `ExperimentDetail.regressions_incomparable` lists the
+cells where the baseline and the run were judged differently, with the `reason`: `"judge_model"` (two
+judge models) or `"simulated"` (heuristic against a model).
 `ExperimentsClient.rejudge` scores an experiment's outputs again with the current judge, as a new
 experiment (`Experiment.rejudged_from_experiment_id` points at the source).
 
@@ -25,8 +24,8 @@ if TYPE_CHECKING:
     from .client import MatrixClient
 
 __all__ = [
-    "INCOMPARABLE_JUDGE_CHANGED",
-    "INCOMPARABLE_SIMULATED_MIXED",
+    "INCOMPARABLE_JUDGE_MODEL",
+    "INCOMPARABLE_SIMULATED",
     "Experiment",
     "ExperimentDetail",
     "ExperimentMeta",
@@ -43,8 +42,8 @@ __all__ = [
 
 SUMMARY_META_KEY = "_meta"
 # `IncomparableCell.reason`: why a cell was not compared with its baseline.
-INCOMPARABLE_JUDGE_CHANGED = "judge_changed"
-INCOMPARABLE_SIMULATED_MIXED = "simulated_mixed"
+INCOMPARABLE_JUDGE_MODEL = "judge_model"
+INCOMPARABLE_SIMULATED = "simulated"
 
 
 def _kind(data: dict[str, Any]) -> str | None:
@@ -286,9 +285,9 @@ class Regression:
 class IncomparableCell:
     """Baseline and current scores were judged differently: no regression was computed.
 
-    `reason` is `"judge_changed"` (another judge kind or model, e.g. a 1.5b baseline against a 7b run) or
-    `"simulated_mixed"` (the offline heuristic against a model); None from a server before cycle 8, which
-    only marked the latter. Rejudging the baseline (`ExperimentsClient.rejudge`) makes them comparable."""
+    `reason` is `"judge_model"` (two different judge models, e.g. a 1.5b baseline against a 7b run) or
+    `"simulated"` (the offline heuristic against a model); None from older servers, which only marked the
+    latter. Rejudging the baseline (`ExperimentsClient.rejudge`) makes them comparable."""
 
     item_id: str
     variant: str
@@ -296,8 +295,8 @@ class IncomparableCell:
     reason: str | None = None
 
     @property
-    def judge_changed(self) -> bool:
-        return self.reason == INCOMPARABLE_JUDGE_CHANGED
+    def judge_model_changed(self) -> bool:
+        return self.reason == INCOMPARABLE_JUDGE_MODEL
 
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> IncomparableCell:

@@ -69,12 +69,12 @@ describe("experiments", () => {
         experiment: { id: "e2", status: "done", rejudged_from_experiment_id: "e1" },
         results: [],
         regressions: [],
-        regressions_incomparable: [{ item_id: "i1", variant: "a", metric: "faithfulness", reason: "judge_changed" }],
+        regressions_incomparable: [{ item_id: "i1", variant: "a", metric: "faithfulness", reason: "judge_model" }],
       }),
     );
     const detail = await client(f).experiments.get("e2");
     assert.equal(detail.experiment.rejudged_from_experiment_id, "e1");
-    assert.equal(detail.regressions_incomparable[0]?.reason, "judge_changed");
+    assert.equal(detail.regressions_incomparable[0]?.reason, "judge_model");
   });
 
   it("waits until the experiment finishes, and gives up after the timeout", async () => {

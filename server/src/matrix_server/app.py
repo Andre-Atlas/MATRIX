@@ -1,11 +1,14 @@
 import logging
 import threading
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
 
 from matrix_server import metrics_http, users
 from matrix_server.api import (
@@ -36,6 +39,7 @@ from matrix_server.api import (
 from matrix_server.config import Settings, example_secret_warnings, get_settings
 from matrix_server.gateway.router import GatewayRouter
 from matrix_server.hooks import install_api_hooks
+from matrix_server.ingest.queue import SpanQueue
 from matrix_server.limits import BodyLimitMiddleware
 from matrix_server.runs.store import build_metric_store
 from matrix_server.storage.db import (
@@ -104,12 +108,34 @@ class _DatabaseCheck:
         return None
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    yield
+    # Queued OTLP ingestion (O1): on a normal stop, write what is queued for up to the drain time.
+    queue = getattr(app.state, "otlp_queue", None)
+    if queue is not None:
+        await run_in_threadpool(queue.close, app.state.settings.otlp_queue_drain_seconds)
+
+
+def build_otlp_queue(settings: Settings, span_store: Any) -> SpanQueue | None:
+    """The OTLP ingestion queue of `MATRIX_OTLP_INGEST_MODE=queued`, started; `None` in `sync` mode."""
+    if settings.otlp_ingest_mode != "queued":
+        return None
+    return SpanQueue(
+        span_store,
+        max_spans=settings.otlp_queue_max_spans,
+        flush_spans=settings.otlp_queue_flush_spans,
+        flush_interval=settings.otlp_queue_flush_interval_ms / 1000.0,
+        on_written=ingest.run_hooks,
+    ).start()
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     for message in example_secret_warnings(settings):
         logger.warning(message)
     docs = {} if settings.api_docs else {"docs_url": None, "redoc_url": None, "openapi_url": None}
-    app = FastAPI(title="MATRIX", **docs)
+    app = FastAPI(title="MATRIX", lifespan=_lifespan, **docs)
     app.state.settings = settings
     users.configure_hash_concurrency(settings.password_hash_concurrency)
     app.add_middleware(CommitBeforeResponseMiddleware)
@@ -127,6 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db_engine = engine
     app.state.session_factory = make_session_factory(engine)
     app.state.span_store = build_span_store(settings)
+    app.state.otlp_queue = build_otlp_queue(settings, app.state.span_store)
     app.state.metric_store = build_metric_store(settings)
     app.state.gateway_router = GatewayRouter()
 
