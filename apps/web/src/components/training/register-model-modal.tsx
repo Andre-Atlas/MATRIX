@@ -284,7 +284,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="e.g. support-copilot-lora"
-                    className="mt-1 h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-hidden"
+                    className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-hidden"
                   />
                 </label>
 
@@ -294,7 +294,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                     <select
                       value={modelType}
                       onChange={(e) => setModelType(e.target.value as ModelType)}
-                      className="mt-1 h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
+                      className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                     >
                       <option value="llm">LLM</option>
                       <option value="lora">LoRA Adapter</option>
@@ -309,7 +309,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                     <select
                       value={stage}
                       onChange={(e) => setStage(e.target.value as ModelStage)}
-                      className="mt-1 h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
+                      className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                     >
                       <option value="none">None</option>
                       <option value="staging">Staging</option>
@@ -325,7 +325,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                     value={newDescription}
                     onChange={(e) => setNewDescription(e.target.value)}
                     placeholder="Optional model summary"
-                    className="mt-1 h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-hidden"
+                    className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-hidden"
                   />
                 </label>
               </>
@@ -336,7 +336,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                   <select
                     value={selectedModelId}
                     onChange={(e) => setSelectedModelId(e.target.value)}
-                    className="mt-1 h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
+                    className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                   >
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -351,7 +351,7 @@ export function RegisterModelModal({ open, run, onClose }: RegisterModelModalPro
                   <select
                     value={stage}
                     onChange={(e) => setStage(e.target.value as ModelStage)}
-                    className="mt-1 h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
+                    className="h-8 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-hidden"
                   >
                     <option value="none">None</option>
                     <option value="staging">Staging</option>

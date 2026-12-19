@@ -53,9 +53,38 @@ def _color(value: str) -> tuple[float, ...] | None:
     return None
 
 
+def _shadow(value: str) -> list[tuple]:
+    """Box-shadow layers without the empty ones Tailwind pads with (0 offset, 0 blur, 0 spread)."""
+    layers, depth, cur = [], 0, ""
+    for ch in value + ",":
+        if ch == "," and depth == 0:
+            layers.append(cur.strip())
+            cur = ""
+            continue
+        depth += ch == "("
+        depth -= ch == ")"
+        cur += ch
+    out = []
+    for layer in layers:
+        color_match = re.match(r"((?:rgba?|oklab|color)\([^)]*\))\s*(.*)", layer)
+        if not color_match:
+            continue
+        lengths = tuple(float(x) for x in re.findall(r"-?[\d.]+(?=px)", color_match.group(2)))
+        if not any(lengths):
+            continue
+        color = _color(color_match.group(1)) or (0.0, 0.0, 0.0, 0.0)
+        out.append(((*(round(c) for c in color[:3]), round(color[3] * 100)), lengths, "inset" in layer))
+    return out
+
+
 def _same(prop: str, a: str, b: str) -> bool:
     if a == b:
         return True
+    if prop == "box-shadow":
+        sa, sb = _shadow(a), _shadow(b)
+        return len(sa) == len(sb) and all(
+            x[1:] == y[1:] and all(abs(p - q) <= 2 for p, q in zip(x[0], y[0])) for x, y in zip(sa, sb)
+        )
     if prop == "border-radius":
         try:
             # rounded-full: 9999px in Tailwind 3, calc(infinity * 1px) in Tailwind 4.
@@ -107,8 +136,13 @@ def layout_causes(base_file: Path, head_file: Path, limit: int = 4) -> list[str]
         p = b[i]["parent"]
         # divide-y: the line moved from the top of the next row to the bottom of this one; same pixels.
         in_divide = 0 <= p < n and "divide-" in b[p]["cls"]
+        # space-y: the gap moved from the top of the next child to the bottom of this one. A real
+        # change in the gap still shows as a size change in layout_causes.
+        in_space = 0 <= p < n and "space-y-" in b[p]["cls"]
         for j, prop in enumerate(props):
             if in_divide and prop.startswith("border-"):
+                continue
+            if in_space and prop in ("margin-top", "margin-bottom"):
                 continue
             va, vb = a[i]["style"][j], b[i]["style"][j]
             if not _same(prop, va, vb):

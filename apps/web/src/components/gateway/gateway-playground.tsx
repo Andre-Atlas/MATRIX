@@ -204,7 +204,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
             <select
               value={provider}
               onChange={(e) => setProvider(e.target.value)}
-              className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
+              className="w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
             >
               <option value="auto">Auto (by model)</option>
               {providerOptions.map((p) => (
@@ -221,7 +221,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
               list="gateway-local-models"
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+              className="w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
             />
             <datalist id="gateway-local-models">
               {localModels.map((m) => (
@@ -238,7 +238,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
               step="0.1"
               value={temperature}
               onChange={(e) => setTemperature(e.target.value)}
-              className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+              className="w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
             />
           </label>
           <label className="block space-y-1 text-xs">
@@ -249,7 +249,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
               max={8192}
               value={maxTokens}
               onChange={(e) => setMaxTokens(e.target.value)}
-              className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+              className="w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
             />
           </label>
         </div>
