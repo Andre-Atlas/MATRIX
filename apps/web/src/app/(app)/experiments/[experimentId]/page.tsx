@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { isDotParam } from "@/lib/path-segment";
 import { apiGet, isNotFound } from "@/lib/api";
 import {
   cellKey,
@@ -465,6 +466,7 @@ export default async function ExperimentPage({
   searchParams: Promise<SP>;
 }) {
   const { experimentId } = await params;
+  if (isDotParam(experimentId)) notFound(); // `.`/`..` would call another API path (Z1, ciclo 4)
   const sp = await searchParams;
   let detail: ExperimentDetail;
   try {

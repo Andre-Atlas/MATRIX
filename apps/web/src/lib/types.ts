@@ -616,9 +616,10 @@ export type VectorCluster = {
   document_count: number;
   query_count: number;
   gap_count: number;
-  confidence_rate: number;
+  /** Null when the server does not send it (the projection API does not): shown as "—". */
+  confidence_rate: number | null;
   centroid: [number, number] | [number, number, number];
-  health_status: "healthy" | "warning" | "critical";
+  health_status: "healthy" | "warning" | "critical" | null;
   keywords?: string[];
 };
 
@@ -626,12 +627,12 @@ export type KnowledgeGap = {
   id: string;
   cluster_id: string;
   cluster_name: string;
-  query_text: string;
+  query_text: string | null;
   missing_topic: string;
   frequency: number;
   severity: "critical" | "warning" | "low";
-  suggested_action: string;
-  last_detected: string;
+  suggested_action: string | null;
+  last_detected: string | null;
 };
 
 export type DriftMetricStatus = "healthy" | "warning" | "critical";
@@ -651,9 +652,9 @@ export type DriftMetrics = {
   centroid_cosine: DriftMetricValue;
   wasserstein?: DriftMetricValue;
   overall_status: DriftMetricStatus;
-  baseline_period: string;
-  target_period: string;
-  last_calculated: string;
+  baseline_period: string | null;
+  target_period: string | null;
+  last_calculated: string | null;
   total_queries_analyzed: number;
 };
 

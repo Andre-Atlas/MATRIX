@@ -97,3 +97,10 @@
 - Ruling: o orçamento de tempo do juiz cobre só as métricas, não a chamada da variante — o prazo é do juiz — custo: um job atrasado pode passar um pouco do prazo esperando a variante.
 - Ruling: o job `server` do CI instala `vectors-engines` (scikit-learn e umap são leves) — sem eles os testes T-10/F-12/F-10 pulavam em silêncio — custo: alguns segundos a mais no `uv sync`.
 - Ruling: merge de origin/claude/project-thread-8yeo81 em feat/ciclo4 — conflito só no ledger, mantidas as duas partes — custo nulo.
+
+## Z1 — auditoria final (nuvem, 2026-12-19)
+`ATLAS · audit · auditoria · large → três frentes em paralelo, verificação no código, correção, relatório · lanes: auditoria`
+
+- Ruling: o Z1 audita a partir do `main` (`c68943a`), já com o PR #4 mesclado e as fases do Ciclo 5 até a O1 — o André pediu seguir sem parar e aprovações só em lote — os achados citam o código atual, não o de `b9706f1`.
+- Ruling: três revisores em paralelo (R3/V1, R2/M1, web/SDK) e cada achado conferido no código antes de entrar no relatório — escopo grande — custo: tokens.
+- Resultado: 0 CRITICAL e 0 HIGH abertos; 2 HIGH, 2 MEDIUM e 2 LOW corrigidos no PR da auditoria; 9 MEDIUM e 17 LOW para a triagem K0 (a D1 fechou o de `GET /online-evals`). Relatório em `auditoria-final-z1.md`.

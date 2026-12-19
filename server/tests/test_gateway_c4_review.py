@@ -308,6 +308,23 @@ async def test_concurrent_streams_cannot_overshoot_the_token_budget(env):
     application, _client, pid, _oid, _heads = env
     gw, _key_id, ctx = _router_with_key(application, pid, budget_tokens=1000)
     vk = ctx()
+    # Same hold as the non-stream test: an admitted stream waits until all 20 are decided, so one that
+    # finished early cannot give its reservation back and let a later one in (Z1, ciclo 4: 8 of 20 got
+    # through on a slow CI runner, which is not an overshoot).
+    provider, decided, all_decided = gw.providers["mock"], [], asyncio.Event()
+    open_stream = provider.open_stream
+
+    def decide():
+        decided.append(1)
+        if len(decided) == 20:
+            all_decided.set()
+
+    async def held(*args, **kwargs):
+        decide()
+        await asyncio.wait_for(all_decided.wait(), timeout=30)
+        return await open_stream(*args, **kwargs)
+
+    provider.open_stream = held
 
     async def one(i: int):
         try:
@@ -315,6 +332,7 @@ async def test_concurrent_streams_cannot_overshoot_the_token_budget(env):
                 pid, f"model-{i}", [{"role": "user", "content": f"unique {i}"}], provider="mock", virtual_key=vk
             )
         except HTTPException as exc:
+            decide()
             return exc.status_code
         async for _ in stream.events():
             await asyncio.sleep(0.05)

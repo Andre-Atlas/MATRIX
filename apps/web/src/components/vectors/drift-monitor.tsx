@@ -183,11 +183,11 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
         <div className="flex flex-wrap items-center gap-6 text-xs">
           <div>
             <span className="text-zinc-400">Baseline Window:</span>
-            <div className="font-mono text-zinc-300">{metrics.baseline_period}</div>
+            <div className="font-mono text-zinc-300">{metrics.baseline_period ?? "—"}</div>
           </div>
           <div>
             <span className="text-zinc-400">Evaluation Target:</span>
-            <div className="font-mono text-zinc-300">{metrics.target_period}</div>
+            <div className="font-mono text-zinc-300">{metrics.target_period ?? "—"}</div>
           </div>
           <div>
             <span className="text-zinc-400">Analyzed Queries:</span>
