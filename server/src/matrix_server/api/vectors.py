@@ -45,6 +45,7 @@ from matrix_server.vectors.projection import (
     QueryItem,
     VectorPoint,
     cluster_embeddings,
+    is_blank_text,
     run_vector_projection,
 )
 from matrix_server.vectors.response_cache import VectorResponseCache
@@ -113,7 +114,10 @@ def _extract_items_from_spans(
             if len(queries) + len(documents) >= max_items:
                 break
             # Extract query from LLM/CHAIN/AGENT root spans
-            if s.input and (s.kind in (SpanKind.LLM, SpanKind.CHAIN, SpanKind.AGENT) or not s.parent_span_id):
+            # Z1-L8: a blank input or document has nothing to embed and no place on the map
+            if not is_blank_text(s.input) and (
+                s.kind in (SpanKind.LLM, SpanKind.CHAIN, SpanKind.AGENT) or not s.parent_span_id
+            ):
                 queries.append(
                     QueryItem(
                         id=f"q-{s.span_id}",
@@ -128,6 +132,8 @@ def _extract_items_from_spans(
             for doc in s.documents:
                 if len(queries) + len(documents) >= max_items:
                     break
+                if is_blank_text(doc.content):
+                    continue
                 documents.append(
                     DocumentItem(
                         id=f"doc-{doc.id or s.span_id}",
@@ -442,14 +448,14 @@ def _compute_drift(
         for t in traces_ref:
             res = by_trace.get(t.trace_id)
             if res and res[1]:
-                s = next((sp for sp in res[1] if sp.input), None)
+                s = next((sp for sp in res[1] if not is_blank_text(sp.input)), None)
                 if s and s.input:
                     ref_queries.append(QueryItem(id=s.span_id, text=s.input))
 
         for t in traces_prod:
             res = by_trace.get(t.trace_id)
             if res and res[1]:
-                s = next((sp for sp in res[1] if sp.input), None)
+                s = next((sp for sp in res[1] if not is_blank_text(sp.input)), None)
                 if s and s.input:
                     prod_queries.append(QueryItem(id=s.span_id, text=s.input))
 

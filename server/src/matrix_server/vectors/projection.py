@@ -103,6 +103,12 @@ class VectorProjectionResult:
 # --- Pure Vector Math & Embedding Utilities ---
 
 
+def is_blank_text(text: str | None) -> bool:
+    """A text with nothing to embed (empty or only whitespace). Z1-L8: such an item has no point on the
+    map; it is left out of a projection instead of making the whole batch fall back to the hash."""
+    return not (text or "").strip()
+
+
 def deterministic_text_embedding(text: str, dim: int = 64) -> list[float]:
     """Pure-Python deterministic feature embedding using character 3-grams and Murmur/FNV-style hashing.
 
@@ -640,6 +646,23 @@ def run_vector_projection(
         )
 
     from matrix_server.vectors.embeddings import embed_texts
+
+    # Z1-L8: a blank text without a vector of its own has nothing to embed (F-17: no vector is invented
+    # for it). Leave just that item out of the map; one of them must not send the whole batch to the hash.
+    kept_queries = [q for q in queries if q.embedding or not is_blank_text(q.text)]
+    kept_documents = [d for d in documents if d.embedding or not is_blank_text(d.text)]
+    dropped_blank = len(queries) + len(documents) - len(kept_queries) - len(kept_documents)
+    if dropped_blank:
+        logger.info("Left %d blank text(s) out of the vector projection (nothing to embed).", dropped_blank)
+        queries, documents = kept_queries, kept_documents
+        if not queries and not documents:
+            return VectorProjectionResult(
+                points=[],
+                clusters=[],
+                engine=DEFAULT_PROJECTION_ENGINE,
+                embedding=DEFAULT_EMBEDDING_LABEL,
+                simulated=True,
+            )
 
     prefer_real_eff = prefer_real and not used_synthetic_data
     missing_texts = [q.text for q in queries if not q.embedding] + [
