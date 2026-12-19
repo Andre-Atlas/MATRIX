@@ -14,6 +14,7 @@ from typing import Self
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from matrix_server import metrics
 from matrix_server.storage import jobs
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import Job
@@ -114,6 +115,24 @@ def _flag_active_jobs(worker_ids: list[str]) -> int:
     return len(contexts)
 
 
+def busy_slots_by_lane() -> dict[str, int]:
+    """Slots of this process running a job now, by lane (`metrics.WORKER_SLOTS_BUSY`, M1 of ciclo 7)."""
+    with _ACTIVE_LOCK:
+        ids = list(_ACTIVE)
+    counts = {"general": 0, "system": 0}
+    for wid in ids:
+        counts["system" if wid.endswith("/system") else "general"] += 1
+    return counts
+
+
+@metrics.never_raise
+def _count_job(kind: str, outcome: str, started: float | None = None) -> None:
+    label = metrics.worker_kind_label(kind)
+    metrics.WORKER_JOBS.inc(kind=label, outcome=outcome)
+    if started is not None:
+        metrics.WORKER_JOB_DURATION.observe(time.monotonic() - started, kind=label)
+
+
 class _Heartbeat:
     """Renews the job lease every `lease_seconds / 3`, for `lease_seconds` each time (the lease this worker
     claimed with, F1); sets `ctx.lost` once the job is no longer ours."""
@@ -178,8 +197,10 @@ def run_once(
         error = f"no handler for job kind {job.kind!r}"
         if jobs.fail(session_factory, job.id, error, retry=False, worker_id=worker_id):
             job.error = error
+            _count_job(job.kind, "failed")
             run_final_failure_hooks(session_factory, job)
         return True
+    started = time.monotonic()
     ctx = JobContext(job_id=job.id, worker_id=worker_id)
     token = current_job.set(ctx)
     with _ACTIVE_LOCK:
@@ -194,13 +215,16 @@ def run_once(
                 done = jobs.mark_done(session, job.id, worker_id)
                 if done:
                     session.commit()
+                    _count_job(job.kind, "done", started)
                 else:
                     log.warning("job %s: lease lost before completion, discarding result", job.id)
                     session.rollback()
+                    _count_job(job.kind, "lost", started)
             except Exception as exc:
                 session.rollback()
                 if isinstance(exc, JobLost) or ctx.lost.is_set():
                     log.warning("job %s: lease lost, result discarded", job.id)
+                    _count_job(job.kind, "lost", started)
                     return True
                 non_retryable = _is_non_retryable(exc)
                 log.exception("job %s (%s) failed on attempt %d", job.id, job.kind, job.attempts)
@@ -208,6 +232,8 @@ def run_once(
                 status = jobs.fail_status(
                     session_factory, job.id, detail, retry=not non_retryable, worker_id=worker_id
                 )
+                outcome = {"failed": "failed", "queued": "retry"}.get(str(status), "lost")
+                _count_job(job.kind, outcome, started)
                 if status == "failed":
                     job.error = jobs._truncate(detail)
                     run_final_failure_hooks(session_factory, job)
@@ -354,6 +380,8 @@ def run_forever(
     ]
     if system_slot:
         lanes.append((f"{worker_id}/system", list(SYSTEM_JOB_KINDS)))
+    metrics.WORKER_SLOTS.set(slots, lane="general")
+    metrics.WORKER_SLOTS.set(1 if system_slot else 0, lane="system")
     log.info(
         "worker %s started: %d slot(s)%s, kinds: %s",
         worker_id,

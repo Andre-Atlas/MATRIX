@@ -19,6 +19,7 @@ from typing import Any, ClassVar
 import jsonschema
 import regex
 
+from matrix_server import metrics as platform_metrics
 from matrix_server.evals.budget import JudgeCancelled, JudgeTimeout, check_budget, expired
 from matrix_server.evals.judge import Judge, JudgeParseError, sanitize_judge_text
 from matrix_server.evals.providers import Embedder
@@ -222,23 +223,33 @@ def evaluate_case(metrics: list[Metric], case: EvalCase, deps: EvalDeps | None =
     """
     out: dict[str, MetricResult] = {}
     for m in metrics:
+        reason = "no_output"  # a metric that returned `not_evaluated` itself: the judge found nothing to grade
         try:
             out[m.name] = m.evaluate(case, deps)
         except JudgeCancelled:
             raise  # the caller lost interest (job lease): nothing is recorded
         except JudgeTimeout:
-            out[m.name] = _timed_out()
+            out[m.name], reason = _timed_out(), "timeout"
         except JudgeParseError as exc:
             msg = str(exc)[:200]
             out[m.name] = Metric._na(f"not evaluated: judge output could not be parsed ({msg})",
                                      {"not_evaluated": True})
+            reason = "parse_error"
         except Exception as exc:  # noqa: BLE001 - one bad metric must not sink the run
             if expired():  # the call was cut by the shortened timeout
-                out[m.name] = _timed_out()
-                continue
-            msg = str(exc)[:200]
-            out[m.name] = MetricResult(None, False, f"error: {type(exc).__name__}: {msg}", {"error": True})
+                out[m.name], reason = _timed_out(), "timeout"
+            else:
+                msg = str(exc)[:200]
+                out[m.name] = MetricResult(None, False, f"error: {type(exc).__name__}: {msg}", {"error": True})
+        if (out[m.name].details or {}).get("not_evaluated"):
+            _count_not_evaluated(getattr(m, "type", ""), reason)
     return out
+
+
+@platform_metrics.never_raise
+def _count_not_evaluated(metric_type: str, reason: str) -> None:
+    """Prometheus count (M1, ciclo 7): by metric type (a fixed registry) and reason, never by metric name."""
+    platform_metrics.JUDGE_NOT_EVALUATED.inc(metric=platform_metrics.bounded(metric_type, METRIC_TYPES), reason=reason)
 
 
 def _timed_out() -> MetricResult:

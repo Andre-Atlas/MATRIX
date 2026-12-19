@@ -11,10 +11,12 @@ import json
 import math
 import re
 import threading
+import time
 import unicodedata
 from collections.abc import Callable
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
+from matrix_server import metrics as platform_metrics
 from matrix_server.evals.budget import check_budget
 from matrix_server.evals.providers import LLMProvider, OpenAICompatibleProvider
 
@@ -285,20 +287,34 @@ class LLMJudge:
         """Ask the model and parse its JSON with `parse(obj, completion)`, retrying parse failures."""
         msgs = [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": prompt}]
         attempt = 0
+        provider_kind = platform_metrics.judge_provider_kind(self.provider)
         while True:
             check_budget()
+            started = time.monotonic()
             try:
                 comp = self.provider.complete(msgs, self.model, {**self.params, **(extra or {})})
             except Exception:
                 self._count(failed=True)
+                self._observe(provider_kind, "provider_error", started)
                 raise
             self._count(failed=False, served=getattr(comp, "model", None))
             try:
-                return parse(extract_json(comp.text), comp)
+                result = parse(extract_json(comp.text), comp)
             except JudgeParseError:
+                self._observe(provider_kind, "parse_error", started)
                 if attempt >= self.parse_retries:
                     raise
                 attempt += 1
+                continue
+            self._observe(provider_kind, "ok", started)
+            return result
+
+    @staticmethod
+    @platform_metrics.never_raise
+    def _observe(provider_kind: str, outcome: str, started: float) -> None:
+        """Prometheus counts of the call (M1, ciclo 7); the duration covers the model call only."""
+        platform_metrics.JUDGE_CALLS.inc(provider=provider_kind, outcome=outcome)
+        platform_metrics.JUDGE_DURATION.observe(time.monotonic() - started, provider=provider_kind)
 
     def _count(self, *, failed: bool, served: object = None) -> None:
         with self._count_lock:

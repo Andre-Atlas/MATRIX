@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from matrix_server import users
+from matrix_server import metrics_http, users
 from matrix_server.api import (
     admin,
     annotations,
@@ -135,6 +135,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.span_store,
         max_open_online_eval_jobs=settings.max_open_online_eval_jobs_per_project,
     )
+
+    # Prometheus `/metrics` (M1, ciclo 7): 404 without MATRIX_METRICS_TOKEN, 401 with a wrong one. Added after
+    # the other middlewares, so it is the outermost and also counts their answers (413).
+    metrics_http.install(app, settings.metrics_token, app.state.session_factory, engine.dialect.name)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
