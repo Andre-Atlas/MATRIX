@@ -9,24 +9,32 @@ Those jobs stay out of the per-project job quota (`jobs.QUOTA_KINDS`, review H1)
 their own (`max_open_online_eval_jobs_per_project`, Ciclo 5 S1): when the project already has that many
 open scoring jobs, ingestion goes on and the extra samples are skipped, with a warning that gives only
 the count.
+
+A span the judge already tried and could not score (`OnlineEvalNotEvaluated`) is not sampled again when
+its trace is reingested (J3). Each new "not evaluated" record checks the eval's rate over a window and
+raises one alert per window when it passes the limit (`check_not_evaluated_rate`, J3).
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server.domain.spans import Span
+from matrix_server.storage.db import utcnow
 from matrix_server.storage.jobs import enqueue, open_job_count
-from matrix_server.storage.models import OnlineEval, Score
+from matrix_server.storage.models import Alert, OnlineEval, OnlineEvalNotEvaluated, Score
+from matrix_server.storage.online_eval_stats import ONLINE_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +150,25 @@ def _enqueue_sampled(
                 )
             ).all()
         )
-        todo = [(ev, span) for ev, span in wanted if (span.trace_id, span.span_id, ev.name) not in existing]
+        not_evaluated = set(
+            session.execute(
+                select(
+                    OnlineEvalNotEvaluated.online_eval_id,
+                    OnlineEvalNotEvaluated.trace_id,
+                    OnlineEvalNotEvaluated.span_id,
+                ).where(
+                    OnlineEvalNotEvaluated.project_id == project_id,
+                    OnlineEvalNotEvaluated.online_eval_id.in_({ev.id for ev, _ in wanted}),
+                    OnlineEvalNotEvaluated.trace_id.in_(trace_ids),
+                )
+            ).all()
+        )
+        todo = [
+            (ev, span)
+            for ev, span in wanted
+            if (span.trace_id, span.span_id, ev.name) not in existing
+            and (ev.id, span.trace_id, span.span_id) not in not_evaluated
+        ]
         if not todo:
             return 0
         # Best effort under concurrent ingestion (two batches may each see the same room); the overshoot
@@ -166,3 +192,86 @@ def _enqueue_sampled(
             count += 1
         session.commit()
         return count
+
+
+# --------------------------------------------------------------------------- not-evaluated alert (J3)
+
+DEFAULT_ALERT_RATE = 0.2
+DEFAULT_ALERT_MIN_SAMPLES = 10
+DEFAULT_ALERT_WINDOW_S = 24 * 3600.0
+
+
+def _env_float(name: str, default: float, low: float, high: float) -> float:
+    try:
+        value = float((os.environ.get(name) or "").strip() or default)
+    except ValueError:
+        return default
+    return value if low <= value <= high else default
+
+
+def not_evaluated_alert_settings() -> tuple[float, int, float]:
+    """(rate limit, minimum sampled spans, window in seconds), from the operator's environment:
+    `MATRIX_NOT_EVALUATED_ALERT_RATE` (0..1, default 0.2), `MATRIX_NOT_EVALUATED_ALERT_MIN_SAMPLES`
+    (default 10) and `MATRIX_NOT_EVALUATED_ALERT_WINDOW_S` (default 24 h). Invalid values fall back."""
+    rate = _env_float("MATRIX_NOT_EVALUATED_ALERT_RATE", DEFAULT_ALERT_RATE, 0.0, 1.0)
+    min_samples = int(_env_float("MATRIX_NOT_EVALUATED_ALERT_MIN_SAMPLES", DEFAULT_ALERT_MIN_SAMPLES, 1, 1e9))
+    window = _env_float("MATRIX_NOT_EVALUATED_ALERT_WINDOW_S", DEFAULT_ALERT_WINDOW_S, 60.0, 90 * 86400.0)
+    return rate, min_samples, window
+
+
+def check_not_evaluated_rate(session: Session, project_id: str, online_eval_id: str) -> Alert | None:
+    """Alert when the eval's share of spans the judge could not score passes the limit (J3).
+
+    Over the window: not-evaluated records against those records plus the eval's scores. Fires only from
+    `min_samples` spans on, and at most once per window per eval (a newer alert of this eval in the
+    window is enough). The message carries counts only, never the judge's text. Flushed in the caller's
+    transaction (the job commits it with the record)."""
+    limit, min_samples, window = not_evaluated_alert_settings()
+    since = utcnow() - timedelta(seconds=window)
+    ev = session.scalars(
+        select(OnlineEval).where(OnlineEval.id == online_eval_id, OnlineEval.project_id == project_id)
+    ).first()
+    if ev is None:
+        return None
+    missed = session.scalar(
+        select(func.count(OnlineEvalNotEvaluated.id)).where(
+            OnlineEvalNotEvaluated.project_id == project_id,
+            OnlineEvalNotEvaluated.online_eval_id == online_eval_id,
+            OnlineEvalNotEvaluated.created_at >= since,
+        )
+    ) or 0
+    scored = session.scalar(
+        select(func.count(Score.id)).where(
+            Score.project_id == project_id,
+            Score.name == ev.name,
+            Score.dedup_key.like(ONLINE_PREFIX + online_eval_id + ":%"),  # a read: no counter to bump
+            Score.created_at >= since,
+        )
+    ) or 0
+    total = missed + scored
+    if total < min_samples or missed / total < limit:
+        return None
+    recent = session.scalars(
+        select(Alert.id).where(
+            Alert.project_id == project_id,
+            Alert.online_eval_id == online_eval_id,
+            Alert.rule_id.is_(None),
+            Alert.created_at >= since,
+        )
+    ).first()
+    if recent is not None:
+        return None
+    hours = window / 3600
+    alert = Alert(
+        project_id=project_id,
+        online_eval_id=online_eval_id,
+        message=(
+            f"Online eval '{ev.name}': the judge could not score {missed} of {total} sampled spans "
+            f"in the last {hours:g} h ({missed / total:.0%}, limit {limit:.0%})"
+        ),
+    )
+    session.add(alert)
+    session.flush()
+    logger.warning("online eval %s: not-evaluated rate %d/%d over the limit, alert raised",
+                   online_eval_id, missed, total)
+    return alert

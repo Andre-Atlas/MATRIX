@@ -1,22 +1,25 @@
 import Link from "next/link";
 import { apiGet } from "@/lib/api";
 import { formatTimestamp } from "@/lib/format";
-import type { Alert, ListResponse, Rule } from "@/lib/types";
+import type { Alert, ListResponse, OnlineEval, Rule } from "@/lib/types";
 import { EmptyState, Mono, PageHeader, td, th } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<{ cursor?: string }> }) {
   const sp = await searchParams;
-  const [alerts, rules] = await Promise.all([
+  const [alerts, rules, evals] = await Promise.all([
     apiGet<ListResponse<Alert>>("/api/v1/alerts", { cursor: sp.cursor, limit: 50 }),
     apiGet<{ items: Rule[] }>("/api/v1/rules"),
+    apiGet<{ items: OnlineEval[] }>("/api/v1/online-evals"),
   ]);
   const ruleName = (id: string | null) => (id ? (rules.items.find((r) => r.id === id)?.name ?? "deleted rule") : null);
+  const evalName = (id: string | null | undefined) =>
+    id ? `online eval ${evals.items.find((e) => e.id === id)?.name ?? "(deleted)"}` : null;
 
   return (
     <div>
-      <PageHeader title="Alerts" subtitle="Raised by rules when a trace matches. Most recent first" />
+      <PageHeader title="Alerts" subtitle="Raised by rules when a trace matches, and by online evals when the judge could not score too many spans. Most recent first" />
       {alerts.items.length === 0 ? (
         <EmptyState title="No alerts">
           Add a rule with the “Raise alert” action on the <Link href="/annotations" className="text-emerald-300 hover:underline">Annotations</Link> page.
@@ -28,7 +31,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
               <tr>
                 <th className={th}>Time (UTC)</th>
                 <th className={th}>Message</th>
-                <th className={th}>Rule</th>
+                <th className={th}>Source</th>
                 <th className={th}>Trace</th>
               </tr>
             </thead>
@@ -42,11 +45,20 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                     <span className="mr-2 inline-block h-1.5 w-1.5 rounded-full bg-amber-400 align-middle" aria-hidden />
                     {a.message}
                   </td>
-                  <td className={`${td} text-xs text-zinc-400`}>{ruleName(a.rule_id) ?? <span className="text-zinc-600">—</span>}</td>
+                  <td className={`${td} text-xs text-zinc-400`}>
+                    {ruleName(a.rule_id) ?? evalName(a.online_eval_id) ?? <span className="text-zinc-400">—</span>}
+                  </td>
                   <td className={td}>
-                    <Link href={`/traces/${encodeURIComponent(a.trace_id)}`} className="font-mono text-emerald-300 hover:underline">
-                      {a.trace_id.slice(0, 12)}…
-                    </Link>
+                    {a.trace_id ? (
+                      <Link href={`/traces/${encodeURIComponent(a.trace_id)}`} className="font-mono text-emerald-300 hover:underline">
+                        {a.trace_id.slice(0, 12)}…
+                      </Link>
+                    ) : (
+                      <span className="text-zinc-400">
+                        <span aria-hidden>—</span>
+                        <span className="sr-only">no trace</span>
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}

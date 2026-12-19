@@ -515,7 +515,10 @@ export type CreateOnlineEvalRequest = {
 export type Alert = {
   id: string;
   rule_id: string | null;
-  trace_id: string;
+  /** Set on the not-evaluated alerts of an online eval (J3); absent on older servers. */
+  online_eval_id?: string | null;
+  /** Null on alerts about an online eval as a whole (J3), which name no trace. */
+  trace_id: string | null;
   message: string;
   created_at: string;
 };

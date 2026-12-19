@@ -21,7 +21,7 @@ from test_experiments import (  # noqa: F401  (db_url and env are fixtures)
 
 from matrix_server.evals import runner as eval_runner
 from matrix_server.evals.budget import use_clock
-from matrix_server.storage.models import ExperimentResult
+from matrix_server.storage.models import AuditLog, ExperimentResult
 from matrix_server.workers.context import JobContext, JobLost, current_job
 
 FAITH = [{"type": "faithfulness"}, {"type": "contains"}]
@@ -61,6 +61,9 @@ def test_heuristic_results_carry_simulated_provenance(env):  # noqa: F811
 def test_llm_results_name_the_model_and_are_not_simulated(env, fake):  # noqa: F811
     _good_judge(fake)
     body = _run(env, variants=_one_variant(), metrics=FAITH)
+    with env["client"].app.state.session_factory() as s:  # J3: one audit row for the run's judge calls
+        (row,) = s.scalars(select(AuditLog).where(AuditLog.action == "judge.calls")).all()
+    assert row.target == f"experiment:{body['experiment']['id']}" and row.detail["calls"] == len(fake.chats())
     score = body["results"][0]["scores"]["faithfulness"]
     assert score["value"] == 1.0 and score["judge_kind"] == "llm" and score["simulated"] is False
     assert score["judge_model"] == DEFAULT_JUDGE_MODEL
