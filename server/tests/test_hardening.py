@@ -82,11 +82,13 @@ def test_heartbeat_renews_only_own_running_job(factory):
     job = jobs.claim(factory, "w1")
     assert job.id == job_id
     with factory() as s, s.begin():
-        s.execute(update(Job).values(locked_at=utcnow() - timedelta(hours=1)))
-    assert jobs.heartbeat(factory, job_id, "w1")
+        s.execute(update(Job).values(lease_expires_at=utcnow() - timedelta(hours=1)))
+    assert jobs.heartbeat(factory, job_id, "w1", lease_seconds=120)
     with factory() as s:
-        locked_at = s.get(Job, job_id).locked_at
-    assert locked_at.replace(tzinfo=locked_at.tzinfo or UTC) > datetime.now(UTC) - timedelta(minutes=1)
+        expires = s.get(Job, job_id).lease_expires_at
+    expires = expires.replace(tzinfo=expires.tzinfo or UTC)
+    # the holder's own lease, from now (F1): about two minutes ahead
+    assert datetime.now(UTC) + timedelta(seconds=100) < expires < datetime.now(UTC) + timedelta(seconds=130)
     assert not jobs.heartbeat(factory, job_id, "w2")
     jobs.complete(factory, job_id, "w1")
     assert not jobs.heartbeat(factory, job_id, "w1")

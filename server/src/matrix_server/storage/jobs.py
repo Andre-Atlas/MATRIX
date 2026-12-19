@@ -2,9 +2,14 @@
 
 PostgreSQL claims with `SELECT ... FOR UPDATE SKIP LOCKED`; SQLite (tests/dev) with a conditional
 `UPDATE ... WHERE status = <observed>` whose rowcount tells whether this worker won the race.
-A `running` job whose lease (`locked_at + lease_seconds`) expired is claimed again; once it has used
-all its attempts it is marked `failed` instead. Delivery is at-least-once: handlers must be idempotent.
-A worker keeps its lease alive with `heartbeat` (the runner renews it every `lease_seconds / 3`).
+The lease belongs to the worker that holds the job (F1, Z1-M3): the claim writes `lease_expires_at =
+now + lease_seconds` with the claimer's own lease, and every `heartbeat` pushes it forward by the same
+amount (the runner renews it every `lease_seconds / 3`). Other workers compare only `lease_expires_at`
+with `now`, never their own lease setting, so workers with different `MATRIX_WORKER_LEASE_SECONDS` do
+not take healthy jobs from each other. A `running` job whose lease expired is claimed again; once it has
+used all its attempts it is marked `failed` instead. A job claimed before revision 0015 has no
+`lease_expires_at` and keeps the old rule (`locked_at` against the claimer's lease) until its holder
+renews it. Delivery is at-least-once: handlers must be idempotent.
 
 Fairness (audit S-2): a claim does not take the oldest job of the whole queue. Among the projects that
 have runnable work it picks the one with the fewest `running` jobs, then the one served least recently
@@ -106,12 +111,21 @@ def open_job_count(session: Session, project_id: str, kinds: frozenset[str] = QU
     )
 
 
+def _lease_expired(now: datetime, lease_seconds: float):
+    """The lease of a `running` job has ended: `lease_expires_at` passed, written by its holder. A job claimed
+    before revision 0015 has none; for it, the old rule (`locked_at` against this caller's lease) still holds."""
+    cutoff = now - timedelta(seconds=lease_seconds)
+    return or_(
+        Job.lease_expires_at < now,
+        and_(Job.lease_expires_at.is_(None), Job.locked_at < cutoff),
+    )
+
+
 def _claimable_branches(now: datetime, lease_seconds: float, kinds: list[str] | None):
     """The two kinds of claimable job: queued and due, or running with an expired lease and attempts left."""
-    cutoff = now - timedelta(seconds=lease_seconds)
     branches = (
         and_(Job.status == "queued", Job.run_after <= now),
-        and_(Job.status == "running", Job.locked_at < cutoff, Job.attempts < Job.max_attempts),
+        and_(Job.status == "running", _lease_expired(now, lease_seconds), Job.attempts < Job.max_attempts),
     )
     if kinds:
         return tuple(and_(branch, Job.kind.in_(kinds)) for branch in branches)
@@ -128,9 +142,8 @@ LEASE_EXPIRED_ERROR = "lease expired after last attempt"
 def _expire_exhausted(session: Session, now: datetime, lease_seconds: float) -> list[Job]:
     """Fail `running` jobs whose lease expired after their last attempt; returns those this call
     failed (each one is flipped by a conditional UPDATE, so concurrent workers never both report it)."""
-    cutoff = now - timedelta(seconds=lease_seconds)
     exhausted = and_(
-        Job.status == "running", Job.locked_at < cutoff, Job.attempts >= Job.max_attempts
+        Job.status == "running", _lease_expired(now, lease_seconds), Job.attempts >= Job.max_attempts
     )
     ids = session.scalars(select(Job.id).where(exhausted).limit(100)).all()
     expired: list[Job] = []
@@ -138,7 +151,7 @@ def _expire_exhausted(session: Session, now: datetime, lease_seconds: float) -> 
         result = session.execute(
             update(Job)
             .where(Job.id == job_id, exhausted)
-            .values(status="failed", error=LEASE_EXPIRED_ERROR, finished_at=now)
+            .values(status="failed", error=LEASE_EXPIRED_ERROR, finished_at=now, lease_expires_at=None)
             .execution_options(synchronize_session=False)
         )
         if result.rowcount == 1:
@@ -156,7 +169,8 @@ def claim(
     on_expired: Callable[[Job], None] | None = None,
 ) -> Job | None:
     """Atomically take a runnable job (or an expired lease) and mark it `running`: the oldest one of
-    the fairest project (see the module docstring).
+    the fairest project (see the module docstring). The lease ends `lease_seconds` from now; `heartbeat`
+    must renew it with the same length.
 
     `on_expired` is called (outside any transaction) for each job this call failed because its
     lease expired after the last attempt."""
@@ -172,14 +186,18 @@ def claim(
         return _claim_conditional(session, worker_id, now, lease_seconds, kinds)
 
 
-def heartbeat(session_factory: sessionmaker[Session], job_id: str, worker_id: str) -> bool:
-    """Renew the lease of a running job; False when the job is no longer ours (reclaimed, failed,
-    or done), in which case the caller must stop working on it."""
+def heartbeat(
+    session_factory: sessionmaker[Session], job_id: str, worker_id: str, lease_seconds: float = 300
+) -> bool:
+    """Renew the lease of a running job until `lease_seconds` from now (the holder's own lease, the same
+    length it claimed with); False when the job is no longer ours (reclaimed, failed, or done), in which
+    case the caller must stop working on it. `locked_at` keeps the claim time (fairness reads it)."""
     with session_factory() as session, session.begin():
+        now = utcnow()
         result = session.execute(
             update(Job)
             .where(Job.id == job_id, Job.status == "running", Job.locked_by == worker_id)
-            .values(locked_at=utcnow())
+            .values(lease_expires_at=now + timedelta(seconds=lease_seconds))
             .execution_options(synchronize_session=False)
         )
         return result.rowcount == 1
@@ -237,6 +255,7 @@ def _claim_postgres(
             job.status = "running"
             job.locked_by = worker_id
             job.locked_at = now
+            job.lease_expires_at = now + timedelta(seconds=lease_seconds)
             job.attempts += 1
         return job
     return None
@@ -260,7 +279,13 @@ def _claim_conditional(
                 result = session.execute(
                     update(Job)
                     .where(Job.id == job_id, _claimable(now, lease_seconds, kinds))
-                    .values(status="running", locked_by=worker_id, locked_at=now, attempts=Job.attempts + 1)
+                    .values(
+                        status="running",
+                        locked_by=worker_id,
+                        locked_at=now,
+                        lease_expires_at=now + timedelta(seconds=lease_seconds),
+                        attempts=Job.attempts + 1,
+                    )
                     .execution_options(synchronize_session=False)
                 )
                 if result.rowcount != 1:
@@ -277,7 +302,7 @@ def mark_done(session: Session, job_id: str, worker_id: str | None = None) -> bo
     result = session.execute(
         update(Job)
         .where(*cond)
-        .values(status="done", finished_at=utcnow(), error=None)
+        .values(status="done", finished_at=utcnow(), error=None, lease_expires_at=None)
         .execution_options(synchronize_session=False)
     )
     return result.rowcount == 1
@@ -326,4 +351,5 @@ def fail_status(
         else:
             job.status = "failed"
             job.finished_at = now
+        job.lease_expires_at = None
         return job.status
