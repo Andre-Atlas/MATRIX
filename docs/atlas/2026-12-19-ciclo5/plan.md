@@ -96,7 +96,7 @@ Q0: o ciclo 4 fecha (V2 e Z1, AND-65 e AND-69) e o PR do ciclo 4 é mesclado pel
 - **Ambiente local:** J2, T3 e V1 dependem do Mac (Ollama, Docker e PostgreSQL ligados).
 
 ## Gate 1
-Aguardando o OK do usuário. A execução do ciclo 5 só começa depois disso e do Q0.
+Aprovado pelo usuário em 2026-12-18 (23h58, horário de São Paulo). A execução começa depois do Q0: o ciclo 4 mesclado no `main`.
 
 Linear: projeto **MATRIX · Ciclo 5 — confiança no juiz e fechamento do backlog**.
 
@@ -117,4 +117,4 @@ Linear: projeto **MATRIX · Ciclo 5 — confiança no juiz e fechamento do backl
 | V1 | AND-82 |
 | Z1 | AND-83 |
 
-Próximo passo: depois do Gate 2 do ciclo 4, criar `feat/ciclo5` a partir do `main` e trazer este plano para lá.
+Próximo passo: depois do Gate 2 do ciclo 4 (Q0), criar `feat/ciclo5` a partir do `main` e trazer este plano para lá.
