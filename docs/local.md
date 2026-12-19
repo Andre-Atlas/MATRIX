@@ -238,7 +238,7 @@ make restore BACKUP=backups/20261219T140000Z            # só mostra o que faria
 make restore BACKUP=backups/20261219T140000Z CONFIRM=1  # restaura
 ```
 
-Antes de tocar em qualquer coisa, a restauração confere o sha256 e o tamanho de todos os arquivos e **recusa** (código 3) um backup cujo schema é mais novo que o código, isto é, cuja revisão do Alembic o código não conhece: atualize o código (`git pull`) e rode de novo. Um backup de schema mais antigo é aceito e o serviço `migrate` o leva à revisão atual. Com `CONFIRM=1`, ela:
+Antes de tocar em qualquer coisa, a restauração confere o sha256 e o tamanho de todos os arquivos e **recusa** (código 3) um backup cujo schema é mais novo que o código, isto é, cuja revisão do Alembic o código não conhece: atualize o código (`git pull`), reconstrua as imagens (`make up`) e rode de novo. Com `CONFIRM=1`, ela também recusa, ainda sem tocar em nada, quando a imagem do serviço `migrate` não está na mesma revisão do código (um `git pull` sem `make up`), porque é a imagem que roda o `alembic upgrade head`. O banco do ClickHouse é sempre o `matrix` da stack; um `MATRIX_CLICKHOUSE_DATABASE` exportado no shell (como na carga da C1) é ignorado, com aviso. Um backup de schema mais antigo é aceito e o serviço `migrate` o leva à revisão atual. Com `CONFIRM=1`, ela:
 
 1. sobe `postgres` e `clickhouse` se for preciso (serve para um volume novo, depois de `down -v` ou numa máquina nova) e para `web`, `worker` e `api`;
 2. restaura o PostgreSQL num banco novo (`matrix_restore`, `pg_restore --single-transaction`) e só depois troca os nomes; um erro no `pg_restore` deixa o banco atual intacto;
