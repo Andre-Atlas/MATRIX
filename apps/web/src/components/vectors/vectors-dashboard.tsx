@@ -5,6 +5,7 @@ import type { VectorDriftResponse, VectorProjectionResponse } from "@/lib/types"
 import { VectorProjector } from "./vector-projector";
 import { DriftMonitor } from "./drift-monitor";
 import { ClusterGapList } from "./cluster-gap-list";
+import { formatDriftMetric } from "@/lib/vectors";
 import { EngineProvenanceBadge, Kpi } from "@/components/ui";
 
 interface VectorsDashboardProps {
@@ -76,8 +77,8 @@ export function VectorsDashboard({ projection, drift }: VectorsDashboardProps) {
         />
         <Kpi
           label="Drift Status"
-          value={drift.status.toUpperCase()}
-          sub={`JS: ${drift.metrics.jensen_shannon.value.toFixed(3)} | PSI: ${drift.metrics.psi.value.toFixed(3)}`}
+          value={drift.status ? drift.status.toUpperCase() : "—"}
+          sub={`JS: ${formatDriftMetric(drift.metrics.jensen_shannon.value, { decimals: 3 })} | PSI: ${formatDriftMetric(drift.metrics.psi.value, { decimals: 3 })}`}
           tone={drift.status === "critical" ? "error" : drift.status === "warning" ? "warn" : "default"}
         />
       </div>
