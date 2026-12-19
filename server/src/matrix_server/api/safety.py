@@ -459,8 +459,7 @@ def cancel_safety_scan(
         )
         if scan.job_id is not None:
             job = db.get(Job, scan.job_id)
-            if job is not None and job.status == "queued":
-                job.status = "cancelled"
+            jobs.cancel_queued(job)
         db.flush()
         db.expire_all()
         scan = _get_scan_or_404(db, principal, scan_id)

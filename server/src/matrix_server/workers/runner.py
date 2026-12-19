@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server import metrics
 from matrix_server.storage import jobs
-from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import Job
 from matrix_server.workers import health as worker_health
 from matrix_server.workers.context import JobContext, JobLost, current_job
@@ -316,9 +315,11 @@ def _release_worker_jobs(
 
     The attempt counts (Z1-L14): a job that always outlives the shutdown grace would otherwise go back to
     the queue forever. One released after its last attempt is failed instead, and the caller runs its
-    final-failure hooks. A last-attempt job of a slot in `busy_ids` (its handler has not returned) is left
-    `running`: failing it now would settle its object while the handler may still write; it fails through
-    lease expiry once this process is gone (`claim`, with the same hooks)."""
+    final-failure hooks. Any job of a slot in `busy_ids` (its handler has not returned, or the slot is still
+    inside `claim`) is left `running`, whatever its attempt (R1 of ciclo 7, F1-L1): queued again, another
+    worker could start it while this process still runs it, and failed, its object would be settled while
+    the handler may still write. It goes back to the queue, or fails on its last attempt, through lease
+    expiry once this process is gone (`claim`, with the same hooks)."""
     failed: list[Job] = []
     with session_factory() as session, session.begin():
         rows = session.scalars(
@@ -327,10 +328,10 @@ def _release_worker_jobs(
             .order_by(Job.id)
             .with_for_update()
         ).all()
-        now = utcnow()
+        now = jobs.db_now(session)
         kept = 0
         for job in rows:
-            if job.attempts >= job.max_attempts and job.locked_by in busy_ids:
+            if job.locked_by in busy_ids:
                 kept += 1
                 continue
             job.lease_expires_at = None
@@ -345,6 +346,22 @@ def _release_worker_jobs(
             job.locked_at = None
             job.run_after = now
     return len(rows) - len(failed) - kept, failed
+
+
+def _remove_straggler_containers() -> int:
+    """Force-remove the sandbox containers this process started and still holds (R1 of ciclo 7, F1-L1): a
+    handler that did not return in `release_wait` would otherwise leave its container running after the
+    process exits (the `docker` client runs in its own session). Only this process's containers, never
+    another worker's."""
+    try:
+        from matrix_server.sandboxes.runner import remove_live_containers
+    except Exception:  # noqa: BLE001 - a worker without the sandbox module has no container to remove
+        return 0
+    try:
+        return remove_live_containers()
+    except Exception as exc:  # noqa: BLE001 - shutting down; leave a trace and go on
+        log.warning("could not remove the sandbox containers of the stopped jobs: %s", type(exc).__name__)
+        return 0
 
 
 def run_forever(
@@ -370,7 +387,9 @@ def run_forever(
     finishes its current job and the call returns once all have; with `shutdown_grace` it waits at most
     that long, then flags the jobs still running as lost (their handlers stop and clean up, e.g. a sandbox
     removes its container; Z1-L14), waits up to `release_wait` more for the slots to return, and releases
-    those jobs to the queue, spending the attempt (a job on its last attempt is failed). The compose
+    the jobs of the slots that returned to the queue, spending the attempt (a job on its last attempt is failed).
+    The jobs of slots that did not return stay `running` until their lease ends, and the sandbox containers this
+    process still holds are removed (R1 of ciclo 7, F1-L1). The compose
     `stop_grace_period` must be longer than both together, or the orchestrator SIGKILLs first (audit P-8). `health_file` is touched
     every `health_interval` seconds while the slots and the database are alive (audit P-5). A slot that
     dies on a `BaseException` stops the others, and the call raises."""
@@ -428,10 +447,12 @@ def run_forever(
         stragglers = [t for t in busy if t.is_alive()]
         straggler_ids = frozenset(wid for (wid, _), t in zip(lanes, threads, strict=True) if t in stragglers)
         released, failed = _release_worker_jobs(session_factory, worker_ids, straggler_ids)
+        removed = _remove_straggler_containers() if stragglers else 0
         log.warning(
             "worker %s: %d slot(s) still busy after %.0fs; stopped %d job(s) (%d slot(s) did not return in "
-            "%.0fs); released %d to the queue, failed %d on their last attempt",
-            worker_id, len(busy), shutdown_grace or 0, flagged, len(stragglers), release_wait, released,
+            "%.0fs, their jobs stay running until the lease ends; %d sandbox container(s) removed); released %d "
+            "to the queue, failed %d on their last attempt",
+            worker_id, len(busy), shutdown_grace or 0, flagged, len(stragglers), release_wait, removed, released,
             len(failed),
         )
         for job in failed:

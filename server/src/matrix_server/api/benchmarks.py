@@ -429,8 +429,7 @@ def cancel_run(
 
     if run.job_id is not None:
         job = db.get(Job, run.job_id)
-        if job is not None and job.status == "queued":
-            job.status = "cancelled"
+        jobs.cancel_queued(job)
 
     db.commit()
     db.refresh(run)

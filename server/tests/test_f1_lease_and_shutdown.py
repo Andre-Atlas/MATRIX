@@ -261,7 +261,9 @@ def test_a_job_that_always_outlives_the_grace_uses_up_its_attempts(factory):
     assert jobs.claim(factory, "w2") is None
 
 
-def test_a_handler_that_ignores_the_stop_is_still_released_after_the_wait(factory):
+def test_a_handler_that_ignores_the_stop_keeps_its_job_until_the_lease_ends(factory):
+    """R1 of ciclo 7 (F1-L1): queued again at once, another worker could start the job while this process
+    still runs it. It stays `running` until its lease ends, then goes back to the queue with the attempt spent."""
     started, release = threading.Event(), threading.Event()
 
     def stubborn(_session, _job):
@@ -275,12 +277,21 @@ def test_a_handler_that_ignores_the_stop_is_still_released_after_the_wait(factor
         _run_until_shutdown(factory, started, release_wait=0.3)
         assert time.monotonic() - begin < 5
         row = _get(factory, job_id)
-        assert row.status == "queued" and row.attempts == 1
+        assert row.status == "running" and row.attempts == 1 and row.locked_by == "w"
+        assert jobs.claim(factory, "w2", kinds=["f1.long"]) is None  # no second run while it may still run
     finally:
         release.set()
         time.sleep(0.2)
-    # the late handler sees its job lost and does not mark the released job done
-    assert _get(factory, job_id).status == "queued"
+    # the late handler sees its job lost and does not mark it done
+    assert _get(factory, job_id).status == "running"
+    with factory() as s, s.begin():  # the process is gone: nobody renewed the lease since
+        s.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(locked_at=utcnow() - timedelta(seconds=400), lease_expires_at=utcnow() - timedelta(seconds=100))
+        )
+    again = jobs.claim(factory, "w2", kinds=["f1.long"])
+    assert again is not None and again.id == job_id and again.attempts == 2
 
 
 def test_a_stubborn_handler_on_its_last_attempt_is_left_to_lease_expiry(factory):

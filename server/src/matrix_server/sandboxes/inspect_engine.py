@@ -516,6 +516,7 @@ def run_inspect_container(
             out_q.put(_frame_bytes({"t": "res", "id": job["id"], "status": status, "body": body}))
 
     try:
+        _runner.track_container(container_name)
         proc = docker.start(argv)
         outcome.started = True
         assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
@@ -633,6 +634,7 @@ def run_inspect_container(
                 pass
         # Always: the CLI client dying does not stop the container, so remove it by name.
         docker.remove(container_name)
+        _runner.untrack_container(container_name)
         if proc is not None and outcome.exit_code is None:
             try:
                 outcome.exit_code = proc.wait(timeout=5.0)
