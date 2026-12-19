@@ -387,7 +387,9 @@ def run_forever(
     finishes its current job and the call returns once all have; with `shutdown_grace` it waits at most
     that long, then flags the jobs still running as lost (their handlers stop and clean up, e.g. a sandbox
     removes its container; Z1-L14), waits up to `release_wait` more for the slots to return, and releases
-    those jobs to the queue, spending the attempt (a job on its last attempt is failed). The compose
+    the jobs of the slots that returned to the queue, spending the attempt (a job on its last attempt is failed).
+    The jobs of slots that did not return stay `running` until their lease ends, and the sandbox containers this
+    process still holds are removed (R1 of ciclo 7, F1-L1). The compose
     `stop_grace_period` must be longer than both together, or the orchestrator SIGKILLs first (audit P-8). `health_file` is touched
     every `health_interval` seconds while the slots and the database are alive (audit P-5). A slot that
     dies on a `BaseException` stops the others, and the call raises."""

@@ -88,7 +88,9 @@ def test_run_forever_writes_the_liveness_file_and_stops_writing_when_a_slot_dies
     app.state.db_engine.dispose()
 
 
-def test_a_job_past_the_shutdown_grace_is_released_for_another_worker(tmp_path, monkeypatch):
+def test_a_job_past_the_shutdown_grace_keeps_its_lease_while_its_handler_may_still_run(tmp_path, monkeypatch):
+    """Since R1 of ciclo 7 (F1-L1): a handler that did not return in `release_wait` keeps its job `running` until
+    the lease ends, so no other worker starts it while this process may still run it."""
     app = _app(tmp_path)
     factory = app.state.session_factory
     from rbac_helpers import project_with_roles
@@ -121,15 +123,15 @@ def test_a_job_past_the_shutdown_grace_is_released_for_another_worker(tmp_path, 
         assert not t.is_alive()  # returned after the grace, with the handler still running
         with factory() as s:
             row = s.scalars(select(Job).where(Job.id == job_id)).one()
-            assert row.status == "queued"
-            assert row.locked_by is None
-            assert row.attempts == 1  # the forced release spends the attempt (Z1-L14 of the ciclo 4)
+            assert row.status == "running"
+            assert row.locked_by == "w" and row.lease_expires_at is not None
+            assert row.attempts == 1
     finally:
         release.set()
         time.sleep(0.2)
-    # the late handler finishing must not mark the released job done
+    # the late handler finishing must not mark the job done (it was flagged lost)
     with factory() as s:
-        assert s.scalars(select(Job).where(Job.id == job_id)).one().status == "queued"
+        assert s.scalars(select(Job).where(Job.id == job_id)).one().status == "running"
     app.state.db_engine.dispose()
 
 

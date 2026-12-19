@@ -197,11 +197,14 @@ def test_a_worker_whose_clock_runs_ahead_does_not_take_a_healthy_job_on_postgres
     assert row.locked_by == "w1" and row.attempts == 1
 
 
-def test_sqlite_keeps_the_host_clock(factory):
-    with factory() as s:
-        if s.get_bind().dialect.name != "sqlite":
-            pytest.skip("SQLite only")
-        assert abs((jobs.db_now(s) - datetime.now(UTC)).total_seconds()) < 5
+def test_sqlite_keeps_the_host_clock(tmp_path):
+    eng = make_engine(f"sqlite:///{tmp_path / 'clock.db'}")
+    try:
+        init_db(eng)
+        with make_session_factory(eng)() as s:
+            assert abs((jobs.db_now(s) - datetime.now(UTC)).total_seconds()) < 5
+    finally:
+        eng.dispose()
 
 
 # --- F1: cancellation -----------------------------------------------------------------------------------------
@@ -282,8 +285,7 @@ def test_the_makefile_runs_the_password_step_before_compose_up():
 
 
 def _llm_pull(tmp_path: Path, env_lines: list[str] | None, environ: dict[str, str] | None = None) -> list[str]:
-    if shutil.which("make") is None:
-        pytest.skip("make not installed")
+    assert shutil.which("make"), "the Makefile tests need make (installed on the CI runners and the Mac)"
     if env_lines is not None:
         (tmp_path / "deploy").mkdir(exist_ok=True)
         (tmp_path / "deploy" / ".env").write_text("\n".join(env_lines) + "\n")
