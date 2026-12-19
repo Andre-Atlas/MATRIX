@@ -5,6 +5,14 @@ PostgreSQL claims with `SELECT ... FOR UPDATE SKIP LOCKED`; SQLite (tests/dev) w
 A `running` job whose lease (`locked_at + lease_seconds`) expired is claimed again; once it has used
 all its attempts it is marked `failed` instead. Delivery is at-least-once: handlers must be idempotent.
 A worker keeps its lease alive with `heartbeat` (the runner renews it every `lease_seconds / 3`).
+
+Fairness (audit S-2): a claim does not take the oldest job of the whole queue. Among the projects that
+have runnable work it picks the one with the fewest `running` jobs, then the one served least recently
+(`max(locked_at)`, never-served first), and takes that project's oldest runnable job. A project that
+queued hundreds of jobs therefore alternates with the others instead of making them wait for all of
+its jobs, with one worker slot or many. `enqueue(..., quota=N)` refuses (`JobQuotaExceeded`) a job
+when the project already has N open (`queued` or `running`) jobs of the `QUOTA_KINDS`; routes
+answer 429.
 """
 
 from __future__ import annotations
@@ -13,7 +21,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server.storage.db import utcnow
@@ -21,6 +29,27 @@ from matrix_server.storage.models import Job
 
 MAX_ERROR_CHARS = 2000
 _SQLITE_CANDIDATES = 10
+# Projects tried per claim, in fairness order (the next ones are used when every runnable job of the
+# first is taken by a concurrent worker).
+_FAIR_PROJECTS = 5
+_QUOTA_LOCK_NS = 0x6D78_6A71  # "mxjq": pg_advisory_xact_lock(ns, hashtext(project_id))
+OPEN_STATUSES = ("queued", "running")
+# Kinds a user starts from a route (benchmark, model evaluation, sandbox, experiment, safety scan): only
+# these count against the per-project quota. Follow-up and system jobs (online-eval scoring, webhook
+# deliveries, purges, the reaper) never do, so their backlog cannot lock a project out (review H1).
+QUOTA_KINDS: frozenset[str] = frozenset(
+    {"benchmark.run", "mlops.evaluate", "sandbox.run", "experiment.run", "safety.scan"}
+)
+
+
+class JobQuotaExceeded(Exception):
+    """The project already has `limit` open jobs; the caller should answer 429."""
+
+    def __init__(self, project_id: str, open_jobs: int, limit: int) -> None:
+        super().__init__(f"project has {open_jobs} open jobs (limit {limit}); wait for some to finish")
+        self.project_id = project_id
+        self.open_jobs = open_jobs
+        self.limit = limit
 
 
 def _truncate(error: str | None) -> str | None:
@@ -34,8 +63,23 @@ def enqueue(
     payload: dict[str, Any],
     run_after: datetime | None = None,
     max_attempts: int = 3,
+    quota: int | None = None,
 ) -> Job:
-    """Add a job in the caller's transaction (it becomes visible to workers on commit)."""
+    """Add a job in the caller's transaction (it becomes visible to workers on commit).
+
+    With `quota`, raise `JobQuotaExceeded` when the project already has that many open jobs of the
+    `QUOTA_KINDS` (`open_job_count`). On
+    PostgreSQL a transaction-scoped advisory lock per project serializes the count and the insert,
+    so concurrent requests cannot overshoot it; on SQLite (single process, tests/dev) the count is
+    best effort."""
+    if quota is not None:
+        if session.get_bind().dialect.name == "postgresql":
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(:ns, hashtext(:k))"), {"ns": _QUOTA_LOCK_NS, "k": project_id}
+            )
+        open_jobs = open_job_count(session, project_id)
+        if open_jobs >= quota:
+            raise JobQuotaExceeded(project_id, open_jobs, quota)
     job = Job(
         project_id=project_id,
         kind=kind,
@@ -48,6 +92,18 @@ def enqueue(
     session.add(job)
     session.flush()
     return job
+
+
+def open_job_count(session: Session, project_id: str) -> int:
+    """Jobs of the project, of the `QUOTA_KINDS`, that are `queued` or `running`."""
+    return int(
+        session.scalar(
+            select(func.count())
+            .select_from(Job)
+            .where(Job.project_id == project_id, Job.status.in_(OPEN_STATUSES), Job.kind.in_(QUOTA_KINDS))
+        )
+        or 0
+    )
 
 
 def _claimable(now: datetime, lease_seconds: float, kinds: list[str] | None):
@@ -94,7 +150,8 @@ def claim(
     lease_seconds: float = 300,
     on_expired: Callable[[Job], None] | None = None,
 ) -> Job | None:
-    """Atomically take the oldest runnable job (or an expired lease) and mark it `running`.
+    """Atomically take a runnable job (or an expired lease) and mark it `running`: the oldest one of
+    the fairest project (see the module docstring).
 
     `on_expired` is called (outside any transaction) for each job this call failed because its
     lease expired after the last attempt."""
@@ -123,47 +180,79 @@ def heartbeat(session_factory: sessionmaker[Session], job_id: str, worker_id: st
         return result.rowcount == 1
 
 
+def _fair_projects(session: Session, now: datetime, lease_seconds: float, kinds: list[str] | None) -> list[str]:
+    """Projects with runnable work, fairest first: fewest `running` jobs, then least recently served
+    (`max(locked_at)`; never served first), then oldest runnable job (S-2). Read-only, no locks."""
+    heads = (
+        select(Job.project_id.label("project_id"), func.min(Job.created_at).label("oldest"))
+        .where(_claimable(now, lease_seconds, kinds))
+        .group_by(Job.project_id)
+        .subquery()
+    )
+    other = Job.__table__.alias("other")
+    running = (
+        select(func.count())
+        .select_from(other)
+        .where(other.c.status == "running", other.c.project_id == heads.c.project_id)
+        .scalar_subquery()
+    )
+    served = select(func.max(other.c.locked_at)).where(other.c.project_id == heads.c.project_id).scalar_subquery()
+    rows = session.execute(
+        select(heads.c.project_id)
+        .order_by(running.asc(), served.asc().nulls_first(), heads.c.oldest.asc(), heads.c.project_id)
+        .limit(_FAIR_PROJECTS)
+    ).scalars()
+    return list(rows)
+
+
 def _claim_postgres(
     session: Session, worker_id: str, now: datetime, lease_seconds: float, kinds: list[str] | None
 ) -> Job | None:
     with session.begin():
-        job = session.scalars(
-            select(Job)
-            .where(_claimable(now, lease_seconds, kinds))
-            .order_by(Job.created_at)
-            .limit(1)
-            .with_for_update(skip_locked=True)
-        ).first()
-        if job is None:
-            return None
-        job.status = "running"
-        job.locked_by = worker_id
-        job.locked_at = now
-        job.attempts += 1
-    return job
+        projects = _fair_projects(session, now, lease_seconds, kinds)
+    for project_id in projects:
+        with session.begin():
+            job = session.scalars(
+                select(Job)
+                .where(_claimable(now, lease_seconds, kinds), Job.project_id == project_id)
+                .order_by(Job.created_at)
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            ).first()
+            if job is None:
+                continue
+            job.status = "running"
+            job.locked_by = worker_id
+            job.locked_at = now
+            job.attempts += 1
+        return job
+    return None
 
 
 def _claim_conditional(
     session: Session, worker_id: str, now: datetime, lease_seconds: float, kinds: list[str] | None
 ) -> Job | None:
-    candidates = session.scalars(
-        select(Job.id)
-        .where(_claimable(now, lease_seconds, kinds))
-        .order_by(Job.created_at)
-        .limit(_SQLITE_CANDIDATES)
-    ).all()
+    projects = _fair_projects(session, now, lease_seconds, kinds)
     session.rollback()
-    for job_id in candidates:
-        with session.begin():
-            result = session.execute(
-                update(Job)
-                .where(Job.id == job_id, _claimable(now, lease_seconds, kinds))
-                .values(status="running", locked_by=worker_id, locked_at=now, attempts=Job.attempts + 1)
-                .execution_options(synchronize_session=False)
-            )
-            if result.rowcount != 1:
-                continue
-        return session.get(Job, job_id, populate_existing=True)
+    for project_id in projects:
+        candidates = session.scalars(
+            select(Job.id)
+            .where(_claimable(now, lease_seconds, kinds), Job.project_id == project_id)
+            .order_by(Job.created_at)
+            .limit(_SQLITE_CANDIDATES)
+        ).all()
+        session.rollback()
+        for job_id in candidates:
+            with session.begin():
+                result = session.execute(
+                    update(Job)
+                    .where(Job.id == job_id, _claimable(now, lease_seconds, kinds))
+                    .values(status="running", locked_by=worker_id, locked_at=now, attempts=Job.attempts + 1)
+                    .execution_options(synchronize_session=False)
+                )
+                if result.rowcount != 1:
+                    continue
+            return session.get(Job, job_id, populate_existing=True)
     return None
 
 

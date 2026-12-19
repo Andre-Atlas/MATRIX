@@ -390,12 +390,17 @@ class LocalModelSession:
         return text
 
 
+# More than this share of empty answers fails the task (F-1, residual: at 50% a score was still published
+# over a task whose answers were half missing). Fewer are scored and reported in `empty_answers`.
+MAX_EMPTY_ANSWER_FRACTION = 0.2
+
+
 def ensure_answered(session: LocalModelSession, *, calls_before: int, empty_before: int) -> int:
     """Fail a task whose answers were mostly empty: scoring them would publish a number that
     measures the fixture, not the model (audit F-1). Returns the task's empty answer count."""
     calls = session.answers - calls_before
     empty = session.empty_answers - empty_before
-    if calls and empty * 2 > calls:
+    if calls and empty > calls * MAX_EMPTY_ANSWER_FRACTION:
         raise RealEngineError(f"the model returned an empty answer for {empty} of {calls} requests")
     return empty
 

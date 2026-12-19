@@ -139,6 +139,8 @@ class TraceSummary(BaseModel):
     output_preview: str | None = None
     tags: list[str] = Field(default_factory=list)
     scores: dict[str, float] = Field(default_factory=dict)
+    # Names in `scores` whose value came from the offline heuristic judge (E2).
+    simulated_scores: list[str] = Field(default_factory=list)
 
 
 class SessionSummary(BaseModel):

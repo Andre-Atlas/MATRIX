@@ -3,6 +3,13 @@ from .benchmarks import BenchmarksClient
 from .client import MatrixClient, MatrixError, init
 from .data_sets import DataSetsClient
 from .datasets import DatasetsClient
+from .experiments import (
+    Experiment,
+    ExperimentDetail,
+    ExperimentsClient,
+    OnlineEval,
+    Score,
+)
 from .mlops import MatrixTrainerCallback, MLOpsClient, SweepExhausted, TrainingRun
 from .prompts import Prompt
 from .registry import (
@@ -34,14 +41,19 @@ __all__ = [
     "BenchmarksClient",
     "DataSetsClient",
     "DatasetsClient",
+    "Experiment",
+    "ExperimentDetail",
+    "ExperimentsClient",
     "MLOpsClient",
     "MatrixClient",
     "MatrixError",
     "MatrixTrainerCallback",
+    "OnlineEval",
     "Prompt",
     "RegistryClient",
     "Run",
     "SandboxesClient",
+    "Score",
     "SpanHelper",
     "SweepExhausted",
     "TrainingRun",

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { apiGet } from "@/lib/api";
 import { formatCost, formatDuration, formatTimestamp, formatTokens, truncate } from "@/lib/format";
 import { SPAN_KINDS, type ListResponse, type TraceSummary } from "@/lib/types";
+import { SimulatedScoresMark } from "@/components/evals/ui";
 import { EmptyState, KindBadge, Mono, PageHeader, ScoreChips, StatusBadge, TableSkeleton, td, th } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -108,7 +109,10 @@ async function TraceList({ sp }: { sp: SP }) {
                     )}
                   </td>
                   <td className={td}>
-                    <ScoreChips scores={t.scores} max={2} labelWidth="max-w-[4.75rem]" />
+                    <span className="flex flex-nowrap items-center gap-1">
+                      <ScoreChips scores={t.scores} max={2} labelWidth="max-w-[4.75rem]" />
+                      <SimulatedScoresMark names={t.simulated_scores} />
+                    </span>
                   </td>
                 </tr>
               ))}

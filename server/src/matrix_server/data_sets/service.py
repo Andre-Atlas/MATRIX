@@ -2,9 +2,12 @@
 manifest hash, immutable versions (idempotent on the latest manifest), tags, diff and lookups.
 
 Consistency with the artifact store: a version only references artifacts of its own project that
-are ready. Creating a version holds the project's quota lock (`lock_quota`) from the artifact
-lookup until the commit, and the artifact DELETE route takes the same lock before asking
-`blob_in_use`, so an artifact cannot disappear between the check and the commit of a version.
+are ready. The manifest is validated and its artifacts looked up without any lock (R-3: a 100k-file
+manifest took seconds, and the quota lock serializes every upload of the project); then the version is
+created holding the project's quota lock (`lock_quota`) until the commit, after `recheck_artifacts`
+confirms, under that lock, that every artifact found is still there. The artifact DELETE route takes
+the same lock before asking `blob_in_use`, so an artifact cannot disappear between the re-check and
+the commit of a version.
 """
 
 from __future__ import annotations
@@ -17,7 +20,19 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import BigInteger, String, and_, cast, func, literal_column, not_, null, select, union_all
+from sqlalchemy import (
+    BigInteger,
+    String,
+    and_,
+    case,
+    cast,
+    func,
+    literal_column,
+    not_,
+    null,
+    select,
+    union_all,
+)
 from sqlalchemy.orm import Session, aliased
 
 from matrix_server.artifacts.models import Artifact
@@ -25,8 +40,13 @@ from matrix_server.artifacts.service import ArtifactError, lock_quota, normalize
 from matrix_server.data_sets.models import DataSet, DataSetFile, DataSetTag, DataSetVersion
 from matrix_server.storage.db import as_utc
 
+DEFAULT_MAX_PROJECT_FILES = 500_000  # manifest rows per project, all versions (S-3); `data_set_max_project_files`
 DEFAULT_MAX_FILES_PER_VERSION = 100_000  # contract G3 section 2; `data_set_max_files` setting overrides
 MAX_PATH_CHARS = 1024
+# P-6: also bounded in UTF-8 bytes. `path` is part of the btree keys of `data_set_files` (the primary key
+# and the prefix index), and a PostgreSQL btree entry holds at most 2704 bytes; 1024 CJK characters
+# (~3 KB) raised `ProgramLimitExceeded` (a 500). 2048 bytes keeps every 1024-character ASCII path.
+MAX_PATH_BYTES = 2048
 MAX_SEGMENT_CHARS = 255
 LATEST = "latest"
 DATA_SET_KINDS = ("files",)
@@ -60,9 +80,26 @@ class Conflict(DataSetError):
     status_code = 409
 
 
+class QuotaExceeded(DataSetError):
+    status_code = 413
+
+
 def max_files(settings: Any) -> int:
     value = getattr(settings, "data_set_max_files", None)
     return int(value) if value else DEFAULT_MAX_FILES_PER_VERSION
+
+
+def max_project_files(settings: Any) -> int:
+    value = getattr(settings, "data_set_max_project_files", None)
+    return int(value) if value else DEFAULT_MAX_PROJECT_FILES
+
+
+def project_file_rows(db: Session, project_id: str) -> int:
+    """Manifest rows the project holds (the `file_count` of its versions: no scan of `data_set_files`)."""
+    return int(
+        db.scalar(select(func.coalesce(func.sum(DataSetVersion.file_count), 0)).where(DataSetVersion.project_id == project_id))
+        or 0
+    )
 
 
 # --- validation -----------------------------------------------------------------------------------
@@ -86,13 +123,17 @@ def normalize_tag(raw: str) -> str:
 
 def normalize_path(raw: str) -> str:
     """A relative POSIX path in NFC: no empty, `.` or `..` segments, no leading or trailing `/`, no
-    backslashes, drive letters or control characters, at most 1024 characters. Rejected, never
-    silently rewritten, so the manifest hash means what the client sent."""
+    backslashes, drive letters or control characters, at most 1024 characters and 2048 UTF-8 bytes.
+    Rejected, never silently rewritten, so the manifest hash means what the client sent."""
     if not isinstance(raw, str) or not raw:
         raise InvalidInput("file path is required")
     path = unicodedata.normalize("NFC", raw)
     if len(path) > MAX_PATH_CHARS:
         raise InvalidInput(f"file path exceeds {MAX_PATH_CHARS} characters")
+    if len(path.encode("utf-8", "surrogatepass")) > MAX_PATH_BYTES:
+        raise InvalidInput(f"file path exceeds {MAX_PATH_BYTES} bytes in UTF-8")
+    if any(unicodedata.category(c) == "Cs" for c in path):  # a lone surrogate cannot be stored as UTF-8
+        raise InvalidInput("file path contains an unpaired surrogate")
     if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in path):
         raise InvalidInput("file path contains control characters")
     if "\\" in path:
@@ -134,7 +175,8 @@ def resolve_manifest(
     db: Session, project_id: str, entries: Sequence[Any], *, limit: int
 ) -> list[ResolvedFile]:
     """Validate manifest entries (objects with `path`, `artifact_id`, `sha256`, `size`,
-    `media_type`) and bind each to a ready artifact of the project. Call it holding the quota lock."""
+    `media_type`) and bind each to a ready artifact of the project. Needs no lock: call
+    `recheck_artifacts` under the quota lock before writing the version."""
     if not entries:
         raise InvalidInput("a version needs at least one file")
     if len(entries) > limit:
@@ -153,18 +195,20 @@ def resolve_manifest(
 
     ids = sorted({e.artifact_id for e in entries if e.artifact_id})
     shas = sorted({e.sha256.lower() for e in entries if not e.artifact_id and e.sha256})
-    by_id: dict[str, Artifact] = {}
-    by_sha: dict[str, Artifact] = {}
+    by_id: dict[str, Any] = {}
+    by_sha: dict[str, Any] = {}
+    # Only the columns a manifest needs (R-3: whole `Artifact` entities cost ~320 MiB for 100k files).
+    cols = (Artifact.id, Artifact.sha256, Artifact.size, Artifact.media_type)
     for batch in _chunks(ids):
-        for a in db.scalars(
-            select(Artifact).where(
+        for a in db.execute(
+            select(*cols).where(
                 Artifact.project_id == project_id, Artifact.id.in_(batch), Artifact.status == "ready"
             )
         ):
             by_id[a.id] = a
     for batch in _chunks(shas):
-        for a in db.scalars(
-            select(Artifact)
+        for a in db.execute(
+            select(*cols)
             .where(
                 Artifact.project_id == project_id,
                 Artifact.sha256.in_(batch),
@@ -196,6 +240,23 @@ def resolve_manifest(
             raise InvalidInput(f"{path}: invalid media type") from None
         out.append(ResolvedFile(path, art.sha256, art.size, art.id, media_type))
     return out
+
+
+def recheck_artifacts(db: Session, project_id: str, files: Sequence[ResolvedFile]) -> None:
+    """Under the quota lock: every artifact `resolve_manifest` bound is still a ready artifact of the
+    project (one id-only query per 500). One deleted in between raises `Conflict`: the client retries."""
+    ids = sorted({f.artifact_id for f in files if f.artifact_id})
+    found = 0
+    for batch in _chunks(ids):
+        found += len(
+            db.scalars(
+                select(Artifact.id).where(
+                    Artifact.project_id == project_id, Artifact.id.in_(batch), Artifact.status == "ready"
+                )
+            ).all()
+        )
+    if found != len(ids):
+        raise Conflict("an artifact of the manifest was deleted meanwhile; retry")
 
 
 # --- lookups --------------------------------------------------------------------------------------
@@ -283,13 +344,23 @@ def create_version(
     message: str | None,
     parent_version: int | None,
     created_by: str | None,
+    project_limit: int | None = None,
 ) -> tuple[DataSetVersion, bool]:
     """Add the next version of `ds` (a row locked by the caller) or, when `files` hash to the
-    latest version's manifest, return that one. `(version, created)`; the caller commits."""
+    latest version's manifest, return that one. `(version, created)`; the caller commits.
+    With `project_limit` (manifest rows per project, S-3) a new version that would pass it raises
+    `QuotaExceeded`; the caller holds the project's quota lock, so the check and the insert are atomic."""
     digest = manifest_hash(files)
     latest = latest_version(db, ds.id)
     if latest is not None and latest.manifest_sha256 == digest:
         return latest, False
+    if project_limit is not None:
+        used = project_file_rows(db, ds.project_id)
+        if used + len(files) > project_limit:
+            raise QuotaExceeded(
+                f"project data-set quota exceeded: {used} manifest rows in use, this version adds "
+                f"{len(files)}, the limit is {project_limit}; delete data-sets to make room"
+            )
     if parent_version is None:
         parent_version = latest.version if latest is not None else None
     elif db.scalar(
@@ -391,20 +462,29 @@ def diff_query(a_id: str, b_id: str, kind: str | None = None):
 
 
 def diff_counts(db: Session, a_id: str, b_id: str) -> dict[str, int]:
-    changes = diff_query(a_id, b_id)
-    counts = {"added": 0, "removed": 0, "modified": 0}
-    for kind, n in db.execute(select(changes.c.kind, func.count()).group_by(changes.c.kind)):
-        counts[kind] = int(n)
-    fa, fb = aliased(DataSetFile), aliased(DataSetFile)
-    counts["unchanged"] = int(
-        db.scalar(
-            select(func.count())
-            .select_from(fa)
-            .join(fb, and_(fb.version_id == b_id, fb.path == fa.path))
-            .where(fa.version_id == a_id, fa.sha256 == fb.sha256)
+    """`added`, `removed`, `modified` and `unchanged` over the whole diff, in one aggregate query (R-6):
+    `a`'s files left-joined to `b`'s classify removed / modified / unchanged, `b`'s files absent from
+    `a` are the added ones."""
+    fa, fb, fa2, fb2 = aliased(DataSetFile), aliased(DataSetFile), aliased(DataSetFile), aliased(DataSetFile)
+    from_a = (
+        select(
+            case(
+                (fb.path.is_(None), literal_column("'removed'")),
+                (fa.sha256 != fb.sha256, literal_column("'modified'")),
+                else_=literal_column("'unchanged'"),
+            ).label("kind")
         )
-        or 0
+        .select_from(fa)
+        .outerjoin(fb, and_(fb.version_id == b_id, fb.path == fa.path))
+        .where(fa.version_id == a_id)
     )
+    only_b = select(literal_column("'added'").label("kind")).where(
+        fb2.version_id == b_id, not_(select(fa2.path).where(fa2.version_id == a_id, fa2.path == fb2.path).exists())
+    )
+    rows = union_all(from_a, only_b).subquery("files")
+    counts = {"added": 0, "removed": 0, "modified": 0, "unchanged": 0}
+    for kind, n in db.execute(select(rows.c.kind, func.count()).group_by(rows.c.kind)):
+        counts[kind] = int(n)
     return counts
 
 

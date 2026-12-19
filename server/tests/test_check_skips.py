@@ -119,3 +119,20 @@ def test_require_docker_rejects_docker_skips(tmp_path):
     docker_file = tmp_path / "docker.txt"
     docker_file.write_text(DOCKER + "\n")
     assert check_skips.main(["x", "--require-docker", str(docker_file)]) == 1
+
+
+def test_known_audit_xfails_pass_only_in_their_file_and_with_their_id(monkeypatch):
+    monkeypatch.setattr(check_skips, "KNOWN_XFAILS", frozenset({("tests/test_r5_aggregates.py", "F-7")}))
+    ok = "XFAIL tests/test_r5_aggregates.py::test_mean - F-7: blends real and simulated"
+    assert check_skips.unexpected(f"{ok}\n3 passed, 1 xfailed in 1.0s", strict_local=True) == []
+    wrong_file = "XFAIL tests/test_a.py::test_mean - F-7: blends real and simulated"
+    wrong_id = "XFAIL tests/test_r5_aggregates.py::test_mean - F-99: something new"
+    no_reason = "XFAIL tests/test_r5_aggregates.py::test_mean"
+    assert check_skips.unexpected(f"{wrong_file}\n{wrong_id}\n{no_reason}") == [wrong_file, wrong_id, no_reason]
+
+
+def test_xfail_count_and_xpass_are_still_checked(monkeypatch):
+    monkeypatch.setattr(check_skips, "KNOWN_XFAILS", frozenset({("tests/test_r5_aggregates.py", "F-7")}))
+    ok = "XFAIL tests/test_r5_aggregates.py::test_mean - F-7: blends"
+    assert len(check_skips.unexpected(f"{ok}\n2 xfailed in 1.0s")) == 1
+    assert len(check_skips.unexpected("1 passed, 1 xpassed in 1.0s")) == 1

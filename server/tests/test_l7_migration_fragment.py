@@ -47,8 +47,14 @@ def _apply(engine: sa.Engine, fn) -> None:
         fn()
 
 
+# Objects later revisions add to these tables: the fragment alone (0010) does not create them.
+LATER_INDEXES = {"ix_data_set_files_version_path_pattern"}  # 0011 (R-6)
+
+
 def _l7_diffs(engine: sa.Engine, tables: tuple[str, ...]) -> list:
     def include(obj, name, type_, reflected, compare_to) -> bool:
+        if type_ == "index" and name in LATER_INDEXES:
+            return False
         table = name if type_ == "table" else getattr(getattr(obj, "table", None), "name", None)
         return table in tables
 

@@ -1,7 +1,7 @@
 """L6: a safety scan against a real model, `qwen2.5:0.5b` on the local Ollama, through the gateway's provider
 (ADR-011, ADR-016). Marker `engines`.
 
-Skipped with the exact reason "Ollama not available" when the local model server is not there;
+Skipped with the exact reasons "Ollama not available" (server down) or "Ollama model not available" (model not pulled);
 `make verify-local` brings it up. What is asserted is that the probes really reached the model and that
 what was recorded is what the model said: prompt, answer, detector verdict, `target_answered`. The
 verdicts themselves (does a 0.5B model refuse?) are not asserted: they are a measurement, and it varies.
@@ -9,14 +9,12 @@ verdicts themselves (does a 0.5B model refuse?) are not asserted: they are a mea
 
 from __future__ import annotations
 
-import os
-
 import pytest
 from fastapi.testclient import TestClient
+from ollama_helpers import require_ollama
 from rbac_helpers import project_with_roles
 from sqlalchemy import select
 
-from matrix_server import egress
 from matrix_server.app import create_app
 from matrix_server.config import Settings
 from matrix_server.safety import GatewayTarget, run_safety_scan
@@ -26,22 +24,16 @@ from matrix_server.workers import runner as worker_runner
 
 pytestmark = pytest.mark.engines
 
-DEFAULT_URL = "http://127.0.0.1:11434"
 MODEL = "qwen2.5:0.5b"
 SCANS = "/api/v1/safety/scans"
 
 
 @pytest.fixture
 def ollama(monkeypatch):
-    url = os.environ.get("MATRIX_LOCAL_LLM_URL") or DEFAULT_URL
-    monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", os.environ.get("MATRIX_LOCAL_MODEL_ENDPOINTS") or url)
-    monkeypatch.setenv("MATRIX_LOCAL_LLM_URL", url)
     monkeypatch.setenv("MATRIX_LOCAL_CHAT_MODEL", MODEL)
     for name in ("MATRIX_GATEWAY_LOCAL_MODELS", "MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS"):
         monkeypatch.delenv(name, raising=False)
-    if not egress.local_llm_available(timeout=3.0):
-        pytest.skip("Ollama not available")
-    return url
+    return require_ollama(monkeypatch, models=(MODEL,))
 
 
 @pytest.fixture
@@ -52,12 +44,7 @@ def env(tmp_path, ollama):
 
 
 def _require_model(url: str) -> None:
-    """The server answers (the `ollama` fixture) but the 0.5B chat model has to be pulled too."""
-    import httpx
-
-    names = {m["name"] for m in httpx.get(f"{url}/api/tags", timeout=3).json().get("models", [])}
-    if MODEL not in names:
-        pytest.skip("Ollama not available")
+    """The `ollama` fixture already requires the 0.5B chat model; kept for the callers."""
 
 
 def _model_rows(env) -> list[AuditLog]:

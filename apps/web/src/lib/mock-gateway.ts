@@ -1,5 +1,6 @@
 import type {
   GatewayLogEntry,
+  GatewayProviderStats,
   GatewayProviderStatus,
   GatewayRoutingRule,
   GatewayStats,
@@ -26,7 +27,56 @@ export const MOCK_GATEWAY_STATS: GatewayStats = {
     FALLBACK: 3180,
     ERROR: 47,
   },
+  // M1 fields. Every call of the fixture is simulated (MATRIX_MOCK), so the screen shows the marker.
+  window_hours: 24,
+  window_start: "2026-11-09T14:15:00Z",
+  generated_at: "2026-11-10T14:15:00Z",
+  simulated_requests: 148290,
+  unattributed_errors: 2,
+  cache: {
+    hits: 56943,
+    requests: 148290,
+    hit_rate: 0.384,
+    latency_p50_ms: 9,
+    latency_p99_ms: 31,
+    latency_samples: 5000,
+    latency_sampled: true,
+  },
+  providers: [
+    mockProviderStats("OpenAI Platform", 41200, 41180, 20, 210, 890, "CLOSED"),
+    mockProviderStats("Anthropic Claude API", 30110, 30095, 15, 320, 1150, "CLOSED"),
+    mockProviderStats("Google Vertex AI", 12400, 12398, 2, 175, 780, "CLOSED"),
+    mockProviderStats("Groq Cloud (LPU)", 7600, 7592, 8, 85, 420, "HALF_OPEN"),
+    mockProviderStats("Self-Hosted vLLM (H100 Cluster)", 37, 0, 0, null, null, "OPEN"),
+  ],
 };
+
+function mockProviderStats(
+  name: string,
+  requests: number,
+  successes: number,
+  errors: number,
+  p50: number | null,
+  p99: number | null,
+  circuit: string,
+): GatewayProviderStats {
+  const decided = successes + errors;
+  return {
+    name,
+    requests,
+    successes,
+    errors,
+    error_rate: decided ? Math.round((errors / decided) * 10000) / 10000 : null,
+    availability: decided ? Math.round((successes / decided) * 10000) / 10000 : null,
+    latency_p50_ms: p50,
+    latency_p99_ms: p99,
+    latency_samples: Math.min(successes, 5000),
+    latency_sampled: successes > 5000,
+    simulated: requests > 0 ? true : null,
+    simulated_requests: requests,
+    circuit_breaker: circuit,
+  };
+}
 
 export const MOCK_GATEWAY_PROVIDERS: GatewayProviderStatus[] = [
   {
@@ -437,8 +487,10 @@ export const MOCK_GATEWAY_LOGS: GatewayLogEntry[] = [
   },
 ];
 
-export function getMockGatewayStats(): GatewayStats {
-  return MOCK_GATEWAY_STATS;
+export function getMockGatewayStats(params?: Record<string, string | number | undefined>): GatewayStats {
+  const w = Number(params?.window_hours);
+  // The fixture does not change with the window; only the echoed window does (as the server would).
+  return Number.isInteger(w) && w >= 1 && w <= 720 ? { ...MOCK_GATEWAY_STATS, window_hours: w } : MOCK_GATEWAY_STATS;
 }
 
 export function getMockGatewayProviders(): GatewayProviderStatus[] {

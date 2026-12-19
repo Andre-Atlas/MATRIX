@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from .benchmarks import BenchmarksClient
     from .data_sets import DataSetsClient
     from .datasets import DatasetsClient
+    from .experiments import ExperimentsClient, Score
     from .mlops import MLOpsClient
     from .registry import RegistryClient
     from .sandboxes import SandboxesClient
@@ -81,6 +82,7 @@ class MatrixClient:
         self._sandboxes: SandboxesClient | None = None
         self._datasets: DatasetsClient | None = None
         self._data_sets: DataSetsClient | None = None
+        self._experiments: ExperimentsClient | None = None
 
     # -- lifecycle
     def shutdown(self) -> None:
@@ -114,7 +116,11 @@ class MatrixClient:
         comment: str | None = None,
         source: str = "sdk",
         label: str | None = None,
-    ) -> dict:
+    ) -> Score:
+        """Post a score. The result is the server's response (still a `dict`) with `judge_kind`,
+        `judge_model` and `simulated` as attributes: who judged the value, if anyone."""
+        from .experiments import Score
+
         body = {"trace_id": trace_id, "name": name, "value": value, "source": source}
         if span_id is not None:
             body["span_id"] = span_id
@@ -122,7 +128,7 @@ class MatrixClient:
             body["label"] = label
         if comment is not None:
             body["comment"] = comment
-        return self._request("POST", "/api/v1/scores", json=body)
+        return Score(self._request("POST", "/api/v1/scores", json=body))
 
     # -- prompts
     def _fetch_prompt(self, name: str, label: str, version: int | None) -> Prompt:
@@ -227,6 +233,17 @@ class MatrixClient:
 
                     self._datasets = DatasetsClient(self)
         return self._datasets
+
+    # -- experiments & online evals, with judge provenance
+    @property
+    def experiments(self) -> ExperimentsClient:
+        if self._experiments is None:
+            with self._lock:
+                if self._experiments is None:
+                    from .experiments import ExperimentsClient
+
+                    self._experiments = ExperimentsClient(self)
+        return self._experiments
 
     # -- file data-sets (G3 section 2)
     @property

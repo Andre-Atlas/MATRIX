@@ -331,16 +331,23 @@ def create_version(
 ) -> dict[str, Any]:
     """New immutable version from a manifest of files already in the artifact store. A manifest
     identical to the latest version's returns that version (200) instead of creating another."""
+    _load(db, principal, name)  # 404 before any work
+    try:
+        # Validation and artifact lookup take no lock (R-3); the locks below cover the re-check and insert.
+        files = service.resolve_manifest(
+            db, principal.project_id, body.files, limit=service.max_files(request.app.state.settings)
+        )
+    except DataSetError as exc:
+        raise _http(exc) from None
     ds = _load(db, principal, name, lock=True)
     # Held until the commit: an artifact DELETE takes the same lock before dropping a referenced blob.
     service.lock_for_new_version(db, principal.project_id)
     try:
-        files = service.resolve_manifest(
-            db, principal.project_id, body.files, limit=service.max_files(request.app.state.settings)
-        )
+        service.recheck_artifacts(db, principal.project_id, files)
         version, created = service.create_version(
             db, ds, files, message=body.message, parent_version=body.parent_version,
             created_by=_created_by(principal),
+            project_limit=service.max_project_files(request.app.state.settings),
         )
     except DataSetError as exc:
         raise _http(exc) from None
@@ -431,10 +438,13 @@ def diff_versions(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 200,
     cursor: str | None = None,
     kind: Literal["added", "removed", "modified"] | None = None,
+    with_counts: bool = True,
 ) -> dict[str, Any]:
     """Changes from version `a` to `b`, ordered by path and paginated: `{added, removed, modified,
     unchanged_count, counts, next_cursor}` (`added`/`removed` items are files; `modified` items
-    are `{path, from, to}`). `unchanged_count` and `counts` cover the whole diff, not the page."""
+    are `{path, from, to}`). `unchanged_count` and `counts` cover the whole diff, not the page; they
+    are the same on every page, so a client walking the pages sends `with_counts=false` after the
+    first one and gets them as null without the database counting the diff again (R-6)."""
     ds = _load(db, principal, name)
     va, vb = _resolve(db, ds, a), _resolve(db, ds, b)
     changes = service.diff_query(va.id, vb.id, kind)
@@ -460,14 +470,14 @@ def diff_versions(
                 "from": {"sha256": r.from_sha, "size": r.from_size},
                 "to": {"sha256": r.to_sha, "size": r.to_size},
             })
-    counts = service.diff_counts(db, va.id, vb.id)
+    counts: dict[str, int] | None = service.diff_counts(db, va.id, vb.id) if with_counts else None
     return {
         "from_version": va.version,
         "to_version": vb.version,
         "added": added,
         "removed": removed,
         "modified": modified,
-        "unchanged_count": counts.pop("unchanged"),
+        "unchanged_count": counts.pop("unchanged") if counts is not None else None,
         "counts": counts,
         "next_cursor": next_cursor,
     }

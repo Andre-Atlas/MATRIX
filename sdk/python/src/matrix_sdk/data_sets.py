@@ -39,6 +39,7 @@ __all__ = [
     "delete",
     "delete_tag",
     "diff",
+    "diff_all",
     "download",
     "get",
     "get_version",
@@ -159,16 +160,37 @@ class DataSetsClient:
 
     def diff(
         self, name: str, a: int | str, b: int | str, *, limit: int = 200, cursor: str | None = None,
-        kind: str | None = None,
+        kind: str | None = None, with_counts: bool | None = None,
     ) -> dict[str, Any]:
+        """One page of the diff. `unchanged_count` and `counts` cover the whole diff and come back on every
+        page, as before. Pass `with_counts=False` on a later page to skip them (they are then None) so the
+        server does not count the diff again; `diff_all` does that itself."""
         params: dict[str, Any] = {"limit": limit}
         if cursor:
             params["cursor"] = cursor
         if kind:
             params["kind"] = kind
+        if with_counts is False:
+            params["with_counts"] = "false"
         return self._client._request(
             "GET", f"/api/v1/data-sets/{_seg(name)}/versions/{_seg(a)}/diff/{_seg(b)}", params=params
         )
+
+    def diff_all(
+        self, name: str, a: int | str, b: int | str, *, kind: str | None = None, limit: int = 1000
+    ) -> dict[str, Any]:
+        """Every page of the diff in one dict (`added`, `removed` and `modified` are concatenated;
+        `next_cursor` is None). `unchanged_count` and `counts` come from the first page, the only one
+        that asks the server for them."""
+        merged = self.diff(name, a, b, limit=limit, kind=kind)
+        cursor = merged["next_cursor"]
+        while cursor:
+            page = self.diff(name, a, b, limit=limit, cursor=cursor, kind=kind, with_counts=False)
+            for key in ("added", "removed", "modified"):
+                merged[key] = [*merged[key], *page[key]]
+            cursor = page["next_cursor"]
+        merged["next_cursor"] = None
+        return merged
 
     def set_tag(self, name: str, tag: str, version: int) -> dict[str, Any]:
         return self._client._request("PUT", f"/api/v1/data-sets/{_seg(name)}/tags/{_seg(tag)}", json={"version": version})
@@ -382,10 +404,25 @@ def diff(
     limit: int = 200,
     cursor: str | None = None,
     kind: str | None = None,
+    with_counts: bool | None = None,
     client: MatrixClient | None = None,
 ) -> dict[str, Any]:
-    """Changes from version `a` to `b` (numbers, `latest` or tags); `kind` is `added`, `removed` or `modified`."""
-    return _call("diff", client, name, a, b, limit=limit, cursor=cursor, kind=kind)
+    """Changes from version `a` to `b` (numbers, `latest` or tags); `kind` is `added`, `removed` or `modified`.
+    `with_counts=False` skips the whole-diff counts on a page after the first."""
+    return _call("diff", client, name, a, b, limit=limit, cursor=cursor, kind=kind, with_counts=with_counts)
+
+
+def diff_all(
+    name: str,
+    a: int | str,
+    b: int | str,
+    *,
+    kind: str | None = None,
+    limit: int = 1000,
+    client: MatrixClient | None = None,
+) -> dict[str, Any]:
+    """The whole diff from version `a` to `b`, walking the pages; the counts come from the first page."""
+    return _call("diff_all", client, name, a, b, kind=kind, limit=limit)
 
 
 def set_tag(name: str, tag: str, version: int, *, client: MatrixClient | None = None) -> dict[str, Any]:

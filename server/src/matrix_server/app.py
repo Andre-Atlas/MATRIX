@@ -1,4 +1,8 @@
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from matrix_server import users
 from matrix_server.api import (
@@ -25,7 +29,7 @@ from matrix_server.api import (
     sweeps,
     vectors,
 )
-from matrix_server.config import Settings, get_settings
+from matrix_server.config import Settings, example_secret_warnings, get_settings
 from matrix_server.gateway.router import GatewayRouter
 from matrix_server.hooks import install_api_hooks
 from matrix_server.limits import BodyLimitMiddleware
@@ -36,12 +40,18 @@ from matrix_server.storage.db import (
     make_engine,
     make_session_factory,
 )
+from matrix_server.storage.jobs import JobQuotaExceeded
 from matrix_server.storage.spans import build_span_store
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    app = FastAPI(title="MATRIX")
     settings = settings or get_settings()
+    for message in example_secret_warnings(settings):
+        logger.warning(message)
+    docs = {} if settings.api_docs else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    app = FastAPI(title="MATRIX", **docs)
     app.state.settings = settings
     users.configure_hash_concurrency(settings.password_hash_concurrency)
     app.add_middleware(CommitBeforeResponseMiddleware)
@@ -65,6 +75,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/ready")
+    def ready() -> JSONResponse:
+        """Readiness (audit P-5): `SELECT 1` on the database. `/health` stays pure liveness. Public, so it
+        names the dependency and its state only, never the error. Sync: runs in the thread pool."""
+        try:
+            with app.state.session_factory() as session:
+                session.execute(text("SELECT 1"))
+            database = "ok"
+        except Exception as exc:  # noqa: BLE001 - any failure means "not ready"
+            logger.warning("readiness: database unavailable (%s)", type(exc).__name__)
+            database = "unavailable"
+        ready_ = database == "ok"
+        return JSONResponse(
+            status_code=200 if ready_ else 503,
+            content={"status": "ready" if ready_ else "unavailable", "dependencies": {"database": database}},
+        )
+
+    @app.exception_handler(JobQuotaExceeded)
+    async def job_quota_exceeded(_request: Request, exc: JobQuotaExceeded) -> JSONResponse:
+        # Audit S-2: a project cannot fill the shared job queue; it waits for its own jobs to finish.
+        return JSONResponse(
+            status_code=429,
+            content={"detail": {"code": "job_quota_exceeded", "message": str(exc), "limit": exc.limit}},
+            headers={"Retry-After": "30"},
+        )
 
     for module in (
         ingest,

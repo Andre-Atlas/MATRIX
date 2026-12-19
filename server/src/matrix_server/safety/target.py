@@ -147,6 +147,13 @@ def _classify(exc: Any) -> TargetError:
     from matrix_server.gateway.router import sanitize_provider_error
 
     message = sanitize_provider_error(exc).removeprefix("ollama error: ")
+    problem = getattr(exc, "problem", None)  # ProviderBadAnswerError: a 2xx body that is not an answer
+    if problem == "empty":
+        return TargetError("empty_response", "the model returned an empty answer")
+    if problem == "no_message":
+        return TargetError("invalid_response", "the local model server returned no assistant message")
+    if problem == "not_text":
+        return TargetError("invalid_response", "the assistant message is not text")
     status = exc.status_code
     if status is not None and status >= 500:
         return TargetError("http_5xx", f"local model server answered {message}")

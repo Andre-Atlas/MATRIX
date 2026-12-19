@@ -82,11 +82,12 @@ async def iter_capped_lines(
         yield buf.rstrip(b"\r").decode("utf-8", errors="replace")
 
 
-async def iter_sse_json(lines: AsyncIterator[str]) -> AsyncIterator[dict[str, Any]]:
+async def iter_sse_json(lines: AsyncIterator[str], *, require_done: bool = False) -> AsyncIterator[dict[str, Any]]:
     """JSON objects of the `data:` events of an OpenAI-style SSE stream, up to `[DONE]`.
 
     Comments and other fields (`event:`, `id:`, `retry:`) are ignored; an `{"error": ...}` event
-    raises `UpstreamStreamError`."""
+    raises `UpstreamStreamError`. With `require_done`, an EOF before `[DONE]` (a generation cut by
+    the server) raises `UpstreamStreamError` too instead of ending the stream as a success."""
     data: list[str] = []
 
     def flush() -> tuple[bool, dict[str, Any] | None]:
@@ -124,6 +125,8 @@ async def iter_sse_json(lines: AsyncIterator[str]) -> AsyncIterator[dict[str, An
     done, obj = flush()
     if obj is not None and not done:
         yield obj
+    if require_done and not done:
+        raise UpstreamStreamError("the stream ended before its end marker: the generation was cut")
 
 
 class UpstreamStream:
@@ -131,6 +134,8 @@ class UpstreamStream:
     `time.monotonic()` instant by which it must be over, if the provider enforces one."""
 
     deadline: float | None = None
+    # True: a stream that ends without any text or tool call is an error (a local model answering nothing).
+    require_content: bool = False
 
     def chunks(self) -> AsyncIterator[dict[str, Any]]:  # pragma: no cover - interface
         raise NotImplementedError
@@ -216,6 +221,7 @@ class GatewayStream:
         self._started = started_at if started_at is not None else time.monotonic()
         self._ttft: float | None = None
         self._text: list[str] = []
+        self._has_output = False
         self._usage: dict[str, Any] | None = None
         self._outcome: Literal["ok", "error", "cancelled"] = "cancelled"
         self._error: str | None = None
@@ -247,7 +253,10 @@ class GatewayStream:
             content = delta.get("content")
             if isinstance(content, str):
                 self._text.append(content)
+                if content:
+                    self._has_output = True
             if delta.get("tool_calls"):
+                self._has_output = True
                 self._text.append(json.dumps(delta["tool_calls"], separators=(",", ":"), default=str))
         return True
 
@@ -262,6 +271,9 @@ class GatewayStream:
                     self._ttft = (time.monotonic() - self._started) * 1000.0
                 if self._absorb(chunk):
                     yield sse_data(chunk)
+            if getattr(self.upstream, "require_content", False) and not self._has_output:
+                # F-9: a local model that answers with nothing is a failed call, not a billed success.
+                raise UpstreamStreamError("the provider returned an empty answer")
             self._outcome = "ok"
             p, c, t, estimated = self._tokens()
             yield sse_data(

@@ -1,16 +1,29 @@
-import type { GatewayProviderStatus } from "@/lib/types";
-import { SimulatedBadge } from "@/components/ui";
+import type { GatewayProviderStats, GatewayProviderStatus } from "@/lib/types";
 import {
-  formatLatencyMs,
+  formatLatencyOrNull,
+  formatRate,
   getCircuitStateConfig,
   getProviderHealthConfig,
 } from "@/lib/gateway";
+import { ProvenanceTag } from "./provider-metrics-table";
+import { SimulatedBadge } from "@/components/ui";
 
 export interface ProviderCircuitBoardProps {
   providers: GatewayProviderStatus[];
+  /** Real per-provider metrics from `GET /gateway/stats` (`providers[]`), keyed by provider name. */
+  metrics?: GatewayProviderStats[];
 }
 
-export function ProviderCircuitBoard({ providers }: ProviderCircuitBoardProps) {
+function MetricValue({ value, className }: { value: string | null; className: string }) {
+  return value == null ? (
+    <div className="mt-0.5 text-xs italic text-zinc-400">sem dados</div>
+  ) : (
+    <div className={`mt-0.5 font-mono text-xs font-bold ${className}`}>{value}</div>
+  );
+}
+
+export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoardProps) {
+  const byName = new Map((metrics ?? []).map((m) => [m.name, m]));
   const getCircuit = (p: GatewayProviderStatus) => {
     return p.circuit_state ?? (p.circuit_breaker as any) ?? "closed";
   };
@@ -25,11 +38,10 @@ export function ProviderCircuitBoard({ providers }: ProviderCircuitBoardProps) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-800/80 pb-4">
         <div>
           <h2 className="text-base font-semibold text-zinc-100 flex items-center gap-2">
-            <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
             Saúde dos Provedores & Circuit Breakers
           </h2>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Monitoramento em tempo real de latência, tolerância a falhas e isolamento automático de endpoints instáveis.
+            Estado atual do disjuntor por provedor e métricas da janela selecionada (latência das chamadas bem-sucedidas).
           </p>
         </div>
 
@@ -50,6 +62,10 @@ export function ProviderCircuitBoard({ providers }: ProviderCircuitBoardProps) {
         </div>
       </div>
 
+      {providers.length === 0 && (
+        <p className="mt-4 text-sm text-zinc-400">Nenhum provedor configurado neste servidor.</p>
+      )}
+
       {/* Grid of Providers */}
       <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {providers.map((p) => {
@@ -61,10 +77,16 @@ export function ProviderCircuitBoard({ providers }: ProviderCircuitBoardProps) {
           const health = getProviderHealthConfig(healthStatus);
           const isTripped = circuit.key === "open";
           const isWarning = circuit.key === "half_open";
-          const failureThreshold = p.failure_threshold ?? 5;
-          const p50Ms = p.latency_p50_ms ?? p.avg_latency_ms ?? null;
-          const p99Ms = p.latency_p99_ms ?? null;
-          const uptime = p.uptime_percentage ?? null;
+          const failureThreshold = p.failure_threshold ?? null;
+          const m = byName.get(p.name) ?? (p.provider ? byName.get(p.provider) : undefined);
+          // Real metrics come from /gateway/stats; the fixture-only fields are kept for MATRIX_MOCK.
+          const p50 = formatLatencyOrNull(m ? m.latency_p50_ms : p.latency_p50_ms);
+          const p99 = formatLatencyOrNull(m ? m.latency_p99_ms : p.latency_p99_ms);
+          const availability = m
+            ? formatRate(m.availability, 2)
+            : p.uptime_percentage != null
+              ? `${p.uptime_percentage.toFixed(2)}%`
+              : null;
           const models = p.models ?? [p.name];
           const modelCount = p.model_count ?? models.length;
 
@@ -90,8 +112,12 @@ export function ProviderCircuitBoard({ providers }: ProviderCircuitBoardProps) {
                       <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
                         {p.provider ?? p.name.toLowerCase()}
                       </span>
-                      {(p.simulated === true || (p.provider ?? p.name).toLowerCase() === "mock") && (
-                        <SimulatedBadge reason="mock provider" />
+                      {m && m.requests > 0 ? (
+                        <ProvenanceTag p={m} />
+                      ) : (
+                        (p.simulated === true || (p.provider ?? p.name).toLowerCase() === "mock") && (
+                          <SimulatedBadge reason="mock provider" />
+                        )
                       )}
                     </div>
                     {p.endpoint && (
@@ -106,7 +132,7 @@ export function ProviderCircuitBoard({ providers }: ProviderCircuitBoardProps) {
                     className={`inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${circuit.badgeClass}`}
                     title={circuit.description}
                   >
-                    <span className={`h-2 w-2 rounded-full ${circuit.dotClass} ${isWarning ? "animate-pulse" : ""}`} />
+                    <span aria-hidden="true" className={`h-2 w-2 rounded-full ${circuit.dotClass} ${isWarning ? "animate-pulse motion-reduce:animate-none" : ""}`} />
                     {circuit.label}
                   </span>
                 </div>
@@ -133,54 +159,51 @@ export function ProviderCircuitBoard({ providers }: ProviderCircuitBoardProps) {
                 <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-zinc-950/60 p-2.5 text-center border border-zinc-800/60">
                   <div>
                     <div className="text-[10px] uppercase font-semibold text-zinc-400">p50 Latência</div>
-                    <div className="mt-0.5 font-mono text-xs font-bold text-sky-400">
-                      {isTripped || p50Ms == null ? "—" : formatLatencyMs(p50Ms)}
-                    </div>
+                    <MetricValue value={p50} className="text-sky-400" />
                   </div>
                   <div>
                     <div className="text-[10px] uppercase font-semibold text-zinc-400">p99 Latência</div>
-                    <div className="mt-0.5 font-mono text-xs font-bold text-amber-400">
-                      {isTripped || p99Ms == null ? "—" : formatLatencyMs(p99Ms)}
-                    </div>
+                    <MetricValue value={p99} className="text-amber-400" />
                   </div>
                   <div>
                     <div className="text-[10px] uppercase font-semibold text-zinc-400">Disponibilidade</div>
-                    <div className="mt-0.5 font-mono text-xs font-bold text-emerald-400">
-                      {uptime == null ? "—" : `${uptime.toFixed(2)}%`}
-                    </div>
+                    <MetricValue value={availability} className="text-emerald-400" />
                   </div>
                 </div>
 
-                {/* Failure Threshold Progress */}
+                {/* Failure Threshold Progress (only when the server reports the threshold) */}
                 <div className="mt-3">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-zinc-400">Falhas consecutivas</span>
                     <span
                       className={`font-mono font-semibold ${
-                        p.failure_count >= failureThreshold
+                        failureThreshold != null && p.failure_count >= failureThreshold
                           ? "text-rose-400"
                           : p.failure_count > 0
                             ? "text-amber-400"
                             : "text-emerald-400"
                       }`}
                     >
-                      {p.failure_count} / {failureThreshold} máx
+                      {p.failure_count}
+                      {failureThreshold != null ? ` / ${failureThreshold} máx` : ""}
                     </span>
                   </div>
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        p.failure_count >= failureThreshold
-                          ? "bg-rose-500"
-                          : p.failure_count > 0
-                            ? "bg-amber-500"
-                            : "bg-emerald-500"
-                      }`}
-                      style={{
-                        width: `${Math.min(100, (p.failure_count / failureThreshold) * 100)}%`,
-                      }}
-                    />
-                  </div>
+                  {failureThreshold != null && failureThreshold > 0 && (
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800" aria-hidden="true">
+                      <div
+                        className={`h-full rounded-full ${
+                          p.failure_count >= failureThreshold
+                            ? "bg-rose-500"
+                            : p.failure_count > 0
+                              ? "bg-amber-500"
+                              : "bg-emerald-500"
+                        }`}
+                        style={{
+                          width: `${Math.min(100, (p.failure_count / failureThreshold) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 

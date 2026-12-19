@@ -42,6 +42,10 @@ class ScoreOut(BaseModel):
     comment: str | None = None
     source: Literal["human", "llm", "rule", "sdk"]
     created_at: UtcDatetime
+    # Who judged the value (E2): None when no judge did; `simulated` marks the offline heuristic.
+    judge_kind: str | None = None
+    judge_model: str | None = None
+    simulated: bool = False
 
 
 class ScoreIn(BaseModel):
@@ -108,16 +112,19 @@ def _fill_scores(request: Request, project_id: str, traces: list[TraceSummary]) 
     session: Session = request.app.state.session_factory()
     try:
         rows = session.execute(
-            select(Score.trace_id, Score.name, Score.value)
+            select(Score.trace_id, Score.name, Score.value, Score.simulated)
             .where(Score.project_id == project_id, Score.trace_id.in_(ids))
             .order_by(Score.created_at, Score.id)
         ).all()
     finally:
         session.close()
-    for trace_id, name, value in rows:  # ascending: later rows overwrite earlier ones
+    simulated: dict[str, dict[str, bool]] = {}
+    for trace_id, name, value, is_simulated in rows:  # ascending: later rows overwrite earlier ones
         latest.setdefault(trace_id, {})[name] = value
+        simulated.setdefault(trace_id, {})[name] = bool(is_simulated)
     for trace in traces:
         trace.scores = latest.get(trace.trace_id, {})
+        trace.simulated_scores = sorted(n for n, flag in simulated.get(trace.trace_id, {}).items() if flag)
 
 
 def _to_out(score: Score) -> ScoreOut:
@@ -130,6 +137,9 @@ def _to_out(score: Score) -> ScoreOut:
         label=score.label,
         comment=score.comment,
         source=score.source,  # type: ignore[arg-type]
+        judge_kind=score.judge_kind,
+        judge_model=score.judge_model,
+        simulated=bool(score.simulated),
         created_at=as_utc(score.created_at),  # type: ignore[arg-type]
     )
 

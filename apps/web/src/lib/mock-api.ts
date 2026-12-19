@@ -176,7 +176,7 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
 
   // ── AI Gateway routes (Trilha D) ──
   if (p === "/api/v1/gateway/stats") {
-    const stats: GatewayStatsResponse = getMockGatewayStats();
+    const stats: GatewayStatsResponse = getMockGatewayStats(params);
     return stats as T;
   }
 

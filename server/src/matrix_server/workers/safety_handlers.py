@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from matrix_server.safety import service
 from matrix_server.storage import jobs
 from matrix_server.storage.models import Job
+from matrix_server.workers.context import JobLost
 from matrix_server.workers.runner import NonRetryableJobError, on_final_failure, register
 
 LEASE_EXPIRED_MESSAGE = "the worker lost the scan job before it finished"
@@ -22,6 +23,8 @@ def run_safety_scan_job(session: Session, job: Job) -> None:
     factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
     try:
         service.execute_scan(factory, project_id, scan_id)
+    except JobLost:
+        raise  # the runner leaves a job whose lease is gone to its new owner
     except Exception as exc:  # the scan row is already `error`; retrying would only call the target again
         raise NonRetryableJobError(f"safety scan {scan_id} failed: {type(exc).__name__}") from exc
 

@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/ui";
 import { GatewayDashboard } from "@/components/gateway/gateway-dashboard";
 import { apiGet } from "@/lib/api";
+import { parseGatewayWindow } from "@/lib/gateway";
 import type {
   GatewayLogsResponse,
   GatewayProvidersResponse,
@@ -10,11 +11,16 @@ import type {
 
 export const dynamic = "force-dynamic";
 
-export default async function GatewayPage() {
+export default async function GatewayPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ window?: string | string[] }>;
+}) {
   const isSimulated = process.env.MATRIX_MOCK === "1";
+  const windowHours = parseGatewayWindow((await searchParams).window);
 
   const [statsData, providersData, logsData, rulesData] = await Promise.all([
-    apiGet<GatewayStatsResponse>("/api/v1/gateway/stats"),
+    apiGet<GatewayStatsResponse>("/api/v1/gateway/stats", { window_hours: windowHours }),
     apiGet<GatewayProvidersResponse>("/api/v1/gateway/providers"),
     apiGet<GatewayLogsResponse>("/api/v1/gateway/logs"),
     apiGet<GatewayRulesResponse>("/api/v1/gateway/rules"),
@@ -24,7 +30,7 @@ export default async function GatewayPage() {
     <div className="space-y-6">
       <PageHeader
         title="AI Gateway & Inference Proxy"
-        subtitle="Multi-provider dynamic routing, automatic circuit breakers, semantic embedding cache, and resilient fallbacks."
+        subtitle="Multi-provider routing, circuit breakers, response cache and fallbacks, with metrics computed from the logged calls."
       />
 
       <GatewayDashboard
@@ -33,6 +39,7 @@ export default async function GatewayPage() {
         rules={rulesData?.rules ?? []}
         logs={logsData?.logs ?? []}
         isSimulated={isSimulated}
+        windowHours={windowHours}
       />
     </div>
   );

@@ -23,6 +23,7 @@ import importlib.metadata
 import importlib.util
 import os
 import tempfile
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -81,19 +82,37 @@ def unsupported_reason(task: BenchmarkTaskDef, run: BenchmarkRun) -> str | None:
     return None
 
 
+# `simple_evaluate` seeds the process-wide `random`, numpy and torch generators: with several worker
+# slots (P-7) two harness runs would reseed each other mid-run, so they run one at a time.
+_HARNESS_LOCK = threading.Lock()
+_offline_lock = threading.Lock()
+_offline_users = 0
+_offline_saved: dict[str, str | None] = {}
+
+
 @contextlib.contextmanager
 def _offline_environment() -> Iterator[None]:
-    """No call to the Hugging Face Hub while the harness runs; the previous environment comes back."""
-    saved = {k: os.environ.get(k) for k in _OFFLINE_ENV}
-    os.environ.update(_OFFLINE_ENV)
+    """No call to the Hugging Face Hub while the harness runs; the previous environment comes back.
+
+    The worker runs several jobs at once (P-7): the variables are set by the first harness run and
+    restored by the last one, so one run ending never takes them away from another."""
+    global _offline_users, _offline_saved
+    with _offline_lock:
+        if _offline_users == 0:
+            _offline_saved = {k: os.environ.get(k) for k in _OFFLINE_ENV}
+            os.environ.update(_OFFLINE_ENV)
+        _offline_users += 1
     try:
         yield
     finally:
-        for key, old in saved.items():
-            if old is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = old
+        with _offline_lock:
+            _offline_users -= 1
+            if _offline_users == 0:
+                for key, old in _offline_saved.items():
+                    if old is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = old
 
 
 def _build_lm(session: LocalModelSession, cfg: RealRunConfig, control: RunControl) -> Any:
@@ -215,7 +234,7 @@ def run_lm_eval_task(
     if version is None:
         raise EngineUnavailable("lm-eval is not installed (uv sync --extra engines)")
     fixture = TEXT_FIXTURES[task.name]
-    with _offline_environment(), tempfile.TemporaryDirectory(prefix="matrix-lm-eval-") as cache_dir:
+    with _HARNESS_LOCK, _offline_environment(), tempfile.TemporaryDirectory(prefix="matrix-lm-eval-") as cache_dir:
         from lm_eval import evaluator
         from lm_eval.tasks import TaskManager
 

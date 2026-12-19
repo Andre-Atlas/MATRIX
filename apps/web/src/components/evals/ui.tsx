@@ -1,4 +1,6 @@
+import { isNotEvaluated, scoreProvenance, type JudgeProvenance } from "@/lib/eval-matrix";
 import type { ExperimentStatus, MetricScore } from "@/lib/types";
+import { SimulatedBadge } from "@/components/ui";
 
 export const field =
   "h-7 rounded border border-zinc-700 bg-zinc-900 px-2 text-zinc-100 placeholder:text-zinc-600 hover:border-zinc-600 disabled:opacity-50";
@@ -35,13 +37,33 @@ export function ExperimentStatusBadge({ status }: { status: ExperimentStatus }) 
   );
 }
 
-export function HeuristicJudgeBadge() {
+/**
+ * Who judged: a real model (name shown) or the offline heuristic ("Simulated"). Distinguished by icon and
+ * words, never by colour alone. Renders nothing when no judge scored (provenance null).
+ */
+export function JudgeBadge({ provenance, className = "" }: { provenance: JudgeProvenance | null; className?: string }) {
+  if (!provenance) return null;
+  if (provenance.simulated) {
+    return (
+      <SimulatedBadge
+        label="Simulated · heuristic judge"
+        reason="lexical scores for tests and demos, not from a model"
+        className={className}
+      />
+    );
+  }
+  const text = provenance.model ? `Model judge · ${provenance.model}` : "Model judge";
+  const full = provenance.model ? `Judge: real model ${provenance.model}` : "Judge: real model (name not recorded)";
   return (
     <span
-      title="notas lexicais para testes/demo, não vêm de um modelo"
-      className="inline-flex items-center rounded border border-amber-800/60 bg-amber-950/40 px-1.5 text-[11px] leading-4 text-amber-300"
+      aria-label={full}
+      title={full}
+      className={`inline-flex shrink-0 items-center gap-1 rounded border border-sky-600/70 bg-sky-950/70 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-sky-100 ${className}`}
     >
-      juiz heurístico
+      <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3 shrink-0 text-sky-300">
+        <path d="M5 1.5A1.5 1.5 0 0 1 6.5 3v.5h3V3a1.5 1.5 0 1 1 1.6 1.5c.5.3.9.8.9 1.5v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6c0-.7.4-1.2.9-1.5A1.5 1.5 0 0 1 5 1.5ZM6 8a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm4 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
+      </svg>
+      <span className="max-w-[16rem] truncate">{text}</span>
     </span>
   );
 }
@@ -54,12 +76,32 @@ export function PartialBadge({ meta }: { meta: { cells_failed: number; cells_tot
   );
 }
 
+function provenanceTitle(score: MetricScore | undefined): string {
+  const p = scoreProvenance(score);
+  if (!p) return "";
+  return p.simulated ? " · simulated (heuristic judge)" : ` · judged by ${p.model ?? "a model"}`;
+}
+
 export function formatMetricValue(v: number | null | undefined): string {
   return typeof v === "number" && Number.isFinite(v) ? v.toFixed(2) : "n/a";
 }
 
-/** Green pass / red fail / grey n/a. Shows the value with 2 decimals. */
+/** Green pass / red fail / grey n/a. Shows the value with 2 decimals. A cell the judge could not score reads "not evaluated", never 0 or pass. */
 export function MetricChip({ name, score, dim = false }: { name: string; score: MetricScore | undefined; dim?: boolean }) {
+  if (isNotEvaluated(score)) {
+    return (
+      <span
+        title={`${name}: not evaluated${score?.reason ? ` — ${score.reason}` : ""}`}
+        className={`inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-900 px-1 text-[10px] leading-4 text-zinc-300 ${dim ? "opacity-40" : ""}`}
+      >
+        <span aria-hidden className="font-mono text-zinc-400">
+          ⊘
+        </span>
+        <span className="max-w-[7rem] truncate">{name}</span>
+        <span>not evaluated</span>
+      </span>
+    );
+  }
   const passed = score?.passed;
   const cls =
     passed === true
@@ -70,11 +112,23 @@ export function MetricChip({ name, score, dim = false }: { name: string; score: 
   const verdict = passed === true ? "pass" : passed === false ? "fail" : "n/a";
   return (
     <span
-      title={`${name}: ${formatMetricValue(score?.value)} (${verdict})${score?.reason ? ` — ${score.reason}` : ""}`}
+      title={`${name}: ${formatMetricValue(score?.value)} (${verdict})${score?.reason ? ` — ${score.reason}` : ""}${provenanceTitle(score)}`}
       className={`inline-flex items-center gap-1 rounded border px-1 text-[10px] leading-4 ${cls} ${dim ? "opacity-40" : ""}`}
     >
+      {passed !== null && passed !== undefined && (
+        <span aria-hidden className="font-mono">
+          {passed ? "✓" : "✗"}
+        </span>
+      )}
       <span className="max-w-[7rem] truncate">{name}</span>
       <span className="font-mono tabular-nums">{formatMetricValue(score?.value)}</span>
+      <span className="sr-only">{`, ${verdict}${provenanceTitle(score).replace(" · ", ", ")}`}</span>
     </span>
   );
+}
+
+/** Marks trace scores that came from the offline heuristic judge, so a simulated number is not read as a model's. */
+export function SimulatedScoresMark({ names }: { names: string[] | undefined }) {
+  if (!names || names.length === 0) return null;
+  return <SimulatedBadge label="Simulated" reason={`${names.join(", ")}: scored by the heuristic judge, not a model`} />;
 }

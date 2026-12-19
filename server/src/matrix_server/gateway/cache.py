@@ -4,7 +4,8 @@ Note: Prompt cache storage is in-memory per worker process (by design in T8; Red
 is deferred). Every cache key and telemetry counter is strictly isolated by `project_id`.
 
 Features:
-- Deterministic SHA-256 hash key of (project_id, model, messages, temperature)
+- Deterministic SHA-256 hash key of (project_id, model, messages, temperature, params), where `params`
+  are the other request parameters that change the answer (`max_tokens`, `stop`, `seed`, `tools`, ...; S-5)
 - Semantic prompt normalization key for robust matching (scoped to project_id)
 - Per-entry TTL and expiration pruning
 - Per-project and global metrics: hits, misses, tokens saved, USD cost saved
@@ -25,17 +26,30 @@ from typing import Any
 from matrix_server.pricing import compute_cost
 
 
-def _canonicalize_messages(messages: list[dict[str, Any]] | list[Any]) -> list[dict[str, str]]:
-    """Converts messages to canonical list of {role, content} dicts."""
-    canonical: list[dict[str, str]] = []
+def _message_fields(m: Any) -> dict[str, Any]:
+    if isinstance(m, dict):
+        return m
+    dump = getattr(m, "model_dump", None)
+    if callable(dump):
+        return dump(exclude_none=True)
+    return {"role": getattr(m, "role", ""), "content": getattr(m, "content", "")}
+
+
+def _canonicalize_messages(messages: list[dict[str, Any]] | list[Any]) -> list[dict[str, Any]]:
+    """Converts messages to canonical dicts: {role, content} plus every other non-None field that reaches
+    the provider (`tool_calls`, `tool_call_id`, `name`, ...), so two conversations that differ only there do
+    not share a key. A plain {role, content} message keeps the historical shape."""
+    canonical: list[dict[str, Any]] = []
     for m in messages:
-        if isinstance(m, dict):
-            role = str(m.get("role", "")).strip().lower()
-            content = str(m.get("content", ""))
-        else:
-            role = getattr(m, "role", "").strip().lower()
-            content = str(getattr(m, "content", ""))
-        canonical.append({"role": role, "content": content})
+        fields = _message_fields(m)
+        entry: dict[str, Any] = {
+            "role": str(fields.get("role", "") or "").strip().lower(),
+            "content": str(fields.get("content", "")),
+        }
+        for k, v in fields.items():
+            if k not in ("role", "content") and v is not None:
+                entry[k] = v
+        canonical.append(entry)
     return canonical
 
 
@@ -44,20 +58,31 @@ def _normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
+# Request fields that never change the completion: they stay out of the key so they do not split the cache.
+_KEY_IGNORED_PARAMS = frozenset({"user", "stream", "stream_options", "model", "messages", "temperature"})
+
+
+def _canonical_params(params: dict[str, Any] | None) -> dict[str, Any]:
+    """The answer-changing parameters (`max_tokens`, `stop`, `seed`, `tools`, `top_p`, ...) with the
+    `None` values dropped, so an omitted parameter and an explicit `None` share a key."""
+    return {k: v for k, v in (params or {}).items() if v is not None and k not in _KEY_IGNORED_PARAMS}
+
+
 def compute_cache_key(
     model: str,
     messages: list[dict[str, Any]] | list[Any],
     temperature: float,
     semantic: bool = False,
     project_id: str = "",
+    params: dict[str, Any] | None = None,
 ) -> str:
-    """Computes a SHA-256 hash key from (project_id, model, messages, temperature)."""
+    """Computes a SHA-256 hash key from (project_id, model, messages, temperature, params)."""
     norm_model = model.strip().lower()
     canonical_msgs = _canonicalize_messages(messages)
 
     if semantic:
         processed_msgs = [
-            {"role": m["role"], "content": _normalize_text(m["content"])}
+            {**m, "content": _normalize_text(m["content"])}  # only the text is normalized
             for m in canonical_msgs
         ]
         # Semantic matching groups near-zero temperatures (e.g. deterministic queries)
@@ -72,7 +97,10 @@ def compute_cache_key(
         "messages": processed_msgs,
         "temperature": rounded_temp,
     }
-    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    extra = _canonical_params(params)
+    if extra:  # no params keeps the historical key
+        payload["params"] = extra
+    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     return hashlib.sha256(serialized).hexdigest()
 
 
@@ -142,10 +170,18 @@ class GatewayCache:
         messages: list[dict[str, Any]] | list[Any],
         temperature: float = 0.7,
         project_id: str = "",
+        params: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         """Looks up a cached response by exact SHA-256 hash or semantic prompt hash (scoped by project_id)."""
         now = time.monotonic()
-        exact_key = compute_cache_key(model, messages, temperature, semantic=False, project_id=project_id)
+        exact_key = compute_cache_key(model, messages, temperature, semantic=False, project_id=project_id, params=params)
+
+        # Hashing a large prompt is CPU work: both keys are computed before taking the lock (audit R-5).
+        sem_key = (
+            compute_cache_key(model, messages, temperature, semantic=True, project_id=project_id, params=params)
+            if self.enable_semantic_cache
+            else None
+        )
 
         with self._lock:
             proj_counters = self._project_stats.setdefault(project_id, _ProjectCacheCounters())
@@ -154,8 +190,7 @@ class GatewayCache:
             entry = self._entries.get(exact_key)
 
             # 2. If no exact match and semantic caching enabled, try semantic key
-            if entry is None and self.enable_semantic_cache:
-                sem_key = compute_cache_key(model, messages, temperature, semantic=True, project_id=project_id)
+            if entry is None and sem_key is not None:
                 mapped_key = self._semantic_index.get(sem_key)
                 if mapped_key:
                     candidate = self._entries.get(mapped_key)
@@ -191,6 +226,7 @@ class GatewayCache:
         completion_tokens: int | None = None,
         ttl_seconds: int | None = None,
         project_id: str = "",
+        params: dict[str, Any] | None = None,
     ) -> str:
         """Stores a completion response in the cache scoped by project_id."""
         now = time.monotonic()
@@ -213,8 +249,8 @@ class GatewayCache:
 
         cost_usd = compute_cost(model, input_tokens=p_tokens, output_tokens=c_tokens)
 
-        exact_key = compute_cache_key(model, messages, temperature, semantic=False, project_id=project_id)
-        sem_key = compute_cache_key(model, messages, temperature, semantic=True, project_id=project_id)
+        exact_key = compute_cache_key(model, messages, temperature, semantic=False, project_id=project_id, params=params)
+        sem_key = compute_cache_key(model, messages, temperature, semantic=True, project_id=project_id, params=params)
 
         with self._lock:
             if len(self._entries) >= self.max_entries:

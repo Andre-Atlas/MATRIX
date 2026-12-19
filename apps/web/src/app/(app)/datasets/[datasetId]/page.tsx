@@ -1,5 +1,6 @@
 import { notFound, unstable_rethrow } from "next/navigation";
 import { apiGet, isNotFound } from "@/lib/api";
+import { isDotSegment } from "@/lib/path-segment";
 import type { DatasetBranch, DatasetCommit, DatasetDetail } from "@/lib/types";
 import { DatasetStudioClient } from "@/components/datasets/dataset-studio-client";
 
@@ -7,6 +8,13 @@ export const dynamic = "force-dynamic";
 
 export default async function DatasetPage({ params }: { params: Promise<{ datasetId: string }> }) {
   const { datasetId } = await params;
+  let decodedId = datasetId;
+  try {
+    decodedId = decodeURIComponent(datasetId);
+  } catch {
+    // keep the raw segment
+  }
+  if (isDotSegment(decodedId)) notFound();
   const encodedId = encodeURIComponent(datasetId);
   const [detailRes, brRes, comRes] = await Promise.allSettled([
     apiGet<DatasetDetail>(`/api/v1/datasets/${encodedId}`),

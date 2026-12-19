@@ -163,8 +163,11 @@ def test_end_to_end_matrix(env):
         assert set(r["scores"]) == metric_names
         for name, s in r["scores"].items():
             if name in ("faithfulness", "answer_relevancy"):  # judge metrics name the judge used
-                assert set(s) == {"value", "passed", "reason", "details"}
-                assert s["details"] == {"judge": "heuristic"}
+                assert set(s) == {"value", "passed", "reason", "details", "judge_kind", "judge_model", "simulated"}
+                assert s["details"]["judge"] == "heuristic"
+                # faithfulness also keeps its sentence-level rows (E3 review); nothing else is added
+                assert set(s["details"]) <= {"judge", "statements", "statements_total"}
+                assert (s["judge_kind"], s["judge_model"], s["simulated"]) == ("heuristic", None, True)
             else:
                 assert set(s) == {"value", "passed", "reason"}
         assert r["scores"]["contains"]["passed"] is True  # fake echoes the question
@@ -173,7 +176,9 @@ def test_end_to_end_matrix(env):
         assert 0 <= r["scores"]["faithfulness"]["value"] <= 1
         assert 0 <= r["scores"]["answer_relevancy"]["value"] <= 1
     meta = body["summary"].pop(eval_runner.SUMMARY_META_KEY)
-    assert meta == {"cells_total": 4 * len(ITEMS), "cells_failed": 0, "partial": False, "judge": "heuristic"}
+    assert meta == {"cells_total": 4 * len(ITEMS), "cells_failed": 0, "partial": False, "judge": "heuristic",
+                    "judge_kind": "heuristic", "judge_model": None, "simulated": True,
+                    "not_evaluated": 0}
     assert set(body["summary"]) == labels
     for per_metric in body["summary"].values():
         assert set(per_metric) == metric_names
@@ -186,7 +191,8 @@ def test_end_to_end_matrix(env):
 
     listed = env["client"].get("/api/v1/experiments", headers=env["auth"]).json()["items"]
     assert listed[0]["id"] == exp_id and listed[0]["summary"] == {**body["summary"], "_meta": meta}
-    assert set(listed[0]) == {"id", "name", "dataset_id", "status", "created_at", "finished_at", "summary"}
+    assert set(listed[0]) == {"id", "name", "dataset_id", "status", "created_at", "finished_at", "summary",
+                              "judge_kind", "judge_model", "simulated"}
 
 
 def test_baseline_regressions(env):
@@ -332,7 +338,9 @@ def test_all_cells_failing_marks_experiment_failed(env, monkeypatch):
     assert exp["error"].startswith(f"all {n} cells failed: ") and "invalid api key" in exp["error"]
     assert "Traceback" not in exp["error"] and len(exp["error"]) < 300
     assert body["summary"]["_meta"] == {"cells_total": n, "cells_failed": n, "partial": False,
-                                        "judge": "heuristic"}
+                                        "judge": "heuristic",
+                    "judge_kind": "heuristic", "judge_model": None, "simulated": True,
+                    "not_evaluated": 0}
     assert len(body["results"]) == n and all(r["error"] for r in body["results"])
     # Recorded outcome, not a systemic error: the job succeeded and is not retried in a loop.
     factory = env["client"].app.state.session_factory
@@ -354,7 +362,9 @@ def test_partial_failure_is_done_but_flagged(env, monkeypatch):
                                         models=["m"], provider="half"))
     assert body["experiment"]["status"] == "done" and body["experiment"]["error"] is None
     assert body["summary"]["_meta"] == {"cells_total": 2, "cells_failed": 1, "partial": True,
-                                        "judge": "heuristic"}
+                                        "judge": "heuristic",
+                    "judge_kind": "heuristic", "judge_model": None, "simulated": True,
+                    "not_evaluated": 0}
 
 
 def test_errored_cell_is_a_regression(env, monkeypatch):
@@ -403,7 +413,8 @@ def test_llm_judge_is_labelled_llm(env, monkeypatch):
                                         models=["m"]))
     assert body["summary"]["_meta"]["judge"] == "llm"
     for r in body["results"]:
-        assert r["scores"]["faithfulness"]["details"] == {"judge": "llm"}
+        assert r["scores"]["faithfulness"]["details"]["judge"] == "llm"
+        assert isinstance(r["scores"]["faithfulness"]["details"]["statements"], list)
         assert "details" not in r["scores"]["contains"]
 
 

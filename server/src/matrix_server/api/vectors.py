@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import random
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
+from matrix_server import audit
 from matrix_server.auth import Principal, Role, require
 from matrix_server.domain.spans import SpanKind
+from matrix_server.egress.local_models import (
+    aggregate_success_audit,
+    get_local_model_settings,
+    resolve_local_model_base_url,
+)
+from matrix_server.gateway.local_gate import local_model_gate
+from matrix_server.gateway.router import ProviderBusyError
 from matrix_server.storage.spans import SpanStore
 from matrix_server.vectors.drift import (
     HEALTHY_THRESHOLD,
@@ -36,10 +47,12 @@ from matrix_server.vectors.projection import (
     cluster_embeddings,
     run_vector_projection,
 )
+from matrix_server.vectors.response_cache import VectorResponseCache
 
 logger = logging.getLogger("matrix_server.api.vectors")
 
 router = APIRouter(prefix="/api/v1/vectors", tags=["vectors"])
+
 
 
 class VectorProjectionMetadata(BaseModel):
@@ -90,7 +103,9 @@ def _extract_items_from_spans(
         # Average trace score if present (TraceSummary.scores maps metric name -> float)
         avg_score: float | None = None
         if summary.scores:
-            vals = [float(v) for v in summary.scores.values()]
+            # Real and simulated (heuristic judge) scores are never averaged together (E2).
+            real = [float(v) for k, v in summary.scores.items() if k not in summary.simulated_scores]
+            vals = real or [float(v) for v in summary.scores.values()]
             if vals:
                 avg_score = sum(vals) / len(vals)
 
@@ -190,15 +205,118 @@ def _generate_synthetic_baseline(
 # --- Endpoints ---
 
 
+# The vector routes hold their gate slot for the whole body (span reads, projection, every embedding
+# batch), so a project runs at most this many of them at once (review M2).
+VECTOR_ROUTES_PER_PROJECT = 1
+
+
+async def _off_loop[T](project_id: str, fn: Callable[..., T], *args: Any) -> T:
+    """Run a vector route's body off the event loop. When a local model server is configured the
+    body may embed with it, so it goes through the same gate as the gateway (audit R-1 gap c):
+    global and per-project caps, bounded wait, 429 when saturated. Otherwise the shared pool."""
+    if resolve_local_model_base_url() is None:
+        return await run_in_threadpool(fn, *args)
+    try:
+        return await local_model_gate().call(project_id, fn, *args, lane="vectors", lane_cap=VECTOR_ROUTES_PER_PROJECT)
+    except ProviderBusyError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail={"code": "local_model_busy", "message": str(exc), "retry_after": exc.retry_after},
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+
+
+# --- Short-lived cache and audit summary (audit S-4) ---
+
+
+def _cache_ttl(request: Request) -> float:
+    return float(getattr(request.app.state.settings, "vector_cache_seconds", 0) or 0)
+
+
+def _cache(request: Request) -> VectorResponseCache:
+    cache = getattr(request.app.state, "vector_cache", None)
+    if cache is None:
+        cache = request.app.state.vector_cache = VectorResponseCache()
+    return cache
+
+
+def _cache_key(project_id: str, route: str, *params: Any) -> tuple:
+    """Project id first, then the route and every parameter that changes the computation, plus the
+    embedding setup (a changed local model or endpoint must not serve the old answer)."""
+    return VectorResponseCache.key(
+        project_id, route, *params, resolve_local_model_base_url(), get_local_model_settings().local_embed_model
+    )
+
+
+def _record_embed_summary(request: Request, principal: Principal, route: str, requests: int) -> None:
+    """One audit row for the embedding calls a computation made (their successes are not audited one by
+    one under `aggregate_success_audit`; failures and refusals still are)."""
+    if not requests:
+        return
+    session = request.app.state.session_factory()
+    try:
+        audit.record(
+            session,
+            action="vectors.embed",
+            project_id=principal.project_id,
+            actor_kind=principal.actor_kind,
+            actor_id=principal.actor_id,
+            target="local-model",
+            detail={"purpose": "embedding", "local": True, "requests": requests, "route": route},
+        )
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.warning("could not record the vectors.embed audit summary", exc_info=True)
+    finally:
+        session.close()
+
+
+@contextlib.contextmanager
+def _summarized_embeddings(request: Request, principal: Principal, route: str) -> Iterator[None]:
+    """Count the computation's successful embedding calls and write their summary row on every exit,
+    including when a later step raises (those calls got no `egress.request` row of their own)."""
+    with aggregate_success_audit() as tally:
+        try:
+            yield
+        finally:
+            _record_embed_summary(request, principal, route, tally.requests)
+
+
 @router.get("/projection", response_model=VectorProjectionResponse)
-def get_vector_projection(
+async def get_vector_projection(
     request: Request,
     principal: Annotated[Principal, Depends(require(Role.VIEWER))],
     limit: int = Query(default=100, ge=1, le=1000),
     cluster: int | None = Query(default=None),
     kind: Literal["query", "document", "gap"] | None = Query(default=None),
 ) -> VectorProjectionResponse:
-    """Returns 2D and 3D vector coordinates, cluster assignments, and knowledge gaps."""
+    """Returns 2D and 3D vector coordinates, cluster assignments, and knowledge gaps. The computation is
+    cached briefly per project (`MATRIX_VECTOR_CACHE_SECONDS`); `limit`, `cluster` and `kind` only filter it."""
+    cached = _cache(request).get(_cache_key(principal.project_id, "projection"), _cache_ttl(request))
+    if cached is not None:
+        return _projection_response(cached, limit, cluster, kind)
+    return await _off_loop(principal.project_id, _vector_projection, request, principal, limit, cluster, kind)
+
+
+def _vector_projection(
+    request: Request,
+    principal: Principal,
+    limit: int,
+    cluster: int | None,
+    kind: str | None,
+) -> VectorProjectionResponse:
+    key = _cache_key(principal.project_id, "projection")
+    cache, ttl = _cache(request), _cache_ttl(request)
+    result = cache.get(key, ttl)  # a request that waited for the gate may find the answer ready
+    if result is None:
+        with _summarized_embeddings(request, principal, "projection"):
+            result = _compute_projection(request, principal)
+        cache.set(key, result, ttl)
+    return _projection_response(result, limit, cluster, kind)
+
+
+def _compute_projection(request: Request, principal: Principal):
     store: SpanStore = request.app.state.span_store
     queries, documents = _extract_items_from_spans(store, principal.project_id)
 
@@ -219,6 +337,10 @@ def get_vector_projection(
         project_id=principal.project_id,
         session_factory=session_factory,
     )
+    return result
+
+
+def _projection_response(result, limit: int, cluster: int | None, kind: str | None) -> VectorProjectionResponse:
     all_points = result.points
     clusters = result.clusters
 
@@ -258,13 +380,45 @@ def get_vector_projection(
 
 
 @router.get("/drift", response_model=DriftReport)
-def get_vector_drift(
+async def get_vector_drift(
     request: Request,
     principal: Annotated[Principal, Depends(require(Role.VIEWER))],
     reference_window_days: int = Query(default=7, ge=1, le=90),
     production_window_days: int = Query(default=1, ge=1, le=30),
 ) -> DriftReport:
-    """Returns statistical (PSI) and semantic (JSD, Centroid Drift) monitoring metrics and temporal history."""
+    """Returns statistical (PSI) and semantic (JSD, Centroid Drift) monitoring metrics and temporal history.
+    Cached briefly per project and windows (`MATRIX_VECTOR_CACHE_SECONDS`)."""
+    key = _cache_key(principal.project_id, "drift", reference_window_days, production_window_days)
+    cached = _cache(request).get(key, _cache_ttl(request))
+    if cached is not None:
+        return cached
+    return await _off_loop(
+        principal.project_id, _vector_drift, request, principal, reference_window_days, production_window_days
+    )
+
+
+def _vector_drift(
+    request: Request,
+    principal: Principal,
+    reference_window_days: int,
+    production_window_days: int,
+) -> DriftReport:
+    key = _cache_key(principal.project_id, "drift", reference_window_days, production_window_days)
+    cache, ttl = _cache(request), _cache_ttl(request)
+    report = cache.get(key, ttl)
+    if report is None:
+        with _summarized_embeddings(request, principal, "drift"):
+            report = _compute_drift(request, principal, reference_window_days, production_window_days)
+        cache.set(key, report, ttl)
+    return report
+
+
+def _compute_drift(
+    request: Request,
+    principal: Principal,
+    reference_window_days: int,
+    production_window_days: int,
+) -> DriftReport:
     store: SpanStore = request.app.state.span_store
     now = datetime.now(UTC)
 

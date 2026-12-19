@@ -19,7 +19,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-import anyio
 from sqlalchemy.orm import Session
 
 from matrix_server.egress.local_models import local_model_client, resolve_local_model_base_url
@@ -30,10 +29,12 @@ from matrix_server.gateway.local_catalog import (
     current_project_id,
     local_model_names,
 )
+from matrix_server.gateway.local_gate import DEFAULT_CONCURRENCY, local_model_gate
 from matrix_server.gateway.local_stream import LocalStream, LocalStreamError, open_local_stream
 from matrix_server.gateway.router import (
     OPENAI_ALLOWED_PARAMS,
     BaseProvider,
+    ProviderBadAnswerError,
     ProviderExecutionError,
     ProviderNotConfiguredError,
     filter_provider_params,
@@ -44,20 +45,55 @@ from matrix_server.gateway.tokens import estimate_input_tokens
 _UPSTREAM_ONLY = ("model", "messages", "temperature", "max_tokens", "stream", "stream_options")
 
 
+def _validate_chat_answer(name: str, data: dict[str, Any]) -> None:
+    """F-9: a 200 with no `choices`, or only an empty message, is not an answer (and is never cached)."""
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise ProviderBadAnswerError(f"{name} error: the response has no assistant message", problem="no_message")
+    not_text = False
+    for choice in choices:
+        message = (choice or {}).get("message") if isinstance(choice, dict) else None
+        if isinstance(message, dict) and (message.get("tool_calls") or message.get("function_call")):
+            return
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str):
+            if content.strip():
+                return
+        elif message is not None:
+            not_text = True
+    if not_text:
+        raise ProviderBadAnswerError(f"{name} error: the assistant message is not text", problem="not_text")
+    raise ProviderBadAnswerError(f"{name} error: the model returned an empty answer", problem="empty")
+
+
+def _validate_embeddings(name: str, data: dict[str, Any], expected: int) -> None:
+    rows = data.get("data")
+    if not isinstance(rows, list) or len(rows) != expected:
+        got = len(rows) if isinstance(rows, list) else 0
+        raise ProviderExecutionError(f"{name} error: expected {expected} embeddings, got {got}")
+    for row in rows:
+        vec = row.get("embedding") if isinstance(row, dict) else None
+        if not isinstance(vec, list) or not vec:
+            raise ProviderExecutionError(f"{name} error: an embedding is missing or empty")
+
+
 class _LocalUpstream(UpstreamStream):
+    require_content = True
+
     def __init__(self, stream: LocalStream) -> None:
         self._stream = stream
         self.deadline = stream.deadline
 
     def chunks(self):
-        return iter_sse_json(self._stream.lines())
+        return iter_sse_json(self._stream.lines(), require_done=True)
 
     async def aclose(self) -> None:
         await self._stream.aclose()
 
 
-# Non-streaming calls to the local model running at once; the others wait without holding a thread.
-MAX_BLOCKING_MODEL_CALLS = 8
+# Default cap on non-streaming calls to the local model running at once (`MATRIX_LOCAL_MODEL_CONCURRENCY`);
+# the others wait in `gateway.local_gate` without holding a thread, for a bounded time.
+MAX_BLOCKING_MODEL_CALLS = DEFAULT_CONCURRENCY
 
 
 @dataclass
@@ -71,7 +107,6 @@ class OllamaProvider(BaseProvider):
     timeout: float | None = None  # None: MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS
     stream_idle_timeout: float | None = None  # None: MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS
     max_response_bytes: int = 20_000_000
-    _model_calls: anyio.CapacityLimiter | None = field(default=None, init=False, repr=False)
 
     def model_names(self) -> list[str]:
         return local_model_names()
@@ -114,13 +149,11 @@ class OllamaProvider(BaseProvider):
         return data
 
     async def _post_blocking(self, url: str, payload: dict[str, Any], purpose: str) -> dict[str, Any]:
-        """Run the call in a thread counted apart from the shared pool: a slow model then queues its
-        own callers instead of starving `/health` and every sync route (audit R-1)."""
-        if self._model_calls is None:
-            self._model_calls = anyio.CapacityLimiter(MAX_BLOCKING_MODEL_CALLS)
-        return await anyio.to_thread.run_sync(
-            self._post_sync, url, payload, purpose, current_project_id.get(), limiter=self._model_calls
-        )
+        """Run the call through the local model gate: a thread counted apart from the shared pool, a
+        per-project cap and a bounded wait that ends in `ProviderBusyError` (429), so a slow model
+        queues its own callers instead of starving `/health` and every sync route (audit R-1)."""
+        project_id = current_project_id.get()
+        return await local_model_gate().call(project_id, self._post_sync, url, payload, purpose, project_id)
 
     def _chat_payload(
         self,
@@ -153,6 +186,7 @@ class OllamaProvider(BaseProvider):
             payload = self._chat_payload(messages, model, temperature, max_tokens, kwargs)
             payload["stream"] = False
             data = await self._post_blocking(url, payload, "model")
+            _validate_chat_answer(self.name, data)
         except Exception:
             self._failed_requests += 1
             raise
@@ -210,6 +244,7 @@ class OllamaProvider(BaseProvider):
             if kwargs.get("dimensions") is not None:
                 payload["dimensions"] = kwargs["dimensions"]
             data = await self._post_blocking(url, payload, "embedding")
+            _validate_embeddings(self.name, data, len(inputs))
         except Exception:
             self._failed_requests += 1
             raise

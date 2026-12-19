@@ -45,7 +45,8 @@ def _normalize_url(url: str) -> str:
     return parsed.render_as_string(hide_password=False)
 
 
-def make_engine(url: str) -> Engine:
+def make_engine(url: str, pool_size: int | None = None) -> Engine:
+    """`pool_size` (PostgreSQL only): connections kept in the pool, e.g. sized from the worker's slots."""
     url = _normalize_url(url)
     if make_url(url).get_backend_name() == "sqlite":
         engine = create_engine(url, connect_args={"check_same_thread": False})
@@ -57,6 +58,8 @@ def make_engine(url: str) -> Engine:
             cursor.close()
 
         return engine
+    if pool_size is not None:
+        return create_engine(url, pool_pre_ping=True, pool_size=pool_size, max_overflow=5)
     return create_engine(url, pool_pre_ping=True)
 
 

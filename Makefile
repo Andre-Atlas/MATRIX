@@ -11,7 +11,7 @@ lint:
 	cd apps/web && npx tsc --noEmit
 
 dev-api:
-	cd server && MATRIX_SPAN_STORE=memory MATRIX_DATABASE_URL=sqlite:///./matrix.db uv run matrix-api
+	cd server && MATRIX_API_DOCS=1 MATRIX_SPAN_STORE=memory MATRIX_DATABASE_URL=sqlite:///./matrix.db uv run matrix-api
 
 dev-web:
 	cd apps/web && npm run dev
@@ -21,6 +21,8 @@ COMPOSE ?= docker compose -f deploy/compose.yaml
 LOCAL_CHAT_MODEL ?= qwen2.5:0.5b
 LOCAL_EMBED_MODEL ?= all-minilm
 LOCAL_VISION_MODEL ?= moondream
+# Local LLM judge of experiments and online evals (ADR-018); 0.5b does not follow strict JSON reliably.
+LOCAL_JUDGE_MODEL ?= qwen2.5:1.5b
 _COMPOSE_LLM_ENV = if [ -f deploy/.env ]; then :; else export POSTGRES_PASSWORD=$${POSTGRES_PASSWORD:-unused} CLICKHOUSE_PASSWORD=$${CLICKHOUSE_PASSWORD:-unused} MATRIX_WEB_ORIGIN=$${MATRIX_WEB_ORIGIN:-http://localhost:3000} RUSTFS_ACCESS_KEY=$${RUSTFS_ACCESS_KEY:-unused} RUSTFS_SECRET_KEY=$${RUSTFS_SECRET_KEY:-unused}; fi
 
 up:
@@ -36,7 +38,7 @@ llm-pull:
 	chat="$${MATRIX_LOCAL_CHAT_MODEL:-$$( [ -f deploy/.env ] && read_env MATRIX_LOCAL_CHAT_MODEL || true )}"; \
 	embed="$${MATRIX_LOCAL_EMBED_MODEL:-$$( [ -f deploy/.env ] && read_env MATRIX_LOCAL_EMBED_MODEL || true )}"; \
 	vision="$${MATRIX_LOCAL_VISION_MODEL:-$$( [ -f deploy/.env ] && read_env MATRIX_LOCAL_VISION_MODEL || true )}"; \
-	for m in "$${chat:-$(LOCAL_CHAT_MODEL)}" "$${embed:-$(LOCAL_EMBED_MODEL)}" "$${vision:-$(LOCAL_VISION_MODEL)}"; do \
+	for m in "$${chat:-$(LOCAL_CHAT_MODEL)}" "$${embed:-$(LOCAL_EMBED_MODEL)}" "$${vision:-$(LOCAL_VISION_MODEL)}" "$(LOCAL_JUDGE_MODEL)"; do \
 		$(COMPOSE) --profile llm exec -T ollama ollama pull "$$m" || exit 1; \
 	done
 
@@ -54,11 +56,12 @@ worker-host:
 
 comma := ,
 
-DEMO_DATABASE_URL ?= postgresql+psycopg://matrix:matrix@localhost:5432/matrix
-
+# `make demo` usa o banco `matrix_demo` do PostgreSQL do compose (criado se faltar), com a senha de
+# POSTGRES_PASSWORD (ambiente ou deploy/.env). MATRIX_DEMO_DATABASE_URL aponta outro banco (auditoria P-14).
 demo:
-	cd server && MATRIX_DATABASE_URL='$(DEMO_DATABASE_URL)' uv run alembic upgrade head
-	MATRIX_DATABASE_URL='$(DEMO_DATABASE_URL)' uv run --project server python scripts/verify_mvp.py
+	@url=$$(uv run --project server python scripts/demo_db.py) || exit 1; \
+	(cd server && MATRIX_DATABASE_URL="$$url" uv run alembic upgrade head) && \
+	MATRIX_DATABASE_URL="$$url" uv run --project server python scripts/verify_mvp.py
 
 verify-local:
 	cd server && uv sync --frozen --extra engines --extra vectors-engines

@@ -114,6 +114,16 @@ servidor e aponte `MATRIX_LOCAL_LLM_URL` para ela. Sem servidor configurado, os 
 Servidor (`matrix-api`, `matrix-worker`, `matrix-admin`); as marcadas com *ciclo 2* pertencem ao
 G0/G1 em andamento.
 
+No compose (`deploy/`), o ambiente de `api` e `worker` é uma lista fechada: só chega ao contêiner o que
+está em `deploy/compose.yaml`. **Não repassadas pelo compose** (valem os padrões do código): `MATRIX_HOST`,
+`MATRIX_PORT`, `MATRIX_CLICKHOUSE_DATABASE`, `MATRIX_S3_*`, `MATRIX_MAX_BODY_BYTES`,
+`MATRIX_MAX_JSON_BODY_BYTES`, `MATRIX_MAX_ATTRIBUTE_CHARS`, `MATRIX_MAX_NORMALIZED_FACTOR`,
+`MATRIX_MAX_POINTS_PER_RUN`, `MATRIX_MAX_POINTS_PER_KEY`, `MATRIX_SESSION_IDLE_TTL_SECONDS`,
+`MATRIX_SESSION_ABSOLUTE_TTL_SECONDS`, `MATRIX_VERIFY_HASH_MAX_BYTES`, `MATRIX_ARTIFACT_URL_TTL_SECONDS`,
+`MATRIX_EGRESS_MAX_REQUEST_BYTES`, `MATRIX_EGRESS_CONNECT_TIMEOUT`; para mudar uma delas no compose,
+acrescente-a ao `server-env`. A lista com os motivos fica em `NOT_PASSED` de `scripts/check_compose.py`,
+que falha quando o código passa a ler uma variável `MATRIX_*` que não está em nenhum dos dois lugares.
+
 | Variável | Padrão | Efeito |
 |---|---|---|
 | `MATRIX_DATABASE_URL` | `sqlite:///./matrix.db` | Banco relacional (PostgreSQL em produção: `postgresql+psycopg://...`) |
@@ -152,7 +162,18 @@ G0/G1 em andamento.
 | `MATRIX_JUDGE_BASE_URL` | `MATRIX_OPENAI_BASE_URL` | Endpoint só do juiz/embedder |
 | `MATRIX_EXPERIMENT_CONCURRENCY` | `4` | Chamadas simultâneas por experimento (1 a 32) |
 | `MATRIX_MAX_EXPERIMENT_CELLS` | `5000` | Máximo de itens × variantes por experimento |
+| `MATRIX_JUDGE_CELL_TIMEOUT_S`, `MATRIX_JUDGE_JOB_TIMEOUT_S` | `300`, `7200` | Tempo do juiz por célula (ou avaliação online) e por execução de experimento |
 | `MATRIX_PRICES_FILE` | tabela embutida | JSON com preços por 1M tokens para o cálculo de custo |
+| `MATRIX_BENCHMARK_ALLOWED_ENV_VARS` | vazio | Nomes de variáveis de ambiente que um benchmark pode repassar ao alvo (separados por vírgula) |
+| `MATRIX_API_DOCS` | `false` (`make dev-api` liga) | Serve `/docs`, `/redoc` e `/openapi.json`. Desligado, as três respondem 404 (o esquema lista todas as rotas e não exige sessão). No compose, `MATRIX_API_DOCS=true` em `deploy/.env` liga; só atrás do seu controle de acesso |
+| `MATRIX_SANDBOX_IMAGES` | `python:3.12-slim,matrix-sandbox-inspect:0.3.293` | Imagens de sandbox aceitas, por igualdade exata (a primeira é a do backend `docker`). A segunda é a do Inspect, construída por `make sandbox-image`; sem ela o backend `inspect` responde 422 |
+| `MATRIX_SANDBOX_CPUS`, `MATRIX_SANDBOX_MEMORY`, `MATRIX_SANDBOX_PIDS_LIMIT` | `1.0`, `512m`, `128` | Limites padrão do contêiner de sandbox |
+| `MATRIX_SANDBOX_INSPECT_IMAGE` | `matrix-sandbox-inspect:0.3.293` | Só se você construiu a imagem do Inspect com outra tag (e a listou em `MATRIX_SANDBOX_IMAGES`) |
+| `MATRIX_GATEWAY_LOCAL_MODELS` | vazio | Modelos locais extras do gateway (separados por vírgula; `*-cloud` é sempre recusado) |
+| `MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS`, `MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS` | `300`, `120` | Prazo total de uma chamada ao modelo local e espera máxima entre dois trechos de um stream |
+| `MATRIX_LOCAL_BENCHMARK_MODELS` | vazio | Modelos extras que um benchmark local pode usar (precisam estar baixados no servidor de modelo) |
+| `MATRIX_DATA_SET_MAX_FILES`, `MATRIX_DATA_SET_MAX_PROJECT_FILES` | `100000`, `500000` | Arquivos por versão de data-set e linhas de manifesto por projeto somando todas as versões (413 acima; apagar data-sets libera) |
+| `MATRIX_VECTOR_CACHE_SECONDS` | `30` | `/vectors/projection` e `/vectors/drift` reaproveitam o resultado por projeto e parâmetros por esse tempo (`0` desliga); traces novos aparecem em até esse tempo |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | — | Chaves dos providers (só por ambiente, nunca gravadas) |
 
 Web (`apps/web`):
@@ -169,8 +190,8 @@ Web (`apps/web`):
 
 Compose: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD` e `MATRIX_WEB_ORIGIN` (obrigatórias);
 `MATRIX_DATABASE_URL` e `MATRIX_CLICKHOUSE_URL` são montadas a partir das senhas. Exemplo completo em
-[`deploy/.env.example`](deploy/.env.example). `make demo` usa PostgreSQL e ClickHouse locais
-(`matrix_demo`) e não depende de nenhuma chave de API da web.
+[`deploy/.env.example`](deploy/.env.example). `make demo` usa o PostgreSQL e o ClickHouse do compose, no banco
+`matrix_demo` (criado sozinho, com a `POSTGRES_PASSWORD` de `deploy/.env`), e não depende de nenhuma chave de API da web.
 
 ## Demo ponta a ponta
 

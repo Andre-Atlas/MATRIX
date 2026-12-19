@@ -334,7 +334,13 @@ def create_run(
             media_type="application/json",
         )
 
-    job = jobs.enqueue(db, principal.project_id, "benchmark.run", {"benchmark_run_id": run.id})
+    job = jobs.enqueue(
+        db,
+        principal.project_id,
+        "benchmark.run",
+        {"benchmark_run_id": run.id},
+        quota=request.app.state.settings.max_open_jobs_per_project,
+    )
     run.job_id = job.id
     db.commit()
     db.refresh(run)

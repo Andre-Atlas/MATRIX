@@ -91,6 +91,10 @@ export function VectorsDashboard({ projection, drift }: VectorsDashboardProps) {
           clusters={projection.clusters}
           selectedClusterId={selectedClusterId}
           onClusterSelect={setSelectedClusterId}
+          simulated={isSimulated}
+          engine={engineLabel}
+          embedding={embeddingLabel}
+          totalPoints={projection.total_points}
         />
       </section>
 

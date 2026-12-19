@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { apiGet } from "@/lib/api";
-import { summaryMeta, summaryVariants, usesHeuristicJudge } from "@/lib/eval-matrix";
+import { experimentProvenance, summaryMeta, summaryVariants } from "@/lib/eval-matrix";
 import { formatTimestamp } from "@/lib/format";
 import type { Dataset, ExperimentListItem, ExperimentSummary, ListResponse } from "@/lib/types";
-import { EmptyState, Mono, PageHeader, ScoreChips, td, th } from "@/components/ui";
-import { ExperimentStatusBadge, HeuristicJudgeBadge, PartialBadge, primaryBtn } from "@/components/evals/ui";
+import { EmptyState, Mono, NotEvaluatedBadge, PageHeader, ScoreChips, td, th } from "@/components/ui";
+import { ExperimentStatusBadge, JudgeBadge, PartialBadge, primaryBtn } from "@/components/evals/ui";
 import { StatusPoller } from "@/components/evals/status-poller";
 
 export const dynamic = "force-dynamic";
@@ -86,7 +86,10 @@ export default async function ExperimentsPage() {
                   <td className={td}>
                     <div className="flex flex-wrap items-center gap-1">
                       <ExperimentStatusBadge status={e.status} />
-                      {usesHeuristicJudge(e.summary) && <HeuristicJudgeBadge />}
+                      <JudgeBadge provenance={experimentProvenance(e)} />
+                      {(summaryMeta(e.summary)?.not_evaluated ?? 0) > 0 && (
+                        <NotEvaluatedBadge label={`${summaryMeta(e.summary)!.not_evaluated} not evaluated`} />
+                      )}
                       {summaryMeta(e.summary)?.partial && <PartialBadge meta={summaryMeta(e.summary)!} />}
                     </div>
                   </td>

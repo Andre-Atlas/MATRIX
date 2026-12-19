@@ -1,5 +1,6 @@
 import { notFound, unstable_rethrow } from "next/navigation";
 import { apiGet, isNotFound } from "@/lib/api";
+import { isDotSegment } from "@/lib/path-segment";
 import type {
   DataSetDetail,
   DataSetVersionDetail,
@@ -24,6 +25,7 @@ export default async function DataSetDetailPage({
 }) {
   const { name } = await params;
   const decodedName = safeDecode(name);
+  if (isDotSegment(decodedName)) notFound();
   const encName = encodeURIComponent(decodedName);
 
   const [detailRes, versionsRes] = await Promise.allSettled([

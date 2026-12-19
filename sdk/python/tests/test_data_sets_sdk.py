@@ -210,3 +210,58 @@ def test_module_helpers_pass_the_diff_kind_and_turn_http_errors_into_matrix_erro
     _tree(src)
     data_sets.upload_version("corpus", src, client=client)
     assert [f["path"] for f in data_sets.list_files("corpus", prefix="sub/", client=client)] == ["sub/b.csv", "sub/copy.csv"]
+
+
+def _paged_diff_client(seen: list[dict]):
+    """A server whose diff has three pages; only the first answers the counts (as the real one does)."""
+    pages = {
+        None: ({"added": [{"path": "a"}], "removed": [], "modified": []}, "c1"),
+        "c1": ({"added": [{"path": "b"}], "removed": [{"path": "x"}], "modified": []}, "c2"),
+        "c2": ({"added": [], "removed": [], "modified": [{"path": "m"}]}, None),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        seen.append(params)
+        body, nxt = pages[params.get("cursor")]
+        counts = None if params.get("with_counts") == "false" else {"added": 2, "removed": 1, "modified": 1}
+        return httpx.Response(200, json={
+            "from_version": 1, "to_version": 2, **body,
+            "unchanged_count": None if counts is None else 7, "counts": counts, "next_cursor": nxt,
+        })
+
+    return mx.MatrixClient("mx_k", "http://m.test", transport=httpx.MockTransport(handler))
+
+
+def test_diff_asks_for_counts_on_the_first_page_only():
+    seen: list[dict] = []
+    c = _paged_diff_client(seen)
+    first = c.data_sets.diff("corpus", 1, 2)
+    assert "with_counts" not in seen[0] and first["counts"] == {"added": 2, "removed": 1, "modified": 1}
+    # An existing caller paging with a cursor keeps getting the counts (the default did not change).
+    later = c.data_sets.diff("corpus", 1, 2, cursor="c1")
+    assert "with_counts" not in seen[1] and later["counts"] is not None
+    skipped = c.data_sets.diff("corpus", 1, 2, cursor="c1", with_counts=False)
+    assert seen[2]["with_counts"] == "false" and skipped["counts"] is None and skipped["unchanged_count"] is None
+    c._http.close()
+
+
+def test_module_level_diff_forwards_with_counts():
+    seen: list[dict] = []
+    c = _paged_diff_client(seen)
+    skipped = mx.data_sets.diff("corpus", 1, 2, cursor="c1", with_counts=False, client=c)
+    assert seen[0]["with_counts"] == "false" and skipped["counts"] is None
+    c._http.close()
+
+
+def test_diff_all_walks_the_pages_and_keeps_the_counts_of_the_first():
+    seen: list[dict] = []
+    c = _paged_diff_client(seen)
+    whole = data_sets.diff_all("corpus", 1, 2, kind=None, limit=1, client=c)
+    assert [p.get("with_counts") for p in seen] == [None, "false", "false"]
+    assert [p.get("cursor") for p in seen] == [None, "c1", "c2"]
+    assert [f["path"] for f in whole["added"]] == ["a", "b"] and [f["path"] for f in whole["removed"]] == ["x"]
+    assert [f["path"] for f in whole["modified"]] == ["m"]
+    assert whole["counts"] == {"added": 2, "removed": 1, "modified": 1} and whole["unchanged_count"] == 7
+    assert whole["next_cursor"] is None
+    c._http.close()

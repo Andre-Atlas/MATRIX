@@ -52,3 +52,147 @@ def test_ollama_rules(doc, mutate, needle):
     mutate(d)
     errors = check_compose.check(d)
     assert any(needle in e for e in errors), errors
+
+
+# --- R3: operator variables reach the containers and are documented (audit P-4), pins report (S-7) ---
+
+
+@pytest.fixture
+def env_example():
+    return (ROOT / "deploy" / ".env.example").read_text()
+
+
+def test_repository_compose_and_env_example_agree(doc, env_example):
+    assert check_compose.check(doc, env_example) == []
+
+
+@pytest.mark.parametrize("var", check_compose.OPERATOR_VARS)
+@pytest.mark.parametrize("service", ["api", "worker"])
+def test_operator_variable_missing_from_a_service_fails(doc, var, service):
+    d = copy.deepcopy(doc)
+    d["services"][service]["environment"].pop(var)
+    assert any(var in e and service in e for e in check_compose.check(d)), var
+
+
+def test_operator_variable_with_a_literal_value_fails(doc):
+    d = copy.deepcopy(doc)
+    d["services"]["api"]["environment"]["MATRIX_GATEWAY_LOCAL_MODELS"] = "qwen3:8b"
+    assert any("MATRIX_GATEWAY_LOCAL_MODELS" in e for e in check_compose.check(d))
+
+
+def test_variable_not_documented_in_env_example_fails(doc, env_example):
+    stripped = "\n".join(line for line in env_example.splitlines() if "MATRIX_GATEWAY_LOCAL_MODELS" not in line)
+    assert any("MATRIX_GATEWAY_LOCAL_MODELS" in e for e in check_compose.check(doc, stripped))
+
+
+def test_every_operator_variable_is_in_the_readme(doc):
+    readme = (ROOT / "README.md").read_text()
+    missing = [v for v in check_compose.OPERATOR_VARS if v not in readme]
+    assert not missing, missing
+
+
+def test_compose_operator_defaults_match_the_code(doc):
+    from matrix_server.config import Settings
+    from matrix_server.gateway.local_catalog import GatewayLocalSettings
+
+    env = doc["services"]["api"]["environment"]
+
+    def default(var: str) -> str:
+        return env[var].split(":-", 1)[1].rstrip("}")
+
+    fields = Settings.model_fields  # the class defaults: the test environment overrides some by variable
+    assert int(default("MATRIX_DATA_SET_MAX_FILES")) == fields["data_set_max_files"].default
+    assert int(default("MATRIX_DATA_SET_MAX_PROJECT_FILES")) == fields["data_set_max_project_files"].default
+    assert float(default("MATRIX_VECTOR_CACHE_SECONDS")) == fields["vector_cache_seconds"].default
+    assert float(default("MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS")) == GatewayLocalSettings().local_timeout_seconds
+    assert float(default("MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS")) == GatewayLocalSettings().local_stream_idle_seconds
+    assert default("MATRIX_API_DOCS") == "false"  # the stack keeps /docs off
+
+
+def test_unpinned_images_report(doc):
+    unpinned = check_compose.unpinned_images(doc)
+    assert "rustfs/rustfs:latest" in unpinned and "pgvector/pgvector:pg16" in unpinned
+    pinned = copy.deepcopy(doc)
+    pinned["services"]["postgres"]["image"] = "pgvector/pgvector:pg16@sha256:" + "a" * 64
+    assert "pgvector/pgvector:pg16@sha256:" + "a" * 64 not in check_compose.unpinned_images(pinned)
+    assert not any("@sha256:" in i for i in check_compose.unpinned_images(pinned))
+
+
+def _code_env_vars() -> set[str]:
+    """Every MATRIX_* variable the server reads: the fields of its settings classes (with their prefixes)
+    plus the names it reads from the environment directly (quoted literals in server/src)."""
+    from pydantic_settings import BaseSettings
+
+    import matrix_server.config
+    import matrix_server.egress.local_models
+    import matrix_server.egress.policy
+    import matrix_server.gateway.local_catalog
+    import matrix_server.gateway.local_gate  # noqa: F401 - registers the settings classes
+
+    def subclasses(cls):
+        for sub in cls.__subclasses__():
+            yield sub
+            yield from subclasses(sub)
+
+    names = check_compose.code_env_vars(ROOT / "server" / "src")
+    for cls in subclasses(BaseSettings):
+        prefix = cls.model_config.get("env_prefix", "")
+        if cls.__module__.startswith("matrix_server.") and prefix.startswith("MATRIX_"):
+            names |= {prefix + field.upper() for field in cls.model_fields}
+    return names
+
+
+def test_every_variable_the_code_reads_is_passed_or_explicitly_left_out(doc):
+    """R3-spec-1 (P-4): the operator list is derived from the code, not hand-picked, so a variable the
+    code reads (and an API error may name) cannot silently miss the closed compose environment."""
+    services = doc["services"]
+    passed = set(services["api"]["environment"]) | set(services["worker"]["environment"])
+    missing = sorted(v for v in _code_env_vars() - passed if v not in check_compose.NOT_PASSED)
+    assert not missing, missing
+
+
+def test_left_out_variables_are_really_left_out_and_still_exist(doc):
+    services = doc["services"]
+    passed = set(services["api"]["environment"]) | set(services["worker"]["environment"])
+    assert not (set(check_compose.NOT_PASSED) & passed)
+    assert all(reason.strip() for reason in check_compose.NOT_PASSED.values())
+    stale = sorted(set(check_compose.NOT_PASSED) - _code_env_vars())
+    assert not stale, stale
+
+
+@pytest.mark.parametrize(
+    "var",
+    ["MATRIX_MAX_EXPERIMENT_CELLS", "MATRIX_EXPERIMENT_CONCURRENCY", "MATRIX_JUDGE_BASE_URL",
+     "MATRIX_PRICES_FILE", "MATRIX_ALLOW_PROJECT_CREATION", "MATRIX_PROJECT_QUOTA_BYTES"],
+)
+def test_operator_variables_named_by_the_readme_reach_api_and_worker(doc, var):
+    assert var in check_compose.OPERATOR_VARS
+    for svc in ("api", "worker"):
+        assert f"${{{var}" in str(doc["services"][svc]["environment"].get(var, "")), (svc, var)
+
+
+def test_script_flags_a_code_variable_missing_from_compose(doc):
+    errors = check_compose.check(doc, code_vars={"MATRIX_SOMETHING_NEW"})
+    assert any("MATRIX_SOMETHING_NEW" in e for e in errors)
+
+
+def test_new_compose_defaults_match_the_code(doc):
+    from matrix_server.config import Settings
+    from matrix_server.evals import runner
+
+    env = doc["services"]["api"]["environment"]
+
+    def default(var: str) -> str:
+        return env[var].split(":-", 1)[1].rstrip("}")
+
+    fields = Settings.model_fields
+    assert int(default("MATRIX_MAX_EXPERIMENT_CELLS")) == runner.DEFAULT_MAX_CELLS
+    assert int(default("MATRIX_EXPERIMENT_CONCURRENCY")) == runner.DEFAULT_CONCURRENCY
+    assert float(default("MATRIX_JUDGE_CELL_TIMEOUT_S")) == runner.DEFAULT_JUDGE_CELL_TIMEOUT_S
+    assert float(default("MATRIX_JUDGE_JOB_TIMEOUT_S")) == runner.DEFAULT_JUDGE_JOB_TIMEOUT_S
+    assert default("MATRIX_ALLOW_PROJECT_CREATION") == str(fields["allow_project_creation"].default).lower()
+    assert int(default("MATRIX_MAX_ARTIFACT_BYTES")) == fields["max_artifact_bytes"].default
+    assert int(default("MATRIX_PROJECT_QUOTA_BYTES")) == fields["project_quota_bytes"].default
+    assert float(default("MATRIX_SANDBOX_CPUS")) == fields["sandbox_cpus"].default
+    assert default("MATRIX_SANDBOX_MEMORY") == fields["sandbox_memory"].default
+    assert int(default("MATRIX_SANDBOX_PIDS_LIMIT")) == fields["sandbox_pids_limit"].default

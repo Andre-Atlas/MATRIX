@@ -21,10 +21,12 @@ reach them even when they resolve to a private address, under these rules:
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import ipaddress
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -180,6 +182,30 @@ def check_local_url(url: str, *, endpoints: tuple[LocalEndpoint, ...], purpose: 
     return EgressTarget(url=normalized, host=host, ip=ips[0], port=port)
 
 
+@dataclass
+class SuccessTally:
+    """Successful local-model requests counted instead of audited one by one (see `aggregate_success_audit`)."""
+
+    requests: int = 0
+
+
+_SUCCESS_TALLY: contextvars.ContextVar[SuccessTally | None] = contextvars.ContextVar("local_success_tally", default=None)
+
+
+@contextlib.contextmanager
+def aggregate_success_audit() -> Iterator[SuccessTally]:
+    """Within the block (this thread/context), a 2xx answer from a local model server is counted in the
+    yielded tally and gets no `egress.request` audit row; refusals, errors and non-2xx answers are still
+    audited one by one. For read-only routes (`/vectors/*`, audit S-4) whose caller writes one summary row
+    from the tally, so a GET that embeds 200 texts does not leave 7 rows."""
+    tally = SuccessTally()
+    token = _SUCCESS_TALLY.set(tally)
+    try:
+        yield tally
+    finally:
+        _SUCCESS_TALLY.reset(token)
+
+
 class LocalModelClient(EgressClient):
     """`EgressClient` whose every hop is checked by `check_local_url` against a frozen endpoint list.
 
@@ -226,6 +252,11 @@ class LocalModelClient(EgressClient):
     def _audit(self, host: str | None, **detail: Any) -> None:
         if self.session_factory is None:
             logger.info("egress.request local host=%s purpose=%s %s", host, self.purpose, detail)
+            return
+        tally = _SUCCESS_TALLY.get()
+        status = detail.get("status")
+        if tally is not None and isinstance(status, int) and 200 <= status < 300 and "reason" not in detail:
+            tally.requests += 1
             return
         super()._audit(host, **{"local": True, **detail})
 

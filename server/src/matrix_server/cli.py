@@ -26,6 +26,12 @@ def schedule_periodic_jobs(session_factory) -> None:
         ensure_gc_scheduled(session)
 
 
+def worker_pool_size(slots: int, system_slot: bool) -> int:
+    """Database connections the worker keeps: each slot may hold its claim, its handler's session and
+    its heartbeat at once, plus start-up and hook sessions (review M4)."""
+    return 3 * (slots + int(system_slot)) + 2
+
+
 def run_worker() -> None:
     import logging
     import signal
@@ -40,7 +46,9 @@ def run_worker() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = Settings()
-    engine = make_engine(settings.database_url)
+    engine = make_engine(
+        settings.database_url, pool_size=worker_pool_size(settings.worker_slots, settings.worker_system_slot)
+    )
     init_db(engine)
     runner.load_handler_modules()
     # The online-eval handler creates scores here: span store + rules score hook, as in the API.
@@ -48,7 +56,7 @@ def run_worker() -> None:
     stop_event = threading.Event()
 
     def _stop(signum, _frame) -> None:
-        logging.getLogger("matrix_server.worker").info("received %s, finishing current job", signum)
+        logging.getLogger("matrix_server.worker").info("received %s, finishing the current jobs", signum)
         stop_event.set()
 
     signal.signal(signal.SIGTERM, _stop)
@@ -57,7 +65,17 @@ def run_worker() -> None:
     session_factory = make_session_factory(engine)
     schedule_periodic_jobs(session_factory)
     try:
-        runner.run_forever(session_factory, stop_event=stop_event, worker_id=worker_id)
+        runner.run_forever(
+            session_factory,
+            stop_event=stop_event,
+            worker_id=worker_id,
+            slots=settings.worker_slots,
+            system_slot=settings.worker_system_slot,
+            kinds=[k.strip() for k in settings.worker_kinds.split(",") if k.strip()] or None,
+            lease_seconds=settings.worker_lease_seconds,
+            health_file=settings.worker_health_file,
+            shutdown_grace=settings.worker_shutdown_seconds,
+        )
     finally:
         engine.dispose()
 

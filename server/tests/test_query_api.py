@@ -190,6 +190,9 @@ def test_scores_create_list_and_summaries(env):
         "comment",
         "source",
         "created_at",
+        "judge_kind",
+        "judge_model",
+        "simulated",
     }
     assert body["created_at"].endswith("Z") and body["span_id"] is None
 

@@ -10,8 +10,10 @@ from __future__ import annotations
 import json
 import math
 import re
-from typing import Any, Protocol, runtime_checkable
+from collections.abc import Callable
+from typing import Any, Protocol, TypeVar, runtime_checkable
 
+from matrix_server.evals.budget import check_budget
 from matrix_server.evals.providers import LLMProvider, OpenAICompatibleProvider
 
 __all__ = [
@@ -23,6 +25,9 @@ __all__ = [
     "extract_json",
     "logprob_weighted_score",
 ]
+
+
+_T = TypeVar("_T")
 
 
 class JudgeParseError(ValueError):
@@ -195,39 +200,62 @@ class LLMJudge:
 
     `logprobs`: request top logprobs for G-Eval weighting. Default: on for OpenAI-compatible
     providers only.
+    `parse_retries`: how many times a step is asked again when its output does not parse into the
+    expected JSON (`JudgeParseError`). After the last try the error propagates and the metric is
+    `not_evaluated` (see `evaluate_case`): a score is never invented. The local Ollama judge uses 1
+    (ADR-018); paid providers keep 0 so a bad answer is not paid for twice.
     """
 
+    kind = "llm"
+
     def __init__(self, provider: LLMProvider, model: str, logprobs: bool | None = None,
-                 params: dict | None = None) -> None:
+                 params: dict | None = None, parse_retries: int = 0) -> None:
         self.provider = provider
         self.model = model
         self.logprobs = isinstance(provider, OpenAICompatibleProvider) if logprobs is None else logprobs
         self.params = {"temperature": 0, **(params or {})}
+        self.parse_retries = max(int(parse_retries), 0)
 
     def __repr__(self) -> str:
         return f"LLMJudge(provider={self.provider!r}, model={self.model!r})"
 
-    def _ask(self, prompt: str, extra: dict | None = None):
+    def _ask(self, prompt: str, parse: Callable[[Any, Any], _T], extra: dict | None = None) -> _T:
+        """Ask the model and parse its JSON with `parse(obj, completion)`, retrying parse failures."""
         msgs = [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": prompt}]
-        comp = self.provider.complete(msgs, self.model, {**self.params, **(extra or {})})
-        return extract_json(comp.text), comp
+        attempt = 0
+        while True:
+            check_budget()
+            comp = self.provider.complete(msgs, self.model, {**self.params, **(extra or {})})
+            try:
+                return parse(extract_json(comp.text), comp)
+            except JudgeParseError:
+                if attempt >= self.parse_retries:
+                    raise
+                attempt += 1
 
     def extract_statements(self, question: str, answer: str) -> list[str]:
-        obj, _ = self._ask(_STATEMENTS_PROMPT.format(question=question or "", answer=answer))
-        if isinstance(obj, list):
-            return _str_list(obj, "statements")
-        return _str_list(_require(obj, "statements"), "statements")
+        def parse(obj: Any, _comp: Any) -> list[str]:
+            if isinstance(obj, list):
+                return _str_list(obj, "statements")
+            return _str_list(_require(obj, "statements"), "statements")
+
+        return self._ask(_STATEMENTS_PROMPT.format(question=question or "", answer=answer), parse)
 
     def verify(self, statement: str, contexts: list[str]) -> tuple[bool, str]:
         ctx = "\n\n".join(f"[{i + 1}] {c}" for i, c in enumerate(contexts))
-        obj, _ = self._ask(_VERIFY_PROMPT.format(context=ctx, statement=statement))
-        return _as_bool(_require(obj, "verdict")), str(obj.get("reason", ""))
+
+        def parse(obj: Any, _comp: Any) -> tuple[bool, str]:
+            return _as_bool(_require(obj, "verdict")), str(obj.get("reason", ""))
+
+        return self._ask(_VERIFY_PROMPT.format(context=ctx, statement=statement), parse)
 
     def generate_questions(self, answer: str, n: int) -> list[str]:
-        obj, _ = self._ask(_QUESTIONS_PROMPT.format(n=n, answer=answer))
-        if isinstance(obj, list):
-            return _str_list(obj, "questions")[:n]
-        return _str_list(_require(obj, "questions"), "questions")[:n]
+        def parse(obj: Any, _comp: Any) -> list[str]:
+            if isinstance(obj, list):
+                return _str_list(obj, "questions")[:n]
+            return _str_list(_require(obj, "questions"), "questions")[:n]
+
+        return self._ask(_QUESTIONS_PROMPT.format(n=n, answer=answer), parse)
 
     def chunk_relevant(self, question: str, chunk: str, reference: str | None = None) -> bool:
         prompt = _CHUNK_PROMPT.format(
@@ -236,8 +264,7 @@ class LLMJudge:
             ref_hint=" and arrive at the REFERENCE answer" if reference else "",
             reference_block=f"REFERENCE: {reference}\n" if reference else "",
         )
-        obj, _ = self._ask(prompt)
-        return _as_bool(_require(obj, "verdict"))
+        return self._ask(prompt, lambda obj, _comp: _as_bool(_require(obj, "verdict")))
 
     def rate(self, criteria: str, input: str, output: str, expected: str | None = None) -> tuple[float, str]:
         prompt = _RATE_PROMPT.format(
@@ -247,17 +274,20 @@ class LLMJudge:
             expected_block=f"EXPECTED OUTPUT: {expected}\n" if expected else "",
         )
         extra = {"logprobs": True, "top_logprobs": 5} if self.logprobs else None
-        obj, comp = self._ask(prompt, extra)
-        raw_score = _require(obj, "score")
-        try:
-            parsed = float(raw_score)
-        except (TypeError, ValueError):
-            raise JudgeParseError(f"invalid score: {raw_score!r}") from None
-        if not 1 <= parsed <= 5:
-            raise JudgeParseError(f"score out of range 1..5: {parsed}")
-        weighted = logprob_weighted_score(comp.raw) if self.logprobs else None
-        score = weighted if weighted is not None else parsed
-        return min(max(score, 1.0), 5.0), str(obj.get("reasoning", ""))
+
+        def parse(obj: Any, comp: Any) -> tuple[float, str]:
+            raw_score = _require(obj, "score")
+            try:
+                parsed = float(raw_score)
+            except (TypeError, ValueError):
+                raise JudgeParseError(f"invalid score: {raw_score!r}") from None
+            if not 1 <= parsed <= 5:
+                raise JudgeParseError(f"score out of range 1..5: {parsed}")
+            weighted = logprob_weighted_score(comp.raw) if self.logprobs else None
+            score = weighted if weighted is not None else parsed
+            return min(max(score, 1.0), 5.0), str(obj.get("reasoning", ""))
+
+        return self._ask(prompt, parse, extra)
 
 
 # --------------------------------------------------------------------------- heuristic judge
@@ -290,6 +320,9 @@ class HeuristicJudge:
     - chunk relevance: >= `relevance_threshold` of the question/reference words in the chunk;
     - rate: 1 + 4 x overlap with the expected output (or the input), rounded.
     """
+
+    kind = "heuristic"
+    model = None
 
     def __init__(self, support_threshold: float = 0.6, relevance_threshold: float = 0.3) -> None:
         self.support_threshold = support_threshold

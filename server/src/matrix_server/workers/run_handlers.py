@@ -4,7 +4,8 @@
 (one minute later) in a separate, committed transaction, so the chain survives a failing reap,
 and `ensure_reaper_scheduled` skips the enqueue when a reaper is already queued (at most one is
 ever queued). The first one is enqueued when a run is created (`POST /runs`); a reaper that fails
-for good re-arms the chain from its final-failure hook.
+for good re-arms the chain from its final-failure hook. Each run also deletes a batch of finished jobs
+past their retention (`storage.job_retention`, audit P-9).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from matrix_server.config import get_settings
 from matrix_server.runs import service
 from matrix_server.runs.store import MetricStore, build_metric_store
+from matrix_server.storage import job_retention
 from matrix_server.storage.models import Job
 from matrix_server.workers.runner import on_final_failure, register
 
@@ -50,6 +52,9 @@ def reap(session: Session, job: Job) -> None:
     reaped = service.reap_stale_runs(session)
     if reaped:
         log.info("runs.reaper: %d run(s) marked failed (%s)", reaped, service.LOST_HEARTBEAT)
+    purged = job_retention.purge_finished_jobs(session)  # P-9: the job table's retention rides on the reaper
+    if purged:
+        log.info("runs.reaper: %d finished job(s) past their retention deleted", purged)
 
 
 @on_final_failure(service.REAPER_KIND)

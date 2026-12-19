@@ -2,12 +2,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { apiGet, isNotFound } from "@/lib/api";
 import {
+  cellKey,
+  experimentProvenance,
+  incomparableMap,
   inputPreview,
+  isNotEvaluated,
   matrixRows,
+  metricProvenance,
   regressionMap,
+  scoreProvenance,
   summaryMeta,
-  usesHeuristicJudge,
   summarizeMatrix,
+  type JudgeProvenance,
   type MatrixCell,
   type MatrixSummary,
 } from "@/lib/eval-matrix";
@@ -21,17 +27,19 @@ import {
   type ExperimentListItem,
   type FaithfulnessStatement,
   type ListResponse,
+  type MetricScore,
+  type MetricSpec,
   type Regression,
   type Variant,
 } from "@/lib/types";
-import { EmptyState, Mono, td, th } from "@/components/ui";
+import { EmptyState, Mono, NotEvaluatedBadge, td, th } from "@/components/ui";
 import { Payload } from "@/components/trace/span-panel";
 import { CloseOnEscape } from "@/components/evals/close-on-escape";
 import { StatusPoller } from "@/components/evals/status-poller";
 import { VariantChart } from "@/components/evals/variant-chart";
 import {
   ExperimentStatusBadge,
-  HeuristicJudgeBadge,
+  JudgeBadge,
   PartialBadge,
   MetricChip,
   VariantSwatch,
@@ -47,12 +55,25 @@ function promptLabel(v: Variant): string {
   return "name" in v.prompt ? `${v.prompt.name} v${v.prompt.version}` : `inline ${v.prompt.type}`;
 }
 
+/** RAG triad: faithfulness (answer vs context), answer relevancy (answer vs question), context precision (retrieval). */
+const TRIAD_METRICS = ["faithfulness", "answer_relevancy", "context_precision"];
+
 function regressionText(r: Regression): string {
-  const text = `${r.metric} ${formatMetricValue(r.baseline)} → ${formatMetricValue(r.current)}`;
-  return r.errored ? `${text} (erro na célula)` : text;
+  // A cell the judge could not score has no current value: say so instead of printing "n/a".
+  const current = r.not_evaluated ? "not evaluated" : formatMetricValue(r.current);
+  const text = `${r.metric} ${formatMetricValue(r.baseline)} → ${current}`;
+  return r.errored ? `${text} (cell error)` : text;
 }
 
-function SummaryTable({ summary, experiment }: { summary: MatrixSummary; experiment: Experiment }) {
+function SummaryTable({
+  summary,
+  experiment,
+  provenance,
+}: {
+  summary: MatrixSummary;
+  experiment: Experiment;
+  provenance: Record<string, JudgeProvenance | null>;
+}) {
   const byLabel = new Map(experiment.variants.map((v) => [v.label, v]));
   return (
     <div className="min-w-0 overflow-x-auto rounded-md border border-zinc-800">
@@ -63,6 +84,11 @@ function SummaryTable({ summary, experiment }: { summary: MatrixSummary; experim
             {summary.metrics.map((m) => (
               <th key={m} className={`${th} text-right`}>
                 {m}
+                {provenance[m] && (
+                  <div className="mt-1 flex justify-end normal-case tracking-normal">
+                    <JudgeBadge provenance={provenance[m]} />
+                  </div>
+                )}
               </th>
             ))}
             <th className={`${th} text-right`}>Avg latency</th>
@@ -95,17 +121,44 @@ function SummaryTable({ summary, experiment }: { summary: MatrixSummary; experim
                       className={`${td} py-1 text-right ${best ? "bg-emerald-950/50" : ""}`}
                       title={best ? "Best mean in this column" : undefined}
                     >
-                      <div className={`font-mono text-sm tabular-nums ${best ? "text-emerald-200" : "text-zinc-200"}`}>
-                        {formatMetricValue(c.mean)}
-                        {best && <span className="sr-only"> (best)</span>}
-                      </div>
+                      {c.mean === null && c.not_evaluated > 0 ? (
+                        <div className="text-xs text-zinc-300">
+                          <span aria-hidden className="font-mono text-zinc-400">
+                            ⊘{" "}
+                          </span>
+                          not evaluated
+                        </div>
+                      ) : (
+                        <div className={`font-mono text-sm tabular-nums ${best ? "text-emerald-200" : "text-zinc-200"}`}>
+                          {formatMetricValue(c.mean)}
+                          {best && <span className="sr-only"> (best)</span>}
+                        </div>
+                      )}
                       <div
                         className={`font-mono text-[11px] tabular-nums ${
-                          c.pass_rate === null ? "text-zinc-600" : c.pass_rate < 0.5 ? "text-red-300" : c.pass_rate < 1 ? "text-amber-300" : "text-emerald-300/80"
+                          c.pass_rate === null ? "text-zinc-400" : c.pass_rate < 0.5 ? "text-red-300" : c.pass_rate < 1 ? "text-amber-300" : "text-emerald-300/80"
                         }`}
                       >
-                        {c.pass_rate === null ? "—" : `${formatPercent(c.pass_rate, 0)} pass`}
+                        {c.pass_rate === null ? (
+                          <>
+                            <span aria-hidden>—</span>
+                            <span className="sr-only">no pass rate</span>
+                          </>
+                        ) : (
+                          `${formatPercent(c.pass_rate, 0)} pass`
+                        )}
                       </div>
+                      {c.mean !== null && c.not_evaluated > 0 && (
+                        <div className="text-[11px] text-zinc-300">
+                          <span aria-hidden className="font-mono text-zinc-400">
+                            ⊘{" "}
+                          </span>
+                          {c.not_evaluated} not evaluated
+                        </div>
+                      )}
+                      {c.simulated_excluded > 0 && (
+                        <div className="text-[11px] text-amber-200">{c.simulated_excluded} simulated left out of the mean</div>
+                      )}
                     </td>
                   );
                 })}
@@ -132,6 +185,7 @@ function Cell({
   href,
   selected,
   pending,
+  incomparable,
 }: {
   cell: MatrixCell;
   metrics: string[];
@@ -139,6 +193,8 @@ function Cell({
   href: string;
   selected: boolean;
   pending: boolean;
+  /** Metrics whose baseline and current scores come from different judge kinds. */
+  incomparable: string[];
 }) {
   const r = cell.result;
   const regressed = cell.regressions.length > 0;
@@ -160,6 +216,12 @@ function Cell({
                   <li key={x.metric}>{regressionText(x)}</li>
                 ))}
               </ul>
+            </div>
+          )}
+          {incomparable.length > 0 && (
+            <div className="rounded border border-amber-600/60 bg-amber-950/50 px-1.5 py-0.5 text-[10px] leading-4 text-amber-100">
+              <span className="font-medium uppercase tracking-wider">not comparable</span>
+              <span className="block font-mono">{incomparable.join(", ")}</span>
             </div>
           )}
           {r.error ? (
@@ -201,23 +263,63 @@ function Cell({
   );
 }
 
+/** Sentence-level decomposition of faithfulness: each statement of the answer and whether the context supports it. */
 function Statements({ statements }: { statements: FaithfulnessStatement[] }) {
-  if (!statements.length) return <p className="text-xs text-zinc-500">No statements extracted.</p>;
+  if (!statements.length) return <p className="mt-1 text-xs text-zinc-400">No statements extracted.</p>;
+  const supported = statements.filter((s) => s.supported).length;
   return (
-    <ol className="mt-1.5 space-y-1.5">
-      {statements.map((s, i) => (
-        <li
-          key={i}
-          className={`rounded-r border-l-2 px-2 py-1 text-xs leading-relaxed ${
-            s.supported ? "border-emerald-600/60 text-zinc-200" : "border-red-500 bg-red-950/30 text-red-200"
-          }`}
-        >
-          <span className="sr-only">{s.supported ? "Supported: " : "Unsupported: "}</span>
-          {s.statement}
-          {!s.supported && <div className="mt-0.5 text-[11px] text-red-300/90">✗ {s.reason}</div>}
-        </li>
-      ))}
-    </ol>
+    <div className="mt-1.5">
+      <p className="text-[11px] text-zinc-400">
+        Sentence by sentence: {supported} of {statements.length} supported by the context
+      </p>
+      <ol className="mt-1 space-y-1.5">
+        {statements.map((s, i) => (
+          <li
+            key={i}
+            className={`rounded-r border-l-2 px-2 py-1 text-xs leading-relaxed ${
+              s.supported ? "border-emerald-600/60 text-zinc-200" : "border-red-500 bg-red-950/30 text-red-200"
+            }`}
+          >
+            <span className="sr-only">{s.supported ? "Supported: " : "Unsupported: "}</span>
+            <span aria-hidden className="mr-1 font-mono">
+              {s.supported ? "✓" : "✗"}
+            </span>
+            {s.statement}
+            {!s.supported && s.reason && <div className="mt-0.5 text-[11px] text-red-300/90">{s.reason}</div>}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function MetricDetail({ spec, score }: { spec: MetricSpec; score: MetricScore | undefined }) {
+  const name = metricKey(spec);
+  const notEvaluated = isNotEvaluated(score);
+  const provenance = scoreProvenance(score);
+  const statements = Array.isArray(score?.details?.statements) ? (score!.details!.statements as FaithfulnessStatement[]) : null;
+  return (
+    <li>
+      <div className="flex flex-wrap items-center gap-2">
+        <MetricChip name={name} score={score} />
+        <span className="text-[11px] text-zinc-400">
+          {notEvaluated
+            ? "not evaluated"
+            : score?.passed === true
+              ? "pass"
+              : score?.passed === false
+                ? "fail"
+                : "n/a"}
+          {typeof spec.threshold === "number" && ` · threshold ${spec.threshold}`}
+        </span>
+        <JudgeBadge provenance={provenance} />
+      </div>
+      {score?.reason && <p className="mt-0.5 text-xs text-zinc-300">{score.reason}</p>}
+      {notEvaluated && (
+        <p className="mt-0.5 text-[11px] text-zinc-400">The judge could not score this cell. It is not counted as 0 nor as passed.</p>
+      )}
+      {!notEvaluated && statements && spec.type === "faithfulness" && provenance?.kind === "llm" && !provenance.simulated && <Statements statements={statements} />}
+    </li>
   );
 }
 
@@ -237,6 +339,8 @@ function CellPanel({
   closeHref: string;
 }) {
   const r = cell.result;
+  const triad = experiment.metrics.filter((m) => TRIAD_METRICS.includes(m.type));
+  const others = experiment.metrics.filter((m) => !TRIAD_METRICS.includes(m.type));
   const sectionTitle = "mb-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400";
   return (
     <>
@@ -272,30 +376,24 @@ function CellPanel({
           </section>
         )}
 
-        {r && (
-          <section className="border-b border-zinc-800 px-4 py-3">
-            <h3 className={sectionTitle}>Metrics</h3>
+        {r && triad.length > 0 && (
+          <section aria-label="RAG triad" className="border-b border-zinc-800 px-4 py-3">
+            <h3 className={sectionTitle}>RAG triad</h3>
             <ul className="space-y-2.5">
-              {experiment.metrics.map((spec) => {
-                const name = metricKey(spec);
-                const s = r.scores[name];
-                const statements = Array.isArray(s?.details?.statements)
-                  ? (s.details!.statements as FaithfulnessStatement[])
-                  : null;
-                return (
-                  <li key={name}>
-                    <div className="flex items-center gap-2">
-                      <MetricChip name={name} score={s} />
-                      <span className="text-[11px] text-zinc-500">
-                        {s?.passed === true ? "pass" : s?.passed === false ? "fail" : "n/a"}
-                        {typeof spec.threshold === "number" && ` · threshold ${spec.threshold}`}
-                      </span>
-                    </div>
-                    {s?.reason && <p className="mt-0.5 text-xs text-zinc-300">{s.reason}</p>}
-                    {statements && spec.type === "faithfulness" && <Statements statements={statements} />}
-                  </li>
-                );
-              })}
+              {triad.map((spec) => (
+                <MetricDetail key={metricKey(spec)} spec={spec} score={r.scores[metricKey(spec)]} />
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {r && others.length > 0 && (
+          <section className="border-b border-zinc-800 px-4 py-3">
+            <h3 className={sectionTitle}>{triad.length > 0 ? "Other metrics" : "Metrics"}</h3>
+            <ul className="space-y-2.5">
+              {others.map((spec) => (
+                <MetricDetail key={metricKey(spec)} spec={spec} score={r.scores[metricKey(spec)]} />
+              ))}
             </ul>
           </section>
         )}
@@ -376,6 +474,7 @@ export default async function ExperimentPage({
     throw e;
   }
   const { experiment, results, regressions } = detail;
+  const incomparable = detail.regressions_incomparable ?? [];
   const [dataset, list] = await Promise.all([
     apiGet<DatasetDetail>(`/api/v1/datasets/${encodeURIComponent(experiment.dataset_id)}`).catch((e) => {
       if (isNotFound(e)) return null;
@@ -395,6 +494,10 @@ export default async function ExperimentPage({
   const metricNames = experiment.metrics.map(metricKey);
   const summary = summarizeMatrix(results, experiment.metrics, variants);
   const regMap = regressionMap(regressions);
+  const incMap = incomparableMap(incomparable);
+  const provenance = experimentProvenance(experiment, results);
+  const metricJudges = Object.fromEntries(metricNames.map((m) => [m, metricProvenance(results, m)]));
+  const notEvaluatedTotal = summaryMeta(experiment.summary)?.not_evaluated ?? 0;
   const focusMetric = sp.metric && metricNames.includes(sp.metric) ? sp.metric : null;
   const filters = { onlyFailures: sp.failures === "1", onlyRegressions: sp.regressions === "1", metric: focusMetric };
   const allRows = matrixRows(items, results, variants, {}, regMap);
@@ -455,7 +558,8 @@ export default async function ExperimentPage({
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-base font-semibold text-zinc-50">{experiment.name}</h1>
           <ExperimentStatusBadge status={experiment.status} />
-          {usesHeuristicJudge(experiment.summary, results) && <HeuristicJudgeBadge />}
+          <JudgeBadge provenance={provenance} />
+          {notEvaluatedTotal > 0 && <NotEvaluatedBadge label={`${notEvaluatedTotal} not evaluated`} />}
           {summaryMeta(experiment.summary)?.partial && <PartialBadge meta={summaryMeta(experiment.summary)!} />}
           {active && <StatusPoller />}
         </div>
@@ -513,6 +617,12 @@ export default async function ExperimentPage({
               </dd>
             </div>
           )}
+          {experiment.baseline_experiment_id && incomparable.length > 0 && (
+            <div className="flex items-baseline gap-1.5">
+              <dt className="text-zinc-500">Not comparable</dt>
+              <dd className="font-mono tabular-nums text-amber-200">{incomparable.length}</dd>
+            </div>
+          )}
         </dl>
         <Link href={`/experiments/new?dataset=${encodeURIComponent(experiment.dataset_id)}`} className={`${primaryBtn} ml-auto leading-7`}>
           New experiment
@@ -544,8 +654,37 @@ export default async function ExperimentPage({
         </EmptyState>
       ) : (
         <>
+          {incomparable.length > 0 && (
+            <section
+              aria-label="Cells not comparable with the baseline"
+              className="mb-4 rounded border border-amber-600/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-100"
+            >
+              <p className="font-medium">
+                {incomparable.length} {incomparable.length === 1 ? "cell is" : "cells are"} not comparable with the baseline
+              </p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-amber-100/90">
+                <span>Baseline</span>
+                <JudgeBadge provenance={experimentProvenance(baseline)} />
+                <span>this run</span>
+                <JudgeBadge provenance={provenance} />
+                <span>— real and simulated scores do not compare, so no regression was computed for them. This is not &ldquo;no regression&rdquo;.</span>
+              </p>
+              <details className="mt-1">
+                <summary className="cursor-pointer text-amber-200 hover:underline">Show cells</summary>
+                <ul className="mt-1 columns-2 font-mono text-[11px]">
+                  {incomparable.slice(0, 40).map((c) => (
+                    <li key={`${c.item_id}:${c.variant}:${c.metric}`}>
+                      #{(itemIndex.get(c.item_id) ?? -1) + 1 || "–"} · {c.variant} · {c.metric}
+                    </li>
+                  ))}
+                </ul>
+                {incomparable.length > 40 && <p className="mt-1 text-[11px]">and {incomparable.length - 40} more</p>}
+              </details>
+            </section>
+          )}
+
           <section aria-label="Summary" className="mb-5 grid gap-4 min-[1800px]:grid-cols-[minmax(0,1fr)_600px]">
-            <SummaryTable summary={summary} experiment={experiment} />
+            <SummaryTable summary={summary} experiment={experiment} provenance={metricJudges} />
             <div className="w-full max-w-[600px] rounded-md border border-zinc-800 bg-zinc-900/40 p-3">
               <h2 className="mb-1 text-[11px] font-medium uppercase tracking-wider text-zinc-400">Variant means</h2>
               <VariantChart summary={summary} />
@@ -642,6 +781,7 @@ export default async function ExperimentPage({
                               href={href({ item: row.item_id, variant: cell.variant })}
                               selected={sp.item === row.item_id && sp.variant === cell.variant}
                               pending={active}
+                              incomparable={incMap.get(cellKey(row.item_id, cell.variant)) ?? []}
                             />
                           ))}
                         </tr>

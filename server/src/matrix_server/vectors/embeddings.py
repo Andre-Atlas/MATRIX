@@ -89,6 +89,9 @@ def embed_texts_ollama(
     """Computes embeddings via the operator-trusted local model server (never direct httpx)."""
     if not texts:
         return []
+    if any(not (t or "").strip() for t in texts):
+        # F-17: a single space would get a real-looking vector for "nothing" and a point on the map
+        raise EngineUnavailable("an empty text has no embedding")
 
     settings = settings or get_local_model_settings()
     base = resolve_local_model_base_url(settings)
@@ -114,7 +117,7 @@ def embed_texts_ollama(
 
     for start in range(0, len(texts), step):
         raw_batch = texts[start : start + step]
-        batch = [(t or "").strip()[:max_chars] or " " for t in raw_batch]
+        batch = [(t or "").strip()[:max_chars] for t in raw_batch]
         try:
             resp = client.post(
                 embeddings_url,

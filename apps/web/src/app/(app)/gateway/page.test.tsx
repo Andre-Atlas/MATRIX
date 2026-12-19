@@ -14,6 +14,8 @@ vi.mock("@/lib/api", async (orig) => ({
 
 import GatewayPage from "./page";
 
+const props = (window?: string) => ({ searchParams: Promise.resolve(window ? { window } : {}) });
+
 const REAL_STATS = {
   total_requests: 12,
   cache_hits: 3,
@@ -86,7 +88,7 @@ describe("GatewayPage", () => {
   it("propagates API 500 errors to the error boundary instead of falling back to MOCK_GATEWAY_*", async () => {
     apiGetMock.mockRejectedValue(new ApiError(500, "gateway unavailable"));
 
-    await expect(GatewayPage()).rejects.toThrow("API 500: gateway unavailable");
+    await expect(GatewayPage(props())).rejects.toThrow("API 500: gateway unavailable");
   });
 
   it("propagates errors on /api/v1/gateway/rules instead of silently returning MOCK_GATEWAY_ROUTING_RULES", async () => {
@@ -100,7 +102,7 @@ describe("GatewayPage", () => {
       return Promise.reject(new Error(`unexpected path: ${path}`));
     });
 
-    await expect(GatewayPage()).rejects.toThrow("API 503: rules unavailable");
+    await expect(GatewayPage(props())).rejects.toThrow("API 503: rules unavailable");
   });
 
   it("propagates NEXT_REDIRECT errors cleanly instead of swallowing them", async () => {
@@ -108,7 +110,7 @@ describe("GatewayPage", () => {
       redirect("/login");
     });
 
-    await expect(GatewayPage()).rejects.toThrow("NEXT_REDIRECT");
+    await expect(GatewayPage(props())).rejects.toThrow("NEXT_REDIRECT");
   });
 
   it("renders real gateway data without Simulated banner when MATRIX_MOCK !== '1'", async () => {
@@ -120,7 +122,7 @@ describe("GatewayPage", () => {
       return Promise.reject(new Error(`unexpected path: ${path}`));
     });
 
-    const el = await GatewayPage();
+    const el = await GatewayPage(props());
     render(el);
 
     expect(screen.getByText("AI Gateway & Inference Proxy")).toBeTruthy();
@@ -139,10 +141,24 @@ describe("GatewayPage", () => {
       return Promise.reject(new Error(`unexpected path: ${path}`));
     });
 
-    const el = await GatewayPage();
+    const el = await GatewayPage(props());
     render(el);
 
     expect(screen.getByText(/displaying simulated\/mock data/i)).toBeTruthy();
     expect(screen.getByText("Simulated")).toBeTruthy();
+  });
+
+  it("asks the server for the window chosen in ?window= (default 24h)", async () => {
+    apiGetMock.mockImplementation((path: string) => {
+      if (path === "/api/v1/gateway/stats") return Promise.resolve(REAL_STATS);
+      if (path === "/api/v1/gateway/providers") return Promise.resolve(REAL_PROVIDERS);
+      if (path === "/api/v1/gateway/logs") return Promise.resolve(REAL_LOGS);
+      return Promise.resolve(REAL_RULES);
+    });
+    await GatewayPage(props("168"));
+    expect(apiGetMock).toHaveBeenCalledWith("/api/v1/gateway/stats", { window_hours: 168 });
+    apiGetMock.mockClear();
+    await GatewayPage(props("13"));
+    expect(apiGetMock).toHaveBeenCalledWith("/api/v1/gateway/stats", { window_hours: 24 });
   });
 });

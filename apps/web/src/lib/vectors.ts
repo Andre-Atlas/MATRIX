@@ -258,9 +258,10 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
     dimensions: rawProj?.dimensions || 3,
     total_points: rawProj?.total_points || rawProj?.metadata?.total_points || points.length,
     reduction_method: inferredReduction,
-    engine: rawProj?.engine,
-    embedding: rawProj?.embedding,
-    simulated: rawProj?.simulated,
+    engine: rawProj?.engine ?? rawProj?.metadata?.engine,
+    embedding: rawProj?.embedding ?? rawProj?.metadata?.embedding,
+    // The server marks hash-embedding (demo) projections as simulated.
+    simulated: rawProj?.simulated ?? rawProj?.metadata?.simulated,
   };
 
   const jsdVal =
@@ -388,4 +389,156 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
   };
 
   return { projection: projAdapted, drift: driftAdapted };
+}
+
+// ── Projector helpers (M2): 3D viewer, accessible alternatives and 429 handling ──
+
+/** Shape per point type, so the type never depends on colour alone (WCAG 1.4.1). */
+export const POINT_SHAPES: Record<VectorPointType, { symbol: "circle" | "rect" | "diamond"; label: string }> = {
+  query: { symbol: "circle", label: "circle" },
+  document: { symbol: "rect", label: "square" },
+  gap: { symbol: "diamond", label: "diamond" },
+};
+
+export const POINT_COLORS: Record<VectorPointType, string> = {
+  query: "#38bdf8",
+  document: "#34d399",
+  gap: "#f87171",
+};
+
+export const POINT_TYPE_LABELS: Record<VectorPointType, string> = {
+  query: "Queries",
+  document: "Documents",
+  gap: "Knowledge gaps",
+};
+
+/** True when the browser can create a WebGL context (needed by the 3D viewer). */
+export function hasWebGL(doc: Document | undefined = typeof document === "undefined" ? undefined : document): boolean {
+  if (!doc) return false;
+  try {
+    const canvas = doc.createElement("canvas");
+    const ctx = canvas.getContext("webgl2") ?? canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl");
+    return Boolean(ctx);
+  } catch {
+    return false;
+  }
+}
+
+/** `prefers-reduced-motion: reduce`. */
+export function prefersReducedMotion(win: Window | undefined = typeof window === "undefined" ? undefined : window): boolean {
+  return Boolean(win?.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+}
+
+export type View3D = { alpha: number; beta: number; distance: number };
+export const DEFAULT_VIEW_3D: View3D = { alpha: 25, beta: 40, distance: 200 };
+
+/** Keyboard step of the 3D camera; clamps to the ranges echarts-gl accepts. */
+export function stepView3D(view: View3D, action: "left" | "right" | "up" | "down" | "in" | "out"): View3D {
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  switch (action) {
+    case "left":
+      return { ...view, beta: (view.beta - 15 + 360) % 360 };
+    case "right":
+      return { ...view, beta: (view.beta + 15) % 360 };
+    case "up":
+      return { ...view, alpha: clamp(view.alpha + 10, -90, 90) };
+    case "down":
+      return { ...view, alpha: clamp(view.alpha - 10, -90, 90) };
+    case "in":
+      return { ...view, distance: clamp(view.distance - 30, 80, 400) };
+    case "out":
+      return { ...view, distance: clamp(view.distance + 30, 80, 400) };
+  }
+}
+
+/**
+ * ECharts-GL option for the 3D projection: one `scatter3D` series per point type (distinct symbol and
+ * colour; the legend is the screen's own, with the same shapes), each datum carrying the point id for
+ * click-to-inspect.
+ */
+export function build3DOption(
+  points: VectorPoint[],
+  opts: { reducedMotion: boolean; view: View3D; selectedId?: string | null },
+): Record<string, unknown> {
+  const types: VectorPointType[] = ["query", "document", "gap"];
+  return {
+    animation: !opts.reducedMotion,
+    tooltip: {
+      formatter: (p: { data?: { name?: string; cluster?: string; kind?: VectorPointType } }) =>
+        p.data ? `${escapeTooltip(p.data.kind ?? "")}: ${escapeTooltip(p.data.name ?? "")}<br/>${escapeTooltip(p.data.cluster ?? "")}` : "",
+    },
+    grid3D: {
+      boxWidth: 100,
+      boxHeight: 100,
+      boxDepth: 100,
+      axisLine: { lineStyle: { color: "#52525b" } },
+      axisLabel: { textStyle: { color: "#a1a1aa" } },
+      axisPointer: { lineStyle: { color: "#71717a" } },
+      splitLine: { lineStyle: { color: "#27272a" } },
+      viewControl: {
+        alpha: opts.view.alpha,
+        beta: opts.view.beta,
+        distance: opts.view.distance,
+        autoRotate: false,
+        animation: !opts.reducedMotion,
+        damping: opts.reducedMotion ? 0 : 0.8,
+      },
+    },
+    xAxis3D: { type: "value", name: "x" },
+    yAxis3D: { type: "value", name: "y" },
+    zAxis3D: { type: "value", name: "z" },
+    series: types.map((t) => ({
+      type: "scatter3D",
+      name: POINT_TYPE_LABELS[t],
+      symbol: POINT_SHAPES[t].symbol,
+      symbolSize: t === "gap" ? 12 : 9,
+      itemStyle: { color: POINT_COLORS[t], borderColor: "#09090b", borderWidth: 0.5, opacity: 0.95 },
+      emphasis: { itemStyle: { color: "#ffffff" } },
+      data: points
+        .filter((p) => p.type === t)
+        .map((p) => ({
+          value: [p.x, p.y, p.z ?? 0],
+          id: p.id,
+          name: p.label,
+          cluster: p.cluster_name ?? p.cluster_id,
+          kind: p.type,
+          symbolSize: opts.selectedId === p.id ? 18 : undefined,
+        })),
+    })),
+  };
+}
+
+function escapeTooltip(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+}
+
+export type VectorBusy = { code: string; message: string; retryAfter: number | null };
+
+/**
+ * A 429 from the vector routes (`local_model_busy` when the local embedding model is saturated, or another
+ * busy code such as a job lane) as a retry message; `null` for any other error.
+ */
+export function vectorBusyInfo(err: unknown): VectorBusy | null {
+  if (!err || typeof err !== "object") return null;
+  const e = err as { status?: unknown; body?: unknown; retryAfter?: unknown };
+  if (e.status !== 429) return null;
+  let code = "busy";
+  let message = "";
+  let retry: number | null = typeof e.retryAfter === "number" && e.retryAfter > 0 ? e.retryAfter : null;
+  if (typeof e.body === "string") {
+    try {
+      const parsed = JSON.parse(e.body) as { detail?: unknown };
+      const d = parsed.detail;
+      if (typeof d === "string") message = d;
+      else if (d && typeof d === "object") {
+        const rec = d as Record<string, unknown>;
+        if (typeof rec.code === "string") code = rec.code;
+        if (typeof rec.message === "string") message = rec.message;
+        if (retry == null && typeof rec.retry_after === "number" && rec.retry_after > 0) retry = rec.retry_after;
+      }
+    } catch {
+      // Non-JSON 429 body: keep the generic message.
+    }
+  }
+  return { code, message, retryAfter: retry };
 }

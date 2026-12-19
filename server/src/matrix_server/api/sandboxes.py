@@ -328,6 +328,7 @@ def create_sandbox_run(
         project_id=principal.project_id,
         kind="sandbox.run",
         payload={"sandbox_run_id": run.id},
+        quota=request.app.state.settings.max_open_jobs_per_project,
     )
     run.job_id = job.id
     db.commit()
