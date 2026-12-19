@@ -16,8 +16,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from matrix_server import egress
+from matrix_server.evals.providers import DEFAULT_LOCAL_JUDGE_MODEL
 
-DEFAULT_JUDGE_MODEL = "qwen2.5:1.5b"
+DEFAULT_JUDGE_MODEL = DEFAULT_LOCAL_JUDGE_MODEL
 
 
 class FakeOllama:

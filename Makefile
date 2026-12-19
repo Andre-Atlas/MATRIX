@@ -21,8 +21,8 @@ COMPOSE ?= docker compose -f deploy/compose.yaml
 LOCAL_CHAT_MODEL ?= qwen2.5:0.5b
 LOCAL_EMBED_MODEL ?= all-minilm
 LOCAL_VISION_MODEL ?= moondream
-# Local LLM judge of experiments and online evals (ADR-018); 0.5b does not follow strict JSON reliably.
-LOCAL_JUDGE_MODEL ?= qwen2.5:1.5b
+# Local LLM judge of experiments and online evals (ADR-018, ADR-020: 7b chosen by the J2 calibration, ~4.7 GB).
+LOCAL_JUDGE_MODEL ?= qwen2.5:7b
 _COMPOSE_LLM_ENV = if [ -f deploy/.env ]; then :; else export POSTGRES_PASSWORD=$${POSTGRES_PASSWORD:-unused} CLICKHOUSE_PASSWORD=$${CLICKHOUSE_PASSWORD:-unused} MATRIX_WEB_ORIGIN=$${MATRIX_WEB_ORIGIN:-http://localhost:3000} RUSTFS_ACCESS_KEY=$${RUSTFS_ACCESS_KEY:-unused} RUSTFS_SECRET_KEY=$${RUSTFS_SECRET_KEY:-unused}; fi
 
 up:

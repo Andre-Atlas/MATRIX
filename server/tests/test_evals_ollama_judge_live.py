@@ -1,7 +1,7 @@
 """The local LLM judge against the real Ollama (ADR-018, E1). Marker `engines`.
 
 Skips with "Ollama not available" when the local model server does not answer, and with
-"Ollama model not available" when the judge model (`MATRIX_JUDGE_MODEL`, default `qwen2.5:1.5b`,
+"Ollama model not available" when the judge model (`MATRIX_JUDGE_MODEL`, default `qwen2.5:7b`,
 pulled by `make llm-pull`) or the embedding model is missing. A small model may still fail to follow
 JSON: the result is then `not_evaluated`, never an invented score.
 """

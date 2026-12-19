@@ -194,9 +194,9 @@ def test_default_with_local_endpoint_is_ollama(fake):
 
 
 def test_default_judge_model_can_be_overridden(fake, monkeypatch):
-    monkeypatch.setenv("MATRIX_JUDGE_MODEL", "qwen2.5:7b")
+    monkeypatch.setenv("MATRIX_JUDGE_MODEL", "qwen2.5:14b")
     for deps in _both_call_sites():
-        assert deps.judge.model == "qwen2.5:7b"
+        assert deps.judge.model == "qwen2.5:14b"
 
 
 def test_default_without_local_endpoint_is_heuristic(no_local):

@@ -49,13 +49,14 @@ Edite `deploy/.env` e substitua todos os valores `change-me`:
 
 ### 2.2 Subir o Ollama e baixar os modelos locais
 
-Os três modelos padrão rodam em CPU e ocupam ~2,2 GB no volume nomeado `ollama-data`:
+Os quatro modelos padrão rodam em CPU e ocupam ~6,9 GB no volume nomeado `ollama-data`:
 
 | Papel | Variável | Modelo padrão | Uso |
 |---|---|---|---|
 | Chat / completions | `MATRIX_LOCAL_CHAT_MODEL` | `qwen2.5:0.5b` (~397 MB) | Gateway, Inspect AI, lm-eval, Safety |
 | Embeddings (384d) | `MATRIX_LOCAL_EMBED_MODEL` | `all-minilm` (~45 MB) | Vetores (projeção UMAP/HDBSCAN e drift) |
 | Visão | `MATRIX_LOCAL_VISION_MODEL` | `moondream` (~1,7 GB) | Benchmarks VLMEvalKit |
+| Juiz | `MATRIX_JUDGE_MODEL` | `qwen2.5:7b` (~4,7 GB) | Métricas com LLM como juiz em experimentos, avaliações online e calibração ([ADR-020](adr/020-juiz-padrao-qwen2.5-7b.md)) |
 
 ```bash
 make llm-up
@@ -230,7 +231,7 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
 | Etapa | Linux (DevBox 4 vCPU x86_64) | macOS (Apple Silicon M1/M2/M3) |
 |---|---|---|
 | Pull de imagens Compose (`postgres`, `clickhouse`, `rustfs`, `ollama`) | ~1–2 min (1ª vez) | ~1–2 min (1ª vez) |
-| `make llm-pull` (`qwen2.5:0.5b`, `all-minilm`, `moondream`, ~2,2 GB) | ~1–2 min (1ª vez) | ~1–2 min (1ª vez) |
+| `make llm-pull` (`qwen2.5:0.5b`, `all-minilm`, `moondream`, `qwen2.5:7b`, ~6,9 GB) | ~3–6 min (1ª vez) | ~3–6 min (1ª vez) |
 | 1ª chamada UMAP/numba (compilação JIT inicial) | ~15–20 s (depois < 0,1 s) | ~8–15 s (depois < 0,1 s) |
 | Smoke test Ollama (`chat` + `embedding` em CPU) | ~0,5–6 s | ~0,5–4 s |
 | `docker compose --profile llm up -d --build` (build API + Web + saúde) | ~3–4 min (1ª vez) | ~1–3 min (1ª vez) |
@@ -256,7 +257,7 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
   Em kernels LinuxKit / OrbStack, interfaces virtuais inativas podem aparecer em `/sys/class/net` além de `lo` mesmo com `--network none`. Os testes de isolamento (`server/tests/test_sandboxes_api.py`) filtram interfaces por `operstate != 'down'` para verificar que nenhuma interface de rede ativa existe além de `lo`. Se o daemon Docker não responder no Mac, confirme que o OrbStack ou Docker Desktop está aberto e com pelo menos 6 GB de RAM alocados.
 
 - **Porta `11434` já ocupada por um Ollama nativo rodando no host**
-  O `make verify-local` detecta e reaproveita o Ollama nativo em `http://127.0.0.1:11434` automaticamente após baixar os 3 modelos (`ollama pull qwen2.5:0.5b && ollama pull all-minilm && ollama pull moondream`). Se quiser testar especificamente o container do compose (`make llm-up` ou `--profile llm`), feche o app nativo antes (`osascript -e 'quit app "Ollama"'`).
+  O `make verify-local` detecta e reaproveita o Ollama nativo em `http://127.0.0.1:11434` automaticamente após baixar os 4 modelos (`ollama pull qwen2.5:0.5b && ollama pull all-minilm && ollama pull moondream && ollama pull qwen2.5:7b`). Se quiser testar especificamente o container do compose (`make llm-up` ou `--profile llm`), feche o app nativo antes (`osascript -e 'quit app "Ollama"'`).
 
 - **Porta `5432` já ocupada no host (Postgres local instalado)**
   Defina `POSTGRES_PORT=5433` em `deploy/.env` (ou no ambiente antes de `make verify-local`).
