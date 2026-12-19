@@ -16,3 +16,4 @@ test-results/
 playwright-report/
 server/artifacts/
 .DS_Store
+apps/web/.u2-visual-shots/

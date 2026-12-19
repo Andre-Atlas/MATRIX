@@ -266,6 +266,16 @@ jobs:
           done
           E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/a3-flows.spec.ts e2e/judge-calibration.spec.ts e2e/judge-provenance.spec.ts --trace off
           node e2e/a3-a11y-shots.cjs http://127.0.0.1:3105 /tmp/a3-shots-ci
+          node e2e/u2-visual-shots.cjs http://127.0.0.1:3105 /tmp/u2-visual-shots
+      # U2 (Ciclo 6): full-page screenshots of the main screens, kept so a style change can be compared before and after.
+      - name: Upload screenshots of the main screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telas-principais
+          path: /tmp/u2-visual-shots/
+          if-no-files-found: warn
+          retention-days: 30
 
   engines:
     if: github.event_name == 'workflow_dispatch'
