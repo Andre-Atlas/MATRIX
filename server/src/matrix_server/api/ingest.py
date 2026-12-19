@@ -2,8 +2,14 @@
 
 Status codes: 400 undecodable body, 413 body (or decompressed body, or normalized attribute
 total of `max_normalized_factor` x `max_body_bytes`) too large, 415 unsupported media, 503
-store failure (retryable). Invalid spans are dropped and reported in the OTLP `partial_success`
-(`rejected_spans`, `error_message`) of a 200 response; the rest of the batch is stored.
+store failure or, in queued mode, full ingestion queue (both retryable). Invalid spans are dropped
+and reported in the OTLP `partial_success` (`rejected_spans`, `error_message`) of a 200 response;
+the rest of the batch is stored.
+
+Modes (`MATRIX_OTLP_INGEST_MODE`, O1 of ciclo 8, docs/otlp-ingest.md): `sync` (default) answers after
+the span store has the spans and runs the hooks in the request; `queued` answers once the valid spans
+are in the bounded `app.state.otlp_queue`, whose writer thread stores them and then runs the hooks. A
+batch larger than the whole queue is written synchronously, as in `sync`.
 """
 
 from __future__ import annotations
@@ -25,6 +31,7 @@ from matrix_server.ingest.otlp import (
     encode_response,
     is_supported,
 )
+from matrix_server.ingest.queue import QueueFull
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +128,15 @@ async def export_traces(request: Request, project_id: str = IngestProjectId) -> 
         except AttributeBudgetExceeded as exc:
             raise _too_large("normalized span attributes too large") from exc
         spans, rejected, reasons = normalize_partial(batch.spans, project_id, settings.max_attribute_chars)
-        if spans:
+        queue = getattr(request.app.state, "otlp_queue", None)
+        if spans and queue is not None and len(spans) <= queue.max_spans:
+            try:
+                queue.offer(project_id, spans)
+            except QueueFull as exc:
+                raise HTTPException(
+                    status_code=503, detail="ingest queue full", headers={"Retry-After": "1"}
+                ) from exc
+        elif spans:
             try:
                 request.app.state.span_store.insert(spans)
             except Exception as exc:  # surfaced as a retryable status; no payload logged
