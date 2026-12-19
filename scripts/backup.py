@@ -491,10 +491,13 @@ def ch_restore(compose: Compose, directory: Path, section: dict[str, Any], targe
         if not engine.endswith("MergeTree") or f"ENGINE = {engine}" not in meta["create"]:
             raise BackupError(f"ClickHouse: {table} com motor inesperado no manifesto ({engine!r})")
         _ch(compose, rewrite_create_table(meta["create"], staging, table))
-        # One INSERT per table may cover every monthly partition the table ever had.
-        command = _ch_cmd(compose, f"INSERT INTO {quote_ch(staging)}.{quote_ch(table)} FORMAT Native",
-                          "--max_partitions_per_insert_block=0")
-        compose.stream_in(command, directory / meta["file"], compressed=True)
+        # An empty table has an empty Native stream and clickhouse-client refuses an INSERT with no data
+        # (NO_DATA_TO_INSERT, found restoring a fresh stack on the Mac, V1): the CREATE TABLE is enough.
+        if meta["rows"]:
+            # One INSERT per table may cover every monthly partition the table ever had.
+            command = _ch_cmd(compose, f"INSERT INTO {quote_ch(staging)}.{quote_ch(table)} FORMAT Native",
+                              "--max_partitions_per_insert_block=0")
+            compose.stream_in(command, directory / meta["file"], compressed=True)
         got = ch_count(compose, staging, table, meta.get("engine", "MergeTree"))
         if got != meta["rows"]:
             raise BackupError(f"ClickHouse: {table} tem {got} linhas depois da carga; o backup tinha {meta['rows']}")
