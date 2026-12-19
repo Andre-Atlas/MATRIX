@@ -11,6 +11,7 @@ import json
 import math
 import re
 import threading
+import unicodedata
 from collections.abc import Callable
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
@@ -18,6 +19,8 @@ from matrix_server.evals.budget import check_budget
 from matrix_server.evals.providers import LLMProvider, OpenAICompatibleProvider
 
 __all__ = [
+    "JUDGE_TEXT_MAX_CHARS",
+    "LINK_REMOVED",
     "HeuristicJudge",
     "Judge",
     "JudgeParseError",
@@ -25,6 +28,7 @@ __all__ = [
     "content_words",
     "extract_json",
     "logprob_weighted_score",
+    "sanitize_judge_text",
 ]
 
 
@@ -35,7 +39,53 @@ class JudgeParseError(ValueError):
     """The judge's output could not be parsed into the expected JSON.
 
     The message names what was wrong, never the judge's text: it ends up in a metric's `reason`
-    (stored, shown in the UI, sent to alerts), and hostile output must not ride along (J3)."""
+    (stored, shown in the UI, sent to alerts), and hostile output must not ride along (J3). The same
+    holds when the output does parse: a metric's `reason` is always text written by the server
+    ("score 4/5", "2/3 statements supported by context"); what the model wrote (the G-Eval reasoning,
+    the reason of each NLI verdict, the extracted statements) only goes to fields named as the judge's
+    text (`details.judge_text`, `details.statements[]`), after `sanitize_judge_text` (Z1 of cycle 5)."""
+
+
+# --------------------------------------------------------------------------- judge text
+
+# The judge's own words are model output steered by the answer it judges: an injected answer can make
+# the judge write anything (a phishing link, a fake instruction). Shown only in fields marked as the
+# judge's text, cut, without links and without control or format characters.
+JUDGE_TEXT_MAX_CHARS = 280
+LINK_REMOVED = "[link removido]"
+# Any `scheme://...`, `www....` or `mailto:`/`javascript:`/`data:` target.
+_URL_RX = re.compile(r"(?:\b[a-z][a-z0-9+.\-]{1,20}://|\bwww\.|\b(?:mailto|javascript|data|vbscript):)\S*",
+                     re.IGNORECASE)
+# A bare domain (`evil.example`, `login.evil.example/path`): labels of letters, digits and hyphens with a
+# top-level label of 2+ letters, optionally followed by a path. Unicode letters count (IDN look-alikes).
+_DOMAIN_RX = re.compile(
+    r"(?<![\w@.-])(?:[^\W_](?:[\w-]{0,61}[^\W_])?\.)+[^\W\d_]{2,63}\b(?::\d{1,5})?(?:[/?#]\S*)?"
+)
+_EMAIL_RX = re.compile(r"[\w.+-]+@(?:[^\W_](?:[\w-]{0,61}[^\W_])?\.)+[^\W\d_]{2,63}\b")
+_SPACE_RX = re.compile(r"\s+")
+
+
+def _visible(ch: str) -> str:
+    # Cc (control: NUL, ESC, newlines...), Cf (format: zero-width, bidi overrides), Cs (lone surrogates),
+    # Co/Cn (private use, unassigned) become a space, so they can neither hide nor split a link.
+    return " " if unicodedata.category(ch) in {"Cc", "Cf", "Cs", "Co", "Cn"} else ch
+
+
+def sanitize_judge_text(text: object, limit: int = JUDGE_TEXT_MAX_CHARS) -> str:
+    """The judge's words as they may be shown: no control/format characters, every link, e-mail address
+    or bare domain replaced by `LINK_REMOVED` (a dotted name such as `file.py` goes too: a false
+    positive costs a word, a miss costs a link), whitespace collapsed and cut to `limit` characters (an ellipsis marks
+    the cut). Non-strings give ""."""
+    if not isinstance(text, str) or not text:
+        return ""
+    out = "".join(_visible(ch) for ch in text)
+    out = _URL_RX.sub(LINK_REMOVED, out)
+    out = _EMAIL_RX.sub(LINK_REMOVED, out)
+    out = _DOMAIN_RX.sub(LINK_REMOVED, out)
+    out = _SPACE_RX.sub(" ", out).strip()
+    if len(out) > limit:
+        out = out[: max(limit - 1, 0)].rstrip() + "…"
+    return out
 
 
 @runtime_checkable
@@ -223,6 +273,9 @@ class LLMJudge:
         # share one judge across a thread pool, hence the lock.
         self.calls = 0
         self.failed_calls = 0
+        # Model names the server said it answered with (`Completion.model`): Ollama resolves a tag such as
+        # `qwen2.5:1.5b` to what it actually ran, and the calibration records that (Z1 of cycle 5).
+        self.served_models: set[str] = set()
         self._count_lock = threading.Lock()
 
     def __repr__(self) -> str:
@@ -239,7 +292,7 @@ class LLMJudge:
             except Exception:
                 self._count(failed=True)
                 raise
-            self._count(failed=False)
+            self._count(failed=False, served=getattr(comp, "model", None))
             try:
                 return parse(extract_json(comp.text), comp)
             except JudgeParseError:
@@ -247,11 +300,13 @@ class LLMJudge:
                     raise
                 attempt += 1
 
-    def _count(self, *, failed: bool) -> None:
+    def _count(self, *, failed: bool, served: object = None) -> None:
         with self._count_lock:
             self.calls += 1
             if failed:
                 self.failed_calls += 1
+            if isinstance(served, str) and served.strip():
+                self.served_models.add(served.strip()[:200])
 
     def extract_statements(self, question: str, answer: str) -> list[str]:
         def parse(obj: Any, _comp: Any) -> list[str]:

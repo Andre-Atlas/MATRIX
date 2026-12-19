@@ -20,7 +20,7 @@ import jsonschema
 import regex
 
 from matrix_server.evals.budget import JudgeCancelled, JudgeTimeout, check_budget, expired
-from matrix_server.evals.judge import Judge, JudgeParseError
+from matrix_server.evals.judge import Judge, JudgeParseError, sanitize_judge_text
 from matrix_server.evals.providers import Embedder
 
 __all__ = [
@@ -276,7 +276,10 @@ class Faithfulness(Metric):
         rows = []
         for st in statements:
             ok, why = judge.verify(st, case.contexts)
-            rows.append({"statement": st, "supported": bool(ok), "reason": why})
+            # Both texts are the judge's (it extracts the statements and explains each verdict): shown
+            # sanitized, never in the metric's `reason` (Z1 of cycle 5).
+            rows.append({"statement": sanitize_judge_text(st), "supported": bool(ok),
+                         "reason": sanitize_judge_text(why)})
         supported = sum(r["supported"] for r in rows)
         value = supported / len(rows)
         unsupported = len(rows) - supported
@@ -316,14 +319,19 @@ class AnswerRelevancy(Metric):
         n = self.params.get("n", 3)
         generated = judge.generate_questions(case.output or "", n)
         if not generated:
+            if (case.output or "").strip():
+                # A judge that finds no question in a non-empty answer did not evaluate it: a 0.0 here
+                # would enter averages and the calibration's agreement as a real verdict (Z1 of cycle 5).
+                return self._na("not evaluated: the judge generated no question from a non-empty output",
+                                {"questions": [], "not_evaluated": True})
             return self._score(0.0, "no questions could be generated from the output", {"questions": []})
         check_budget()
         vecs = deps.embedder.embed([question, *generated])
         sims = [_cosine(vecs[0], v) for v in vecs[1:]]
         value = max(sum(sims) / len(sims), 0.0)
         return self._score(value, f"mean cosine {value:.3f} over {len(sims)} generated questions",
-                           {"questions": [{"question": q, "similarity": s} for q, s in zip(generated, sims,
-                                                                                            strict=False)]})
+                           {"questions": [{"question": sanitize_judge_text(q), "similarity": s}
+                                          for q, s in zip(generated, sims, strict=False)]})
 
 
 @register_metric
@@ -372,9 +380,17 @@ class GEval(Metric):
         judge = _need_judge(deps)
         if judge is None:
             return self._na("judge not configured")
-        score, reason = judge.rate(self.params["criteria"], _input_text(case), case.output or "", case.expected)
-        value = min(max((float(score) - 1) / 4, 0.0), 1.0)
-        return self._score(value, reason or f"score {score:.2f}/5", {"score": float(score)})
+        score, judge_says = judge.rate(self.params["criteria"], _input_text(case), case.output or "", case.expected)
+        score = float(score)
+        value = min(max((score - 1) / 4, 0.0), 1.0)
+        # `reason` is the server's text; the judge's justification is steered by the judged answer, so it
+        # goes, sanitized, to a field of its own (Z1 of cycle 5, ADR-018 J3 addendum).
+        details: dict[str, Any] = {"score": score}
+        text = sanitize_judge_text(judge_says)
+        if text:
+            details["judge_text"] = text
+        shown = f"{score:g}" if score.is_integer() else f"{score:.2f}"
+        return self._score(value, f"score {shown}/5", details)
 
 
 # --------------------------------------------------------------------------- deterministic assertions
