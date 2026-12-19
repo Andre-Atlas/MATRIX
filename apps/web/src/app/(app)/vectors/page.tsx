@@ -1,6 +1,6 @@
 import { apiGet } from "@/lib/api";
 import type { VectorDriftResponse, VectorProjectionResponse } from "@/lib/types";
-import { adaptVectorsData, vectorBusyInfo } from "@/lib/vectors";
+import { adaptVectorsData, isForbidden, vectorBusyInfo } from "@/lib/vectors";
 import { PageHeader } from "@/components/ui";
 import { VectorsDashboard } from "@/components/vectors/vectors-dashboard";
 import { VectorsBusy } from "@/components/vectors/vectors-busy";
@@ -23,15 +23,18 @@ export default async function VectorsPage() {
     apiGet<VectorDriftResponse>("/api/v1/vectors/drift"),
   ]);
 
-  // A 429 (local model or vector lane busy) is a retry message, not an error page. Any other failure,
+  // A 429 (local model or vector lane busy) is a retry message, not an error page. A 403 on the drift
+  // means a VIEWER: drift needs the member role (W1), the projection still shows. Any other failure,
   // including redirects thrown by apiGet, propagates.
+  const driftLocked = driftRes.status === "rejected" && isForbidden(driftRes.reason);
   for (const r of [projRes, driftRes]) {
+    if (r === driftRes && driftLocked) continue;
     if (r.status === "rejected" && !vectorBusyInfo(r.reason)) throw r.reason;
   }
   const busy = [projRes, driftRes]
     .map((r) => (r.status === "rejected" ? vectorBusyInfo(r.reason) : null))
     .find((b) => b !== null);
-  if (busy || projRes.status === "rejected" || driftRes.status === "rejected") {
+  if (busy || projRes.status === "rejected" || (driftRes.status === "rejected" && !driftLocked)) {
     return (
       <div className="space-y-4">
         {header}
@@ -40,12 +43,15 @@ export default async function VectorsPage() {
     );
   }
 
-  const { projection, drift } = adaptVectorsData(projRes.value, driftRes.value);
+  const { projection, drift } = adaptVectorsData(
+    projRes.value,
+    driftRes.status === "fulfilled" ? driftRes.value : undefined,
+  );
 
   return (
     <div className="space-y-4">
       {header}
-      <VectorsDashboard projection={projection} drift={drift} />
+      <VectorsDashboard projection={projection} drift={drift} driftLocked={driftLocked} />
     </div>
   );
 }

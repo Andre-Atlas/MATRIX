@@ -14,13 +14,12 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
-import time
 from types import SimpleNamespace
 
 import anyio
 import pytest
 from fastapi.testclient import TestClient
-from manual_clock import ManualClock, until
+from manual_clock import ManualClock, WorkerPasses, until
 from rbac_helpers import project_with_roles
 from sqlalchemy import select
 
@@ -425,7 +424,15 @@ def _status(factory, job_id: str) -> str:
         return s.get(Job, job_id).status
 
 
-def test_a_long_job_does_not_hold_back_the_reaper(factory, monkeypatch):
+@pytest.fixture
+def passes(monkeypatch) -> WorkerPasses:
+    """Waits for worker passes instead of sleeping (W1, Z1-L5): see `manual_clock.WorkerPasses`."""
+    tracker = WorkerPasses()
+    monkeypatch.setattr(runner, "run_once", tracker.wrap(runner.run_once))
+    return tracker
+
+
+def test_a_long_job_does_not_hold_back_the_reaper(factory, monkeypatch, passes):
     release, started = threading.Event(), threading.Event()
 
     def long_job(_session, _job):
@@ -440,10 +447,7 @@ def test_a_long_job_does_not_hold_back_the_reaper(factory, monkeypatch):
     try:
         assert started.wait(5)
         [reaper_id] = _enqueue(factory, "_system", 1, kind="runs.reaper")
-        deadline = time.monotonic() + 5
-        while _status(factory, reaper_id) != "done" and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert _status(factory, reaper_id) == "done"
+        passes.until(lambda: _status(factory, reaper_id) == "done", "the reaper ran beside the long job")
         assert _status(factory, long_id) == "running"
     finally:
         release.set()
@@ -453,21 +457,21 @@ def test_a_long_job_does_not_hold_back_the_reaper(factory, monkeypatch):
     assert _status(factory, long_id) == "done"
 
 
-def test_the_system_slot_never_takes_a_long_job(factory, monkeypatch):
+def test_the_system_slot_never_takes_a_long_job(factory, monkeypatch, passes):
     seen: list[str] = []
     monkeypatch.setitem(runner.HANDLERS, "test.job", lambda _s, j: seen.append(threading.current_thread().name))
     _enqueue(factory, "p", 5)
     stop = threading.Event()
     t = _run_worker(factory, stop, slots=1, system_slot=True, worker_id="wk")
-    deadline = time.monotonic() + 5
-    while len(seen) < 5 and time.monotonic() < deadline:
-        time.sleep(0.02)
-    stop.set()
-    t.join(10)
+    try:
+        passes.until(lambda: len(seen) == 5, "the five jobs ran")
+    finally:
+        stop.set()
+        t.join(10)
     assert len(seen) == 5 and all(name.endswith("wk/0") for name in seen), seen
 
 
-def test_n_slots_run_jobs_at_once_and_never_run_one_twice(factory, monkeypatch):
+def test_n_slots_run_jobs_at_once_and_never_run_one_twice(factory, monkeypatch, passes):
     lock, calls, active, peak = threading.Lock(), [], [0], [0]
     overlap = threading.Event()
 
@@ -488,31 +492,33 @@ def test_n_slots_run_jobs_at_once_and_never_run_one_twice(factory, monkeypatch):
     ids = [i for p in ("a", "b", "c") for i in _enqueue(factory, p, 8)]
     stop = threading.Event()
     workers = [_run_worker(factory, stop, slots=3, worker_id=f"proc{n}") for n in range(2)]  # two processes
-    deadline = time.monotonic() + 20
-    while time.monotonic() < deadline:
+
+    def all_done() -> bool:
         with factory() as s:
-            if all(s.get(Job, i).status == "done" for i in ids):
-                break
-        time.sleep(0.05)
-    stop.set()
-    for t in workers:
-        t.join(10)
+            return all(s.get(Job, i).status == "done" for i in ids)
+
+    try:
+        passes.until(all_done, "every job is done")
+    finally:
+        stop.set()
+        for t in workers:
+            t.join(10)
     assert sorted(calls) == sorted(ids)  # every job exactly once
     assert peak[0] >= 2  # slots really overlap
     with factory() as s:
         assert {s.get(Job, i).status for i in ids} == {"done"}
 
 
-def test_one_slot_without_system_slot_keeps_the_plain_worker_id(factory, monkeypatch):
+def test_one_slot_without_system_slot_keeps_the_plain_worker_id(factory, monkeypatch, passes):
     monkeypatch.setitem(runner.HANDLERS, "test.job", lambda _s, _j: None)
     [jid] = _enqueue(factory, "p", 1)
     stop = threading.Event()
     t = _run_worker(factory, stop, worker_id="solo")
-    deadline = time.monotonic() + 5
-    while _status(factory, jid) != "done" and time.monotonic() < deadline:
-        time.sleep(0.02)
-    stop.set()
-    t.join(10)
+    try:
+        passes.until(lambda: _status(factory, jid) == "done", "the job is done")
+    finally:
+        stop.set()
+        t.join(10)
     with factory() as s:
         assert s.get(Job, jid).locked_by == "solo"
 
@@ -754,3 +760,13 @@ def test_online_eval_not_evaluated_stores_a_clean_reason():
     assert isinstance(row, OnlineEvalNotEvaluated)
     assert "\x00" not in row.reason
     row.reason.encode("utf-8")
+
+
+def test_the_worker_tests_wait_for_states_not_on_the_real_clock():
+    """W1 (Z1-L5 of cycle 5): the worker tests above wait with `WorkerPasses` (a condition woken by each
+    worker pass) and events, never by sleeping or by a deadline on the real clock."""
+    from pathlib import Path
+
+    source = Path(__file__).read_text(encoding="utf-8")
+    for banned in ("time." + "sleep", "time." + "monotonic", "import " + "time\n"):
+        assert banned not in source, banned

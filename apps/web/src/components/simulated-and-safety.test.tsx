@@ -15,6 +15,7 @@ import { GatewayLogsTable } from "@/components/gateway/gateway-logs-table";
 import { summarizeScan } from "@/lib/safety";
 import { MOCK_SAFETY_CATEGORIES } from "@/lib/mock-safety";
 import type { GatewayLogEntry, SafetyScan } from "@/lib/types";
+import axe from "axe-core";
 
 afterEach(() => {
   cleanup();
@@ -39,8 +40,34 @@ describe("SimulatedBadge, NotEvaluatedBadge, EngineProvenanceBadge & InlineError
 
   it("renders NotEvaluatedBadge with accessible text", () => {
     render(<NotEvaluatedBadge />);
-    const badge = screen.getByLabelText("Not evaluated");
+    const badge = screen.getByTitle("Not evaluated");
     expect(badge.textContent).toContain("Not evaluated");
+  });
+
+  it("gives NotEvaluatedBadge no aria-label and puts the reason in sr-only text (W1, Z1-L2)", () => {
+    render(<NotEvaluatedBadge label="3 not evaluated" reason="no judge model" />);
+    const badge = screen.getByTitle("3 not evaluated (no judge model)");
+    expect(badge.getAttribute("aria-label")).toBeNull();
+    expect(badge.querySelector(".sr-only")?.textContent).toBe(" (no judge model)");
+    expect(badge.textContent).toBe("⊘3 not evaluated (no judge model)");
+  });
+
+  it("leaves axe nothing to flag on NotEvaluatedBadge, not even as needs-review (W1, Z1-L2)", async () => {
+    const { container } = render(
+      <div>
+        <NotEvaluatedBadge />
+        <NotEvaluatedBadge label="2 not evaluated" reason="judge timed out" />
+      </div>,
+    );
+    // aria-prohibited-attr reports an aria-label on a role-less span with text as "incomplete"; the e2e
+    // check only fails on violations, so look at both here.
+    const results = await axe.run(container, {
+      runOnly: { type: "rule", values: ["aria-prohibited-attr", "aria-allowed-attr", "aria-valid-attr"] },
+    });
+    const flagged = [...results.violations, ...results.incomplete].filter(
+      (r) => r.impact === "moderate" || r.impact === "serious" || r.impact === "critical",
+    );
+    expect(flagged.map((r) => r.id)).toEqual([]);
   });
 
   it("renders EngineProvenanceBadge for both Real engine and Simulated modes", () => {

@@ -818,7 +818,10 @@ export function BenchmarksClient({
                                       </span>
                                     </button>
                                   ) : (
-                                    <span className="text-zinc-400" aria-label="Not evaluated">—</span>
+                                    <span className="text-zinc-400" title="Not evaluated">
+                                      <span aria-hidden="true">—</span>
+                                      <span className="sr-only">Not evaluated</span>
+                                    </span>
                                   )}
                                 </td>
                               );

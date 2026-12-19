@@ -55,7 +55,6 @@ READS = [
     "/api/v1/safety/scans",
     "/api/v1/gateway/stats",
     "/api/v1/gateway/logs",
-    "/api/v1/vectors/drift",
 ]
 
 
@@ -80,6 +79,35 @@ def test_reads_need_viewer_and_stay_in_the_project(env, path):
     # A user of project B naming project A: 404, never A's data.
     foreign = {**env["other_admin"], "X-Matrix-Project": env["pid"]}
     assert client.get(path, headers=foreign).status_code == 404
+
+
+def test_vector_drift_needs_member_and_a_window_from_the_fixed_set(env):
+    """W1 (Z1-L1 of cycle 4, S-4): each drift computation embeds the project's traces, so a VIEWER (or a
+    read-only key) cannot start one, and the windows come from a small set the cache can hold."""
+    client, roles = env["client"], env["roles"]
+    drift = "/api/v1/vectors/drift"
+    assert client.get(drift).status_code == 401
+    for denied in (roles["viewer"], env["read_key"]):
+        resp = client.get(drift, headers=denied)
+        assert resp.status_code == 403, resp.text
+        assert resp.json()["detail"] == "requires role member"
+    assert client.get(drift, headers=roles["member"]).status_code == 200
+    ok = client.get(drift + "?reference_window_days=30&production_window_days=7", headers=roles["member"])
+    assert ok.status_code == 200, ok.text
+    for bad in ("reference_window_days=8", "reference_window_days=89", "production_window_days=2",
+                "reference_window_days=7&production_window_days=7", "production_window_days=30"):
+        resp = client.get(f"{drift}?{bad}", headers=roles["member"])
+        assert resp.status_code == 422, (bad, resp.text)
+    foreign = {**env["other_admin"], "X-Matrix-Project": env["pid"]}
+    assert client.get(drift, headers=foreign).status_code == 404
+
+
+def test_the_drift_windows_fit_in_the_per_project_cache():
+    from matrix_server.api.vectors import DRIFT_PRODUCTION_WINDOWS_DAYS, DRIFT_REFERENCE_WINDOWS_DAYS
+    from matrix_server.vectors.response_cache import MAX_ENTRIES_PER_PROJECT
+
+    combos = [(r, p) for r in DRIFT_REFERENCE_WINDOWS_DAYS for p in DRIFT_PRODUCTION_WINDOWS_DAYS if p < r]
+    assert len(combos) + 1 <= MAX_ENTRIES_PER_PROJECT  # every drift window plus the projection
 
 
 def test_member_writes_viewer_and_read_key_cannot(env):

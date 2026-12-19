@@ -14,6 +14,7 @@ machine could fail them and a broken deadline could still pass. `ManualClock` re
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
@@ -62,3 +63,35 @@ async def until(predicate: Callable[[], bool], what: str = "condition", rounds: 
             return
         await asyncio.sleep(0.001)
     raise AssertionError(f"never reached: {what}")
+
+
+class WorkerPasses:
+    """Wakes a test each time a worker slot ends a `run_once` pass (W1, Z1-L5 of cycle 5).
+
+    The worker tests used to poll the database with `time.sleep` until a deadline on the real clock.
+    `passes.until(predicate)` waits on a condition instead: it re-checks `predicate` only when a slot
+    has just claimed, finished or skipped a job, so it waits for a state of the queue, not for a
+    duration. `guard` only stops a broken test from hanging; no assertion depends on it.
+
+    Install it with `monkeypatch.setattr(runner, "run_once", passes.wrap(runner.run_once))`.
+    """
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self.count = 0
+
+    def wrap(self, run_once: Callable[..., bool]) -> Callable[..., bool]:
+        def wrapped(*args, **kwargs) -> bool:
+            try:
+                return run_once(*args, **kwargs)
+            finally:
+                with self._cond:
+                    self.count += 1
+                    self._cond.notify_all()
+
+        return wrapped
+
+    def until(self, predicate: Callable[[], bool], what: str = "condition", guard: float = 60.0) -> None:
+        with self._cond:
+            if not self._cond.wait_for(predicate, timeout=guard):
+                raise AssertionError(f"never reached: {what}")
