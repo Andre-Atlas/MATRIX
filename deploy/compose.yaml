@@ -151,6 +151,8 @@ services:
       MATRIX_LOCAL_MODEL_MAX_WAITING: ${MATRIX_LOCAL_MODEL_MAX_WAITING:-64}
       # Open jobs a project may have from the routes that start work (audit S-2); 429 beyond it.
       MATRIX_MAX_OPEN_JOBS_PER_PROJECT: ${MATRIX_MAX_OPEN_JOBS_PER_PROJECT:-200}
+      # Open online-eval scoring jobs per project (Ciclo 5, S1); past it new samples are skipped, ingest goes on.
+      MATRIX_MAX_OPEN_ONLINE_EVAL_JOBS_PER_PROJECT: ${MATRIX_MAX_OPEN_ONLINE_EVAL_JOBS_PER_PROJECT:-2000}
     volumes:
       - artifacts-data:/app/artifacts
     ports:

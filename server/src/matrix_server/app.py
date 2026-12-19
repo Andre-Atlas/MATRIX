@@ -70,7 +70,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.metric_store = build_metric_store(settings)
     app.state.gateway_router = GatewayRouter()
 
-    install_api_hooks(app.state.session_factory, app.state.span_store)
+    install_api_hooks(
+        app.state.session_factory,
+        app.state.span_store,
+        max_open_online_eval_jobs=settings.max_open_online_eval_jobs_per_project,
+    )
 
     @app.get("/health")
     async def health() -> dict[str, str]:
