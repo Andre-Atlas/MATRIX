@@ -200,11 +200,11 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
       <form onSubmit={(e) => void handleSend(e)} className="space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <label className="block space-y-1 text-xs">
-            <span className="block text-zinc-300 font-medium">Provider</span>
+            <span className="text-zinc-300 font-medium">Provider</span>
             <select
               value={provider}
               onChange={(e) => setProvider(e.target.value)}
-              className="w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
+              className="mt-1 block w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
             >
               <option value="auto">Auto (by model)</option>
               {providerOptions.map((p) => (
@@ -215,13 +215,13 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
             </select>
           </label>
           <label className="block space-y-1 text-xs">
-            <span className="block text-zinc-300 font-medium">Model</span>
+            <span className="text-zinc-300 font-medium">Model</span>
             <input
               type="text"
               list="gateway-local-models"
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              className="w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+              className="mt-1 block w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
             />
             <datalist id="gateway-local-models">
               {localModels.map((m) => (
@@ -230,7 +230,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
             </datalist>
           </label>
           <label className="block space-y-1 text-xs">
-            <span className="block text-zinc-300 font-medium">Temperature</span>
+            <span className="text-zinc-300 font-medium">Temperature</span>
             <input
               type="number"
               min={0}
@@ -238,18 +238,18 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
               step="0.1"
               value={temperature}
               onChange={(e) => setTemperature(e.target.value)}
-              className="w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+              className="mt-1 block w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
             />
           </label>
           <label className="block space-y-1 text-xs">
-            <span className="block text-zinc-300 font-medium">Max Tokens</span>
+            <span className="text-zinc-300 font-medium">Max Tokens</span>
             <input
               type="number"
               min={1}
               max={8192}
               value={maxTokens}
               onChange={(e) => setMaxTokens(e.target.value)}
-              className="w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+              className="mt-1 block w-full rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
             />
           </label>
         </div>
