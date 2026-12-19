@@ -44,8 +44,9 @@ __all__ = [
     "register_provider",
 ]
 
-# Default local judge model (ADR-018): the 0.5b chat model does not follow strict JSON reliably.
-DEFAULT_LOCAL_JUDGE_MODEL = "qwen2.5:1.5b"
+# Default local judge model (ADR-018, ADR-020): qwen2.5:7b agrees far better with human labels than
+# qwen2.5:1.5b (J2 calibration); the 0.5b chat model does not follow strict JSON reliably.
+DEFAULT_LOCAL_JUDGE_MODEL = "qwen2.5:7b"
 
 logger = logging.getLogger(__name__)
 
