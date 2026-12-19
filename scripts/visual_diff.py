@@ -79,6 +79,7 @@ def _load(path: Path) -> tuple[list[str], list[dict]]:
 
 
 STYLE_DIFFS: dict[tuple[str, str, str, str], set[str]] = {}
+TEXT_DIFFS: list[str] = []
 
 
 def layout_causes(base_file: Path, head_file: Path, limit: int = 4) -> list[str]:
@@ -97,6 +98,9 @@ def layout_causes(base_file: Path, head_file: Path, limit: int = 4) -> list[str]
             break
     notes = [] if n == len(a) == len(b) else [f"DOM differs after element {n} ({len(a)} -> {len(b)} elements)"]
     screen = head_file.name.replace(".layout.json", "")
+    texts = [f'"{a[i]["text"]}" -> "{b[i]["text"]}"' for i in range(n) if a[i]["text"] != b[i]["text"]]
+    if texts:
+        TEXT_DIFFS.append(f"{screen}: {len(texts)} text(s) changed, e.g. " + "; ".join(texts[:3]))
     for i in range(n):
         if b[i]["tag"] == "option":
             continue  # drawn by the browser only when the select is open
@@ -183,6 +187,10 @@ def main() -> int:
         print(f"\nComputed styles that differ ({len(styles)}):")
         print("\n".join(styles))
 
+    if TEXT_DIFFS:
+        print("\nText that differs (content, not style):")
+        print("\n".join(TEXT_DIFFS))
+
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
@@ -195,6 +203,9 @@ def main() -> int:
         if styles:
             shown = "%0A".join(x.replace("%", "%25") for x in styles[:200])
             print(f"::notice title=Computed styles that differ ({len(styles)})::{shown}")
+        if TEXT_DIFFS:
+            shown = "%0A".join(x.replace("%", "%25") for x in TEXT_DIFFS)
+            print(f"::notice title=Text that differs (content, not style)::{shown}")
     return 0
 
 
