@@ -34,6 +34,7 @@ from matrix_server.storage.models import (
     LoginAttempt,
     LoginKnownIp,
     Membership,
+    Project,
     WebSession,
 )
 from matrix_server.workers import handlers, online_handlers
@@ -1001,6 +1002,81 @@ def test_project_creation_can_be_disabled(db_url):
         assert client.post("/api/v1/projects", json={"name": "x"}, headers=_bearer(token)).status_code == 403
     finally:
         app.state.db_engine.dispose()
+
+
+def _create(client, token, name):
+    return client.post("/api/v1/projects", json={"name": name}, headers=_bearer(token))
+
+
+def test_project_limit_per_user_counts_only_projects_users_created(db_url):
+    """K2 (Z1-M4 of cycle 4): a user owns at most `max_projects_per_user` self-created projects."""
+    app, client = _make(db_url, max_projects_per_user=2)
+    try:
+        factory = _factory(app)
+        ana = make_user(factory, "ana@example.com")
+        token = session_token(factory, ana)
+        # Projects the admin creates for her (admin API here; the CLI writes the same audit row) never count.
+        _project(client, "from-admin", owner_email="ana@example.com")
+        assert _create(client, token, "a1").status_code == 201
+        second = _create(client, token, "a2")
+        assert second.status_code == 201
+        refused = _create(client, token, "a3")
+        assert refused.status_code == 403
+        detail = refused.json()["detail"]
+        assert detail["code"] == "project_limit_reached" and detail["limit"] == 2
+        assert "2 projects" in detail["message"]
+        with factory() as s:
+            assert s.scalar(select(Project.id).where(Project.name == "a3")) is None
+        # The admin can still create projects for her past the limit.
+        _project(client, "from-admin-2", owner_email="ana@example.com")
+        # Deleting one of hers frees a slot.
+        pid = second.json()["project"]["id"]
+        assert client.delete(f"/api/v1/projects/{pid}", headers=_bearer(token, pid)).status_code == 204
+        assert _create(client, token, "a3").status_code == 201
+    finally:
+        app.state.db_engine.dispose()
+
+
+def test_project_limit_follows_ownership_not_authorship(db_url):
+    """A handed-over project takes a slot of its new owner and frees the one of the user who left it."""
+    app, client = _make(db_url, max_projects_per_user=1)
+    try:
+        factory = _factory(app)
+        ana, bia = make_user(factory, "ana@example.com"), make_user(factory, "bia@example.com")
+        ta, tb = session_token(factory, ana), session_token(factory, bia)
+        pid = _create(client, ta, "shared").json()["project"]["id"]
+        assert _create(client, ta, "more").status_code == 403
+        base = f"/api/v1/projects/{pid}/members"
+        assert client.post(base, json={"email": "bia@example.com", "role": "owner"}, headers=_bearer(ta, pid)).status_code == 202
+        assert client.delete(f"{base}/{ana}", headers=_bearer(tb, pid)).status_code == 204
+        assert _create(client, ta, "more").status_code == 201
+        assert _create(client, tb, "hers").json()["detail"]["code"] == "project_limit_reached"
+    finally:
+        app.state.db_engine.dispose()
+
+
+def test_project_limit_holds_under_concurrent_requests(db_url):
+    """Count and insert happen under a lock per user: parallel requests cannot share the last slot."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    app, client = _make(db_url, max_projects_per_user=3)
+    try:
+        factory = _factory(app)
+        ana = make_user(factory, "ana@example.com")
+        token = session_token(factory, ana)
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            codes = list(pool.map(lambda i: _create(client, token, f"p{i}").status_code, range(6)))
+        assert sorted(codes) == [201, 201, 201, 403, 403, 403], codes
+        with factory() as s:
+            owned = s.scalars(select(Membership).where(Membership.user_id == ana)).all()
+        assert len(owned) == 3
+    finally:
+        app.state.db_engine.dispose()
+
+
+def test_project_limit_default_is_five():
+    assert Settings.model_fields["max_projects_per_user"].default == 5
+    assert Settings.model_fields["allow_project_creation"].default is True
 
 
 # --- members ------------------------------------------------------------------------------------------------------

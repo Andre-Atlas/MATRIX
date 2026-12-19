@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ApiError } from "./api-error";
 import { mockGet, mockSend, NO_CONTENT } from "./mock-api";
-import { DEMO_EMAIL, DEMO_PASSWORD, PROJECT_A, PROJECT_B, resetMockAuth } from "./mock-auth";
+import { DEMO_EMAIL, DEMO_PASSWORD, MAX_PROJECTS_PER_USER, PROJECT_A, PROJECT_B, resetMockAuth } from "./mock-auth";
 import type { AuthSession, MeResponse } from "./types";
 
 type Login = { token: string; expires_at: string; memberships: MeResponse["memberships"] };
@@ -166,5 +166,16 @@ describe("mock members, keys, egress, audit", () => {
     expect(await status(mockSend("POST", "/api/v1/projects", { name: "fresh" }, c))).toBe(409);
     const me = await mockGet<{ items: unknown[] }>("/api/v1/projects", {}, c);
     expect(me.items).toHaveLength(3);
+  });
+
+  it("stops a user at the project limit, counting only projects users created (K2)", async () => {
+    const c = ctx((await login()).token, null);
+    for (let i = 0; i < MAX_PROJECTS_PER_USER; i++) {
+      await mockSend("POST", "/api/v1/projects", { name: `limit-${i}` }, c);
+    }
+    const err = await mockSend("POST", "/api/v1/projects", { name: "one-too-many" }, c).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(403);
+    expect(JSON.parse((err as ApiError).body).detail.code).toBe("project_limit_reached");
   });
 });
