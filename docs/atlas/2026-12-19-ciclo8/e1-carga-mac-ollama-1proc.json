@@ -1,0 +1,166 @@
+{
+  "meta": {
+    "commit": "e4b9646",
+    "database": "postgresql",
+    "span_store": "clickhouse",
+    "cpus": 15,
+    "python": "3.14.9",
+    "duration_s": 30.0,
+    "warmup_s": 5.0,
+    "otlp_spans": 10,
+    "otlp_ingest_mode": "sync",
+    "provider": "ollama",
+    "model": "qwen2.5:7b",
+    "server": "uvicorn, 1 process, 127.0.0.1",
+    "load": "closed loop, httpx.AsyncClient, one connection per client"
+  },
+  "rows": [
+    {
+      "scenario": "chat-miss",
+      "concurrency": 1,
+      "seconds": 30.27,
+      "requests": 15,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 0.5,
+      "p50_ms": 2016.45,
+      "p95_ms": 3101.55,
+      "p99_ms": 3101.55,
+      "max_ms": 3101.55,
+      "cache": {
+        "MISS": 15
+      },
+      "cache_hit_rate": 0.0
+    },
+    {
+      "scenario": "chat-miss",
+      "concurrency": 2,
+      "seconds": 34.06,
+      "requests": 15,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 0.4,
+      "p50_ms": 4078.73,
+      "p95_ms": 4981.48,
+      "p99_ms": 4981.48,
+      "max_ms": 4981.48,
+      "cache": {
+        "MISS": 15
+      },
+      "cache_hit_rate": 0.0
+    },
+    {
+      "scenario": "chat-miss",
+      "concurrency": 4,
+      "seconds": 37.95,
+      "requests": 15,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 0.4,
+      "p50_ms": 8354.54,
+      "p95_ms": 9514.0,
+      "p99_ms": 9514.0,
+      "max_ms": 9514.0,
+      "cache": {
+        "MISS": 15
+      },
+      "cache_hit_rate": 0.0
+    },
+    {
+      "scenario": "chat-hit",
+      "concurrency": 1,
+      "seconds": 30.01,
+      "requests": 4656,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 155.2,
+      "p50_ms": 6.59,
+      "p95_ms": 8.22,
+      "p99_ms": 9.51,
+      "max_ms": 14.98,
+      "cache": {
+        "HIT": 4656
+      },
+      "cache_hit_rate": 1.0
+    },
+    {
+      "scenario": "chat-hit",
+      "concurrency": 2,
+      "seconds": 30.0,
+      "requests": 11514,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 383.8,
+      "p50_ms": 5.13,
+      "p95_ms": 5.94,
+      "p99_ms": 7.29,
+      "max_ms": 16.75,
+      "cache": {
+        "HIT": 11514
+      },
+      "cache_hit_rate": 1.0
+    },
+    {
+      "scenario": "chat-hit",
+      "concurrency": 4,
+      "seconds": 30.0,
+      "requests": 14868,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 495.5,
+      "p50_ms": 7.88,
+      "p95_ms": 9.72,
+      "p99_ms": 11.62,
+      "max_ms": 46.83,
+      "cache": {
+        "HIT": 14868
+      },
+      "cache_hit_rate": 1.0
+    },
+    {
+      "scenario": "stream",
+      "concurrency": 1,
+      "seconds": 30.88,
+      "requests": 12,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 0.4,
+      "p50_ms": 2320.2,
+      "p95_ms": 3747.83,
+      "p99_ms": 3747.83,
+      "max_ms": 3747.83,
+      "ttfb_p50_ms": 123.32,
+      "ttfb_p99_ms": 127.35
+    },
+    {
+      "scenario": "stream",
+      "concurrency": 2,
+      "seconds": 33.91,
+      "requests": 13,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 0.4,
+      "p50_ms": 4225.34,
+      "p95_ms": 5755.14,
+      "p99_ms": 5755.14,
+      "max_ms": 5755.14,
+      "ttfb_p50_ms": 2266.47,
+      "ttfb_p99_ms": 3539.55
+    },
+    {
+      "scenario": "stream",
+      "concurrency": 4,
+      "seconds": 38.89,
+      "requests": 12,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 0.3,
+      "p50_ms": 10847.46,
+      "p95_ms": 11457.96,
+      "p99_ms": 11457.96,
+      "max_ms": 11457.96,
+      "ttfb_p50_ms": 8289.84,
+      "ttfb_p99_ms": 9115.62
+    }
+  ]
+}

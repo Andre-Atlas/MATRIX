@@ -1,0 +1,63 @@
+{
+  "meta": {
+    "commit": "e4b9646",
+    "database": "postgresql",
+    "span_store": "clickhouse",
+    "cpus": 15,
+    "python": "3.14.9",
+    "duration_s": 15.0,
+    "warmup_s": 2.0,
+    "otlp_spans": 10,
+    "otlp_ingest_mode": "queued",
+    "provider": "mock (simulated_latency_ms=0)",
+    "model": "gpt-4o-mini",
+    "server": "uvicorn, 1 process, 127.0.0.1",
+    "load": "closed loop, httpx.AsyncClient, one connection per client"
+  },
+  "rows": [
+    {
+      "scenario": "otlp",
+      "concurrency": 1,
+      "seconds": 15.0,
+      "requests": 7316,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 487.7,
+      "p50_ms": 1.71,
+      "p95_ms": 2.31,
+      "p99_ms": 3.62,
+      "max_ms": 100.27,
+      "spans_per_s": 4877.2
+    },
+    {
+      "scenario": "otlp",
+      "concurrency": 16,
+      "seconds": 15.06,
+      "requests": 7907,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 525.1,
+      "p50_ms": 12.93,
+      "p95_ms": 109.15,
+      "p99_ms": 171.24,
+      "max_ms": 643.61,
+      "spans_per_s": 5250.6
+    },
+    {
+      "scenario": "otlp",
+      "concurrency": 64,
+      "seconds": 15.15,
+      "requests": 3013,
+      "errors": 1,
+      "error_kinds": {
+        "ReadError": 1
+      },
+      "rps": 198.8,
+      "p50_ms": 188.39,
+      "p95_ms": 1044.83,
+      "p99_ms": 1659.04,
+      "max_ms": 3280.85,
+      "spans_per_s": 1988.5
+    }
+  ]
+}
