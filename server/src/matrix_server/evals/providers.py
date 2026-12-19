@@ -13,6 +13,7 @@ import logging
 import math
 import os
 import re
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -162,13 +163,33 @@ class _HTTPBase:
         self.backoff = backoff
         self._transport = transport
         self._sleep = sleep
+        self._client: httpx.Client | None = None
+        self._client_lock = threading.Lock()
+        self.clients_built = 0  # tests assert that calls and retries reuse one client
+
+    def _http(self) -> httpx.Client:
+        """The provider's own `httpx.Client`, built on first use and kept for every call and retry (Z1 of
+        cycle 5): keep-alive connections and the TLS context are reused instead of rebuilt per call. It
+        keeps no cookies (`net.no_cookie_jar` via `client_kwargs`), so nothing a server sets is replayed
+        on a later call. httpx clients are thread-safe."""
+        with self._client_lock:
+            if self._client is None or self._client.is_closed:
+                self._client = httpx.Client(timeout=self.timeout, **client_kwargs(self._transport))
+                self.clients_built += 1
+            return self._client
+
+    def close(self) -> None:
+        """Closes the kept client (a later call builds a new one)."""
+        with self._client_lock:
+            client, self._client = self._client, None
+        if client is not None:
+            client.close()
 
     def _post(self, url: str, headers: dict, payload: dict, key: str | None) -> dict:
         attempt = 0
         while True:
             try:
-                with httpx.Client(timeout=self.timeout, **client_kwargs(self._transport)) as client:
-                    resp = client.post(url, headers=headers, json=payload)
+                resp = self._http().post(url, headers=headers, json=payload, timeout=self.timeout)
             except httpx.HTTPError as exc:
                 if attempt < self.max_retries and isinstance(exc, httpx.TransportError):
                     self._wait(attempt, None)
