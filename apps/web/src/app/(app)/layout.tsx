@@ -5,6 +5,7 @@ import { ProjectSwitcher } from "@/components/auth/project-switcher";
 import { RoleProvider } from "@/components/auth/role-context";
 import { UserMenu } from "@/components/auth/user-menu";
 import { getActive } from "@/lib/me";
+import { roleAtLeast } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </NavLink>
             ))}
             <div className="my-2 border-t border-zinc-800" />
+            {/* W1: platform-wide numbers, admins only (the page checks the role too). */}
+            {roleAtLeast(role, "admin") && <NavLink href="/operations">Operations</NavLink>}
             <NavLink href="/settings">Settings</NavLink>
           </nav>
         )}

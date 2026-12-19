@@ -28,7 +28,7 @@ from matrix_server.evals.providers import Completion
 from matrix_server.gateway.router import GatewayRouter
 from matrix_server.storage import jobs
 from matrix_server.storage.db import Base, init_db, make_engine, make_session_factory, utcnow
-from matrix_server.storage.models import Job
+from matrix_server.storage.models import AuditLog, Job
 from matrix_server.workers import runner
 
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
@@ -238,6 +238,41 @@ def test_job_queue_failure_leaves_the_rest_of_the_scrape(tmp_path, monkeypatch):
     assert "database gone" not in resp.text
     assert "# TYPE matrix_jobs gauge" in resp.text
     assert metrics.COLLECTOR_ERRORS.value(collector="job_queue") == before + 1
+
+
+def test_last_backup_gauge(queue_db):
+    """W1 (ciclo 7): the newest project-less `platform.backup` audit row, and nothing without one."""
+    factory, _dialect = queue_db
+    gauge = metrics_http.BackupMetrics(factory, _dialect)
+    assert "matrix_backup_last_success_timestamp_seconds" not in _samples("\n".join(gauge.render()))
+    older, newer = utcnow() - timedelta(days=2), utcnow() - timedelta(hours=3)
+    with factory() as s, s.begin():
+        s.add(AuditLog(action="platform.backup", actor_kind="system", ts=older, target="20261217T000000Z"))
+        s.add(AuditLog(action="platform.backup", actor_kind="system", ts=newer, target="20261219T130000Z"))
+        # a project's audit row with the same action never counts as a platform backup
+        s.add(AuditLog(action="platform.backup", actor_kind="user", ts=utcnow(), project_id="p1"))
+        s.add(AuditLog(action="key.create", actor_kind="user", ts=utcnow(), project_id="p1"))
+    samples = _samples("\n".join(gauge.render()))
+    assert samples["matrix_backup_last_success_timestamp_seconds"] == pytest.approx(newer.timestamp(), abs=1)
+
+
+def test_api_scrape_includes_the_last_backup_and_survives_a_failed_read(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    with app.state.session_factory() as s, s.begin():
+        s.add(AuditLog(action="platform.backup", actor_kind="system", target="20261219T130000Z"))
+    client = TestClient(app)
+    assert "matrix_backup_last_success_timestamp_seconds" in _samples(client.get("/metrics", headers=AUTH).text)
+
+    def broken(*_a, **_k):
+        raise RuntimeError("audit gone")
+
+    monkeypatch.setattr(metrics_http, "_last_backup", broken)
+    before = metrics.COLLECTOR_ERRORS.value(collector="backup")
+    resp = client.get("/metrics", headers=AUTH)
+    assert resp.status_code == 200 and "audit gone" not in resp.text
+    assert "matrix_backup_last_success_timestamp_seconds" not in _samples(resp.text)
+    assert 'matrix_jobs_oldest_queued_age_seconds' in resp.text  # the rest of the scrape is there
+    assert metrics.COLLECTOR_ERRORS.value(collector="backup") == before + 1
 
 
 # --------------------------------------------------------------------------- gateway and judge
@@ -497,8 +532,10 @@ def _documented() -> dict[str, set[str]]:
 def test_every_metric_is_documented_with_its_labels(tmp_path):
     documented = _documented()
     queue = metrics_http.JobQueueMetrics(None, "sqlite")
+    backup = metrics_http.BackupMetrics(None, "sqlite")
     served: list[metrics.Metric] = [
-        *metrics.COMMON.metrics(), *metrics.API.metrics(), *metrics.WORKER.metrics(), *queue.metrics()
+        *metrics.COMMON.metrics(), *metrics.API.metrics(), *metrics.WORKER.metrics(), *queue.metrics(),
+        *backup.metrics(),
     ]
     assert {m.name for m in served} == set(documented)
     for metric in served:

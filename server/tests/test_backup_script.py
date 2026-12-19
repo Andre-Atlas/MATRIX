@@ -211,3 +211,63 @@ def test_ch_restore_skips_the_insert_of_an_empty_table(tmp_path, monkeypatch):
     monkeypatch.setattr(backup, "ch_count", lambda compose, db, table, engine: 1)
     backup.ch_restore(FakeCompose(), tmp_path, section, "matrix", "matrix_before")
     assert len(sent) == 1
+
+
+# --------------------------------------------------------------------------- W1 (Ciclo 7): the backup marker
+
+
+def test_backup_marker_sql_quotes_everything_and_keeps_only_plain_detail():
+    sql = backup.backup_marker_sql("x'; DROP TABLE users; --", "2026-12-19T13:00:00Z", {"a": "it's", "b": [1], "n": 3})
+    assert "DROP TABLE users" not in sql  # an odd folder name becomes the generic target
+    assert "'backup'" in sql
+    assert "it''s" in sql and '"b"' not in sql and '"n": 3' in sql
+    assert sql.count("platform.backup") == 2
+    good = backup.backup_marker_sql("20261219T130000Z", "2026-12-19T13:00:00Z", {})
+    assert "'20261219T130000Z'" in good and "project_id IS NULL" in good
+
+
+def test_counts_leave_the_backup_markers_out(monkeypatch):
+    answers = {backup._PG_COUNTS: "audit_log|7\nusers|2", backup._PG_MARKERS: "3"}
+    monkeypatch.setattr(backup, "_psql", lambda compose, sql, database=backup.PG_DATABASE: answers[sql])
+    assert backup.pg_counts(object()) == {"audit_log": 4, "users": 2}
+
+
+def test_a_failed_marker_only_warns(monkeypatch, tmp_path, capsys):
+    def broken(*_a, **_k):
+        raise backup.BackupError("psql gone")
+
+    monkeypatch.setattr(backup, "_psql", broken)
+    backup.record_backup(object(), tmp_path, "", {"files": {"postgres.dump": {"bytes": 10}}})
+    captured = capsys.readouterr()
+    assert "não ficou registrado" in captured.err + captured.out
+
+
+PG_URL = __import__("os").environ.get("MATRIX_TEST_DATABASE_URL")
+
+
+@pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
+def test_marker_lands_once_and_feeds_the_metric():
+    """The INSERT the script sends to psql, run on a real PostgreSQL, is what the API's gauge reads."""
+    from sqlalchemy import func, select, text
+
+    from matrix_server import metrics_http
+    from matrix_server.storage.db import Base, init_db, make_engine, make_session_factory
+    from matrix_server.storage.models import AuditLog
+
+    eng = make_engine(PG_URL)
+    Base.metadata.drop_all(eng)
+    init_db(eng)
+    try:
+        sql = backup.backup_marker_sql("20261219T130000Z", "2026-12-19T13:00:00Z", {"bytes": 123, "format": 1})
+        with eng.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text(backup.backup_marker_sql("20261219T130000Z", "2026-12-19T14:00:00Z", {})))
+        factory = make_session_factory(eng)
+        with factory() as s:
+            assert s.execute(select(func.count()).select_from(AuditLog)).scalar_one() == 1
+            row = s.execute(select(AuditLog)).scalar_one()
+            assert row.actor_kind == "system" and row.project_id is None and row.detail == {"bytes": 123, "format": 1}
+        assert metrics_http._last_backup(factory, "postgresql") == pytest.approx(1797685200.0)
+    finally:
+        Base.metadata.drop_all(eng)
+        eng.dispose()

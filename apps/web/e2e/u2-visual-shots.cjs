@@ -3,6 +3,9 @@
 // Tira uma captura de página inteira de cada tela principal contra MATRIX_MOCK=1,
 // sempre com o mesmo viewport e sem animação, para comparar antes e depois de
 // uma mudança de estilo. Não é um teste: só falha se uma tela não abrir.
+// W1 (Ciclo 7): também as telas de detalhe (o primeiro item de cada lista), a tela
+// de operação, um foco de teclado visível e um modal aberto. Uma tela que responde
+// 404 (por exemplo, nova neste PR e ausente na base) é pulada, não conta como falha.
 //
 // Uso:
 //   cd apps/web && npm run build
@@ -43,6 +46,20 @@ const SCREENS = [
   ["/gateway", "22-gateway", "AI Gateway"],
   ["/settings/keys", "23-settings-keys", null],
   ["/settings/audit", "24-settings-audit", null],
+  ["/operations", "25-operations", "Job queue"],
+];
+
+// [lista, prefixo do link do primeiro item, nome do arquivo]: a tela de detalhe do primeiro item.
+const DETAILS = [
+  ["/traces", "/traces/", "30-trace-detail"],
+  ["/sessions", "/sessions/", "31-session-detail"],
+  ["/runs", "/runs/", "32-run-detail"],
+  ["/experiments", "/experiments/", "33-experiment-detail"],
+  ["/prompts", "/prompts/", "34-prompt-detail"],
+  ["/datasets", "/datasets/", "35-dataset-detail"],
+  ["/annotations", "/annotations/", "36-annotation-detail"],
+  ["/judge", "/judge/", "37-judge-detail"],
+  ["/sweeps", "/sweeps/", "38-sweep-detail"],
 ];
 
 async function launchBrowser() {
@@ -136,13 +153,19 @@ async function settle(page) {
   await page.click('li:has-text("Support Copilot") button:has-text("Open")');
   await page.waitForURL((u) => !new URL(u).pathname.startsWith("/projects"));
 
+  let shots = 2;
   for (const [route, name, marker] of SCREENS) {
     try {
       const res = await page.goto(`${BASE}${route}`);
+      if (res && res.status() === 404) {
+        console.log(`SKIP  ${route}: 404 (a tela não existe nesta versão)`);
+        continue;
+      }
       if (marker) await page.waitForSelector(`text=${marker}`);
       await settle(page);
       await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
       await dumpLayout(page, path.join(OUT, `${name}.layout.json`));
+      shots++;
       console.log(`SHOT  ${route} (${res ? res.status() : "?"}) -> ${name}.png`);
     } catch (err) {
       failed++;
@@ -150,7 +173,65 @@ async function settle(page) {
     }
   }
 
+  async function shoot(name, label) {
+    await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
+    await dumpLayout(page, path.join(OUT, `${name}.layout.json`));
+    shots++;
+    console.log(`SHOT  ${label} -> ${name}.png`);
+  }
+
+  for (const [list, prefix, name] of DETAILS) {
+    try {
+      await page.goto(`${BASE}${list}`);
+      await settle(page);
+      // O primeiro link de item (não "new" nem "compare"), na ordem do documento.
+      const href = await page.evaluate((p) => {
+        const a = [...document.querySelectorAll(`main a[href^="${p}"]`)].find((el) => {
+          const rest = el.getAttribute("href").slice(p.length);
+          return rest && !/^(new|compare)(\/|\?|$)/.test(rest);
+        });
+        return a ? a.getAttribute("href") : null;
+      }, prefix);
+      if (!href) {
+        console.log(`SKIP  ${list}: nenhum item com link ${prefix}`);
+        continue;
+      }
+      await page.goto(`${BASE}${href}`);
+      await settle(page);
+      await shoot(name, href);
+    } catch (err) {
+      failed++;
+      console.log(`FAIL  detalhe de ${list}: ${err.message.split("\n")[0]}`);
+    }
+  }
+
+  // Foco de teclado visível: o primeiro Tab da página mostra o link "Skip to content".
+  try {
+    await page.goto(`${BASE}/runs`);
+    await settle(page);
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(200);
+    await shoot("40-focus-skip-link", "/runs + Tab");
+  } catch (err) {
+    failed++;
+    console.log(`FAIL  foco: ${err.message.split("\n")[0]}`);
+  }
+
+  // Modal aberto: "+ New Sandbox Run".
+  try {
+    await page.goto(`${BASE}/sandboxes`);
+    await page.waitForSelector("text=Sandboxes");
+    await settle(page);
+    await page.getByRole("button", { name: /New Sandbox Run/ }).first().click();
+    await page.waitForSelector('[role="dialog"]');
+    await page.waitForTimeout(300);
+    await shoot("41-modal-new-sandbox", "/sandboxes + modal");
+  } catch (err) {
+    failed++;
+    console.log(`FAIL  modal: ${err.message.split("\n")[0]}`);
+  }
+
   await browser.close();
-  console.log(`\n${SCREENS.length + 2 - failed} captura(s), ${failed} falha(s), em ${OUT}`);
+  console.log(`\n${shots} captura(s), ${failed} falha(s), em ${OUT}`);
   process.exit(failed > 0 ? 1 : 0);
 })();

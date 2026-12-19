@@ -255,6 +255,10 @@ services:
       MATRIX_WEB_TRUST_FORWARDED_FOR: ${MATRIX_WEB_TRUST_FORWARDED_FOR:-0}
       MATRIX_TRUSTED_PROXY_HEADER: ${MATRIX_TRUSTED_PROXY_HEADER:-}
       MATRIX_INSECURE_COOKIES: ${MATRIX_INSECURE_COOKIES:-}  # 1 only for local plain HTTP
+      # Operations screen (W1, ciclo 7): the web reads the /metrics of the api and the worker with the same
+      # token, on the server side only. Empty = the screen shows readiness only.
+      MATRIX_METRICS_TOKEN: ${MATRIX_METRICS_TOKEN:-}
+      MATRIX_WORKER_METRICS_URL: http://worker:${MATRIX_WORKER_METRICS_PORT:-9464}/metrics
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

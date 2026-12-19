@@ -136,7 +136,7 @@ export function ReviewForm({
   return (
     <form onSubmit={submit} aria-label="Annotation" className="space-y-4 rounded-md border border-zinc-800 bg-zinc-900/30 p-4">
       <fieldset className="space-y-2">
-        <legend className="mb-1 flex w-full items-center justify-between text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+        <legend className="flex w-full items-center justify-between text-[11px] font-medium uppercase tracking-wider text-zinc-400">
           Scores <span className="font-normal normal-case tracking-normal text-zinc-600">0 to 1</span>
         </legend>
         <div className="flex items-center gap-2">

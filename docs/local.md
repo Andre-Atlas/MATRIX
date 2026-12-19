@@ -222,6 +222,12 @@ Na máquina nova, o caminho é: clonar o repositório na mesma versão (ou mais 
 
 A prova roda no job `deploy` do CI a cada push: stack do compose com dados do `verify_mvp`, artefato e objeto no RustFS, backup, `down -v`, recusas (sem `CONFIRM`, schema mais novo, checksum), restauração em volumes novos, contagens, o mesmo artefato e o mesmo objeto, e `verify_mvp` de novo sobre os dados restaurados.
 
+### 2.9 Tela de operação (web, só admin)
+
+Em **Operations** (menu da esquerda, só para quem é `admin` ou `owner` do projeto ativo) a web mostra, para o servidor inteiro: se a API está pronta (`/ready`) e o estado do banco e do ClickHouse; se o worker responde, há quanto tempo cada um está de pé e as vagas ocupadas por faixa; a fila de jobs por tipo e a espera do job mais antigo; o último backup; e os erros contados desde que cada processo subiu (5xx da API, gateway, juiz, jobs que falharam de vez, ingestão OTLP). Valor que o servidor não informou aparece como "—". Os números não trazem projeto, chave nem modelo.
+
+Os dados vêm do `/metrics` da API e do worker ([`docs/metrics.md`](metrics.md)), lidos pelo servidor da web com o mesmo `MATRIX_METRICS_TOKEN` do `deploy/.env`; o token nunca chega ao navegador. Sem o token, a tela mostra só a prontidão da API e explica como ligar o resto. O último backup é o que o `make backup` registrou no log de auditoria da plataforma (`platform.backup`); a restauração registra de novo o backup restaurado. Fora do compose, `MATRIX_WORKER_METRICS_URL` diz onde está o `/metrics` do worker (padrão `http://localhost:9464/metrics`).
+
 ---
 
 ## 3. Tempos esperados em CPU
