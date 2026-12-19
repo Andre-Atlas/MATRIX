@@ -15,7 +15,7 @@ Frentes, revisadas em paralelo e com os achados conferidos no código antes de e
 
 ## Resumo
 
-**0 CRITICAL e 0 HIGH abertos.** As revisões acharam 0 HIGH, 4 MEDIUM e 24 LOW. Três MEDIUM e sete LOW
+**0 CRITICAL e 0 HIGH abertos.** As revisões acharam 0 HIGH, 4 MEDIUM e 21 LOW (mais um ajuste de texto). Três MEDIUM e sete LOW
 entraram em três PRs (#68 a #70), cada correção com teste que falhava no código anterior. A quarta MEDIUM
 (W1-M2) é uma escolha de acesso que não muda nada no uso de uma pessoa só; ficou documentada e com destino na
 tabela "Backlog". O login por `127.0.0.1`, achado do Mac na V1, foi corrigido na documentação e na mensagem do
