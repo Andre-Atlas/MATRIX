@@ -3,6 +3,10 @@
 Two distinct, exact skip reasons, both listed in `scripts/check_skips.py`:
 - "Ollama not available": the local model server does not answer;
 - "Ollama model not available": it answers, but a model the test needs is not pulled.
+
+The skip is reported at the calling test's location, not at this helper (Z1 do Ciclo 5, AND-83):
+`scripts/check_skips.py` matches (file, reason), so a helper-located skip would let any file skip by
+lack of Ollama under the helper's entry.
 """
 
 from __future__ import annotations
@@ -30,6 +34,12 @@ def model_pulled(model: str, names: set[str]) -> bool:
     return ":" not in model and any(n.split(":")[0] == model for n in names)
 
 
+def _skip_at_test(reason: str) -> None:
+    """`pytest.skip`, reported at the test item's location instead of this file's (as pytest does for a
+    skip raised in a fixture)."""
+    raise pytest.skip.Exception(reason, _use_item_location=True)
+
+
 def require_ollama(monkeypatch, models: tuple[str, ...] = (), *, timeout: float = 3.0) -> str:
     """Point the local-model settings at Ollama, skip if it (or a needed model) is missing; return its URL."""
     from matrix_server import egress
@@ -38,11 +48,11 @@ def require_ollama(monkeypatch, models: tuple[str, ...] = (), *, timeout: float 
     monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", os.environ.get("MATRIX_LOCAL_MODEL_ENDPOINTS") or url)
     monkeypatch.setenv("MATRIX_LOCAL_LLM_URL", url)
     if not egress.local_llm_available(timeout=timeout):
-        pytest.skip("Ollama not available")
+        _skip_at_test("Ollama not available")
     if models:
         names = pulled_models(url, timeout=timeout)
         missing = [m for m in models if not model_pulled(m, names)]
         if missing:
             print(f"Ollama model not available: {', '.join(missing)} (ollama pull ...)")
-            pytest.skip("Ollama model not available")
+            _skip_at_test("Ollama model not available")
     return url
