@@ -40,6 +40,6 @@ jobs:
       # PYSEC-2026-1939 (sqlitedict 2.1.0) has no fixed release. sqlitedict only comes in through the server's
       # `engines` extra (lm-eval; MATRIX does not import it). Ignored here until a fix exists (Z1-L19).
       - name: pip-audit (server)
-        run: uvx pip-audit -r "$RUNNER_TEMP/server-requirements.txt" --no-deps --disable-pip --ignore-vuln PYSEC-2026-1939
+        run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/server-requirements.txt" --no-deps --disable-pip --ignore-vuln PYSEC-2026-1939
       - name: pip-audit (SDK)
-        run: uvx pip-audit -r "$RUNNER_TEMP/sdk-requirements.txt" --no-deps --disable-pip
+        run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/sdk-requirements.txt" --no-deps --disable-pip
