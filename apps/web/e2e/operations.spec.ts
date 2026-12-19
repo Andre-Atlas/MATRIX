@@ -10,9 +10,12 @@ async function login(page: Page, email = "demo@example.com", password = "demo-pa
   await page.fill('input[name="email"]', email);
   await page.fill('input[name="password"]', password);
   await page.click('button[type="submit"]');
-  await page.waitForURL((u) => new URL(u).pathname === "/projects");
-  await page.click('li:has-text("Support Copilot") button:has-text("Open")');
-  await page.waitForURL((u) => !new URL(u).pathname.startsWith("/projects"));
+  await page.waitForURL((u) => new URL(u).pathname !== "/login");
+  // With a single project (Carla) the login goes straight into it; with more, the picker comes first.
+  if (new URL(page.url()).pathname === "/projects") {
+    await page.click('li:has-text("Support Copilot") button:has-text("Open")');
+    await page.waitForURL((u) => !new URL(u).pathname.startsWith("/projects"));
+  }
 }
 
 // WCAG 2.2 AA, and this time the "moderate" findings count too (W1's bar), not only serious and critical.
