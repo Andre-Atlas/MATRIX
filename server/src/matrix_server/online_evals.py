@@ -34,6 +34,7 @@ from matrix_server.domain.spans import Span
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.jobs import enqueue, open_job_count
 from matrix_server.storage.models import Alert, OnlineEval, OnlineEvalNotEvaluated, Score
+from matrix_server.storage.online_eval_stats import ONLINE_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -243,7 +244,7 @@ def check_not_evaluated_rate(session: Session, project_id: str, online_eval_id: 
         select(func.count(Score.id)).where(
             Score.project_id == project_id,
             Score.name == ev.name,
-            Score.dedup_key.like(f"online:{online_eval_id}:%"),
+            Score.dedup_key.like(ONLINE_PREFIX + online_eval_id + ":%"),  # a read: no counter to bump
             Score.created_at >= since,
         )
     ) or 0

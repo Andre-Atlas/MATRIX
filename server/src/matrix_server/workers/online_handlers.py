@@ -40,6 +40,7 @@ from matrix_server.evals.runner import (
     resolve_judge_deps,
 )
 from matrix_server.online_evals import JOB_KIND, check_not_evaluated_rate
+from matrix_server.storage import online_eval_stats
 from matrix_server.storage.models import Job, OnlineEval, OnlineEvalNotEvaluated, Score
 from matrix_server.storage.text import storable_text
 from matrix_server.workers.context import JobLost, lost_event
@@ -188,6 +189,7 @@ def _record_not_evaluated(
     record = session.scalars(
         select(OnlineEvalNotEvaluated).where(*_record_of(project_id, *key))
     ).first()
+    created = record is None
     if record is None:
         record = OnlineEvalNotEvaluated(
             project_id=project_id, online_eval_id=online_eval_id, trace_id=trace_id, span_id=span_id
@@ -201,7 +203,21 @@ def _record_not_evaluated(
     except IntegrityError:  # a concurrent duplicate job recorded it first
         session.rollback()
         return
-    check_not_evaluated_rate(session, project_id, online_eval_id)
+    if created and not _bump(session, project_id, online_eval_id, not_evaluated=1):  # D1: same transaction
+        return
+    check_not_evaluated_rate(session, project_id, online_eval_id)  # J3
+
+
+def _bump(session: Session, project_id: str, online_eval_id: str, **deltas: int) -> bool:
+    """`online_eval_stats.bump`; False (and the transaction rolled back) when the eval was deleted meanwhile:
+    the counter's FK fails, and nothing of the job is worth keeping for a deleted eval."""
+    try:
+        online_eval_stats.bump(session, project_id, online_eval_id, **deltas)
+    except IntegrityError:
+        session.rollback()
+        logger.info("online eval %s deleted while its job ran: nothing recorded", online_eval_id)
+        return False
+    return True
 
 
 def _run_score_hooks(session: Session, project_id: str, score: Score) -> None:
@@ -302,11 +318,20 @@ def handle_online_eval_score(session: Session, job: Job) -> None:
         logger.info("job %s: span already scored by online eval %s", job.id, online_eval_id)
         audit_calls()
         return
-    session.execute(
+    replaced = session.execute(
         delete(OnlineEvalNotEvaluated).where(*_record_of(project_id, online_eval_id, trace_id, span_id))
-    )
+    ).rowcount
     audit_calls()
     _run_score_hooks(session, project_id, score)
+    # D1: last write of the job, so the counter's row lock is held only until the commit.
+    _bump(
+        session,
+        project_id,
+        online_eval_id,
+        scored=1,
+        scored_simulated=1 if score.simulated else 0,
+        not_evaluated=-int(replaced or 0),
+    )
 
 
 @on_final_failure(JOB_KIND)
