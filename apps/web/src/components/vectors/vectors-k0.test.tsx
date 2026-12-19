@@ -90,6 +90,25 @@ describe("knowledge gap severity (Z1-L18)", () => {
   });
 });
 
+describe("knowledge gap time (Z1 do Ciclo 7)", () => {
+  it("shows the last detection in UTC whatever the browser time zone (no hydration mismatch)", () => {
+    const original = process.env.TZ;
+    process.env.TZ = "America/Sao_Paulo";
+    try {
+      const g: KnowledgeGap = {
+        id: "tz", cluster_id: "0", cluster_name: "C0", query_text: null, missing_topic: "topic tz", frequency: 1,
+        severity: "warning", suggested_action: null, last_detected: "2026-12-19T01:05:00Z",
+      };
+      render(<ClusterGapList clusters={[]} gaps={[g]} />);
+      fireEvent.click(screen.getByRole("button", { name: /Knowledge Gaps/ }));
+      expect(screen.getByText(/01:05 UTC/)).toBeTruthy();
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  });
+});
+
 describe("knowledge gap frequency (Z1 do ciclo 5)", () => {
   it("stays null when the server sends none and reads — instead of a made-up 1", () => {
     const { projection } = adaptVectorsData({ points: [], gaps: [{ id: "a", cluster_id: "0" }, { id: "b", cluster_id: "0", frequency: 7 }] }, {});

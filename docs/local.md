@@ -8,7 +8,7 @@ Guia para subir a plataforma completa sem gasto de deploy nem API paga: PostgreS
 
 - **RAM:** mínimo 8 GB (16 GB recomendado quando rodando a stack completa + Ollama + Docker sandboxes).
 - **Disco:** ~6 GB livres (imagens Docker base ~3,5 GB + 3 modelos Ollama ~2,2 GB).
-- **Portas em `127.0.0.1`:** `3000` (web), `8000` (API), `5432` (PostgreSQL, configurável via `POSTGRES_PORT`), `8123` (ClickHouse), `9000`/`9001` (RustFS, perfil `dev`), `11434` (Ollama, perfil `llm`), `9090` (Prometheus, perfil `observability`).
+- **Portas em `127.0.0.1`** (só a interface local da máquina; no navegador, abra a web por `http://localhost:3000`, a origem de `MATRIX_WEB_ORIGIN`): `3000` (web), `8000` (API), `5432` (PostgreSQL, configurável via `POSTGRES_PORT`), `8123` (ClickHouse), `9000`/`9001` (RustFS, perfil `dev`), `11434` (Ollama, perfil `llm`), `9090` (Prometheus, perfil `observability`).
 
 ### Linux
 
@@ -43,7 +43,7 @@ Edite `deploy/.env` e substitua todos os valores `change-me`:
 
 - `POSTGRES_PASSWORD` e `CLICKHOUSE_PASSWORD`: senhas com caracteres seguros para URL (ex.: `openssl rand -hex 24`).
 - `POSTGRES_APP_PASSWORD`: senha da role `matrix_app`, com que a API e o worker conectam ao PostgreSQL sem superusuário (mesmas regras, e diferente de `POSTGRES_PASSWORD`). Veja "PostgreSQL sem superusuário" abaixo.
-- `MATRIX_WEB_ORIGIN=http://localhost:3000` e `MATRIX_INSECURE_COOKIES=1`: necessários para rodar localmente em HTTP puro (`http://localhost:3000` / `http://127.0.0.1:3000`).
+- `MATRIX_WEB_ORIGIN=http://localhost:3000` e `MATRIX_INSECURE_COOKIES=1`: necessários para rodar localmente em HTTP puro. Abra sempre `http://localhost:3000`: o login só aceita a origem que está em `MATRIX_WEB_ORIGIN` (uma só) e por `http://127.0.0.1:3000` responde 403. Para usar `127.0.0.1`, ponha esse endereço em `MATRIX_WEB_ORIGIN`.
 - `RUSTFS_ACCESS_KEY` e `RUSTFS_SECRET_KEY`: precisam estar preenchidas e diferentes de `change-me` no `deploy/.env` (o `deploy/compose.yaml` valida a presença delas na leitura, mesmo fora do perfil `dev` — ex.: gere com `openssl rand -hex 16`).
 - *(Opcional)* `POSTGRES_PORT=5432` (altere se outro Postgres já estiver usando a porta `5432`).
 
