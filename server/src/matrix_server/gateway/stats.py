@@ -14,6 +14,11 @@ the median down, and a `FALLBACK` row's latency includes the time of the primari
 router logs the total request time), so it is not that provider's latency. `CANCELLED` calls are neither success nor error. Cache hits are logged with the
 pseudo-provider `cache` and reported in the `cache` block; errors before any provider was chosen are
 logged with provider `none` and counted in `unattributed_errors`.
+
+Each failed attempt of a cascade (no explicit `provider`) is logged as an `ATTEMPT_ERROR` row for the
+provider that failed, also when a later provider answered. Those rows count in that provider's
+`requests`, `errors`, `error_rate` and `availability` only: they are not requests, so the top-level
+totals, the legacy counters, the cache block and every latency sample leave them out.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import and_, case, func, select
 
 from matrix_server.gateway.models import GatewayRequest
+from matrix_server.gateway.router import ATTEMPT_ERROR
 
 if TYPE_CHECKING:
     from matrix_server.gateway.router import GatewayRouter
@@ -39,9 +45,9 @@ _CACHE_MAX_ENTRIES = 256
 _CACHE_MAX_PER_PROJECT = 8  # one project cannot evict the other projects' entries (M1-security-1)
 SUCCESS_STATUSES = ("DIRECT", "FALLBACK")
 LATENCY_STATUSES = ("DIRECT",)  # FALLBACK latency_ms includes the failed primaries' time
-# What `providers[].errors` counts: the router logs one row per request, for the attempt that ended it.
-# Failed attempts that a later provider in the cascade recovered are not logged per provider.
-PROVIDER_ERRORS_SCOPE = "final_attempt"
+# What `providers[].errors` counts: the request rows with status ERROR plus one `ATTEMPT_ERROR` row per
+# failed cascade attempt, including the attempts that a later provider recovered.
+PROVIDER_ERRORS_SCOPE = "all_attempts"
 CACHE_PROVIDER = "cache"
 NO_PROVIDER = "none"
 
@@ -86,6 +92,7 @@ def _empty_group() -> dict[str, Any]:
     return {
         "n": 0, "ok": 0, "err": 0, "cancelled": 0, "sim": 0, "hits": 0,
         "tok_hit": 0, "cost_hit": 0.0, "cost_paid": 0.0, "lat_sum": 0.0, "fallback_24h": 0, "direct": 0,
+        "att": 0, "att_sim": 0,  # failed cascade attempts: per-provider metrics only
     }  # fmt: skip
 
 
@@ -105,7 +112,8 @@ def _window_bounds(hours: int) -> tuple[datetime, datetime]:
 def _collect_sql(gateway: GatewayRouter, project_id: str, start: datetime, now: datetime) -> dict[str, Any]:
     cap = max(1, int(LATENCY_SAMPLE_CAP))
     cutoff_24h = max(start, now - timedelta(hours=24))
-    base = [GatewayRequest.project_id == project_id, GatewayRequest.ts >= start]
+    scope = [GatewayRequest.project_id == project_id, GatewayRequest.ts >= start]
+    base = [*scope, GatewayRequest.status != ATTEMPT_ERROR]
     ok = GatewayRequest.status.in_(SUCCESS_STATUSES)
     direct = GatewayRequest.status.in_(LATENCY_STATUSES)
     stmt = (
@@ -150,6 +158,19 @@ def _collect_sql(gateway: GatewayRouter, project_id: str, start: datetime, now: 
                 g[key] = val or 0
             groups[str(row[0])] = g
 
+        attempts = (
+            select(
+                GatewayRequest.provider,
+                func.count(GatewayRequest.id),
+                func.sum(case((GatewayRequest.simulated.is_(True), 1), else_=0)),
+            )
+            .where(*scope, GatewayRequest.status == ATTEMPT_ERROR)
+            .group_by(GatewayRequest.provider)
+        )
+        for name, count, sim in db.execute(attempts).all():
+            g = groups.setdefault(str(name), _empty_group())
+            g["att"], g["att_sim"] = count or 0, sim or 0
+
         def latencies(*extra: Any) -> list[float]:
             q = select(GatewayRequest.latency_ms).where(*base, *extra).order_by(GatewayRequest.ts.desc()).limit(cap)
             return sorted(float(v) for v in db.scalars(q).all())
@@ -172,9 +193,18 @@ def _collect_memory(gateway: GatewayRouter, project_id: str, start: datetime, no
         logs = [
             log for log in gateway._logs if log.project_id == project_id and _parse_iso_utc(log.timestamp) >= start
         ]
+        attempts = [
+            log
+            for log in gateway._attempt_logs
+            if log.project_id == project_id and _parse_iso_utc(log.timestamp) >= start
+        ]
     logs.reverse()  # most recent first, like the SQL path
     groups: dict[str, dict[str, Any]] = {}
     raw: dict[str, list[float]] = {"__all__": [], "__cache__": []}
+    for log in attempts:
+        g = groups.setdefault(log.provider, _empty_group())
+        g["att"] += 1
+        g["att_sim"] += 1 if log.simulated else 0
     for log in logs:
         g = groups.setdefault(log.provider, _empty_group())
         g["n"] += 1
@@ -220,20 +250,22 @@ def _build(raw: dict[str, Any], window_hours: int, start: datetime, now: datetim
         if name in (CACHE_PROVIDER, NO_PROVIDER):
             continue
         lat = series.get(name, [])
-        decided = g["ok"] + g["err"]
+        errors = g["err"] + g["att"]
+        decided = g["ok"] + errors
+        sim = g["sim"] + g["att_sim"]
         providers[name] = {
             "name": name,
-            "requests": g["n"],
+            "requests": g["n"] + g["att"],
             "successes": g["ok"],
-            "errors": g["err"],
-            "error_rate": _rate(g["err"], decided),
+            "errors": errors,
+            "error_rate": _rate(errors, decided),
             "availability": _rate(g["ok"], decided),
             "latency_p50_ms": _r(percentile(lat, 0.50)),
             "latency_p99_ms": _r(percentile(lat, 0.99)),
             "latency_samples": len(lat),
             "latency_sampled": g["direct"] > cap,
-            "simulated": g["sim"] > 0,
-            "simulated_requests": g["sim"],
+            "simulated": sim > 0,
+            "simulated_requests": sim,
         }
     cache_lat = series.get("__cache__", [])
     cache_group = groups.get(CACHE_PROVIDER, _empty_group())

@@ -271,10 +271,22 @@ def test_fallback_only_provider_has_null_latency(app, ctx):
 
 
 def test_response_declares_the_error_scope(app, ctx):
-    """M1-correctness-1: failed cascade attempts are not logged per provider (router), so the response
-    says what `errors` counts until the router records each attempt."""
+    """M1-correctness-1: the router logs each failed cascade attempt (`ATTEMPT_ERROR`), so `errors`
+    covers every attempt (see test_gateway_cascade_attempts.py)."""
     body = _get(app, ctx["a"]).json()
-    assert body["provider_errors_scope"] == "final_attempt"
+    assert body["provider_errors_scope"] == "all_attempts"
+
+
+def test_attempt_error_rows_count_per_provider_only(app, ctx):
+    pid = ctx["a_id"]
+    _add(app, pid, "openai", "ATTEMPT_ERROR", 900, simulated=True)
+    _add(app, pid, "anthropic", "FALLBACK", 1000)
+    body = _get(app, ctx["a"]).json()
+    o = _prov(body, "openai")
+    assert (o["requests"], o["successes"], o["errors"], o["availability"]) == (1, 0, 1, 0.0)
+    assert o["latency_samples"] == 0 and o["simulated"] is True
+    assert body["total_requests"] == 1 and body["simulated_requests"] == 0
+    assert body["avg_latency_ms"] == 1000.0 and body["latency_p50_ms"] == 1000.0
 
 
 def test_window_hours_is_the_effective_window_after_retention():

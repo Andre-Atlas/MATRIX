@@ -45,7 +45,7 @@ def test_heuristic_results_carry_simulated_provenance(env):  # noqa: F811
     body = _run(env, variants=_one_variant(), metrics=FAITH)
     score = body["results"][0]["scores"]["faithfulness"]
     assert score["judge_kind"] == "heuristic" and score["judge_model"] is None and score["simulated"] is True
-    assert score["details"] == {"judge": "heuristic"}  # existing field kept
+    assert score["details"]["judge"] == "heuristic"  # existing field kept (statements next to it, E3)
     assert "judge_kind" not in body["results"][0]["scores"]["contains"]  # not judged
     (summary,) = [v for k, v in body["summary"].items() if k != "_meta"]
     assert summary["faithfulness"]["simulated"] is True and summary["faithfulness"]["judge_kind"] == "heuristic"

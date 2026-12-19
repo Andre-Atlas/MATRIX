@@ -113,7 +113,12 @@ def billing_model(provider_name: str, model: str) -> str:
         return ANTHROPIC_FALLBACK_MODEL
     return model
 
-LogStatus = Literal["CACHE_HIT", "DIRECT", "FALLBACK", "ERROR", "CANCELLED"]
+LogStatus = Literal["CACHE_HIT", "DIRECT", "FALLBACK", "ERROR", "CANCELLED", "ATTEMPT_ERROR"]
+# One failed provider attempt inside a cascade (no explicit `provider`), logged per provider so
+# `GET /gateway/stats` can count it (M1 review, AND-67). It is not a request: request totals, the legacy
+# counters, the request log and `/gateway/providers` counts leave it out (`_REQUEST_ROW`).
+ATTEMPT_ERROR: Literal["ATTEMPT_ERROR"] = "ATTEMPT_ERROR"
+_REQUEST_ROW = GatewayRequest.status != ATTEMPT_ERROR
 
 
 def _status_code(status: str) -> int:
@@ -944,6 +949,8 @@ class GatewayRouter:
     stats_percentile_sample_size: int = 5000
 
     _logs: deque[GatewayRequestLog] = field(default_factory=lambda: deque(maxlen=1000))
+    # failed cascade attempts (in-memory mode) kept apart so they never evict or pollute request logs
+    _attempt_logs: deque[GatewayRequestLog] = field(default_factory=lambda: deque(maxlen=1000))
     _latencies: deque[float] = field(default_factory=lambda: deque(maxlen=1000))
     _write_counter: int = 0
     _cleanup_lock: threading.Lock = field(default_factory=threading.Lock)
@@ -1259,6 +1266,37 @@ class GatewayRouter:
         except Exception:  # noqa: BLE001 - see docstring
             _log.exception("gateway: the spend of a delivered answer could not be settled")
 
+    async def _record_attempt_error(
+        self,
+        project_id: str,
+        route: str,
+        explicit_provider: str | None,
+        provider_name: str,
+        upstream_model: str,
+        prov: BaseProvider,
+        started: float,
+        sanitized_error: str,
+    ) -> None:
+        """Logs one failed cascade attempt for its provider (`ATTEMPT_ERROR`, M1 review). With an
+        explicit `provider` the request's own `ERROR` row already names that provider, so nothing is
+        logged here (it would count the failure twice)."""
+        if explicit_provider is not None:
+            return
+        await self._record_log_best_effort(
+            project_id=project_id,
+            route=route,
+            model=upstream_model,
+            provider=provider_name,
+            status=ATTEMPT_ERROR,
+            latency_ms=(time.monotonic() - started) * 1000.0,
+            prompt_tokens=0,
+            completion_tokens=0,
+            total_tokens=0,
+            cost_usd=0.0,
+            simulated=bool(prov.is_simulated or provider_name == "mock"),
+            error_sanitized=sanitized_error[:500] or None,
+        )
+
     async def _record_log_best_effort(self, **fields: Any) -> None:
         try:
             await run_in_threadpool(self._record_log, **fields)
@@ -1466,12 +1504,18 @@ class GatewayRouter:
                 sanitized = sanitize_provider_error(exc)
                 other_errors.append(f"{provider_name}: {sanitized}")
                 attempt += 1
+                await self._record_attempt_error(
+                    project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized
+                )
                 continue
             except Exception as exc:  # noqa: BLE001 - resilience layer catches provider failure to trigger fallback
                 cb.record_failure()
                 sanitized = sanitize_provider_error(exc)
                 other_errors.append(f"{provider_name}: {sanitized}")
                 attempt += 1
+                await self._record_attempt_error(
+                    project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized
+                )
                 continue
 
             call_latency_ms = (time.monotonic() - provider_start) * 1000.0
@@ -1732,6 +1776,7 @@ class GatewayRouter:
                 other_errors.append(f"{provider_name}: Circuit breaker is {cb.state} (blocked)")
                 continue
             filtered_kwargs, warnings = filter_provider_params(prov.allowed_params, kwargs)
+            provider_start = time.monotonic()
             try:
                 with self._project_context(project_id):
                     upstream = await prov.open_stream(
@@ -1745,16 +1790,15 @@ class GatewayRouter:
                 not_configured_errors.append(exc)
                 attempt += 1
                 continue
-            except ProviderExecutionError as exc:
-                if exc.trips_circuit_breaker:
-                    cb.record_failure()
-                other_errors.append(f"{provider_name}: {sanitize_provider_error(exc)}")
-                attempt += 1
-                continue
             except Exception as exc:  # noqa: BLE001 - fallback to the next provider
-                cb.record_failure()
-                other_errors.append(f"{provider_name}: {sanitize_provider_error(exc)}")
+                if not isinstance(exc, ProviderExecutionError) or exc.trips_circuit_breaker:
+                    cb.record_failure()
+                sanitized = sanitize_provider_error(exc)
+                other_errors.append(f"{provider_name}: {sanitized}")
                 attempt += 1
+                await self._record_attempt_error(
+                    project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized
+                )
                 continue
 
             is_simulated = bool(prov.is_simulated or provider_name == "mock")
@@ -2022,7 +2066,7 @@ class GatewayRouter:
             error_sanitized=error_sanitized,
         )
         with self._logs_lock:
-            self._logs.append(log)
+            (self._attempt_logs if status == ATTEMPT_ERROR else self._logs).append(log)
 
         if self.session_factory is not None:
             with self.session_factory() as db:
@@ -2091,7 +2135,7 @@ class GatewayRouter:
         if self.session_factory is not None:
             now_dt = datetime.now(UTC)
             cutoff_24h = now_dt - timedelta(hours=24)
-            filters = []
+            filters = [_REQUEST_ROW]
             if project_id is not None:
                 filters.append(GatewayRequest.project_id == project_id)
             if self.retention_days > 0:
@@ -2254,7 +2298,7 @@ class GatewayRouter:
                 GatewayRequest.provider,
                 func.count(GatewayRequest.id),
                 func.coalesce(func.avg(GatewayRequest.latency_ms), 0.0),
-            ).where(GatewayRequest.project_id == project_id)
+            ).where(GatewayRequest.project_id == project_id, _REQUEST_ROW)
             if self.retention_days > 0:
                 cutoff = datetime.now(UTC) - timedelta(days=self.retention_days)
                 stmt = stmt.where(GatewayRequest.ts >= cutoff)
@@ -2358,7 +2402,7 @@ class GatewayRouter:
         safe_limit = max(1, min(int(limit), 1000))
         if self.session_factory is not None:
             with self.session_factory() as db:
-                stmt = select(GatewayRequest)
+                stmt = select(GatewayRequest).where(_REQUEST_ROW)
                 if project_id is not None:
                     stmt = stmt.where(GatewayRequest.project_id == project_id)
                 stmt = stmt.order_by(GatewayRequest.ts.desc()).limit(safe_limit)
@@ -2379,6 +2423,7 @@ class GatewayRouter:
         self.rate_limiter.reset()
         with self._logs_lock:
             self._logs.clear()
+            self._attempt_logs.clear()
         self._latencies.clear()
         with self._cb_lock:
             self._circuit_breakers.clear()

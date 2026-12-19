@@ -242,7 +242,7 @@ class GatewayStatsResponse(BaseModel):
     generated_at: str
     simulated_requests: int
     unattributed_errors: int
-    provider_errors_scope: str = "final_attempt"
+    provider_errors_scope: str = "all_attempts"
     cache: GatewayCacheStats
     providers: list[GatewayProviderStats]
 

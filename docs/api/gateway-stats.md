@@ -22,7 +22,9 @@ sempre atual.
 `healthy_providers`, `fallback_events_24h`. Mudança de escopo: antes cobriam toda a retenção; agora cobrem
 `window_hours` (R-7). Aqui `0.0` com janela vazia é mantido por compatibilidade; para dados que não podem
 ser inventados use os campos novos, que devolvem `null`. `latency_p50_ms`/`latency_p99_ms` são sobre todas as
-linhas (erros e cache incluídos), até as 5000 mais recentes.
+linhas de pedido (erros e cache incluídos), até as 5000 mais recentes. As linhas `ATTEMPT_ERROR` (tentativas de
+cascata que falharam, ver `providers[].errors`) não são pedidos: ficam fora de todos esses campos, do bloco
+`cache`, de `simulated_requests`, de `GET /gateway/logs` e de `total_requests` em `GET /gateway/providers`.
 
 ## Campos novos (somente acréscimos)
 
@@ -31,8 +33,8 @@ linhas (erros e cache incluídos), até as 5000 mais recentes.
 | `window_hours` | int | Janela efetivamente usada (após os limites). |
 | `window_start`, `generated_at` | string ISO-8601 UTC | Início da janela e instante do cálculo. |
 | `simulated_requests` | int | Chamadas da janela registradas com `simulated=true` (provedor `mock`/simulado). |
-| `unattributed_errors` | int | Erros registrados sem provedor (`provider="none"`: nenhum provedor configurado, ou todos os provedores da cascata falharam). Não entram em `providers`. |
-| `provider_errors_scope` | string | Hoje sempre `"final_attempt"`: ver a limitação em `providers[].errors`. |
+| `unattributed_errors` | int | Pedidos que terminaram em erro sem provedor (`provider="none"`: nenhum provedor configurado, ou todos os provedores da cascata falharam). Não entram em `providers`; as tentativas que falharam nessa cascata entram, cada uma no seu provedor (ver `providers[].errors`). |
+| `provider_errors_scope` | string | Sempre `"all_attempts"`: `providers[].errors` conta toda tentativa que falhou, inclusive as que o fallback recuperou. (Até a revisão do ciclo 4 era `"final_attempt"`, que só contava a tentativa que encerrou o pedido.) |
 | `cache` | objeto | Ver abaixo. |
 | `providers` | lista | Um item por provedor registrado **ou** que teve chamadas na janela. |
 
@@ -57,9 +59,9 @@ cache vale para o projeto.
 | Campo | Tipo | Significado |
 |---|---|---|
 | `name` | string | Nome do provedor. |
-| `requests` | int | Chamadas ao provedor na janela (sem acertos de cache), incluindo canceladas. |
+| `requests` | int | Chamadas ao provedor na janela (sem acertos de cache), incluindo canceladas e as tentativas de cascata que falharam (`ATTEMPT_ERROR`). Por isso a soma de `providers[].requests` pode passar de `total_requests`, que conta pedidos. |
 | `successes` | int | Chamadas com status `DIRECT` ou `FALLBACK`. |
-| `errors` | int | Chamadas com status `ERROR`. `CANCELLED` não é sucesso nem erro. **Limitação** (`provider_errors_scope = "final_attempt"`): o roteador grava uma linha por pedido, a da tentativa que o encerrou. Numa cascata sem `provider` explícito, a falha do primário que o fallback recuperou não é gravada para o primário, e quando todos falham a linha vai para `provider="none"`. Por isso `errors`, `error_rate` e `availability` só refletem falhas de pedidos com provedor explícito (ou de stream já aberto); o disjuntor (`circuit_breaker`) continua mostrando a queda. |
+| `errors` | int | Chamadas com status `ERROR` mais as tentativas de cascata que falharam (`ATTEMPT_ERROR`). Numa cascata sem `provider` explícito o roteador grava uma linha `ATTEMPT_ERROR` para cada provedor que falhou (erro do provedor ou exceção; não para "não configurado" nem para disjuntor aberto, que não chegam a chamar), também quando um provedor seguinte respondeu. Com `provider` explícito a própria linha `ERROR` do pedido já leva o provedor, então nada é gravado a mais. `CANCELLED` não é sucesso nem erro. |
 | `error_rate` | float \| null | `errors / (successes + errors)`. `null` se não houve nenhuma das duas. |
 | `availability` | float \| null | `successes / (successes + errors)` (= `1 - error_rate`). `null` nos mesmos casos. |
 | `latency_p50_ms`, `latency_p99_ms` | float \| null | Percentis (interpolação linear) da latência das chamadas **diretas bem-sucedidas** (`DIRECT`). Erros falham rápido e distorceriam a mediana; a latência gravada num `FALLBACK` inclui o tempo dos primários que falharam antes, então não é a latência deste provedor. `null` sem nenhuma chamada `DIRECT`. |
