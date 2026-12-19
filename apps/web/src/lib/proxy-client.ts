@@ -7,6 +7,8 @@ export class ProxyError extends Error {
     message: string,
     /** Seconds from Retry-After (429/503). */
     public readonly retryAfter?: number,
+    /** `code` of an object `detail`, e.g. `project_limit_reached`. */
+    public readonly code?: string,
   ) {
     super(message);
     this.name = "ProxyError";
@@ -37,11 +39,27 @@ export function errorMessage(status: number, body: string): string {
   return body.trim() ? `${status}: ${body.slice(0, 200)}` : `Request failed (${status})`;
 }
 
+/** `code` of an object `detail` (`{code, message}`), if the body has one. */
+export function errorCode(body: string): string | undefined {
+  try {
+    const d = (JSON.parse(body) as { detail?: unknown }).detail;
+    if (d && typeof d === "object" && !Array.isArray(d)) {
+      const { code } = d as { code?: unknown };
+      if (typeof code === "string" && code.trim()) return code;
+    }
+  } catch {
+    /* not JSON */
+  }
+  return undefined;
+}
+
 /** Text for an error shown next to a form: the API's message with the status made explicit. */
 export function explain(e: unknown): string {
   if (!(e instanceof ProxyError)) return e instanceof Error ? e.message : "Something went wrong.";
   const m = e.message.charAt(0).toUpperCase() + e.message.slice(1);
   const wait = e.retryAfter ? ` Try again in ${e.retryAfter} s.` : "";
+  // K2: the per-user project limit is not a permission problem, so it gets its own lead-in.
+  if (e.code === "project_limit_reached") return `Project limit reached: ${e.message.replace(/\.$/, "")}.`;
   if (e.status === 403) return `Not allowed: ${m.replace(/\.$/, "")}.`;
   if (e.status === 404) return `Not found: ${m.replace(/\.$/, "")}.`;
   if (e.status === 429) return `Too many attempts.${wait}`;
@@ -76,7 +94,12 @@ export async function proxy<T>(
   if (res.status === 401) sessionExpired();
   if (!res.ok) {
     const ra = Number(res.headers.get("retry-after"));
-    throw new ProxyError(res.status, errorMessage(res.status, text), Number.isFinite(ra) && ra > 0 ? ra : undefined);
+    throw new ProxyError(
+      res.status,
+      errorMessage(res.status, text),
+      Number.isFinite(ra) && ra > 0 ? ra : undefined,
+      errorCode(text),
+    );
   }
   return (text ? JSON.parse(text) : null) as T;
 }

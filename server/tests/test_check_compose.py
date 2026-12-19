@@ -180,7 +180,8 @@ def test_left_out_variables_are_really_left_out_and_still_exist(doc):
 @pytest.mark.parametrize(
     "var",
     ["MATRIX_MAX_EXPERIMENT_CELLS", "MATRIX_EXPERIMENT_CONCURRENCY", "MATRIX_JUDGE_BASE_URL",
-     "MATRIX_PRICES_FILE", "MATRIX_ALLOW_PROJECT_CREATION", "MATRIX_PROJECT_QUOTA_BYTES"],
+     "MATRIX_PRICES_FILE", "MATRIX_ALLOW_PROJECT_CREATION", "MATRIX_MAX_PROJECTS_PER_USER",
+     "MATRIX_PROJECT_QUOTA_BYTES"],
 )
 def test_operator_variables_named_by_the_readme_reach_api_and_worker(doc, var):
     assert var in check_compose.OPERATOR_VARS
@@ -208,6 +209,7 @@ def test_new_compose_defaults_match_the_code(doc):
     assert float(default("MATRIX_JUDGE_CELL_TIMEOUT_S")) == runner.DEFAULT_JUDGE_CELL_TIMEOUT_S
     assert float(default("MATRIX_JUDGE_JOB_TIMEOUT_S")) == runner.DEFAULT_JUDGE_JOB_TIMEOUT_S
     assert default("MATRIX_ALLOW_PROJECT_CREATION") == str(fields["allow_project_creation"].default).lower()
+    assert int(default("MATRIX_MAX_PROJECTS_PER_USER")) == fields["max_projects_per_user"].default
     assert int(default("MATRIX_MAX_ARTIFACT_BYTES")) == fields["max_artifact_bytes"].default
     assert int(default("MATRIX_PROJECT_QUOTA_BYTES")) == fields["project_quota_bytes"].default
     assert float(default("MATRIX_SANDBOX_CPUS")) == fields["sandbox_cpus"].default

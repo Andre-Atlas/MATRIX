@@ -70,6 +70,12 @@ class Settings(BaseSettings):
     session_absolute_ttl_seconds: int = 30 * 24 * 3600
     # Whether any logged-in user may create projects (POST /api/v1/projects).
     allow_project_creation: bool = True
+    # Projects one user may own through POST /api/v1/projects (K2, audit Z1-M4 of cycle 4): every quota
+    # above is per project, so without this cap a user could get around them by creating projects.
+    # Counted over the projects the user owns that a user created (an owner who hands a project over
+    # passes its slot to the new owner); projects the admin creates (admin API, `matrix-admin` CLI) never
+    # count. 403 `project_limit_reached` at the cap; deleting a project frees a slot.
+    max_projects_per_user: int = Field(default=5, ge=1)
     # Header carrying the real client IP, set (overwritten) by a trusted reverse proxy such as the
     # Next.js server, e.g. "X-Forwarded-For" or "X-Real-IP". Off by default: the socket peer is used.
     # With a comma-separated list the rightmost entry (the one the trusted proxy saw) is taken.

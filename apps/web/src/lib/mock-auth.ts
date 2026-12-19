@@ -55,6 +55,8 @@ const MAX_FAILURES = 5;
 const LOCK_SECONDS = 30;
 const PASSWORD_MIN = 12;
 const PASSWORD_MAX = 256;
+/** Same default as `MATRIX_MAX_PROJECTS_PER_USER` (K2). */
+export const MAX_PROJECTS_PER_USER = 5;
 
 let counter = 0;
 const newId = () => randomBytes(16).toString("hex") + (counter++ % 10);
@@ -373,6 +375,14 @@ export function authSend(ctx: MockCtx, method: string, path: string, body: unkno
     const a = authenticate(ctx);
     const name = isObject(body) && typeof body.name === "string" ? body.name.trim() : "";
     if (!name || name.length > 200) bad("name must be 1-200 characters");
+    // K2: owned projects that a user created (a `project.create` row); seeded ones stand for the admin's.
+    const owned = a.s.members.filter(
+      (x) => x.user_id === a.user.id && x.role === "owner" && a.s.audit.some((e) => e.project_id === x.project_id && e.action === "project.create"),
+    ).length;
+    if (owned >= MAX_PROJECTS_PER_USER) {
+      const message = `you already own ${owned} projects, the most a user can create (${MAX_PROJECTS_PER_USER}); delete one or ask an administrator to create it`;
+      throw new ApiError(403, JSON.stringify({ detail: { code: "project_limit_reached", message, limit: MAX_PROJECTS_PER_USER } }));
+    }
     if (a.s.projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new ApiError(409, JSON.stringify({ detail: "project name already exists" }));
     const project = { id: newId().slice(0, 32), name };
     a.s.projects.push(project);

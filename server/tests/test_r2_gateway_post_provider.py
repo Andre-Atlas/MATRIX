@@ -50,6 +50,9 @@ class Env:
         self.application, self.pid = application, pid
         self.gw: GatewayRouter = application.state.gateway_router
         self.gw.bind_session_factory(application.state.session_factory)
+        # Fixed window clock (audit T-16): a reservation made at hh:mm:59.9 and read at hh:mm+1 looked
+        # like a missing reservation (tpm_now() == 0) and failed CI once on a minute boundary.
+        self.gw.rate_limiter.clock = lambda: 1_800_000_030.0
         self.gw.rate_limiter.set_project_limits(pid, rpm=10_000, tpm=10**9)
         self.gw.register_provider(MockProvider(name="mock", simulated_latency_ms=0))
 
