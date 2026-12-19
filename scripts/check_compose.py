@@ -7,7 +7,10 @@ a api e worker, toda variável MATRIX_* citada no código chega a eles ou está 
 repassada por `${...}` aparece em deploy/.env.example (auditoria P-4).
 Avisos (não falham, Ciclo 6 B1, auditoria S-6): sem MATRIX_MIGRATION_DATABASE_URL em nenhum serviço, com ela
 em api/worker, ou com api/worker conectando como o superusuário do contêiner do PostgreSQL.
-`--pins` lista as imagens sem digest `@sha256:` (auditoria S-7); o teste do repositório exige que não haja nenhuma. Requer PyYAML. Saída 1 se algo falhar."""
+`--pins` lista as imagens sem digest `@sha256:` (auditoria S-7); o teste do repositório exige que não haja nenhuma.
+deploy/compose.ollama-native.yaml (Ollama nativo no Mac, Ciclo 9 M0) só pode trocar o padrão das duas URLs do servidor de
+modelo de api e worker para http://host.docker.internal:11434 e mapear esse nome ao host-gateway (check_native_override).
+Requer PyYAML. Saída 1 se algo falhar."""
 
 from __future__ import annotations
 
@@ -333,12 +336,52 @@ def warnings(doc: dict) -> list[str]:
     return found
 
 
+NATIVE_OVERRIDE = "compose.ollama-native.yaml"
+NATIVE_URL = "http://host.docker.internal:11434"
+_NATIVE_ENV = ("MATRIX_LOCAL_MODEL_ENDPOINTS", "MATRIX_LOCAL_LLM_URL")
+
+
+def check_native_override(doc: dict) -> list[str]:
+    """deploy/compose.ollama-native.yaml (Ciclo 9 M0, AND-112; ADR-016): somado ao compose.yaml no Mac, aponta api e
+    worker para o Ollama nativo (Metal). Ele só pode trocar o padrão das duas URLs do servidor de modelo, que continuam
+    vindo do ambiente (`${VAR:-http://host.docker.internal:11434}`), e mapear host.docker.internal ao host-gateway.
+    Nada mais: nem serviço novo, porta, rede, volume ou variável (MATRIX_EGRESS_ALLOW_PRIVATE abriria toda rede privada)."""
+    errors: list[str] = []
+    services = doc.get("services") or {}
+    extra = sorted(set(services) - {"api", "worker"})
+    if extra:
+        errors.append(f"{NATIVE_OVERRIDE}: só api e worker, não {', '.join(extra)}")
+    if set(doc) - {"services"}:
+        errors.append(f"{NATIVE_OVERRIDE}: só a chave services, não {', '.join(sorted(set(doc) - {'services'}))}")
+    for name in ("api", "worker"):
+        svc = services.get(name)
+        if not isinstance(svc, dict):
+            errors.append(f"{NATIVE_OVERRIDE}: falta o serviço {name}")
+            continue
+        keys = set(svc) - {"environment", "extra_hosts"}
+        if keys:
+            errors.append(f"{NATIVE_OVERRIDE}: {name} só pode ter environment e extra_hosts, não {', '.join(sorted(keys))}")
+        env = _env_map(svc.get("environment"))
+        if set(env) != set(_NATIVE_ENV):
+            errors.append(f"{NATIVE_OVERRIDE}: {name} só pode definir {' e '.join(_NATIVE_ENV)}")
+        for key in _NATIVE_ENV:
+            if key in env and env[key] != f"${{{key}:-{NATIVE_URL}}}":
+                errors.append(f"{NATIVE_OVERRIDE}: {name}: {key} deve ser ${{{key}:-{NATIVE_URL}}}")
+        hosts = svc.get("extra_hosts") or []
+        if hosts not in ([], ["host.docker.internal:host-gateway"]):
+            errors.append(f"{NATIVE_OVERRIDE}: {name}: extra_hosts só pode mapear host.docker.internal:host-gateway")
+    return errors
+
+
 def main() -> int:
     doc = yaml.safe_load(PATH.read_text())
     example = PATH.parent / ".env.example"
     src = PATH.resolve().parent.parent / "server" / "src"
     code_vars = code_env_vars(src) if src.is_dir() else None
     errors = check(doc, example.read_text() if example.exists() else None, code_vars)
+    native = PATH.parent / NATIVE_OVERRIDE
+    if native.exists():
+        errors += check_native_override(yaml.safe_load(native.read_text()) or {})
     prom = PATH.parent / "observability" / "prometheus.yml"
     if prom.exists():
         errors += check_prometheus_config(yaml.safe_load(prom.read_text()) or {})

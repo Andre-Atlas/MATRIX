@@ -49,7 +49,28 @@ Edite `deploy/.env` e substitua todos os valores `change-me`:
 
 ### 2.2 Subir o Ollama e baixar os modelos locais
 
-Os quatro modelos padrão rodam em CPU e ocupam ~6,9 GB no volume nomeado `ollama-data`:
+**Onde o Ollama roda (Ciclo 9, M0).** No macOS o Docker não usa o Metal, então o Ollama em contêiner roda só na CPU.
+Por isso o padrão do `make` depende do sistema, pela variável `MATRIX_OLLAMA`:
+
+| Sistema | `MATRIX_OLLAMA` padrão | Servidor de modelo | URL que API e worker usam |
+|---|---|---|---|
+| macOS (Apple Silicon) | `native` | Ollama nativo (app ou `ollama serve`), com Metal, em `127.0.0.1:11434` | `http://host.docker.internal:11434` |
+| Linux | `container` | serviço `ollama` do perfil `llm` (CPU) | `http://ollama:11434` |
+
+Com `native`, o `make` soma `deploy/compose.ollama-native.yaml` ao compose (em `up`, `backup` e `restore`), e esse
+arquivo só troca o padrão das duas URLs do servidor de modelo para `http://host.docker.internal:11434`. A exceção
+de saída do [ADR-016](adr/016-tudo-local-ollama.md) continua a mesma: só esse host e essa porta, só caminhos de
+inferência, e o nome tem de resolver para endereço privado ou loopback (no Docker Desktop, `192.168.65.254`).
+O Ollama nativo continua escutando só em `127.0.0.1`: não defina `OLLAMA_HOST=0.0.0.0`, porque a API dele não tem
+autenticação, e o Docker Desktop já leva `host.docker.internal` ao `127.0.0.1` do Mac.
+
+No Mac, instale o Ollama uma vez ([app](https://ollama.com/download) ou `brew install ollama`). Para usar o
+contêiner mesmo assim, exporte `MATRIX_OLLAMA=container` antes do `make`. Em `deploy/.env`, deixe
+`MATRIX_LOCAL_MODEL_ENDPOINTS` e `MATRIX_LOCAL_LLM_URL` vazias, como no `.env.example`: um valor ali vale nos dois
+modos. Um `deploy/.env` antigo, copiado quando o exemplo trazia `http://ollama:11434`, faz o `make up` e o
+`make llm-up` avisarem no modo nativo.
+
+Os quatro modelos padrão ocupam ~6,9 GB (no Mac, em `~/.ollama`; no contêiner, no volume nomeado `ollama-data`):
 
 | Papel | Variável | Modelo padrão | Uso |
 |---|---|---|---|
@@ -63,17 +84,26 @@ make llm-up
 make llm-pull
 ```
 
+No modo nativo, `make llm-up` confere se o Ollama responde em `127.0.0.1:11434` e, se não, abre o app (ou roda
+`ollama serve` em segundo plano) e espera até 30 s; `make llm-pull` roda `ollama pull` direto no Mac. No modo
+contêiner, os dois sobem o serviço `ollama` e baixam os modelos dentro dele.
+
 > **Nota:** `make llm-up` e `make llm-pull` também funcionam antes mesmo de copiar `deploy/.env`, usando placeholders temporários para os demais serviços. Quando `deploy/.env` existe, eles respeitam as variáveis configuradas nele.
 
 ### 2.3 Subir a stack completa com Docker Compose
 
-Com a UI web, API, worker, PostgreSQL, ClickHouse e Ollama:
+Com a UI web, API, worker, PostgreSQL e ClickHouse, e o Ollama do passo 2.2:
 
 ```bash
-docker compose -f deploy/compose.yaml --profile llm up -d --build
+make up   # no Mac já soma deploy/compose.ollama-native.yaml (Ollama nativo, Metal)
 ```
 
-(Ou `make up` para subir sem o serviço `ollama`.)
+Chamando o compose direto, some o arquivo do Ollama nativo no Mac, ou o perfil `llm` no Linux:
+
+```bash
+docker compose -f deploy/compose.yaml -f deploy/compose.ollama-native.yaml up -d --build   # macOS
+docker compose -f deploy/compose.yaml --profile llm up -d --build                          # Linux
+```
 
 **O que o compose executa de verdade:** gateway, safety e dados. **Benchmarks reais, sandboxes e vetores reais não rodam nos contêineres:** a imagem não instala `lm-eval`, `umap-learn` nem `scikit-learn`, não traz o CLI do Docker e o socket do Docker não é montado no worker, por decisão de segurança. No compose, um run desses volta `sandbox_unavailable` ou simulado.
 
@@ -298,14 +328,15 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
   Em kernels LinuxKit / OrbStack, interfaces virtuais inativas podem aparecer em `/sys/class/net` além de `lo` mesmo com `--network none`. Os testes de isolamento (`server/tests/test_sandboxes_api.py`) filtram interfaces por `operstate != 'down'` para verificar que nenhuma interface de rede ativa existe além de `lo`. Se o daemon Docker não responder no Mac, confirme que o OrbStack ou Docker Desktop está aberto e com pelo menos 6 GB de RAM alocados.
 
 - **Porta `11434` já ocupada por um Ollama nativo rodando no host**
-  O `make verify-local` detecta e reaproveita o Ollama nativo em `http://127.0.0.1:11434` automaticamente após baixar os 4 modelos (`ollama pull qwen2.5:0.5b && ollama pull all-minilm && ollama pull moondream && ollama pull qwen2.5:7b`). Se quiser testar especificamente o container do compose (`make llm-up` ou `--profile llm`), feche o app nativo antes (`osascript -e 'quit app "Ollama"'`).
+  No Mac esse é o padrão (`MATRIX_OLLAMA=native`, passo 2.2). O `make verify-local` detecta e reaproveita o Ollama nativo em `http://127.0.0.1:11434` automaticamente após baixar os 4 modelos (`make llm-pull`). Se quiser testar especificamente o container do compose (`MATRIX_OLLAMA=container make llm-up` ou `--profile llm`), feche o app nativo antes (`osascript -e 'quit app "Ollama"'`).
 
 - **Porta `5432` já ocupada no host (Postgres local instalado)**
   Defina `POSTGRES_PORT=5433` em `deploy/.env` (ou no ambiente antes de `make verify-local`).
 
 - **Motores respondem `simulated=true` ou `EngineUnavailable` mesmo com Ollama rodando**
   Pela política de saída ([ADR-016](adr/016-tudo-local-ollama.md)), `MATRIX_LOCAL_LLM_URL` **precisa** constar exatamente (esquema, host e porta) em `MATRIX_LOCAL_MODEL_ENDPOINTS`:
-  - Dentro do Compose: `MATRIX_LOCAL_MODEL_ENDPOINTS=http://ollama:11434` e `MATRIX_LOCAL_LLM_URL=http://ollama:11434`.
+  - Dentro do Compose no Linux (contêiner): `http://ollama:11434` nas duas, o padrão com elas vazias em `deploy/.env`.
+  - Dentro do Compose no Mac (Ollama nativo): `http://host.docker.internal:11434` nas duas, o padrão de `deploy/compose.ollama-native.yaml` com elas vazias em `deploy/.env`. Se o `make up` avisar que `deploy/.env` aponta para `http://ollama:11434`, esvazie as duas linhas.
   - Rodando `matrix-api` ou `pytest` direto no host: use `http://127.0.0.1:11434` nas duas variáveis, além de instalar o extra opcional (`cd server && uv sync --extra engines --extra vectors-engines`).
 
 - **Falha de autenticação no Postgres / ClickHouse ao trocar senhas no `deploy/.env`**

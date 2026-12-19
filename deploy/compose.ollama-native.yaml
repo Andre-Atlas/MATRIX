@@ -1,0 +1,26 @@
+# Ollama nativo no host (Ciclo 9 M0, AND-112; ADR-016). No macOS o Docker não usa o Metal, então o Ollama em
+# contêiner do perfil `llm` roda só na CPU. Este arquivo, somado ao compose.yaml, aponta api e worker para o Ollama
+# nativo do Mac (app ou `ollama serve`, em 127.0.0.1:11434), que usa o Metal:
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.ollama-native.yaml up -d --build
+#
+# O Makefile soma este arquivo sozinho no macOS (MATRIX_OLLAMA=native, o padrão lá; no Linux o padrão é o contêiner).
+# Só muda o padrão das duas variáveis do servidor de modelo: um valor em deploy/.env continua valendo, a exceção de
+# saída do ADR-016 continua exigindo que o nome resolva para endereço privado ou loopback (no Docker Desktop,
+# host.docker.internal é 192.168.65.254) e nada aqui libera outro host, porta ou caminho.
+# Não exponha o Ollama nativo na rede (OLLAMA_HOST=0.0.0.0): a API dele não tem autenticação, e o Docker Desktop
+# já leva host.docker.internal ao 127.0.0.1 do Mac.
+services:
+  api:
+    extra_hosts:
+      # No Docker Desktop o nome já existe; no Linux (opcional) aponta para o gateway da rede do Docker.
+      - "host.docker.internal:host-gateway"
+    environment:
+      MATRIX_LOCAL_MODEL_ENDPOINTS: ${MATRIX_LOCAL_MODEL_ENDPOINTS:-http://host.docker.internal:11434}
+      MATRIX_LOCAL_LLM_URL: ${MATRIX_LOCAL_LLM_URL:-http://host.docker.internal:11434}
+  worker:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      MATRIX_LOCAL_MODEL_ENDPOINTS: ${MATRIX_LOCAL_MODEL_ENDPOINTS:-http://host.docker.internal:11434}
+      MATRIX_LOCAL_LLM_URL: ${MATRIX_LOCAL_LLM_URL:-http://host.docker.internal:11434}

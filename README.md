@@ -86,7 +86,9 @@ tem serviço S3: nenhuma imagem S3 foi validada.
 ### Modelos locais
 
 Os motores reais (benchmarks, sandboxes, vetores, safety) usam um servidor de modelo **local**, sem
-custo e sem GPU: o Ollama do perfil `llm` do compose ([ADR-016](docs/adr/016-tudo-local-ollama.md)).
+custo e sem GPU NVIDIA: o Ollama ([ADR-016](docs/adr/016-tudo-local-ollama.md)). No macOS o padrão é o Ollama
+nativo, que usa o Metal (`MATRIX_OLLAMA=native`, com `deploy/compose.ollama-native.yaml`); no Linux, o serviço
+`ollama` do perfil `llm` do compose.
 Guia completo passo a passo (macOS e Linux, `make verify-local`, RustFS e solução de problemas):
 [docs/local.md](docs/local.md).
 
@@ -96,13 +98,14 @@ local): a imagem não traz esses pacotes nem acesso ao socket do Docker.
 
 ```bash
 cp deploy/.env.example deploy/.env   # se ainda não existir (o compose exige as senhas)
-make llm-up     # sobe só o serviço ollama (porta 127.0.0.1:11434, volume ollama-data)
+make llm-up     # Mac: Ollama nativo em 127.0.0.1:11434 (Metal); Linux: só o serviço ollama (volume ollama-data)
 make llm-pull   # baixa qwen2.5:0.5b (chat), all-minilm (embeddings), moondream (visão) e qwen2.5:7b (juiz), ~6,9 GB
 make verify-local   # sobe infra + Ollama + RustFS e roda a suíte completa sem skips
 ```
 
 A API e o worker chegam ao Ollama só pelos endpoints que o operador lista em
-`MATRIX_LOCAL_MODEL_ENDPOINTS` (no compose, `http://ollama:11434`). Esses hosts podem ser privados ou
+`MATRIX_LOCAL_MODEL_ENDPOINTS` (no compose, `http://ollama:11434` no Linux e `http://host.docker.internal:11434`
+no Mac). Esses hosts podem ser privados ou
 loopback, mas só para chamadas de modelo e embedding; webhooks e outras URLs de usuário continuam
 bloqueados para eles. Fora do compose (ex. `make dev-api` com o Ollama em `127.0.0.1`), use
 `MATRIX_LOCAL_MODEL_ENDPOINTS=http://127.0.0.1:11434`. Para usar llama.cpp ou vLLM, liste a URL do
