@@ -623,6 +623,8 @@ export type VectorCluster = {
   keywords?: string[];
 };
 
+export type KnowledgeGapSeverity = "critical" | "warning" | "low";
+
 export type KnowledgeGap = {
   id: string;
   cluster_id: string;
@@ -630,7 +632,8 @@ export type KnowledgeGap = {
   query_text: string | null;
   missing_topic: string;
   frequency: number;
-  severity: "critical" | "warning" | "low";
+  /** null when the server does not send one (shown as "—", never a made-up "warning"). */
+  severity: KnowledgeGapSeverity | null;
   suggested_action: string | null;
   last_detected: string | null;
 };

@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { VectorProjector } from "./vector-projector";
+import { ClusterGapList } from "./cluster-gap-list";
+import { adaptVectorsData, filterKnowledgeGaps, gapSeverity } from "@/lib/vectors";
+import type { KnowledgeGap, VectorPoint } from "@/lib/types";
+
+afterEach(cleanup);
+
+const points: VectorPoint[] = [
+  { id: "q1", label: "query one", type: "query", x: 0, y: 0, cluster_id: "0" },
+  { id: "d1", label: "doc one", type: "document", x: 1, y: 1, cluster_id: "0" },
+  { id: "g1", label: "gap one", type: "gap", x: 2, y: 0.5, cluster_id: "0" },
+];
+
+const plotPoints = () =>
+  within(screen.getByRole("group", { name: /Vector embedding projection scatter plot/ })).getAllByRole("button");
+
+describe("VectorProjector keyboard (Z1-M11)", () => {
+  it("is a single Tab stop whose focus moves with the arrow keys", () => {
+    render(<VectorProjector points={points} clusters={[]} simulated={false} engine="umap+hdbscan" embedding="minilm" />);
+    const marks = plotPoints();
+    expect(marks).toHaveLength(3);
+    expect(marks.map((m) => m.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
+
+    marks[0].focus();
+    fireEvent.keyDown(marks[0], { key: "ArrowRight" });
+    expect(document.activeElement).toBe(marks[1]);
+    expect(plotPoints().map((m) => m.getAttribute("tabindex"))).toEqual(["-1", "0", "-1"]);
+
+    fireEvent.keyDown(marks[1], { key: "End" });
+    expect(document.activeElement).toBe(marks[2]);
+    fireEvent.keyDown(marks[2], { key: "ArrowRight" }); // stays on the last one
+    expect(document.activeElement).toBe(marks[2]);
+    fireEvent.keyDown(marks[2], { key: "Home" });
+    expect(document.activeElement).toBe(marks[0]);
+    fireEvent.keyDown(marks[0], { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(marks[0]);
+  });
+});
+
+describe("VectorProjector provenance (Z1-L16)", () => {
+  it("shows the server's engine and embedding as sent, and — when they are missing", () => {
+    const { rerender } = render(<VectorProjector points={points} clusters={[]} simulated={false} engine="umap+hdbscan" embedding="minilm" />);
+    expect(screen.getByTitle("engine · embedding").textContent).toBe("Engine umap+hdbscan · , embedding minilm");
+    expect(screen.queryByTitle(/^Simulated/)).toBeNull();
+
+    rerender(<VectorProjector points={points} clusters={[]} />);
+    expect(screen.getByTitle("engine · embedding").textContent).toBe("Engine — · , embedding —");
+    expect(screen.getByText(/^Simulated:/).textContent).toContain("—");
+
+    rerender(<VectorProjector points={points} clusters={[]} simulated engine="pca-lite" />);
+    expect(screen.getByTitle("Simulated (hash embedding, not a real model)")).toBeTruthy();
+  });
+});
+
+describe("knowledge gap severity (Z1-L18)", () => {
+  const gap = (id: string, severity: KnowledgeGap["severity"]): KnowledgeGap => ({
+    id, cluster_id: "0", cluster_name: "C0", query_text: null, missing_topic: `topic ${id}`, frequency: 1,
+    severity, suggested_action: null, last_detected: null,
+  });
+
+  it("stays null when the server sends none (never a made-up warning)", () => {
+    const { projection } = adaptVectorsData(
+      { points: [], gaps: [{ id: "a", cluster_id: "0" }, { id: "b", cluster_id: "0", severity: "critical" }, { id: "c", cluster_id: "0", severity: "bogus" }] },
+      {},
+    );
+    expect(projection.gaps.map((g: KnowledgeGap) => g.severity)).toEqual([null, "critical", null]);
+    expect(gapSeverity(undefined)).toBeNull();
+    expect(gapSeverity("low")).toBe("low");
+  });
+
+  it("filters gaps without a severity apart from the warnings", () => {
+    const gaps = [gap("a", null), gap("b", "warning")];
+    expect(filterKnowledgeGaps(gaps, { severity: "warning" }).map((g) => g.id)).toEqual(["b"]);
+    expect(filterKnowledgeGaps(gaps, { severity: "none" }).map((g) => g.id)).toEqual(["a"]);
+    expect(filterKnowledgeGaps(gaps, { severity: "all" })).toHaveLength(2);
+  });
+
+  it("shows — for a gap without severity", () => {
+    render(<ClusterGapList clusters={[]} gaps={[gap("a", null)]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Knowledge Gaps/ }));
+    const badge = screen.getByText("Severity").closest("span")!;
+    expect(badge.textContent).toBe("Severity —not reported");
+    expect(screen.queryByText("Warning Gap")).toBeNull();
+    expect(screen.getByRole("option", { name: "Not reported (—)" })).toBeTruthy();
+  });
+});
