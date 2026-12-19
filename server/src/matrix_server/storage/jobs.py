@@ -31,7 +31,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select, text, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, object_session, sessionmaker
 
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import Job
@@ -73,14 +73,24 @@ def db_now(session: Session) -> datetime:
 
 def cancel_queued(job: Job | None) -> bool:
     """Cancel a job that has not started (`queued`): `cancelled`, with no lease or holder left on it (F1 of
-    ciclo 6, R1 of ciclo 7). A running job is left alone: its handler sees the cancellation and ends it."""
+    ciclo 6, R1 of ciclo 7). A running job is left alone: its handler sees the cancellation and ends it.
+
+    The change is one conditional `UPDATE ... WHERE status = 'queued'` in the caller's transaction, not the
+    loaded object's status (Z1 of ciclo 7, R1-L1): a worker that claimed the job after the caller read it used
+    to see it turned `cancelled` while running, with its lease and holder left on the row."""
     if job is None or job.status != "queued":
         return False
-    job.status = "cancelled"
-    job.lease_expires_at = None
-    job.locked_by = None
-    job.locked_at = None
-    return True
+    session = object_session(job)
+    if session is None:
+        raise ValueError("cancel_queued needs a job loaded in a session")
+    result = session.execute(
+        update(Job)
+        .where(Job.id == job.id, Job.status == "queued")
+        .values(status="cancelled", lease_expires_at=None, locked_by=None, locked_at=None)
+        .execution_options(synchronize_session=False)
+    )
+    session.expire(job)
+    return result.rowcount == 1
 
 
 def _truncate(error: str | None) -> str | None:
