@@ -16,8 +16,10 @@ import os
 import threading
 import time
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
+from manual_clock import ManualClock, until
 from rbac_helpers import project_with_roles
 from sqlalchemy import select
 
@@ -35,8 +37,10 @@ from matrix_server.workers import runner
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 
 
-def _gate(**kw) -> LocalModelGate:
-    return LocalModelGate(LocalModelGateSettings(**kw))
+def _gate(clock: ManualClock | None = None, **kw) -> LocalModelGate:
+    """A gate whose wait deadline runs on `clock` (a fresh manual clock by default): nothing here waits
+    on the real clock (audit T-16)."""
+    return LocalModelGate(LocalModelGateSettings(**kw), fail_after=(clock or ManualClock()).fail_after)
 
 
 # --------------------------------------------------------------------------- local model gate (R-1)
@@ -54,11 +58,9 @@ def test_one_project_cannot_take_every_local_model_slot():
     async def scenario() -> list[str]:
         gate = _gate(concurrency=2, per_project=1, queue_seconds=5)
         tasks = [asyncio.create_task(gate.call("noisy", call, "noisy")) for _ in range(3)]
-        await asyncio.sleep(0.1)
+        await until(lambda: started == ["noisy"] and gate.waiting == 2, "one noisy call running, two waiting")
         victim = asyncio.create_task(gate.call("victim", call, "victim"))
-        deadline = time.monotonic() + 3
-        while "victim" not in started and time.monotonic() < deadline:
-            await asyncio.sleep(0.01)
+        await until(lambda: "victim" in started, "the victim got the free slot")
         snapshot = list(started)
         release.set()
         await asyncio.gather(*tasks, victim)
@@ -70,44 +72,47 @@ def test_one_project_cannot_take_every_local_model_slot():
 
 def test_waiting_for_a_local_model_slot_has_a_deadline():
     release = threading.Event()
+    clock = ManualClock()
 
-    async def scenario() -> float:
-        gate = _gate(concurrency=1, per_project=1, queue_seconds=0.2)
+    async def scenario() -> None:
+        gate = _gate(clock, concurrency=1, per_project=1, queue_seconds=0.2)
         holder = asyncio.create_task(gate.call("p", release.wait, 5))
-        await asyncio.sleep(0.05)
-        t0 = time.monotonic()
+        await until(lambda: gate.running == 1, "the holder took the only slot")
+        waiter = asyncio.create_task(gate.call("q", lambda: None))
+        await until(lambda: gate.waiting == 1 and clock.pending == 1, "the second call waits")
+        clock.advance(0.19)  # before the deadline: still waiting
+        await asyncio.sleep(0)
+        assert not waiter.done() and gate.waiting == 1
+        clock.advance(0.01)  # the deadline: busy, and the queue is empty again
+        await until(waiter.done, "the waiter gave up at its deadline")
         with pytest.raises(ProviderBusyError) as info:
-            await gate.call("q", lambda: None)
-        waited = time.monotonic() - t0
+            await waiter
         assert info.value.status_code == 429 and info.value.retry_after >= 1
         assert not info.value.trips_circuit_breaker
-        assert gate.waiting == 0
+        assert gate.waiting == 0 and clock.pending == 0
         release.set()
         await holder
         assert await gate.call("q", lambda: "ok") == "ok"  # the slot came back
-        return waited
 
-    waited = asyncio.run(scenario())
-    assert 0.15 <= waited < 2
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("settings", [{"queue_seconds": 0}, {"queue_seconds": 5, "max_waiting": 0}])
 def test_a_full_gate_answers_busy_at_once_when_waiting_is_off_or_the_queue_is_full(settings):
     release = threading.Event()
+    clock = ManualClock()
 
-    async def scenario() -> float:
-        gate = _gate(concurrency=1, **settings)
+    async def scenario() -> None:
+        gate = _gate(clock, concurrency=1, **settings)
         holder = asyncio.create_task(gate.call("p", release.wait, 5))
-        await asyncio.sleep(0.05)
-        t0 = time.monotonic()
+        await until(lambda: gate.running == 1, "the holder took the only slot")
         with pytest.raises(ProviderBusyError):
             await gate.call("p", lambda: None)
-        took = time.monotonic() - t0
+        assert clock.entered == 0 and gate.waiting == 0  # refused without ever waiting
         release.set()
         await holder
-        return took
 
-    assert asyncio.run(scenario()) < 0.5
+    asyncio.run(scenario())
 
 
 def test_the_per_project_queues_are_dropped_once_idle():
@@ -127,14 +132,14 @@ def test_one_project_cannot_fill_the_whole_waiting_queue():
         gate = _gate(concurrency=2, per_project=1, queue_seconds=5, max_waiting=8)
         assert gate.max_waiting_per_project == 2
         holders = [asyncio.create_task(gate.call(p, release.wait, 5)) for p in ("noisy", "other")]
-        await asyncio.sleep(0.05)
+        await until(lambda: gate.running == 2, "both slots taken")
         waiters = [asyncio.create_task(gate.call("noisy", lambda: None)) for _ in range(2)]
-        await asyncio.sleep(0.05)
+        await until(lambda: gate.waiting == 2, "two noisy calls waiting")
         with pytest.raises(ProviderBusyError):  # noisy already has 2 waiting
             await gate.call("noisy", lambda: None)
         victim = asyncio.create_task(gate.call("victim", lambda: "ok"))  # still has room to wait
-        await asyncio.sleep(0.05)
-        assert not victim.done() and gate.waiting == 3
+        await until(lambda: gate.waiting == 3, "the victim waits too")
+        assert not victim.done()
         release.set()
         await asyncio.gather(*holders, *waiters)
         return await victim
@@ -157,12 +162,12 @@ def test_a_lane_cap_limits_a_project_inside_its_own_cap():
     async def scenario():
         gate = _gate(concurrency=4, per_project=3, queue_seconds=0)
         first = asyncio.create_task(gate.call("p", call, "v1", lane="vectors", lane_cap=1))
-        await asyncio.sleep(0.05)
+        await until(lambda: started == ["v1"], "the first vector call runs")
         with pytest.raises(ProviderBusyError):  # the lane is full for this project
             await gate.call("p", call, "v2", lane="vectors", lane_cap=1)
         other = asyncio.create_task(gate.call("q", call, "q-v", lane="vectors", lane_cap=1))
         chat = asyncio.create_task(gate.call("p", call, "chat"))  # the project's other calls still run
-        await asyncio.sleep(0.05)
+        await until(lambda: len(started) == 3, "the other project's vector call and the chat run")
         snapshot = sorted(started)
         release.set()
         await asyncio.gather(first, other, chat)
@@ -170,6 +175,10 @@ def test_a_lane_cap_limits_a_project_inside_its_own_cap():
         return snapshot
 
     assert asyncio.run(scenario()) == ["chat", "q-v", "v1"]
+
+
+def test_the_default_gate_waits_on_the_event_loop_clock():
+    assert LocalModelGate()._fail_after is anyio.fail_after
 
 
 def test_every_loop_gets_exactly_one_gate_even_under_concurrent_first_use():
@@ -457,13 +466,18 @@ def test_the_system_slot_never_takes_a_long_job(factory, monkeypatch):
 
 def test_n_slots_run_jobs_at_once_and_never_run_one_twice(factory, monkeypatch):
     lock, calls, active, peak = threading.Lock(), [], [0], [0]
+    overlap = threading.Event()
 
     def handler(_session, job):
         with lock:
             calls.append(job.id)
             active[0] += 1
             peak[0] = max(peak[0], active[0])
-        time.sleep(0.05)
+            if active[0] >= 2:
+                overlap.set()
+        # Hold every job until two ran at once (no sleep: the overlap is a state, audit T-16). Serial
+        # slots never get there: the first job then gives up after the guard and `peak` stays 1.
+        overlap.wait(10)
         with lock:
             active[0] -= 1
 
@@ -567,13 +581,13 @@ def test_lm_eval_harness_runs_are_serialized_across_worker_slots(monkeypatch):
     from matrix_server.benchmarks.catalog import TASK_CATALOG
     from matrix_server.benchmarks.errors import RealEngineError
 
-    lock, active, peak = threading.Lock(), [0], [0]
+    lock, active, peak, held = threading.Lock(), [0], [0], []
 
     def simple_evaluate(**_kw):
         with lock:
             active[0] += 1
             peak[0] = max(peak[0], active[0])
-        time.sleep(0.1)
+        held.append(lm_eval_engine._HARNESS_LOCK.locked())  # the harness runs under the process lock
         with lock:
             active[0] -= 1
         # returns None ("no results"): run_lm_eval_task raises after the harness returns
@@ -610,7 +624,7 @@ def test_lm_eval_harness_runs_are_serialized_across_worker_slots(monkeypatch):
         t.start()
     for t in threads:
         t.join(10)
-    assert len(errors) == 3 and peak[0] == 1
+    assert len(errors) == 3 and peak[0] == 1 and held == [True, True, True]
 
 
 def test_the_worker_sizes_its_database_pool_from_its_slots(tmp_path, monkeypatch):

@@ -158,7 +158,49 @@ def test_the_watchdog_ends_a_hung_evaluation_with_exit_124():
     assert code == 124
 
 
-@pytest.mark.parametrize("seconds", [0, 0.5, 7201, True, "5", None])
+# Loads the entry source, swaps `threading.Timer` for a recorder and calls `_start_watchdog` with each
+# value of argv[2]: prints, per value, the seconds of the timer it armed (or null for none).
+WATCHDOG_PROBE = r"""
+import json, sys, threading
+armed = []
+
+class Timer:
+    def __init__(self, seconds, fn):
+        self.seconds = seconds
+    def start(self):
+        armed.append(self.seconds)
+
+threading.Timer = Timer
+src = open(sys.argv[1], encoding="utf-8").read()
+ns = {"__name__": "inspect_entry_under_test"}
+exec(compile(src, "inspect_entry.py", "exec"), ns)
+out = []
+for value in json.loads(sys.argv[2]):
+    armed.clear()
+    ns["_start_watchdog"]({"watchdog_seconds": value})
+    out.append(armed[0] if armed else None)
+sys.stderr.write(json.dumps(out))
+"""
+
+OUT_OF_RANGE = [0, 0.5, 7201, True, "5", None]
+
+
+def _armed(values: list) -> list:
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", WATCHDOG_PROBE, str(ENTRY), json.dumps(values)],
+        capture_output=True, timeout=30, check=True,
+    )
+    return json.loads(done.stderr.decode().strip().splitlines()[-1])
+
+
+def test_the_watchdog_arms_exactly_the_in_range_values_and_ignores_every_other():
+    """Each of the 6 out-of-range values is checked on its own (audit T-16 residue: closing stdin used to
+    end the process first, so the old test passed for 4 of them whatever the watchdog did)."""
+    assert _armed(OUT_OF_RANGE) == [None] * len(OUT_OF_RANGE)
+    assert _armed([1, 2.5, 7200]) == [1.0, 2.5, 7200.0]
+
+
+@pytest.mark.parametrize("seconds", OUT_OF_RANGE)
 def test_an_out_of_range_watchdog_is_ignored(seconds):
     proc = _start("hang")
     _send(proc, {"t": "spec", "model": "m", "samples": [], "watchdog_seconds": seconds})

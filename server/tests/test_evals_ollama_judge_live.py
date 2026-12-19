@@ -29,7 +29,7 @@ def judge_env(monkeypatch):
     return model
 
 
-def test_real_local_judge_scores_or_reports_not_evaluated(judge_env):
+def test_real_local_judge_measures_an_easy_case(judge_env):
     deps = eval_runner.build_eval_deps()
     assert isinstance(deps.judge.provider, OllamaProvider) and deps.judge.model == judge_env
     assert isinstance(deps.embedder, OllamaEmbedder)
@@ -40,12 +40,13 @@ def test_real_local_judge_scores_or_reports_not_evaluated(judge_env):
     )
     metrics = [build_metric({"type": "faithfulness"}), build_metric({"type": "answer_relevancy", "params": {"n": 2}})]
     results = evaluate_case(metrics, case, deps)
+    # An easy, fully supported case must be measured: `None` (not evaluated) here means the real judge did
+    # not work, and the test must say so instead of passing (pré-auditoria, ciclo 4).
+    assert set(results) == {"faithfulness", "answer_relevancy"}
     for name, result in results.items():
         assert not result.details.get("error"), (name, result.reason)
-        if result.value is None:
-            assert result.details.get("not_evaluated") is True, (name, result.reason)
-        else:
-            assert 0.0 <= result.value <= 1.0, (name, result.value)
+        assert not result.details.get("not_evaluated"), (name, result.reason)
+        assert result.value is not None and 0.0 <= result.value <= 1.0, (name, result.value, result.reason)
 
 
 def test_real_local_embedder_shape(judge_env):

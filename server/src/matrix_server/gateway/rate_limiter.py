@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -46,6 +47,8 @@ class GatewayRateLimiter:
     window_retention_seconds: int = 3600
     cleanup_interval: int = 100
     cleanup_batch_size: int = 500
+    # Wall clock of the windows; injectable so a test never straddles a window boundary (audit T-16).
+    clock: Callable[[], float] = time.time
 
     _project_limits: dict[str, tuple[int, int]] = field(default_factory=dict)  # project_id -> (rpm, tpm)
     _memory_windows: dict[tuple[str, str], _MemoryWindow] = field(default_factory=dict)
@@ -76,7 +79,7 @@ class GatewayRateLimiter:
         Returns `(allowed, reason_if_blocked, window_start)`.
         """
         est = max(0, int(estimated_tokens))
-        window_start = _current_window_start(self.window_seconds)
+        window_start = _current_window_start(self.window_seconds, self.clock())
         rpm_limit, tpm_limit = limits if limits is not None else self.get_limits(project_id)
 
         if self.session_factory is not None:
@@ -228,7 +231,7 @@ class GatewayRateLimiter:
         now_win = (
             current_window_start
             if current_window_start is not None
-            else _current_window_start(self.window_seconds)
+            else _current_window_start(self.window_seconds, self.clock())
         )
         cutoff = now_win - self.window_retention_seconds
         subq = (
@@ -283,7 +286,7 @@ class GatewayRateLimiter:
 
     def record_request(self, project_id: str, tokens: int = 0, scope: str = "default") -> None:
         """Records a request and token usage in the current fixed window."""
-        window_start = _current_window_start(self.window_seconds)
+        window_start = _current_window_start(self.window_seconds, self.clock())
         tok = max(0, int(tokens))
         if self.session_factory is not None:
             with self.session_factory() as db:
@@ -321,7 +324,7 @@ class GatewayRateLimiter:
 
     def get_usage(self, project_id: str, scope: str = "default") -> dict[str, Any]:
         """Returns the current usage stats and remaining quotas for a project."""
-        window_start = _current_window_start(self.window_seconds)
+        window_start = _current_window_start(self.window_seconds, self.clock())
         rpm_limit, tpm_limit = self.get_limits(project_id)
 
         if self.session_factory is not None:
