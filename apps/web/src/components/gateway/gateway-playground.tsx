@@ -200,7 +200,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
       <form onSubmit={(e) => void handleSend(e)} className="space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <label className="block space-y-1 text-xs">
-            <span className="text-zinc-300 font-medium">Provider</span>
+            <span className="block text-zinc-300 font-medium">Provider</span>
             <select
               value={provider}
               onChange={(e) => setProvider(e.target.value)}
@@ -215,7 +215,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
             </select>
           </label>
           <label className="block space-y-1 text-xs">
-            <span className="text-zinc-300 font-medium">Model</span>
+            <span className="block text-zinc-300 font-medium">Model</span>
             <input
               type="text"
               list="gateway-local-models"
@@ -230,7 +230,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
             </datalist>
           </label>
           <label className="block space-y-1 text-xs">
-            <span className="text-zinc-300 font-medium">Temperature</span>
+            <span className="block text-zinc-300 font-medium">Temperature</span>
             <input
               type="number"
               min={0}
@@ -242,7 +242,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
             />
           </label>
           <label className="block space-y-1 text-xs">
-            <span className="text-zinc-300 font-medium">Max Tokens</span>
+            <span className="block text-zinc-300 font-medium">Max Tokens</span>
             <input
               type="number"
               min={1}
