@@ -22,6 +22,7 @@ services:
       - clickhouse-data:/var/lib/clickhouse
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping || exit 1"]
+      start_period: 20s
       interval: 5s
       timeout: 3s
       retries: 20
@@ -39,6 +40,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U matrix -d matrix"]
+      start_period: 20s
       interval: 5s
       timeout: 3s
       retries: 20
@@ -47,6 +49,7 @@ services:
   # An optional S3-compatible service (rustfs) is available ONLY under the dev profile (`--profile dev`).
   rustfs:
     profiles: ["dev"]
+    # Not pinned: `latest`, dev profile only (audit S-7: procedure in docs/local.md, "Fixar imagens por digest").
     image: rustfs/rustfs:latest
     restart: unless-stopped
     ports:
@@ -98,7 +101,23 @@ services:
       MATRIX_ARTIFACT_BACKEND: ${MATRIX_ARTIFACT_BACKEND:-local}
       MATRIX_ARTIFACT_LOCAL_DIR: /app/artifacts
       MATRIX_SECRET_KEY: ${MATRIX_SECRET_KEY:-}
-      MATRIX_SANDBOX_IMAGES: ${MATRIX_SANDBOX_IMAGES:-python:3.12-slim}
+      # Sandbox images the API accepts (first = default of the docker backend). The second is the Inspect
+      # image from `make sandbox-image`; MATRIX_SANDBOX_INSPECT_IMAGE names a different one (audit P-3).
+      MATRIX_SANDBOX_IMAGES: ${MATRIX_SANDBOX_IMAGES:-python:3.12-slim,matrix-sandbox-inspect:0.3.293}
+      MATRIX_SANDBOX_INSPECT_IMAGE: ${MATRIX_SANDBOX_INSPECT_IMAGE:-}
+      # /docs, /redoc and /openapi.json: off in this stack (audit S-8); true to serve them.
+      MATRIX_API_DOCS: ${MATRIX_API_DOCS:-false}
+      # Operator knobs the code reads (audit P-4); `:-` defaults equal the code's own, see deploy/.env.example.
+      MATRIX_GATEWAY_LOCAL_MODELS: ${MATRIX_GATEWAY_LOCAL_MODELS:-}
+      MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS: ${MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS:-300}
+      MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS: ${MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS:-120}
+      MATRIX_LOCAL_BENCHMARK_MODELS: ${MATRIX_LOCAL_BENCHMARK_MODELS:-}
+      MATRIX_DATA_SET_MAX_FILES: ${MATRIX_DATA_SET_MAX_FILES:-100000}
+      MATRIX_DATA_SET_MAX_PROJECT_FILES: ${MATRIX_DATA_SET_MAX_PROJECT_FILES:-500000}
+      MATRIX_VECTOR_CACHE_SECONDS: ${MATRIX_VECTOR_CACHE_SECONDS:-30}
+      MATRIX_EGRESS_MODE: ${MATRIX_EGRESS_MODE:-allowlist}
+      MATRIX_EGRESS_ALLOW_PRIVATE: ${MATRIX_EGRESS_ALLOW_PRIVATE:-false}
+      MATRIX_EGRESS_ALLOWED_PORTS: ${MATRIX_EGRESS_ALLOWED_PORTS:-80,443}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -121,7 +140,10 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      # Readiness, not liveness (audit P-5): /ready runs SELECT 1, so the stack is not "healthy" with the
+      # database down. start_period covers `alembic upgrade head` (slow migrations do not burn retries).
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      start_period: 60s
       interval: 5s
       timeout: 3s
       retries: 20
@@ -135,6 +157,17 @@ services:
     build: ../server
     restart: unless-stopped
     command: ["matrix-worker"]
+    # SIGTERM: the slots finish their jobs; MATRIX_WORKER_SHUTDOWN_SECONDS (100 s) later the rest go back
+    # to the queue. This must stay longer than that, or SIGKILL leaves the job `running` until its lease
+    # expires (audit P-8).
+    stop_grace_period: 120s
+    healthcheck:
+      # The worker touches a liveness file while every slot and the database are alive (audit P-5).
+      test: ["CMD", "python", "-m", "matrix_server.workers.health"]
+      start_period: 30s
+      interval: 15s
+      timeout: 5s
+      retries: 3
     volumes:
       - artifacts-data:/app/artifacts
     environment:
@@ -149,6 +182,8 @@ services:
       MATRIX_WORKER_SLOTS: ${MATRIX_WORKER_SLOTS:-2}
       MATRIX_WORKER_SYSTEM_SLOT: ${MATRIX_WORKER_SYSTEM_SLOT:-true}
       MATRIX_WORKER_KINDS: ${MATRIX_WORKER_KINDS:-}
+      # Seconds before a job of a killed worker is taken by another one (audit P-8); renewed every third.
+      MATRIX_WORKER_LEASE_SECONDS: ${MATRIX_WORKER_LEASE_SECONDS:-300}
     depends_on:
       api:
         condition: service_healthy  # migrations run in the api container first

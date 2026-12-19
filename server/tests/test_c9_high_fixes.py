@@ -54,7 +54,11 @@ def test_slow_local_model_calls_leave_the_shared_thread_pool_free(monkeypatch, c
         release.wait(10)
         with lock:
             running[0] -= 1
-        return {"choices": [], "data": [], "usage": {"prompt_tokens": 1}}
+        return {
+            "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+            "data": [{"index": 0, "embedding": [0.1, 0.2]}],
+            "usage": {"prompt_tokens": 1},
+        }
 
     monkeypatch.setattr(OllamaProvider, "_post_sync", slow_post)
     monkeypatch.setattr(OllamaProvider, "_base_url", lambda self: "http://model")

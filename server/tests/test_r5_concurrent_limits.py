@@ -76,7 +76,6 @@ def _in_parallel(fn, n: int) -> list:
     return results
 
 
-@pytest.mark.xfail(strict=True, reason="S-1: count(*) then INSERT with no lock; every concurrent scan request is accepted")
 def test_concurrent_scan_requests_cannot_exceed_the_open_scan_limit(app, monkeypatch):
     factory = app.state.session_factory
     with factory() as db:

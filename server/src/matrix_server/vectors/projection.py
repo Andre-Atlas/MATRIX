@@ -139,6 +139,16 @@ def deterministic_text_embedding(text: str, dim: int = 64) -> list[float]:
     return [0.0] * dim
 
 
+def _numpy():
+    """numpy when installed (audit R-4: the vectorized paths below), else None and the pure-Python code
+    runs. numpy comes with the `vectors-engines` extra; it is not a base dependency of the server."""
+    if importlib.util.find_spec("numpy") is None:
+        return None
+    import numpy as np
+
+    return np
+
+
 def dot_product(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b, strict=False))
 
@@ -191,6 +201,10 @@ def project_embeddings(
     if dim < n_components:
         padded = [vec + [0.0] * (n_components - dim) for vec in embeddings]
         return [[round(x, 6) for x in row[:n_components]] for row in padded]
+
+    np = _numpy()
+    if np is not None:
+        return _project_embeddings_np(np, embeddings, n_components, max_iter, seed)
 
     # 1. Center the data matrix
     means = [sum(embeddings[i][d] for i in range(n)) / n for d in range(dim)]
@@ -247,6 +261,36 @@ def project_embeddings(
     return projections
 
 
+def _project_embeddings_np(np, embeddings, n_components: int, max_iter: int, seed: int) -> list[list[float]]:
+    """Same algorithm as the pure-Python path (power iteration with deflation, same seeds and sign
+    convention), on matrices: O(max_iter * n * dim) in C instead of Python loops (audit R-4)."""
+    data = np.asarray(embeddings, dtype=float)
+    centered = data - data.mean(axis=0)
+    work = centered.copy()
+    dim = data.shape[1]
+    components = []
+    for c in range(n_components):
+        rng = random.Random(seed + c * 101)
+        v = np.array([rng.gauss(0.0, 1.0) for _ in range(dim)])
+        v_norm = float(np.linalg.norm(v))
+        if v_norm < 1e-12:
+            v[c % dim] = 1.0
+            v_norm = 1.0
+        v = v / v_norm
+        for _ in range(max_iter):
+            w = work.T @ (work @ v)
+            w_norm = float(np.linalg.norm(w))
+            if w_norm < 1e-12:
+                break
+            v = w / w_norm
+        if v[int(np.argmax(np.abs(v)))] < 0:
+            v = -v
+        components.append(v)
+        work -= np.outer(work @ v, v)
+    projected = np.round(centered @ np.stack(components, axis=1), 6)
+    return [[float(x) for x in row] for row in projected]
+
+
 # --- Deterministic K-Means Clustering ---
 
 
@@ -272,6 +316,10 @@ def cluster_embeddings(
     if k <= 1:
         mean_vec = [sum(embeddings[i][d] for i in range(n)) / n for d in range(dim)]
         return [0] * n, [mean_vec]
+
+    np = _numpy()
+    if np is not None:
+        return _cluster_embeddings_np(np, embeddings, k, max_iter)
 
     # Deterministic greedy farthest-point initialization
     # Centroid 0: point closest to the overall mean
@@ -324,6 +372,42 @@ def cluster_embeddings(
     return assignments, centroids
 
 
+def _sq_distances(np, points, centers):
+    """(n, k) squared Euclidean distances without an (n, k, dim) temporary."""
+    d = (points * points).sum(axis=1)[:, None] - 2.0 * (points @ centers.T) + (centers * centers).sum(axis=1)[None, :]
+    return np.maximum(d, 0.0)
+
+
+def _cluster_embeddings_np(np, embeddings, k: int, max_iter: int) -> tuple[list[int], list[list[float]]]:
+    """Same algorithm as the pure-Python path (farthest-point start, Lloyd iterations, empty cluster
+    re-seeded from the point furthest from its centroid), vectorized (audit R-4)."""
+    points = np.asarray(embeddings, dtype=float)
+    n = points.shape[0]
+    mean = points.mean(axis=0)
+    first = int(np.argmin(((points - mean) ** 2).sum(axis=1)))
+    centroids = [points[first].copy()]
+    nearest = _sq_distances(np, points, centroids[0][None, :])[:, 0]
+    for _ in range(1, k):
+        idx = int(np.argmax(nearest))
+        centroids.append(points[idx].copy())
+        nearest = np.minimum(nearest, _sq_distances(np, points, centroids[-1][None, :])[:, 0])
+    centers = np.stack(centroids)
+    assignments = np.zeros(n, dtype=int)
+    for _ in range(max_iter):
+        new = np.argmin(_sq_distances(np, points, centers), axis=1)
+        if np.array_equal(new, assignments):
+            break
+        assignments = new
+        for c in range(k):
+            mask = assignments == c
+            if mask.any():
+                centers[c] = points[mask].mean(axis=0)
+            else:
+                own = ((points - centers[assignments]) ** 2).sum(axis=1)
+                centers[c] = points[int(np.argmax(own))]
+    return [int(a) for a in assignments], [[float(x) for x in row] for row in centers]
+
+
 def assign_cluster_labels(
     assignments: list[int],
     texts: list[str],
@@ -359,6 +443,27 @@ def assign_cluster_labels(
 # --- Knowledge Gap Detection ---
 
 
+def _min_cosine_distances(
+    queries: list[list[float]], documents: list[list[float]]
+) -> list[float | None]:
+    """Per query, the cosine distance to its nearest document (None without documents). One matrix
+    product with numpy instead of queries x documents Python dot products (audit R-4)."""
+    if not documents:
+        return [None] * len(queries)
+    np = _numpy()
+    if np is None or not queries:
+        return [min(cosine_distance(q, d) for d in documents) for q in queries]
+    q = np.asarray(queries, dtype=float)
+    d = np.asarray(documents, dtype=float)
+    qn = np.linalg.norm(q, axis=1)
+    dn = np.linalg.norm(d, axis=1)
+    denom = qn[:, None] * dn[None, :]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sims = np.where(denom >= 1e-24, (q @ d.T) / denom, 0.0)
+    sims = np.where((qn[:, None] < 1e-12) | (dn[None, :] < 1e-12), 0.0, sims)
+    return [float(x) for x in np.maximum(0.0, 1.0 - np.clip(sims, -1.0, 1.0)).min(axis=1)]
+
+
 def identify_knowledge_gaps(
     queries: list[QueryItem],
     documents: list[DocumentItem],
@@ -373,18 +478,15 @@ def identify_knowledge_gaps(
     """
     gap_ids: set[str] = set()
     doc_embeddings = [d.embedding or deterministic_text_embedding(d.text) for d in documents]
+    q_embeddings = [q.embedding or deterministic_text_embedding(q.text) for q in queries]
+    min_dists = _min_cosine_distances(q_embeddings, doc_embeddings)
 
-    for q in queries:
-        q_emb = q.embedding or deterministic_text_embedding(q.text)
+    for q, min_dist in zip(queries, min_dists, strict=True):
         is_gap = False
 
         # Check retrieval semantic distance
-        if not doc_embeddings:
+        if min_dist is None or min_dist > distance_threshold:
             is_gap = True
-        else:
-            min_dist = min(cosine_distance(q_emb, d_emb) for d_emb in doc_embeddings)
-            if min_dist > distance_threshold:
-                is_gap = True
 
         # Check faithfulness/quality score threshold if provided
         if q.score is not None and q.score < faithfulness_threshold:
@@ -558,6 +660,11 @@ def run_vector_projection(
         d_embs = [d.embedding if d.embedding else next(d_iter) for d in documents]
         embedding_label = emb_res.embedding_label
         real_embeddings = not emb_res.simulated
+        if real_embeddings and len(missing_texts) < len(queries) + len(documents):
+            # F-10: a vector the caller supplied comes from a space we cannot vouch for; next to the
+            # model's own vectors it would make a projection labelled real out of mixed spaces.
+            real_embeddings = False
+            embedding_label = f"{embedding_label}+caller-supplied"
     else:
         q_embs = [list(q.embedding or []) for q in queries]
         d_embs = [list(d.embedding or []) for d in documents]

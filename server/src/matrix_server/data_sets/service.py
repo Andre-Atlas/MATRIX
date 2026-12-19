@@ -40,6 +40,7 @@ from matrix_server.artifacts.service import ArtifactError, lock_quota, normalize
 from matrix_server.data_sets.models import DataSet, DataSetFile, DataSetTag, DataSetVersion
 from matrix_server.storage.db import as_utc
 
+DEFAULT_MAX_PROJECT_FILES = 500_000  # manifest rows per project, all versions (S-3); `data_set_max_project_files`
 DEFAULT_MAX_FILES_PER_VERSION = 100_000  # contract G3 section 2; `data_set_max_files` setting overrides
 MAX_PATH_CHARS = 1024
 # P-6: also bounded in UTF-8 bytes. `path` is part of the btree keys of `data_set_files` (the primary key
@@ -79,9 +80,26 @@ class Conflict(DataSetError):
     status_code = 409
 
 
+class QuotaExceeded(DataSetError):
+    status_code = 413
+
+
 def max_files(settings: Any) -> int:
     value = getattr(settings, "data_set_max_files", None)
     return int(value) if value else DEFAULT_MAX_FILES_PER_VERSION
+
+
+def max_project_files(settings: Any) -> int:
+    value = getattr(settings, "data_set_max_project_files", None)
+    return int(value) if value else DEFAULT_MAX_PROJECT_FILES
+
+
+def project_file_rows(db: Session, project_id: str) -> int:
+    """Manifest rows the project holds (the `file_count` of its versions: no scan of `data_set_files`)."""
+    return int(
+        db.scalar(select(func.coalesce(func.sum(DataSetVersion.file_count), 0)).where(DataSetVersion.project_id == project_id))
+        or 0
+    )
 
 
 # --- validation -----------------------------------------------------------------------------------
@@ -324,13 +342,23 @@ def create_version(
     message: str | None,
     parent_version: int | None,
     created_by: str | None,
+    project_limit: int | None = None,
 ) -> tuple[DataSetVersion, bool]:
     """Add the next version of `ds` (a row locked by the caller) or, when `files` hash to the
-    latest version's manifest, return that one. `(version, created)`; the caller commits."""
+    latest version's manifest, return that one. `(version, created)`; the caller commits.
+    With `project_limit` (manifest rows per project, S-3) a new version that would pass it raises
+    `QuotaExceeded`; the caller holds the project's quota lock, so the check and the insert are atomic."""
     digest = manifest_hash(files)
     latest = latest_version(db, ds.id)
     if latest is not None and latest.manifest_sha256 == digest:
         return latest, False
+    if project_limit is not None:
+        used = project_file_rows(db, ds.project_id)
+        if used + len(files) > project_limit:
+            raise QuotaExceeded(
+                f"project data-set quota exceeded: {used} manifest rows in use, this version adds "
+                f"{len(files)}, the limit is {project_limit}; delete data-sets to make room"
+            )
     if parent_version is None:
         parent_version = latest.version if latest is not None else None
     elif db.scalar(

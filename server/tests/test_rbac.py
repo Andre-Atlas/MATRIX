@@ -202,7 +202,7 @@ def test_every_route_is_authenticated_except_the_public_ones(tmp_path):
     `require(...)`, `require_user` or the platform `require_admin`. Public: health and login only
     (FastAPI's /docs and /openapi.json are plain Starlette routes, not APIRoutes)."""
     app, _ = _make(f"sqlite:///{tmp_path}/m.db")
-    public = {("GET", "/health"), ("POST", "/api/v1/auth/login")}
+    public = {("GET", "/health"), ("GET", "/ready"), ("POST", "/api/v1/auth/login")}
     unguarded = []
     for route in _routes(app):
         guards = _guards(route.dependant)

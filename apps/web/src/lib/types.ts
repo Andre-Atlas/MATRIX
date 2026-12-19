@@ -30,6 +30,8 @@ export type TraceSummary = {
   output_preview: string | null;
   tags: string[];
   scores: Record<string, number>;
+  /** Names in `scores` whose latest value came from the offline heuristic judge (E2). */
+  simulated_scores?: string[];
 };
 
 export type Message = {
@@ -264,12 +266,39 @@ export type Variant = {
 
 export type ExperimentStatus = "queued" | "running" | "done" | "failed";
 
-export type MetricAggregate = { mean: number | null; pass_rate: number | null };
-
 export type JudgeKind = "heuristic" | "llm";
 
+/**
+ * Who judged a value (E2). Every field is optional: servers before E2 only send `_meta.judge` /
+ * `details.judge`, and non-judged metrics (latency, contains, ...) carry none of them.
+ * `simulated` is true for the offline heuristic; `judge_model` is only set for a real (`llm`) judge.
+ */
+export type JudgeProvenanceFields = {
+  judge_kind?: JudgeKind | null;
+  judge_model?: string | null;
+  simulated?: boolean | null;
+};
+
+/**
+ * Judged metrics add provenance and `not_evaluated` (cells the judge could not score: no value, no
+ * verdict, never 0). `simulated_excluded` counts heuristic cells left out of mean/pass_rate because real
+ * ones exist.
+ */
+export type MetricAggregate = {
+  mean: number | null;
+  pass_rate: number | null;
+  not_evaluated?: number;
+  simulated_excluded?: number;
+} & JudgeProvenanceFields;
+
 /** Reserved `_meta` key of a summary; every other key is a variant label. */
-export type ExperimentMeta = { cells_total: number; cells_failed: number; partial: boolean; judge: JudgeKind | null };
+export type ExperimentMeta = {
+  cells_total: number;
+  cells_failed: number;
+  partial: boolean;
+  judge: JudgeKind | null;
+  not_evaluated?: number;
+} & JudgeProvenanceFields;
 
 /** variant label → metric name → aggregate, plus the reserved `_meta` entry (never a variant). */
 export type ExperimentSummary = Record<string, Record<string, MetricAggregate> | ExperimentMeta>;
@@ -287,11 +316,11 @@ export type Experiment = {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
-};
+} & JudgeProvenanceFields;
 
 export type ExperimentListItem = Pick<
   Experiment,
-  "id" | "name" | "dataset_id" | "status" | "created_at" | "finished_at" | "summary" | "error"
+  "id" | "name" | "dataset_id" | "status" | "created_at" | "finished_at" | "summary" | "error" | keyof JudgeProvenanceFields
 >;
 
 export type FaithfulnessStatement = { statement: string; supported: boolean; reason: string };
@@ -302,7 +331,9 @@ export type MetricScore = {
   passed: boolean | null;
   reason: string | null;
   details?: Record<string, unknown>;
-};
+  /** The judge could not score this cell. Never shown as 0 or as passed. */
+  not_evaluated?: boolean;
+} & JudgeProvenanceFields;
 
 export type ExperimentResult = {
   item_id: string;
@@ -324,13 +355,20 @@ export type Regression = {
   current: number | null;
   /** The current cell errored where the baseline had a value. */
   errored: boolean;
+  /** The judge could not score the current cell where the baseline had a value (`current` is null). */
+  not_evaluated?: boolean;
 };
+
+/** A cell whose baseline and current scores come from different judge kinds: no regression is computed. */
+export type IncomparableCell = { item_id: string; variant: string; metric: string };
 
 export type ExperimentDetail = {
   experiment: Experiment;
   results: ExperimentResult[];
   summary: ExperimentSummary;
   regressions: Regression[];
+  /** Absent on servers before E2. */
+  regressions_incomparable?: IncomparableCell[];
 };
 
 export type CreateExperimentRequest = {
@@ -444,6 +482,14 @@ export type CreateRuleRequest = {
   dataset_id?: string | null;
 };
 
+/** Per online eval; `not_evaluated_rate` is null before any span was scored or missed. */
+export type OnlineEvalStats = {
+  scored: number;
+  scored_simulated: number;
+  not_evaluated: number;
+  not_evaluated_rate: number | null;
+};
+
 export type OnlineEval = {
   id: string;
   name: string;
@@ -454,6 +500,8 @@ export type OnlineEval = {
   model: { provider: string; name: string } | null;
   enabled: boolean;
   created_at: string;
+  /** Absent on servers before E2. */
+  stats?: OnlineEvalStats;
 };
 export type CreateOnlineEvalRequest = {
   name: string;
@@ -839,6 +887,44 @@ export type GatewayStats = {
   fallback_events_24h?: number;
   requests_by_status?: Partial<Record<GatewayLogStatus, number>>;
   throughput_rpm?: number;
+  // M1 (additive, docs/api/gateway-stats.md). Absent on servers before M1. `null` means "no data".
+  window_hours?: number;
+  window_start?: string;
+  generated_at?: string;
+  simulated_requests?: number;
+  unattributed_errors?: number;
+  cache?: GatewayCacheStats;
+  providers?: GatewayProviderStats[];
+};
+
+/** `cache` block of `GET /gateway/stats`: project-wide (cache hits are logged under provider `cache`). */
+export type GatewayCacheStats = {
+  hits: number;
+  requests: number;
+  hit_rate: number | null;
+  latency_p50_ms: number | null;
+  latency_p99_ms: number | null;
+  latency_samples: number;
+  latency_sampled: boolean;
+};
+
+/** One item of `providers[]` in `GET /gateway/stats`, over `window_hours`. */
+export type GatewayProviderStats = {
+  name: string;
+  requests: number;
+  successes: number;
+  errors: number;
+  error_rate: number | null;
+  availability: number | null;
+  /** Over successful calls only. */
+  latency_p50_ms: number | null;
+  latency_p99_ms: number | null;
+  latency_samples: number;
+  latency_sampled: boolean;
+  /** true if any call in the window was simulated; null without calls. */
+  simulated: boolean | null;
+  simulated_requests: number;
+  circuit_breaker: string | null;
 };
 
 export type GatewayProviderStatus = {
@@ -1920,8 +2006,9 @@ export type DataSetDiffResponse = {
   added: DataSetDiffFile[];
   removed: DataSetDiffFile[];
   modified: DataSetDiffModified[];
-  unchanged_count: number;
-  counts: DataSetDiffCounts;
+  /** Whole-diff totals; `null` when the page was requested with `with_counts=false` (pages after the first). */
+  unchanged_count: number | null;
+  counts: DataSetDiffCounts | null;
   next_cursor: string | null;
 };
 

@@ -939,11 +939,11 @@ def compute_importance(
             raw_scores[owner] += max(0.0, float(imp))
 
     total = sum(raw_scores.values())
-    if total > 0.0:
-        result = [{"param": name, "importance": raw_scores[name] / total} for name in param_names]
-    else:
-        uniform = 1.0 / len(param_names) if param_names else 0.0
-        result = [{"param": name, "importance": uniform} for name in param_names]
+    if total <= 0.0:
+        # F-12: no split reduced the error, which is what a constant target looks like. A uniform 1/n
+        # would be an invented result presented as the output of a computation.
+        return None, "the target metric is constant across the completed runs, so no parameter explains it"
+    result = [{"param": name, "importance": raw_scores[name] / total} for name in param_names]
 
     result.sort(key=lambda item: item["importance"], reverse=True)
     return result, None

@@ -1,14 +1,96 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { VectorCluster, VectorPoint, VectorPointType } from "@/lib/types";
-import { filterVectorPoints, project3Dto2D } from "@/lib/vectors";
+import {
+  DEFAULT_VIEW_3D,
+  POINT_SHAPES,
+  filterVectorPoints,
+  hasWebGL,
+  prefersReducedMotion,
+  stepView3D,
+  type View3D,
+} from "@/lib/vectors";
+import { SimulatedBadge } from "@/components/ui";
+
+// echarts-gl (+ claygl) is only fetched when the user switches to 3D on this screen.
+const Projector3D = dynamic(() => import("./vector-projector-3d"), {
+  ssr: false,
+  loading: () => (
+    <div role="status" className="flex h-full items-center justify-center text-xs text-zinc-400">
+      Loading 3D viewer…
+    </div>
+  ),
+});
 
 interface VectorProjectorProps {
   points: VectorPoint[];
   clusters: VectorCluster[];
   selectedClusterId?: string | null;
   onClusterSelect?: (clusterId: string | null) => void;
+  /** Provenance of the projection: the server marks hash-embedding (demo) projections as simulated. */
+  simulated?: boolean;
+  engine?: string;
+  embedding?: string;
+  /** Points in the whole projection (the response may carry fewer, see `limit`). */
+  totalPoints?: number;
+}
+
+const MAX_TABLE_ROWS = 200;
+
+/** Point marker in the 2D SVG: shape encodes the type (circle / square / diamond), colour reinforces it. */
+function PointMark({
+  type,
+  cx,
+  cy,
+  r,
+  fill,
+  stroke,
+  strokeWidth,
+  filter,
+}: {
+  type: VectorPointType;
+  cx: number;
+  cy: number;
+  r: number;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  filter?: string;
+}) {
+  if (type === "document") {
+    return <rect x={cx - r} y={cy - r} width={r * 2} height={r * 2} fill={fill} stroke={stroke} strokeWidth={strokeWidth} />;
+  }
+  if (type === "gap") {
+    const d = r * 1.3;
+    return (
+      <polygon
+        points={`${cx},${cy - d} ${cx + d},${cy} ${cx},${cy + d} ${cx - d},${cy}`}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        filter={filter}
+      />
+    );
+  }
+  return <circle cx={cx} cy={cy} r={r} fill={fill} stroke={stroke} strokeWidth={strokeWidth} />;
+}
+
+/** Legend swatch with the same shape as the marker. */
+function ShapeSwatch({ type, className }: { type: VectorPointType; className: string }) {
+  const shape = POINT_SHAPES[type].symbol;
+  return (
+    <svg aria-hidden="true" viewBox="0 0 10 10" className={`h-2.5 w-2.5 ${className}`}>
+      {shape === "rect" ? (
+        <rect x="1" y="1" width="8" height="8" fill="currentColor" />
+      ) : shape === "diamond" ? (
+        <polygon points="5,0 10,5 5,10 0,5" fill="currentColor" />
+      ) : (
+        <circle cx="5" cy="5" r="4.5" fill="currentColor" />
+      )}
+    </svg>
+  );
 }
 
 const TYPE_COLORS: Record<VectorPointType, { fill: string; stroke: string; label: string; badge: string }> = {
@@ -37,12 +119,20 @@ export function VectorProjector({
   clusters,
   selectedClusterId: externalClusterId,
   onClusterSelect,
+  simulated = false,
+  engine,
+  embedding,
+  totalPoints,
 }: VectorProjectorProps) {
   const [internalClusterId, setInternalClusterId] = useState<string>("all");
   const [selectedType, setSelectedType] = useState<VectorPointType | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
+  // 2D is the default; 3D (WebGL) is opt-in and unavailable without WebGL.
   const [projectionMode, setProjectionMode] = useState<"2d" | "3d">("2d");
-  const [rotationYaw, setRotationYaw] = useState(35);
+  const [webgl, setWebgl] = useState<boolean | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [view3D, setView3D] = useState<View3D>(DEFAULT_VIEW_3D);
+  const [error3D, setError3D] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
@@ -52,6 +142,26 @@ export function VectorProjector({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const svgMaskId = useId();
+  const webglNoteId = useId();
+
+  useEffect(() => {
+    setWebgl(hasWebGL());
+    setReducedMotion(prefersReducedMotion());
+    const mq = typeof window !== "undefined" ? window.matchMedia?.("(prefers-reduced-motion: reduce)") : undefined;
+    const onChange = () => setReducedMotion(Boolean(mq?.matches));
+    mq?.addEventListener?.("change", onChange);
+    return () => mq?.removeEventListener?.("change", onChange);
+  }, []);
+
+  const handle3DError = useCallback(() => {
+    setError3D("The 3D viewer could not start (WebGL failed). Showing the 2D projection instead.");
+    setProjectionMode("2d");
+  }, []);
+
+  const selectById = useCallback(
+    (id: string) => setActivePoint(points.find((p) => p.id === id) ?? null),
+    [points],
+  );
 
   const activeClusterFilter = externalClusterId ?? (internalClusterId === "all" ? undefined : internalClusterId);
 
@@ -73,12 +183,7 @@ export function VectorProjector({
 
   // Projected 2D coordinates
   const projectedData = useMemo(() => {
-    const rawCoords = points.map((p) => {
-      if (projectionMode === "3d") {
-        return project3Dto2D({ x: p.x, y: p.y, z: p.z ?? 0 }, rotationYaw, 25);
-      }
-      return { x: p.x, y: p.y };
-    });
+    const rawCoords = points.map((p) => ({ x: p.x, y: p.y }));
 
     let minX = Infinity,
       maxX = -Infinity,
@@ -107,7 +212,7 @@ export function VectorProjector({
     });
 
     return coordsMap;
-  }, [points, projectionMode, rotationYaw]);
+  }, [points]);
 
   // Point counts for summary
   const queryCount = useMemo(() => points.filter((p) => p.type === "query").length, [points]);
@@ -120,7 +225,7 @@ export function VectorProjector({
   const handleReset = () => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    setRotationYaw(35);
+    setView3D(DEFAULT_VIEW_3D);
     setActivePoint(null);
   };
 
@@ -151,46 +256,53 @@ export function VectorProjector({
           </span>
           <span className="text-zinc-600">/</span>
 
-          {/* 2D vs 3D Projection Toggle */}
-          <div className="inline-flex rounded-md border border-zinc-700/80 bg-zinc-950 p-0.5">
+          {/* 2D vs 3D Projection Toggle (2D by default; 3D needs WebGL) */}
+          <div role="group" aria-label="Projection view" className="inline-flex rounded-md border border-zinc-700/80 bg-zinc-950 p-0.5">
             <button
               type="button"
               aria-pressed={projectionMode === "2d"}
               onClick={() => setProjectionMode("2d")}
-              className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
+              className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 projectionMode === "2d" ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              2D UMAP
+              2D
             </button>
             <button
               type="button"
               aria-pressed={projectionMode === "3d"}
-              onClick={() => setProjectionMode("3d")}
-              className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
-                projectionMode === "3d" ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
+              aria-disabled={webgl === false ? true : undefined}
+              aria-describedby={webgl === false ? webglNoteId : undefined}
+              onClick={() => {
+                if (webgl === false) return;
+                setError3D(null);
+                setProjectionMode("3d");
+              }}
+              className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                projectionMode === "3d"
+                  ? "bg-zinc-800 text-zinc-100"
+                  : webgl === false
+                    ? "cursor-not-allowed text-zinc-500 line-through"
+                    : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              3D Orbit
+              3D
             </button>
           </div>
-
-          {/* 3D Yaw Rotation Slider */}
-          {projectionMode === "3d" && (
-            <div className="flex items-center gap-1.5 pl-2 text-xs text-zinc-400">
-              <span className="font-mono text-[11px] text-zinc-400">Yaw:</span>
-              <input
-                type="range"
-                min="0"
-                max="360"
-                value={rotationYaw}
-                onChange={(e) => setRotationYaw(Number(e.target.value))}
-                aria-label="3D Yaw rotation"
-                className="h-1.5 w-20 cursor-pointer accent-sky-400"
-              />
-              <span className="font-mono text-[11px] tabular-nums text-zinc-300">{rotationYaw}°</span>
-            </div>
+          {webgl === false && (
+            <span id={webglNoteId} className="text-[11px] text-zinc-400">
+              3D unavailable: this browser has no WebGL.
+            </span>
           )}
+          {projectionMode === "3d" && reducedMotion && (
+            <span className="text-[11px] text-zinc-400">Reduced motion: camera moves without animation.</span>
+          )}
+          {engine && (
+            <span className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+              {[engine, embedding].filter(Boolean).join(" · ")}
+            </span>
+          )}
+          {simulated && <SimulatedBadge reason="hash embedding, not a real model" />}
         </div>
 
         {/* Right Controls: Filters & Search */}
@@ -268,6 +380,12 @@ export function VectorProjector({
         </div>
       </div>
 
+      {error3D && (
+        <p role="status" className="border-b border-amber-800/60 bg-amber-950/30 px-4 py-2 text-xs text-amber-200">
+          {error3D}
+        </p>
+      )}
+
       {/* Main Canvas / SVG Projection Viewport */}
       <div
         ref={containerRef}
@@ -279,14 +397,52 @@ export function VectorProjector({
           className="absolute inset-0 bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none"
         />
 
-        {/* Floating Zoom & Reset Toolbar */}
-        <div className="absolute right-3 top-3 z-20 flex flex-col gap-1 rounded-md border border-zinc-800 bg-zinc-900/90 p-1 shadow-md">
+        {/* Floating toolbar: zoom/reset in 2D, keyboard camera controls in 3D */}
+        {projectionMode === "3d" ? (
+          <div
+            role="toolbar"
+            aria-label="3D camera"
+            className="absolute right-3 top-3 z-20 grid grid-cols-3 gap-1 rounded-md border border-zinc-800 bg-zinc-900/90 p-1 shadow-md"
+          >
+            {(
+              [
+                ["up", "↑", "Tilt up"],
+                ["in", "+", "Zoom in"],
+                ["out", "−", "Zoom out"],
+                ["left", "←", "Rotate left"],
+                ["down", "↓", "Tilt down"],
+                ["right", "→", "Rotate right"],
+              ] as const
+            ).map(([action, glyph, label]) => (
+              <button
+                key={action}
+                type="button"
+                aria-label={label}
+                title={label}
+                onClick={() => setView3D((v) => stepView3D(v, action))}
+                className="flex h-7 w-7 items-center justify-center rounded text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                {glyph}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={handleReset}
+              aria-label="Reset 3D camera"
+              title="Reset camera"
+              className="col-span-3 flex h-7 items-center justify-center rounded font-mono text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              reset
+            </button>
+          </div>
+        ) : (
+          <div className="absolute right-3 top-3 z-20 flex flex-col gap-1 rounded-md border border-zinc-800 bg-zinc-900/90 p-1 shadow-md">
           <button
             type="button"
             onClick={handleZoomIn}
             title="Zoom In"
             aria-label="Zoom in"
-            className="flex h-7 w-7 items-center justify-center rounded text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+            className="flex h-7 w-7 items-center justify-center rounded text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             +
           </button>
@@ -295,7 +451,7 @@ export function VectorProjector({
             onClick={handleZoomOut}
             title="Zoom Out"
             aria-label="Zoom out"
-            className="flex h-7 w-7 items-center justify-center rounded text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+            className="flex h-7 w-7 items-center justify-center rounded text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             −
           </button>
@@ -304,33 +460,50 @@ export function VectorProjector({
             onClick={handleReset}
             title="Reset View"
             aria-label="Reset zoom to 1x"
-            className="flex h-7 w-7 items-center justify-center rounded font-mono text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+            className="flex h-7 w-7 items-center justify-center rounded font-mono text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             1x
           </button>
         </div>
+        )}
 
         {/* Legend Overlay at bottom-left */}
         <div className="absolute bottom-3 left-3 z-20 flex items-center gap-3 rounded-md border border-zinc-800/90 bg-zinc-900/95 px-3 py-1.5 text-xs shadow-md">
           <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.6)]" />
+            <ShapeSwatch type="query" className="text-sky-400" />
             <span className="text-zinc-300">Queries ({queryCount})</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]" />
+            <ShapeSwatch type="document" className="text-emerald-400" />
             <span className="text-zinc-300">Docs ({docCount})</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-red-400 shadow-[0_0_8px_rgba(239,68,68,0.8)] animate-pulse" />
+            <ShapeSwatch type="gap" className="text-red-400" />
             <span className="font-medium text-red-300">Gaps ({gapCount})</span>
           </div>
           <span className="text-zinc-600">|</span>
           <span className="font-mono text-[11px] text-zinc-400">
             Visible: {filteredPoints.length}/{points.length}
+            {totalPoints != null && totalPoints > points.length ? ` (of ${totalPoints})` : ""}
           </span>
         </div>
 
-        {/* SVG Drawing Canvas */}
+        {projectionMode === "3d" ? (
+          <div
+            className="absolute inset-0"
+            role="img"
+            aria-label={`3D projection of ${filteredPoints.length} vectors. Use the 3D camera buttons to rotate and zoom, and the data table below to inspect points.`}
+          >
+            <Projector3D
+              points={filteredPoints}
+              view={view3D}
+              reducedMotion={reducedMotion}
+              selectedId={activePoint?.id ?? null}
+              onSelect={selectById}
+              onError={handle3DError}
+            />
+          </div>
+        ) : (
         <svg
           className="h-full w-full"
           role="group"
@@ -350,7 +523,7 @@ export function VectorProjector({
           </defs>
 
           {/* Group transformed by Zoom & Pan */}
-          <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`} transform-origin="400 250">
+          <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`} style={{ transformOrigin: "400px 250px" }}>
             {/* Cluster Hull Guides / Centroid Badges */}
             {clusters.map((cluster) => {
               const clusterPts = points.filter((p) => p.cluster_id === cluster.id);
@@ -481,7 +654,7 @@ export function VectorProjector({
                       stroke="#ef4444"
                       strokeWidth="1.5"
                       opacity="0.5"
-                      className="animate-ping"
+                      className="animate-ping motion-reduce:animate-none"
                     />
                   )}
 
@@ -499,7 +672,8 @@ export function VectorProjector({
                   )}
 
                   {/* Main Point Circle */}
-                  <circle
+                  <PointMark
+                    type={point.type}
                     cx={coord.cx}
                     cy={coord.cy}
                     r={radius}
@@ -513,6 +687,7 @@ export function VectorProjector({
             })}
           </g>
         </svg>
+        )}
 
         {/* Hover Tooltip Overlay */}
         {hoveredPoint && (
@@ -611,6 +786,63 @@ export function VectorProjector({
           </div>
         </div>
       )}
+
+      {/* Accessible alternative: every visible point as a table (2D and 3D alike) */}
+      <details className="border-t border-zinc-800 px-4 py-2 text-xs text-zinc-400">
+        <summary className="cursor-pointer select-none py-1 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          Data table ({filteredPoints.length} points)
+        </summary>
+        {filteredPoints.length === 0 ? (
+          <p className="py-2">No points match the current filters.</p>
+        ) : (
+          <div className="mt-1 max-h-72 overflow-auto" tabIndex={0} role="region" aria-label="Projected points table">
+            {filteredPoints.length > MAX_TABLE_ROWS && (
+              <p className="mb-1">
+                Showing the first {MAX_TABLE_ROWS} of {filteredPoints.length} points; narrow the list with the filters or search.
+              </p>
+            )}
+            <table className="w-full font-mono tabular-nums">
+              <caption className="sr-only">
+                Projected vectors{simulated ? " (simulated projection)" : ""}: type, label, cluster and coordinates
+              </caption>
+              <thead>
+                <tr>
+                  {["Type", "Label", "Cluster", "x", "y", "z", "Score", ""].map((c, i) => (
+                    <th key={i} scope="col" className="sticky top-0 bg-zinc-900 px-2 py-1 text-left font-medium text-zinc-400">
+                      {c || <span className="sr-only">Action</span>}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredPoints.slice(0, MAX_TABLE_ROWS).map((p) => (
+                  <tr key={p.id} className={`border-t border-zinc-800/60 ${activePoint?.id === p.id ? "bg-zinc-800/60" : ""}`}>
+                    <td className="px-2 py-0.5 text-zinc-300">{p.type}</td>
+                    <th scope="row" className="max-w-[16rem] truncate px-2 py-0.5 text-left font-normal text-zinc-200" title={p.label}>
+                      {p.label}
+                    </th>
+                    <td className="px-2 py-0.5 text-zinc-300">{p.cluster_name ?? p.cluster_id}</td>
+                    <td className="px-2 py-0.5 text-zinc-300">{p.x.toFixed(3)}</td>
+                    <td className="px-2 py-0.5 text-zinc-300">{p.y.toFixed(3)}</td>
+                    <td className="px-2 py-0.5 text-zinc-300">{p.z != null ? p.z.toFixed(3) : "—"}</td>
+                    <td className="px-2 py-0.5 text-zinc-300">{p.score != null ? p.score.toFixed(2) : "—"}</td>
+                    <td className="px-2 py-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setActivePoint(p)}
+                        aria-label={`Inspect ${p.type} ${p.label}`}
+                        className="rounded px-1.5 py-0.5 font-sans text-[11px] text-sky-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      >
+                        Inspect
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </details>
     </div>
   );
 }

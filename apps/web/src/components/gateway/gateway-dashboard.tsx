@@ -1,7 +1,9 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import Link from "next/link";
 import { EngineProvenanceBadge } from "@/components/ui";
+import { GATEWAY_WINDOW_OPTIONS, formatWindowHours } from "@/lib/gateway";
 import type {
   GatewayLogEntry,
   GatewayProviderStatus,
@@ -12,6 +14,7 @@ import { GatewayLogsTable } from "./gateway-logs-table";
 import { GatewayMetrics } from "./gateway-metrics";
 import { GatewayPlayground } from "./gateway-playground";
 import { ProviderCircuitBoard } from "./provider-circuit-board";
+import { ProviderMetricsTable } from "./provider-metrics-table";
 import { RoutingRulesPanel } from "./routing-rules-panel";
 import { VirtualKeysPanel } from "./virtual-keys-panel";
 
@@ -21,6 +24,8 @@ export interface GatewayDashboardProps {
   rules: GatewayRoutingRule[];
   logs: GatewayLogEntry[];
   isSimulated?: boolean;
+  /** Window (hours) requested via `?window=`; the server's `stats.window_hours` wins when present. */
+  windowHours?: number;
 }
 
 type GatewayTab = "all" | "providers" | "rules" | "logs" | "playground" | "keys";
@@ -33,7 +38,9 @@ export function GatewayDashboard({
   rules,
   logs,
   isSimulated = false,
+  windowHours = 24,
 }: GatewayDashboardProps) {
+  const effectiveWindow = stats.window_hours ?? windowHours;
   const [activeTab, setActiveTab] = useState<GatewayTab>("all");
   const tabRefs = useRef<Partial<Record<GatewayTab, HTMLButtonElement | null>>>({});
   const panelBaseId = useId();
@@ -45,6 +52,8 @@ export function GatewayDashboard({
   );
   const showSimulatedBanner =
     isSimulated ||
+    (stats.simulated_requests ?? 0) > 0 ||
+    (stats.providers ?? []).some((p) => p.simulated === true) ||
     logs.some((l) => l.simulated === true || l.provider.toLowerCase() === "mock") ||
     providers.some(
       (p) => p.simulated === true || (p.provider ?? p.name)?.toLowerCase() === "mock",
@@ -109,8 +118,40 @@ export function GatewayDashboard({
         </div>
       )}
 
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <nav aria-label="Janela das métricas" className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5">
+          {GATEWAY_WINDOW_OPTIONS.map((o) => {
+            const active = o.hours === effectiveWindow;
+            return (
+              <Link
+                key={o.hours}
+                href={`?window=${o.hours}`}
+                scroll={false}
+                aria-current={active ? "true" : undefined}
+                aria-label={`Janela de ${o.label}`}
+                className={`rounded px-2.5 py-1 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  active ? "bg-zinc-700 text-zinc-50" : "text-zinc-400 hover:text-zinc-100"
+                }`}
+              >
+                {o.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <p className="font-mono text-xs text-zinc-400">
+          {stats.generated_at ? (
+            <>
+              Janela de {formatWindowHours(effectiveWindow)} · calculado em{" "}
+              <time dateTime={stats.generated_at}>{stats.generated_at.replace("T", " ").slice(0, 19)} UTC</time>
+            </>
+          ) : (
+            <>Janela de {formatWindowHours(effectiveWindow)}</>
+          )}
+        </p>
+      </div>
+
       {/* KPI Metrics */}
-      <GatewayMetrics stats={stats} />
+      <GatewayMetrics stats={stats} windowHours={effectiveWindow} />
 
       {/* Navigation Filter Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
@@ -143,10 +184,11 @@ export function GatewayDashboard({
           })}
         </div>
 
-        <div className="hidden sm:flex items-center gap-2 text-xs text-zinc-400 font-mono">
-          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse motion-reduce:animate-none" />
-          AI Gateway v2.4 (Active Proxy)
-        </div>
+        {stats.active_providers != null && (
+          <p className="hidden font-mono text-xs text-zinc-400 sm:block">
+            {stats.healthy_providers ?? "—"} de {stats.active_providers} provedores com circuito fechado
+          </p>
+        )}
       </div>
 
       {/* Tab Panels */}
@@ -157,7 +199,14 @@ export function GatewayDashboard({
         className="space-y-6"
       >
         {(activeTab === "all" || activeTab === "providers") && (
-          <ProviderCircuitBoard providers={providers} />
+          <>
+            <ProviderMetricsTable
+              providers={stats.providers}
+              windowHours={effectiveWindow}
+              unattributedErrors={stats.unattributed_errors}
+            />
+            <ProviderCircuitBoard providers={providers} metrics={stats.providers} />
+          </>
         )}
 
         {(activeTab === "all" || activeTab === "rules") && (

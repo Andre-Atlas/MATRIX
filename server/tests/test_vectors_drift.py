@@ -1035,7 +1035,10 @@ def test_ollama_embeddings_v1_suffix_and_error_paths(local_ollama_stub):
     )
 
     assert embed_texts_ollama([], settings=settings) == []
-    vecs = embed_texts_ollama(["   ", "hello"], settings=settings)
+    with pytest.raises(EngineUnavailable, match="empty text"):  # F-17: no vector is invented for a blank text
+        embed_texts_ollama(["   ", "hello"], settings=settings)
+    assert stub_state["calls"] == []
+    vecs = embed_texts_ollama(["world", "hello"], settings=settings)
     assert len(vecs) == 2
     assert len(vecs[0]) == 384
     assert len(stub_state["calls"]) == 1
@@ -1119,7 +1122,6 @@ def test_projection_with_all_vectors_from_the_local_model_is_real(local_ollama_s
     assert res.simulated is False and res.embedding.startswith("ollama/")
 
 
-@pytest.mark.xfail(strict=True, reason="F-10: a precomputed same-size vector from another space is mixed with real ones and labelled simulated=False")
 def test_a_precomputed_vector_of_the_same_dimension_does_not_make_the_projection_real(local_ollama_stub):
     _require_vectors_engines()
     from matrix_server.vectors import run_vector_projection

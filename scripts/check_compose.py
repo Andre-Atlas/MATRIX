@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Valida deploy/compose.yaml sem Docker: depends_on e volumes consistentes, portas só em 127.0.0.1,
 web sem MATRIX_API_KEY e com MATRIX_WEB_ORIGIN obrigatória, nenhum network_mode host, ollama só no
-perfil llm com tag fixa e sem OLLAMA_ORIGINS/OLLAMA_HOST. Requer PyYAML. Saída 1 se algo falhar."""
+perfil llm com tag fixa e sem OLLAMA_ORIGINS/OLLAMA_HOST; as variáveis de operador (OPERATOR_VARS) chegam
+a api e worker e toda variável repassada por `${...}` aparece em deploy/.env.example (auditoria P-4).
+`--pins` lista, sem falhar, as imagens sem digest `@sha256:` (auditoria S-7). Requer PyYAML. Saída 1 se algo falhar."""
 
 from __future__ import annotations
 
@@ -12,7 +14,36 @@ from typing import Any
 
 import yaml
 
-PATH = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "deploy" / "compose.yaml"
+_ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+PATH = Path(_ARGS[0]) if _ARGS else Path(__file__).resolve().parent.parent / "deploy" / "compose.yaml"
+
+# Variáveis que o operador define em deploy/.env e que o código lê (auditoria P-4): sem estar aqui, na lista
+# fechada do compose, elas não chegam ao contêiner e a mensagem de erro da API manda usá-las em vão.
+OPERATOR_VARS = (
+    "MATRIX_SANDBOX_IMAGES",
+    "MATRIX_SANDBOX_INSPECT_IMAGE",
+    "MATRIX_API_DOCS",
+    "MATRIX_GATEWAY_LOCAL_MODELS",
+    "MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS",
+    "MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS",
+    "MATRIX_LOCAL_BENCHMARK_MODELS",
+    "MATRIX_DATA_SET_MAX_FILES",
+    "MATRIX_DATA_SET_MAX_PROJECT_FILES",
+    "MATRIX_VECTOR_CACHE_SECONDS",
+    "MATRIX_EGRESS_MODE",
+    "MATRIX_EGRESS_ALLOW_PRIVATE",
+    "MATRIX_EGRESS_ALLOWED_PORTS",
+)
+_ENV_ASSIGN_RE = re.compile(r"^#?\s*([A-Z][A-Z0-9_]*)=", re.M)
+_VAR_REF_RE = re.compile(r"\$\{([A-Z][A-Z0-9_]*)")
+
+
+def unpinned_images(doc: dict) -> list[str]:
+    """Imagens de `services` sem digest `@sha256:` (S-7). Informativo: o digest só se obtém com rede/Docker."""
+    return sorted(
+        str(svc.get("image")) for svc in (doc.get("services") or {}).values()
+        if svc.get("image") and "@sha256:" not in str(svc["image"])
+    )
 
 
 def _env_map(raw: Any) -> dict[str, str]:
@@ -27,7 +58,7 @@ def _env_map(raw: Any) -> dict[str, str]:
     return out
 
 
-def check(doc: dict) -> list[str]:
+def check(doc: dict, env_example: str | None = None) -> list[str]:
     errors: list[str] = []
     services = doc.get("services") or {}
     volumes = set((doc.get("volumes") or {}).keys())
@@ -98,6 +129,17 @@ def check(doc: dict) -> list[str]:
             dep_names = deps if isinstance(deps, list) else deps.keys()
             if "rustfs" in dep_names:
                 errors.append(f"{svc_name}: não deve depender de rustfs (perfil dev apenas)")
+    for key in OPERATOR_VARS:
+        for svc_name, env_map in (("api", api), ("worker", worker)):
+            if key not in env_map:
+                errors.append(f"{svc_name}: falta {key} (variável de operador, P-4)")
+            elif f"${{{key}" not in env_map[key]:
+                errors.append(f"{svc_name}: {key} deve vir do ambiente (${{{key}:-padrão}})")
+    if env_example is not None:
+        documented = set(_ENV_ASSIGN_RE.findall(env_example))
+        referenced = {v for svc in services.values() for v in _VAR_REF_RE.findall(str(svc.get("environment") or ""))}
+        for var in sorted(referenced - documented):
+            errors.append(f"deploy/.env.example não documenta {var}")
     for key in ("MATRIX_LOCAL_MODEL_ENDPOINTS", "MATRIX_LOCAL_LLM_URL"):
         for svc_name, env_map in (("api", api), ("worker", worker)):
             if key not in env_map:
@@ -128,9 +170,14 @@ def check(doc: dict) -> list[str]:
 
 
 def main() -> int:
-    errors = check(yaml.safe_load(PATH.read_text()))
+    doc = yaml.safe_load(PATH.read_text())
+    example = PATH.parent / ".env.example"
+    errors = check(doc, example.read_text() if example.exists() else None)
     for e in errors:
         print(f"FAIL  {e}")
+    if "--pins" in sys.argv:
+        for image in unpinned_images(doc):
+            print(f"INFO  sem digest: {image}")
     print("compose OK" if not errors else f"{len(errors)} problema(s)")
     return 1 if errors else 0
 

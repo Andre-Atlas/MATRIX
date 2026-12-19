@@ -74,3 +74,13 @@
 - Ruling: E3, M2 e V1 começam antes de R2/R3/M1 terminarem — as APIs de E2 e M1 já existem e o usuário pediu paralelismo — donos separados (E3: experimentos, online, RAG e SDK; M2: gateway, vetores, `package.json`; V1: saúde e operação) e V1 deixa R-4/R-5 por último, pois tocam arquivos de R2/R3.
 - Ruling: a dependência `echarts-gl` foi aprovada no Gate 1 (projetor 3D) — só M2 mexe em `package.json` e no lockfile — o custo é bundle, mitigado com import dinâmico.
 - V2 e Z1 ficam por último, pois dependem de tudo.
+
+## Quinta leva: integração das tarefas R2, R3, M1, E3, M2, V1 (2026-12-18)
+
+- Ruling: implementadores rodam só testes direcionados; o coordenador roda a suíte completa uma vez na integração — a suíte inteira por agente gastava ~4 min cada e relatava quebras de edição alheia.
+- Ruling: revisão automática por lente + verificação adversarial + correção por tarefa (fluxo `atlas-task-review`), a cada tarefa que pousa — antes era manual, depois da leva.
+- Ruling: as revisões de segurança das levas 2 e 3 rodaram em sonnet, abaixo do piso C4 do atlas-dispatch — mitigado pela auditoria opus do Z1; daqui em diante opus/medium.
+- Ruling: sem commit só de ledger — cada push dispara CI completo (~15 min).
+- Despacho: R2 · [core] C4 → opus/medium · R3 · [core] C4 → opus/medium · M1 · [core] C4 → opus/medium · E3 · [design] C3 → sonnet/medium · M2 · [design] C4 → opus/medium · V1 · [core] C4 → opus/medium.
+- Integração: suíte do servidor (sem PG/Docker) sem falhas, ruff limpo, `compose OK`, SDK 150 passed, web tsc limpo; vitest 602/603 — a falha é o teste instável da chave mock, já corrigido pela nuvem em 8d34a99 (vem no merge).
+- Revisão automática dessas seis tarefas: fluxo iniciado e interrompido pelo limite de uso; retomar após o push.

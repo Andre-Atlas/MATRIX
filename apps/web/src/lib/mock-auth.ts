@@ -282,8 +282,15 @@ export function mockGate(method: string, path: string, ctx: MockCtx): void {
   if (!ctx.projectId) throw new ApiError(400, JSON.stringify({ detail: "X-Matrix-Project header required" }));
   const runDelete = method === "DELETE" && /^\/api\/v1\/runs\/[^/]+$/.test(p);
   const dataSetDelete = method === "DELETE" && /^\/api\/v1\/data-sets\/[^/]+$/.test(p);
-  const min: Role =
-    method === "GET" ? "viewer" : ADMIN_DATA.test(p) || runDelete || dataSetDelete ? "admin" : "member";
+  // Virtual keys are admin-only for every method, GET included, like the server (audit C3-L4).
+  const gatewayKeys = /^\/api\/v1\/gateway\/keys(\/|$)/.test(p);
+  const min: Role = gatewayKeys
+    ? "admin"
+    : method === "GET"
+      ? "viewer"
+      : ADMIN_DATA.test(p) || runDelete || dataSetDelete
+        ? "admin"
+        : "member";
   requireRole(a, ctx.projectId, min);
 }
 

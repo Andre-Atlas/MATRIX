@@ -146,7 +146,7 @@ def run_benchmark_worker_handler(session: Session, job: Job) -> None:
         raise NonRetryableJobError(pre_error or f"benchmark run {benchmark_run_id} is already failed")
 
     factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-    run_benchmark_job(factory, benchmark_run_id)
+    run_benchmark_job(factory, benchmark_run_id, retry_transient=True)
 
     post = session.execute(
         select(BenchmarkRun.status, BenchmarkRun.error).where(

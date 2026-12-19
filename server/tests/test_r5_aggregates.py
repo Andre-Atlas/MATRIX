@@ -84,7 +84,6 @@ def test_a_mixed_run_is_simulated_and_lists_which_tasks_are_real(env, monkeypatc
     assert summary["real_tasks"] == ["bbh"] and summary["simulated_tasks"] == ["ifeval"]
 
 
-@pytest.mark.xfail(strict=True, reason="F-7: mean_primary_score averages real and simulated (hash) task scores")
 def test_mean_primary_score_does_not_blend_real_and_simulated_tasks(env, monkeypatch):
     engine = _ScoredEngine([0.5, 0.99], [False, True])  # one real score, one made-up one
     summary, _ = _benchmark_summary(env, monkeypatch, engine, ["bbh", "ifeval"])
@@ -144,7 +143,6 @@ def test_an_interrupted_sandbox_run_is_failed_and_counts_only_the_tasks_that_ran
     assert (row.total_tasks, row.passed_tasks) == (1, 1)
 
 
-@pytest.mark.xfail(strict=True, reason="F-8: pass_rate divides by the transcripts received, so 1 of 3 planned tasks reads 1.0")
 def test_pass_rate_of_an_interrupted_sandbox_run_is_not_a_full_score(env, monkeypatch):
     _interrupt_on_second_task(monkeypatch)
     run_id = _three_task_run(env)

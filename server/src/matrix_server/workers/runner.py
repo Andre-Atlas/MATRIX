@@ -5,14 +5,19 @@ from __future__ import annotations
 import importlib
 import logging
 import threading
+import time
 import traceback
 from collections.abc import Callable
+from pathlib import Path
 from typing import Self
 
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server.storage import jobs
+from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import Job
+from matrix_server.workers import health as worker_health
 from matrix_server.workers.context import JobContext, JobLost, current_job
 
 log = logging.getLogger(__name__)
@@ -222,6 +227,48 @@ def _slot_loop(
         died.append(exc)
 
 
+def _database_answers(session_factory: sessionmaker[Session]) -> bool:
+    try:
+        with session_factory() as session:
+            session.execute(text("SELECT 1"))
+        return True
+    except Exception:  # noqa: BLE001 - any failure means "not healthy"
+        return False
+
+
+def _liveness_loop(
+    session_factory: sessionmaker[Session],
+    path: Path,
+    interval: float,
+    stop_event: threading.Event,
+    slot_threads: list[threading.Thread],
+) -> None:
+    """Touch the liveness file while every slot thread is alive and the database answers (P-5)."""
+    while not stop_event.is_set():
+        if all(t.is_alive() for t in slot_threads) and _database_answers(session_factory):
+            try:
+                worker_health.touch(path)
+            except OSError as exc:
+                log.warning("worker liveness file not writable: %s", type(exc).__name__)
+        stop_event.wait(interval)
+
+
+def _release_worker_jobs(session_factory: sessionmaker[Session], worker_ids: list[str]) -> int:
+    """Hand back the jobs these slots still hold, for another worker to take at once instead of
+    waiting for the lease to expire (P-8). The forced release does not spend an attempt."""
+    with session_factory() as session, session.begin():
+        rows = session.scalars(
+            select(Job).where(Job.status == "running", Job.locked_by.in_(worker_ids)).with_for_update()
+        ).all()
+        for job in rows:
+            job.status = "queued"
+            job.locked_by = None
+            job.locked_at = None
+            job.run_after = utcnow()
+            job.attempts = max(job.attempts - 1, 0)
+        return len(rows)
+
+
 def run_forever(
     session_factory: sessionmaker[Session],
     poll_interval: float = 1.0,
@@ -231,6 +278,9 @@ def run_forever(
     system_slot: bool = False,
     kinds: list[str] | None = None,
     lease_seconds: float = 300,
+    health_file: Path | str | None = None,
+    health_interval: float = 5.0,
+    shutdown_grace: float | None = None,
 ) -> None:
     """Loop until `stop_event` is set; each slot sleeps `poll_interval` when it finds no job.
 
@@ -238,8 +288,11 @@ def run_forever(
     worker id (`<worker_id>/<n>`), so every claim, heartbeat and completion is checked against the
     slot that holds the lease: a job is never run by two slots, here or in another process.
     `system_slot` adds one slot that only takes `SYSTEM_JOB_KINDS` (audit P-7). On stop, each slot
-    finishes its current job and the call returns once all have. A slot that dies on a
-    `BaseException` stops the others, and the call raises."""
+    finishes its current job and the call returns once all have; with `shutdown_grace` it waits at most
+    that long, then releases the jobs still running to the queue and returns (audit P-8: the compose
+    `stop_grace_period` must be longer, or the orchestrator SIGKILLs first). `health_file` is touched
+    every `health_interval` seconds while the slots and the database are alive (audit P-5). A slot that
+    dies on a `BaseException` stops the others, and the call raises."""
     stop_event = stop_event or threading.Event()
     lanes: list[tuple[str, list[str] | None]] = [
         (worker_id if slots == 1 and not system_slot else f"{worker_id}/{i}", kinds) for i in range(slots)
@@ -254,22 +307,41 @@ def run_forever(
         ", ".join(kinds or sorted(HANDLERS)) or "none",
     )
     died: list[BaseException] = []
-    if len(lanes) == 1:
-        _slot_loop(session_factory, lanes[0][0], lanes[0][1], poll_interval, stop_event, lease_seconds)
-    else:
-        threads = [
-            threading.Thread(
-                target=_slot_loop,
-                args=(session_factory, wid, lane_kinds, poll_interval, stop_event, lease_seconds, died),
-                name=f"worker-slot-{wid}",
-                daemon=True,
-            )
-            for wid, lane_kinds in lanes
-        ]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+    threads = [
+        threading.Thread(
+            target=_slot_loop,
+            args=(session_factory, wid, lane_kinds, poll_interval, stop_event, lease_seconds, died),
+            name=f"worker-slot-{wid}",
+            daemon=True,
+        )
+        for wid, lane_kinds in lanes
+    ]
+    for t in threads:
+        t.start()
+    if health_file is not None:
+        threading.Thread(
+            target=_liveness_loop,
+            args=(session_factory, Path(health_file), health_interval, stop_event, threads),
+            name="worker-liveness",
+            daemon=True,
+        ).start()
+    deadline: float | None = None
+    for t in threads:
+        while t.is_alive():
+            t.join(0.2)
+            if deadline is None and stop_event.is_set() and shutdown_grace is not None:
+                deadline = time.monotonic() + shutdown_grace
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+    stragglers = [t for t in threads if t.is_alive()]
+    if stragglers:
+        released = _release_worker_jobs(session_factory, [wid for wid, _ in lanes])
+        log.warning(
+            "worker %s: %d slot(s) still busy after %.0fs; released %d job(s) to the queue",
+            worker_id, len(stragglers), shutdown_grace or 0, released,
+        )
     if died:
         raise RuntimeError(f"worker {worker_id}: {len(died)} slot(s) died") from died[0]
     log.info("worker %s stopped", worker_id)

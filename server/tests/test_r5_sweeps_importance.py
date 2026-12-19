@@ -100,7 +100,6 @@ def test_only_constant_parameters_have_zero_importance():
     assert note is None and importance == [{"param": "fixed", "importance": 0.0}]
 
 
-@pytest.mark.xfail(strict=True, reason="F-12: a constant target yields an invented uniform 1/n importance instead of None + note")
 def test_a_constant_target_has_no_importance_to_report():
     importance, note = compute_importance(PARAMS, _trials(30, lambda p: 3.0), seed=1)
     assert importance is None

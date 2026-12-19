@@ -347,6 +347,7 @@ def create_version(
         version, created = service.create_version(
             db, ds, files, message=body.message, parent_version=body.parent_version,
             created_by=_created_by(principal),
+            project_limit=service.max_project_files(request.app.state.settings),
         )
     except DataSetError as exc:
         raise _http(exc) from None

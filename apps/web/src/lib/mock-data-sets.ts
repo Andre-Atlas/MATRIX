@@ -499,6 +499,7 @@ export function dataSetsGet(path: string, params: Params = {}): unknown {
     const limit = clampLimit(params.limit, 100, 500);
     const offset = Math.max(0, Number(params.cursor ?? 0) || 0);
     const slice = flat.slice(offset, offset + limit);
+    const withCounts = String(params.with_counts ?? "true").toLowerCase() !== "false";
 
     const res: DataSetDiffResponse = {
       from_version: verA.version,
@@ -506,12 +507,15 @@ export function dataSetsGet(path: string, params: Params = {}): unknown {
       added: slice.filter((x) => x.k === "added").map((x) => x.item as DataSetDiffFile),
       removed: slice.filter((x) => x.k === "removed").map((x) => x.item as DataSetDiffFile),
       modified: slice.filter((x) => x.k === "modified").map((x) => x.item as DataSetDiffModified),
-      unchanged_count: unchangedCount,
-      counts: {
-        added: allAdded.length,
-        removed: allRemoved.length,
-        modified: allModified.length,
-      },
+      // Like the server: `with_counts=false` (pages after the first) skips the whole-diff counts.
+      unchanged_count: withCounts ? unchangedCount : null,
+      counts: withCounts
+        ? {
+            added: allAdded.length,
+            removed: allRemoved.length,
+            modified: allModified.length,
+          }
+        : null,
       next_cursor: offset + limit < flat.length ? String(offset + limit) : null,
     };
     return res;

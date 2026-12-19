@@ -11,7 +11,7 @@ lint:
 	cd apps/web && npx tsc --noEmit
 
 dev-api:
-	cd server && MATRIX_SPAN_STORE=memory MATRIX_DATABASE_URL=sqlite:///./matrix.db uv run matrix-api
+	cd server && MATRIX_API_DOCS=1 MATRIX_SPAN_STORE=memory MATRIX_DATABASE_URL=sqlite:///./matrix.db uv run matrix-api
 
 dev-web:
 	cd apps/web && npm run dev
@@ -56,11 +56,12 @@ worker-host:
 
 comma := ,
 
-DEMO_DATABASE_URL ?= postgresql+psycopg://matrix:matrix@localhost:5432/matrix
-
+# `make demo` usa o banco `matrix_demo` do PostgreSQL do compose (criado se faltar), com a senha de
+# POSTGRES_PASSWORD (ambiente ou deploy/.env). MATRIX_DEMO_DATABASE_URL aponta outro banco (auditoria P-14).
 demo:
-	cd server && MATRIX_DATABASE_URL='$(DEMO_DATABASE_URL)' uv run alembic upgrade head
-	MATRIX_DATABASE_URL='$(DEMO_DATABASE_URL)' uv run --project server python scripts/verify_mvp.py
+	@url=$$(uv run --project server python scripts/demo_db.py) || exit 1; \
+	(cd server && MATRIX_DATABASE_URL="$$url" uv run alembic upgrade head) && \
+	MATRIX_DATABASE_URL="$$url" uv run --project server python scripts/verify_mvp.py
 
 verify-local:
 	cd server && uv sync --frozen --extra engines --extra vectors-engines

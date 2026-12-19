@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import type { DatasetDetail, ExperimentDetail, ExperimentListItem, MetricScore, OnlineEval } from "@/lib/types";
+
+const apiGetMock = vi.fn();
+vi.mock("@/lib/api", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api")>()),
+  apiGet: (...args: unknown[]) => apiGetMock(...args),
+}));
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("notFound");
+  },
+  useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/",
+}));
+vi.mock("@/components/auth/role-context", () => ({ useCan: () => false }));
+
+import ExperimentsPage from "@/app/(app)/experiments/page";
+import ExperimentPage from "@/app/(app)/experiments/[experimentId]/page";
+import { MetricChip, JudgeBadge } from "@/components/evals/ui";
+import { OnlineEvalsSection } from "@/components/annotations/online-evals-section";
+
+afterEach(() => {
+  cleanup();
+});
+beforeEach(() => {
+  apiGetMock.mockReset();
+});
+
+const LLM = { judge_kind: "llm", judge_model: "qwen2.5:1.5b", simulated: false } as const;
+const HEUR = { judge_kind: "heuristic", judge_model: null, simulated: true } as const;
+
+const meta = (extra: object) => ({ cells_total: 2, cells_failed: 0, partial: false, judge: "llm", not_evaluated: 1, ...extra });
+const score = (over: Partial<MetricScore>): MetricScore => ({ value: 1, passed: true, reason: "ok", ...LLM, ...over });
+
+function listItem(id: string, over: Partial<ExperimentListItem>): ExperimentListItem {
+  return { id, name: id, dataset_id: "ds1", status: "done", created_at: "2026-12-18T10:00:00Z", finished_at: "2026-12-18T10:05:00Z", summary: null, error: null, ...over };
+}
+
+describe("experiments list", () => {
+  it("names the real judge model, labels heuristic runs as simulated and counts not-evaluated cells", async () => {
+    apiGetMock.mockImplementation(async (path: string) => {
+      if (path.includes("/datasets")) return { items: [{ id: "ds1", name: "golden" }] };
+      return {
+        items: [
+          listItem("real", { ...LLM, summary: { _meta: meta({ judge_kind: "llm", judge_model: "qwen2.5:1.5b", simulated: false }) } as never }),
+          listItem("fake", { ...HEUR, summary: { _meta: meta({ judge: "heuristic", not_evaluated: 0 }) } as never }),
+          listItem("queued", { status: "queued", judge_kind: null, judge_model: null, simulated: null, finished_at: null }),
+        ],
+      };
+    });
+    render(await ExperimentsPage());
+    expect(screen.getByLabelText("Judge: real model qwen2.5:1.5b").textContent).toContain("qwen2.5:1.5b");
+    expect(screen.getByLabelText(/^Simulated · heuristic judge/).textContent).toContain("heuristic judge");
+    expect(screen.getAllByLabelText("1 not evaluated")).toHaveLength(1);
+    // The queued experiment has no judge yet: no badge on its row.
+    const row = screen.getByText("queued", { selector: "a" }).closest("tr")!;
+    expect(within(row).queryByLabelText(/judge/i)).toBeNull();
+  });
+});
+
+describe("experiment detail", () => {
+  const faithful = score({ value: 0.5, passed: false, reason: "1/2 statements supported by context; 1 unsupported", details: { statements: [
+    { statement: "Compare TTFT first.", supported: true, reason: "" },
+    { statement: "The deploy disabled caching.", supported: false, reason: "No context mentions caching." },
+  ] } });
+  const missed = score({ value: null, passed: null, reason: "not evaluated: judge time budget exceeded", not_evaluated: true, details: { not_evaluated: true, statements: [] } });
+
+  function detail(): ExperimentDetail {
+    return {
+      experiment: {
+        id: "e1", name: "judged", dataset_id: "ds1", baseline_experiment_id: "base", status: "done",
+        variants: [{ label: "A", prompt: { template: "{{question}}", type: "text" }, model: { provider: "openai", name: "gpt-4o-mini" } }],
+        metrics: [{ type: "faithfulness" }, { type: "latency", params: { max_ms: 5000 } }],
+        error: null, summary: { A: {}, _meta: meta({ ...LLM }) } as never, ...LLM,
+        created_at: "2026-12-18T10:00:00Z", started_at: "2026-12-18T10:00:01Z", finished_at: "2026-12-18T10:05:00Z",
+      },
+      results: [
+        { item_id: "i1", variant: "A", output: "answer", latency_ms: 10, cost_usd: 0, input_tokens: 1, output_tokens: 1, error: null, scores: { faithfulness: faithful, latency: { value: 1, passed: true, reason: "ok" } } },
+        { item_id: "i2", variant: "A", output: "answer 2", latency_ms: 10, cost_usd: 0, input_tokens: 1, output_tokens: 1, error: null, scores: { faithfulness: missed, latency: { value: 1, passed: true, reason: "ok" } } },
+      ],
+      summary: { A: {}, _meta: meta({ ...LLM }) } as never,
+      regressions: [{ item_id: "i2", variant: "A", metric: "faithfulness", baseline: 0.9, current: null, errored: false, not_evaluated: true }],
+      regressions_incomparable: [{ item_id: "i1", variant: "A", metric: "faithfulness" }],
+    };
+  }
+  const dataset: DatasetDetail = {
+    dataset: { id: "ds1", name: "golden" } as never,
+    items: [
+      { id: "i1", input: { question: "q1" }, expected_output: null, context: ["c"] },
+      { id: "i2", input: { question: "q2" }, expected_output: null, context: ["c"] },
+    ] as never,
+  };
+  const wire = () =>
+    apiGetMock.mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/v1/experiments/")) return detail();
+      if (path.startsWith("/api/v1/datasets/")) return dataset;
+      return { items: [listItem("base", { name: "baseline run", ...HEUR })] };
+    });
+
+  it("shows the judge model, the not-evaluated count and what is not comparable", async () => {
+    wire();
+    render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e1" }), searchParams: Promise.resolve({}) }));
+    const header = screen.getByRole("heading", { name: "judged" }).closest("header")!;
+    expect(within(header).getByLabelText("Judge: real model qwen2.5:1.5b")).toBeTruthy();
+    expect(within(header).getByLabelText("1 not evaluated")).toBeTruthy();
+    expect(within(header).getByText("Not comparable").nextElementSibling!.textContent).toBe("1");
+    const note = screen.getByRole("region", { name: "Cells not comparable with the baseline" });
+    expect(note.textContent).toMatch(/1 cell is not comparable/);
+    expect(within(note).getByLabelText(/^Simulated · heuristic judge/)).toBeTruthy(); // baseline
+    expect(note.textContent).toMatch(/not .no regression./);
+    // The matrix flags the cell itself.
+    expect(screen.getAllByText("not comparable").length).toBeGreaterThan(0);
+  });
+
+  it("never renders a not-evaluated cell as 0 or as passed", async () => {
+    wire();
+    render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e1" }), searchParams: Promise.resolve({}) }));
+    const summary = screen.getByRole("region", { name: "Summary" });
+    // The mean of faithfulness comes from the one scored cell (0.50), not from a 0 for the missed one.
+    const table = within(within(summary).getByRole("table"));
+    expect(table.getByText("0.50")).toBeTruthy();
+    expect(table.getByText(/1 not evaluated/)).toBeTruthy();
+    // The regression that has no current value says so.
+    expect(screen.getAllByText("faithfulness 0.90 → not evaluated").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/→ 0\.00/)).toBeNull();
+    expect(screen.queryByText(/→ n\/a/)).toBeNull();
+  });
+
+  it("opens the RAG triad panel with the sentence-level decomposition and per-metric judge", async () => {
+    wire();
+    render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e1" }), searchParams: Promise.resolve({ item: "i1", variant: "A" }) }));
+    const panel = screen.getByRole("complementary", { name: "Cell detail" });
+    const triad = within(panel).getByRole("region", { name: "RAG triad" });
+    expect(within(triad).getByLabelText("Judge: real model qwen2.5:1.5b")).toBeTruthy();
+    expect(triad.textContent).toContain("1 of 2 supported by the context");
+    expect(within(triad).getByText(/Unsupported:/).closest("li")!.textContent).toContain("No context mentions caching.");
+    expect(within(triad).getByText(/^Supported:/).closest("li")!.textContent).toContain("Compare TTFT first.");
+    expect(within(panel).getByRole("heading", { name: "Other metrics" })).toBeTruthy();
+  });
+
+  it("explains a not-evaluated faithfulness cell instead of listing empty statements", async () => {
+    wire();
+    render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e1" }), searchParams: Promise.resolve({ item: "i2", variant: "A" }) }));
+    const triad = within(screen.getByRole("complementary", { name: "Cell detail" })).getByRole("region", { name: "RAG triad" });
+    expect(triad.textContent).toContain("The judge could not score this cell");
+    expect(triad.textContent).not.toContain("No statements extracted");
+    expect(triad.textContent).not.toMatch(/\bpass\b/);
+  });
+});
+
+describe("MetricChip and JudgeBadge", () => {
+  it("reads 'not evaluated' with a text label, not 0.00 or n/a", () => {
+    render(<MetricChip name="faithfulness" score={score({ value: null, passed: null, not_evaluated: true })} />);
+    expect(screen.getByText("not evaluated")).toBeTruthy();
+    expect(screen.queryByText("0.00")).toBeNull();
+  });
+  it("renders nothing without provenance", () => {
+    const { container } = render(<JudgeBadge provenance={null} />);
+    expect(container.innerHTML).toBe("");
+  });
+  it("says so when the model name was not recorded", () => {
+    render(<JudgeBadge provenance={{ kind: "llm", model: null, simulated: false }} />);
+    expect(screen.getByLabelText("Judge: real model (name not recorded)")).toBeTruthy();
+  });
+});
+
+describe("online evals", () => {
+  const ev = (over: Partial<OnlineEval>): OnlineEval => ({
+    id: "oe1", name: "Faithfulness sample", metric: "faithfulness", params: {}, sampling_rate: 0.1, filter: {},
+    model: { provider: "openai", name: "qwen2.5:1.5b" }, enabled: true, created_at: "2026-12-18T10:00:00Z", ...over,
+  });
+  it("shows scored, not-evaluated count and rate, and who judged", () => {
+    render(
+      <OnlineEvalsSection
+        evals={[
+          ev({ stats: { scored: 38, scored_simulated: 0, not_evaluated: 4, not_evaluated_rate: 4 / 42 } }),
+          ev({ id: "oe2", name: "Offline", stats: { scored: 5, scored_simulated: 5, not_evaluated: 0, not_evaluated_rate: 0 } }),
+          ev({ id: "oe3", name: "Fresh", stats: { scored: 0, scored_simulated: 0, not_evaluated: 0, not_evaluated_rate: null } }),
+          ev({ id: "oe4", name: "Old server" }),
+        ]}
+      />,
+    );
+    const rows = screen.getAllByRole("row");
+    const byName = (n: string) => rows.find((r) => r.textContent!.includes(n))!;
+    const first = byName("Faithfulness sample");
+    expect(within(first).getByLabelText("4 not evaluated")).toBeTruthy();
+    expect(first.textContent).toContain("9.5% of attempts");
+    expect(within(first).getByLabelText("Judge: real model qwen2.5:1.5b")).toBeTruthy();
+    expect(within(byName("Offline")).getByLabelText("5 simulated (scored by the heuristic judge, not a model)")).toBeTruthy();
+    expect(byName("Fresh").textContent).toContain("no spans scored yet");
+    expect(byName("Old server").textContent).not.toContain("not evaluated");
+  });
+});

@@ -89,7 +89,8 @@ set -a && . ../deploy/.env && set +a
 export MATRIX_DATABASE_URL="postgresql+psycopg://matrix:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT:-5432}/matrix"
 export MATRIX_CLICKHOUSE_URL="http://default:${CLICKHOUSE_PASSWORD}@127.0.0.1:8123"
 export MATRIX_LOCAL_MODEL_ENDPOINTS=http://127.0.0.1:11434 MATRIX_LOCAL_LLM_URL=http://127.0.0.1:11434
-export MATRIX_SANDBOX_IMAGES=python:3.12-slim,matrix-sandbox-inspect:0.3.293
+export MATRIX_SANDBOX_IMAGES=python:3.12-slim,matrix-sandbox-inspect:0.3.293  # já é o padrão
+export MATRIX_API_DOCS=1  # opcional: serve /docs e /openapi.json (desligado por padrão)
 uv run --no-sync matrix-api
 ```
 
@@ -153,7 +154,7 @@ O comando `make verify-local` executa [`scripts/verify_local.py`](../scripts/ver
 
 ### 2.6 Demo ponta a ponta (`make demo`)
 
-Com PostgreSQL e ClickHouse acessíveis em `localhost` (`POSTGRES_PASSWORD` compatível com `DEMO_DATABASE_URL`, padrão `postgresql+psycopg://matrix:matrix@localhost:5432/matrix`):
+Com o PostgreSQL e o ClickHouse do compose de pé (`make up`, ou ao menos esses dois serviços), `make demo` cria o banco `matrix_demo` no PostgreSQL (se faltar), aplica as migrações nele e roda `scripts/verify_mvp.py`, que usa o banco ClickHouse `matrix_demo`. A senha é a `POSTGRES_PASSWORD` do ambiente ou de `deploy/.env` (a mesma do compose); sem ela o alvo para com um aviso. `MATRIX_DEMO_DATABASE_URL` aponta outro banco já pronto (nada é criado):
 
 ```bash
 make demo
@@ -218,6 +219,25 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
 
 - **Run ou benchmark responde `429` com `job_quota_exceeded`, ou um job longo atrasa os outros**
   Cada projeto pode ter até `MATRIX_MAX_OPEN_JOBS_PER_PROJECT` (padrão 200) jobs abertos criados pelas rotas; o worker alterna entre projetos ao pegar jobs. Só contam benchmarks, sandboxes, experimentos, avaliações de modelo e scans de safety; avaliações online, webhooks e limpezas não. O worker roda `MATRIX_WORKER_SLOTS` (padrão 2, máximo 16) jobs ao mesmo tempo, mais uma vaga só para o reaper de runs, o GC de artefatos e os webhooks (`MATRIX_WORKER_SYSTEM_SLOT=true`). Para separar jobs pesados, suba outro serviço de worker com `MATRIX_WORKER_KINDS=benchmark.run,sandbox.run` e `MATRIX_WORKER_SYSTEM_SLOT=false`, ou use `docker compose up --scale worker=N`.
+
+- **`/docs` e `/openapi.json` respondem `404`**
+  Desligados por padrão (`MATRIX_API_DOCS=false`): o esquema lista todas as rotas e não exige sessão. `make dev-api` os liga. No compose, ponha `MATRIX_API_DOCS=true` em `deploy/.env` e recrie a `api`; só exponha atrás do seu próprio controle de acesso.
+
+- **Data-set responde `413` ao criar versão (`project data-set quota exceeded`)**
+  Um projeto guarda no máximo `MATRIX_DATA_SET_MAX_PROJECT_FILES` (padrão 500000) linhas de manifesto somando todas as versões, cerca de 370 bytes de banco cada. Apagar data-sets libera as linhas; uma versão idêntica à última não conta de novo. `MATRIX_DATA_SET_MAX_FILES` limita só uma versão.
+
+- **`/vectors/projection` e `/vectors/drift` demoram a mostrar traces novos**
+  O resultado é reaproveitado por projeto e parâmetros por `MATRIX_VECTOR_CACHE_SECONDS` (padrão 30; `0` desliga). Os `limit`, `cluster` e `kind` da projeção só filtram o resultado em cache. A auditoria registra uma linha `vectors.embed` por cálculo (com o número de chamadas ao modelo), não uma `egress.request` por lote; recusas e erros do servidor de modelo continuam como `egress.request`.
+
+- **Aviso `still holds the example placeholder` no log da API**
+  Alguma senha ou token (`MATRIX_DATABASE_URL`, `MATRIX_CLICKHOUSE_URL`, `MATRIX_ADMIN_TOKEN`, `MATRIX_SECRET_KEY`) ainda vale `change-me`, o valor de `deploy/.env.example`. O servidor só avisa (nunca imprime o valor) para não quebrar `make verify-local` e subidas rápidas; troque antes de expor a stack. O PostgreSQL publicado em `127.0.0.1` usa o superusuário `matrix` do contêiner: uma role de aplicação sem superusuário exigiria dois URLs (migração e aplicação) e fica como melhoria futura.
+
+- **Fixar imagens por digest (auditoria S-7)**
+  `python3 scripts/check_compose.py --pins` lista as imagens do compose sem `@sha256:` (`clickhouse`, `ollama`, `pgvector`, `rustfs:latest`). Só `deploy/sandbox-inspect/Dockerfile` já tem digest. Com rede e Docker, para cada imagem:
+  ```bash
+  docker buildx imagetools inspect clickhouse/clickhouse-server:24.8 --format '{{.Manifest.Digest}}'   # digest do índice multi-arch
+  ```
+  e troque no `deploy/compose.yaml` por `image: clickhouse/clickhouse-server:24.8@sha256:<digest>` (a tag fica de rótulo; o digest manda). Use o digest do **índice** (não de uma plataforma) para a imagem servir em arm64 e amd64. Faça o mesmo no `FROM` de `server/Dockerfile` e `apps/web/Dockerfile`, troque `rustfs/rustfs:latest` por uma tag versionada antes de fixar, e revise os digests a cada atualização de versão (`docker buildx imagetools inspect` de novo, `make verify-local`).
 
 - **Memória alta do Ollama após os testes**
   `OLLAMA_KEEP_ALIVE=5m` descarrega o modelo da RAM após 5 minutos ocioso. Para descarregar mais rápido em máquinas com pouca RAM, reduza para `OLLAMA_KEEP_ALIVE=1m` em `deploy/.env`.

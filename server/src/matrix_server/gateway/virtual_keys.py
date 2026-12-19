@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import secrets
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -28,6 +29,8 @@ from sqlalchemy.orm import Session
 
 from matrix_server.gateway.models import GatewayVirtualKey
 from matrix_server.storage.db import as_utc, utcnow
+
+log = logging.getLogger(__name__)
 
 VIRTUAL_KEY_SCHEME = "mxv"
 PREFIX_BYTES = 4  # 8 hex chars
@@ -255,6 +258,14 @@ def record_usage(
     spent_usd = GatewayVirtualKey.spent_usd + float(cost_usd)
     spent_tokens = GatewayVirtualKey.spent_tokens + int(tokens)
     with session_factory() as db:
+        if cost_usd < 0 or tokens < 0:
+            current = db.execute(
+                select(GatewayVirtualKey.spent_usd, GatewayVirtualKey.spent_tokens).where(GatewayVirtualKey.id == key_id)
+            ).first()
+            if current is not None and (current[0] + float(cost_usd) < 0 or current[1] + int(tokens) < 0):
+                # F-17: the spend would go below zero (a reservation given back twice, or a stale one);
+                # clamping hides an accounting drift unless it is said.
+                log.warning("virtual key %s: a spend adjustment (%s USD, %s tokens) was clamped at zero", key_id, cost_usd, tokens)
         db.execute(
             update(GatewayVirtualKey)
             .where(GatewayVirtualKey.id == key_id)

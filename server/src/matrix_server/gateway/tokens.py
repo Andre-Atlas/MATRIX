@@ -24,8 +24,10 @@ def estimate_text_tokens(text: str | None) -> int:
     """Tokens of `text`: ceil(ascii / 4) + non-ascii characters. 0 for empty text."""
     if not text:
         return 0
-    non_ascii = sum(1 for ch in text if ord(ch) > 127)
-    ascii_chars = len(text) - non_ascii
+    if text.isascii():  # C-speed check: the common case needs no scan in Python (audit R-5)
+        return math.ceil(len(text) / CHARS_PER_TOKEN)
+    ascii_chars = len(text.encode("ascii", "ignore"))
+    non_ascii = len(text) - ascii_chars
     return math.ceil(ascii_chars / CHARS_PER_TOKEN) + non_ascii
 
 

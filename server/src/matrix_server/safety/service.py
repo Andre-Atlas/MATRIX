@@ -27,6 +27,7 @@ from matrix_server.safety.runner import (
 )
 from matrix_server.safety.target import GatewayTarget, ResponseTarget, ScanLimits
 from matrix_server.storage.models import SafetyScan
+from matrix_server.workers.context import JobLost, job_lost
 
 log = logging.getLogger(__name__)
 
@@ -105,7 +106,7 @@ def execute_scan(
         return _status(factory, scan_id)
 
     def should_cancel() -> bool:
-        return _status(factory, scan_id) != "running"
+        return job_lost() or _status(factory, scan_id) != "running"
 
     def save_progress(findings: list[SafetyFinding]) -> None:
         with factory() as db:
@@ -133,6 +134,11 @@ def execute_scan(
         log.exception("safety scan %s failed", scan_id)
         _settle_error(factory, scan_id, INTERNAL_ERROR_MESSAGE)
         raise
+
+    if job_lost():
+        # F-14: another worker holds the job now; a verdict written here would be built on a partial run
+        # and would race the new owner's. The scan stays `running` for whoever has the lease.
+        raise JobLost(f"safety scan {scan_id}: worker lease lost; verdict not saved")
 
     columns = _report_columns(report)
     with factory() as db:

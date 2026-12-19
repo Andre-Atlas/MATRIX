@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellKey, inputPreview, matrixRows, regressionMap, summarizeMatrix, summaryMeta, summaryVariants, toSummaryRecord, usesHeuristicJudge } from "./eval-matrix";
+import { cellKey, experimentProvenance, incomparableMap, isNotEvaluated, metricProvenance, scoreProvenance, inputPreview, matrixRows, regressionMap, summarizeMatrix, summaryMeta, summaryVariants, toSummaryRecord, usesHeuristicJudge } from "./eval-matrix";
 import type { DatasetItem, ExperimentResult, MetricScore, Regression } from "./types";
 
 const s = (value: number | null, passed: boolean | null = value === null ? null : value >= 0.7): MetricScore => ({
@@ -50,7 +50,7 @@ describe("summarizeMatrix", () => {
     expect(m.variants).toEqual(["A", "B"]);
     expect(m.cells.A.f.mean).toBeCloseTo(0.75);
     expect(m.cells.A.f.pass_rate).toBe(0.5);
-    expect(m.cells.B.f).toEqual({ mean: 0.9, pass_rate: 1, n: 1 });
+    expect(m.cells.B.f).toEqual({ mean: 0.9, pass_rate: 1, n: 1, not_evaluated: 0, simulated_excluded: 0 });
     expect(m.cells.B.lat.pass_rate).toBe(1);
   });
 
@@ -59,7 +59,7 @@ describe("summarizeMatrix", () => {
     expect(m.best.f).toEqual(["B"]);
     expect(m.best.lat).toEqual(["B"]);
     expect(m.best.missing).toEqual([]);
-    expect(m.cells.A.missing).toEqual({ mean: null, pass_rate: null, n: 0 });
+    expect(m.cells.A.missing).toEqual({ mean: null, pass_rate: null, n: 0, not_evaluated: 0, simulated_excluded: 0 });
   });
 
   it("does not highlight a column where every variant ties", () => {
@@ -167,5 +167,59 @@ describe("summary _meta", () => {
   it("groups errored regressions", () => {
     const reg: Regression = { item_id: "i1", variant: "A", metric: "f", baseline: 1, current: null, errored: true };
     expect(regressionMap([reg]).get(cellKey("i1", "A"))?.[0].errored).toBe(true);
+  });
+});
+
+describe("judge provenance", () => {
+  const llm = { value: 0.8, passed: true, reason: "ok", judge_kind: "llm" as const, judge_model: "qwen2.5:1.5b", simulated: false };
+  const fake = { value: 0.5, passed: false, reason: "lexical", judge_kind: "heuristic" as const, judge_model: null, simulated: true };
+  const miss = { value: null, passed: null, reason: "judge timeout", judge_kind: "llm" as const, judge_model: "qwen2.5:1.5b", simulated: false, not_evaluated: true };
+  const res = (variant: string, item: string, score: object): ExperimentResult =>
+    ({ item_id: item, variant, output: "o", latency_ms: 1, cost_usd: 0, input_tokens: 1, output_tokens: 1, error: null, scores: { f: score } }) as ExperimentResult;
+
+  it("reads a score's provenance, including the pre-E2 details.judge", () => {
+    expect(scoreProvenance(llm)).toEqual({ kind: "llm", model: "qwen2.5:1.5b", simulated: false });
+    expect(scoreProvenance(fake)).toEqual({ kind: "heuristic", model: null, simulated: true });
+    expect(scoreProvenance({ value: 1, passed: true, reason: null, details: { judge: "heuristic" } })).toEqual({ kind: "heuristic", model: null, simulated: true });
+    expect(scoreProvenance({ value: 1, passed: true, reason: null })).toBeNull();
+  });
+
+  it("detects not_evaluated from the flag or from details", () => {
+    expect(isNotEvaluated(miss)).toBe(true);
+    expect(isNotEvaluated({ value: null, passed: null, reason: "x", details: { not_evaluated: true } })).toBe(true);
+    expect(isNotEvaluated({ value: null, passed: null, reason: "n/a" })).toBe(false);
+    expect(isNotEvaluated(undefined)).toBe(false);
+  });
+
+  it("resolves an experiment's provenance from the top-level fields, then _meta, then the cells", () => {
+    expect(experimentProvenance({ judge_kind: "llm", judge_model: "m1", simulated: false })).toEqual({ kind: "llm", model: "m1", simulated: false });
+    const meta = { cells_total: 1, cells_failed: 0, partial: false, judge: "heuristic" as const };
+    expect(experimentProvenance({ summary: { _meta: meta } })).toEqual({ kind: "heuristic", model: null, simulated: true });
+    expect(experimentProvenance({ judge_kind: null, judge_model: null, simulated: null })).toBeNull();
+    expect(experimentProvenance(null, [res("A", "1", llm)])).toEqual({ kind: "llm", model: "qwen2.5:1.5b", simulated: false });
+    expect(metricProvenance([res("A", "1", { value: 1, passed: true, reason: null })], "f")).toBeNull();
+  });
+
+  it("counts not-evaluated cells apart: no mean from them, never 0, never a pass", () => {
+    const m = summarizeMatrix([res("A", "1", llm), res("A", "2", miss)], ["f"]);
+    expect(m.cells.A.f).toMatchObject({ mean: 0.8, pass_rate: 1, n: 1, not_evaluated: 1 });
+    const only = summarizeMatrix([res("A", "1", miss)], ["f"]);
+    expect(only.cells.A.f).toMatchObject({ mean: null, pass_rate: null, n: 0, not_evaluated: 1 });
+  });
+
+  it("does not average real and simulated values together", () => {
+    const m = summarizeMatrix([res("A", "1", llm), res("A", "2", fake)], ["f"]);
+    expect(m.cells.A.f).toMatchObject({ mean: 0.8, pass_rate: 1, simulated_excluded: 1 });
+    const allFake = summarizeMatrix([res("A", "1", fake)], ["f"]);
+    expect(allFake.cells.A.f).toMatchObject({ mean: 0.5, simulated_excluded: 0 });
+  });
+
+  it("groups incomparable cells by item and variant", () => {
+    const map = incomparableMap([
+      { item_id: "i1", variant: "A", metric: "f" },
+      { item_id: "i1", variant: "A", metric: "g" },
+    ]);
+    expect(map.get(cellKey("i1", "A"))).toEqual(["f", "g"]);
+    expect(incomparableMap(undefined).size).toBe(0);
   });
 });

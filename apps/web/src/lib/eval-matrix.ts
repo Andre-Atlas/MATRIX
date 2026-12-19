@@ -5,10 +5,52 @@ import {
   type ExperimentMeta,
   type ExperimentResult,
   type ExperimentSummary,
+  type IncomparableCell,
+  type JudgeKind,
+  type JudgeProvenanceFields,
   type MetricAggregate,
+  type MetricScore,
   type MetricSpec,
   type Regression,
 } from "./types";
+
+/** Who judged a score or an experiment: a real model (`llm`) or the offline heuristic (simulated). */
+export type JudgeProvenance = { kind: JudgeKind; model: string | null; simulated: boolean };
+
+const isKind = (v: unknown): v is JudgeKind => v === "llm" || v === "heuristic";
+
+/** Provenance of one cell score; null for metrics no judge scored (latency, contains, ...). Pre-E2 scores only carry `details.judge`. */
+export function scoreProvenance(score: MetricScore | null | undefined): JudgeProvenance | null {
+  if (!score) return null;
+  const kind = isKind(score.judge_kind) ? score.judge_kind : isKind(score.details?.judge) ? score.details.judge : null;
+  if (!kind) return null;
+  return { kind, model: score.judge_model ?? null, simulated: score.simulated ?? kind === "heuristic" };
+}
+
+/** True when the judge could not score the cell: it has no value and no verdict, which is not "0" nor "passed". */
+export function isNotEvaluated(score: MetricScore | null | undefined): boolean {
+  return score?.not_evaluated === true || score?.details?.not_evaluated === true;
+}
+
+/** Provenance of an experiment: the top-level fields, else `_meta`, else (older servers) `_meta.judge` or the cell scores. Null until it ran or when no judged metric was used. */
+export function experimentProvenance(
+  exp: (JudgeProvenanceFields & { summary?: ExperimentSummary | null }) | null | undefined,
+  results: ExperimentResult[] = [],
+): JudgeProvenance | null {
+  const meta = summaryMeta(exp?.summary);
+  const kind = [exp?.judge_kind, meta?.judge_kind, meta?.judge].find(isKind);
+  if (kind) {
+    const top = isKind(exp?.judge_kind) ? exp : meta;
+    return { kind, model: top?.judge_model ?? meta?.judge_model ?? null, simulated: top?.simulated ?? kind === "heuristic" };
+  }
+  for (const r of results) {
+    for (const s of Object.values(r.scores)) {
+      const p = scoreProvenance(s);
+      if (p) return p;
+    }
+  }
+  return null;
+}
 
 export type MetricCell = {
   /** Mean of non-null values; null when no result has a value for this metric. */
@@ -17,6 +59,10 @@ export type MetricCell = {
   pass_rate: number | null;
   /** Results with a value. */
   n: number;
+  /** Results the judge could not score: counted here, never part of mean or pass_rate. */
+  not_evaluated: number;
+  /** Heuristic results left out of mean/pass_rate because real (model-judged) ones exist. */
+  simulated_excluded: number;
 };
 
 export type VariantPerf = { count: number; errors: number; latency_mean: number | null; cost_total: number };
@@ -53,13 +99,22 @@ export function summarizeMatrix(
     const rs = results.filter((r) => r.variant === v);
     cells[v] = {};
     for (const m of names) {
-      const scored = rs.map((r) => r.scores[m]).filter((s) => s !== undefined);
+      const all = rs.map((r) => r.scores[m]).filter((s) => s !== undefined);
+      // Real and simulated values are never averaged together (same rule as the server).
+      const hasValue = (s: MetricScore) => typeof s.value === "number" || typeof s.passed === "boolean";
+      const isFake = (s: MetricScore) => scoreProvenance(s)?.simulated === true;
+      const real = all.filter((s) => !isFake(s));
+      const fake = all.filter(isFake);
+      const mixed = fake.length > 0 && real.some(hasValue);
+      const scored = mixed ? real : all;
       const values = scored.map((s) => s.value).filter((x): x is number => typeof x === "number");
       const verdicts = scored.map((s) => s.passed).filter((p): p is boolean => typeof p === "boolean");
       cells[v][m] = {
         mean: mean(values),
         pass_rate: verdicts.length ? verdicts.filter(Boolean).length / verdicts.length : null,
         n: values.length,
+        not_evaluated: all.filter(isNotEvaluated).length,
+        simulated_excluded: mixed ? fake.length : 0,
       };
     }
     const lat = rs.map((r) => r.latency_ms).filter((x): x is number => typeof x === "number");
@@ -103,6 +158,27 @@ export function summaryVariants(summary: ExperimentSummary | null | undefined): 
 export function usesHeuristicJudge(summary: ExperimentSummary | null | undefined, results: ExperimentResult[] = []): boolean {
   if (summaryMeta(summary)?.judge === "heuristic") return true;
   return results.some((r) => Object.values(r.scores).some((s) => s?.details?.judge === "heuristic"));
+}
+
+/** First provenance found among the scores of one metric across all cells; null for metrics no judge scored. */
+export function metricProvenance(results: ExperimentResult[], metric: string): JudgeProvenance | null {
+  for (const r of results) {
+    const p = scoreProvenance(r.scores[metric]);
+    if (p) return p;
+  }
+  return null;
+}
+
+/** Incomparable (baseline vs current judge differ) cells grouped by (item, variant) cell. */
+export function incomparableMap(cells: IncomparableCell[] | undefined): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const c of cells ?? []) {
+    const k = cellKey(c.item_id, c.variant);
+    const list = map.get(k);
+    if (list) list.push(c.metric);
+    else map.set(k, [c.metric]);
+  }
+  return map;
 }
 
 /** Contract shape `Record<variant, Record<metric, {mean, pass_rate}>>`. */

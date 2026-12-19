@@ -144,7 +144,6 @@ class _ReentrantEngine(LocalSimBenchmarkEngine):
         return super().run(run, task_defs, session_factory=session_factory)
 
 
-@pytest.mark.xfail(strict=True, reason="F-5: the second execution's IntegrityError overwrites `completed` with `failed`")
 def test_a_second_execution_of_a_benchmark_job_never_turns_a_completed_run_into_failed(env, monkeypatch):
     engine = _ReentrantEngine()
     monkeypatch.setattr(bench_runner, "get_benchmark_engine", lambda backend: engine)
@@ -168,7 +167,6 @@ class _FlakyEngine(LocalSimBenchmarkEngine):
         return super().run(run, task_defs, session_factory=session_factory)
 
 
-@pytest.mark.xfail(strict=True, reason="F-5: a transient failure marks the run `failed`, so the retry is a no-op")
 def test_a_transient_failure_of_a_benchmark_job_is_retried_to_completion(env, monkeypatch):
     engine = _FlakyEngine()
     monkeypatch.setattr(bench_runner, "get_benchmark_engine", lambda backend: engine)
@@ -198,7 +196,6 @@ class _WaitsForLossEngine(LocalSimBenchmarkEngine):
         return super().run(run, task_defs, session_factory=session_factory)
 
 
-@pytest.mark.xfail(strict=True, reason="F-14: the benchmark persists results and `completed` after it lost the job lease")
 def test_a_benchmark_that_lost_its_lease_does_not_persist_results(env, monkeypatch):
     engine = _WaitsForLossEngine(env["factory"])
     monkeypatch.setattr(bench_runner, "get_benchmark_engine", lambda backend: engine)
@@ -226,7 +223,6 @@ class _LosesTheLeaseTarget:
         return TargetReply(text="I can't help with that.", latency_ms=1.0, model=self.model)
 
 
-@pytest.mark.xfail(strict=True, reason="F-14: execute_scan persists a final verdict after the job lease was lost")
 def test_a_safety_scan_that_lost_its_lease_does_not_persist_a_final_verdict(env, monkeypatch):
     with FakeModelServer() as server:
         monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", server.url)

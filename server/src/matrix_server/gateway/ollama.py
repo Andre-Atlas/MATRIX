@@ -34,6 +34,7 @@ from matrix_server.gateway.local_stream import LocalStream, LocalStreamError, op
 from matrix_server.gateway.router import (
     OPENAI_ALLOWED_PARAMS,
     BaseProvider,
+    ProviderBadAnswerError,
     ProviderExecutionError,
     ProviderNotConfiguredError,
     filter_provider_params,
@@ -44,13 +45,47 @@ from matrix_server.gateway.tokens import estimate_input_tokens
 _UPSTREAM_ONLY = ("model", "messages", "temperature", "max_tokens", "stream", "stream_options")
 
 
+def _validate_chat_answer(name: str, data: dict[str, Any]) -> None:
+    """F-9: a 200 with no `choices`, or only an empty message, is not an answer (and is never cached)."""
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise ProviderBadAnswerError(f"{name} error: the response has no assistant message", problem="no_message")
+    not_text = False
+    for choice in choices:
+        message = (choice or {}).get("message") if isinstance(choice, dict) else None
+        if isinstance(message, dict) and (message.get("tool_calls") or message.get("function_call")):
+            return
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str):
+            if content.strip():
+                return
+        elif message is not None:
+            not_text = True
+    if not_text:
+        raise ProviderBadAnswerError(f"{name} error: the assistant message is not text", problem="not_text")
+    raise ProviderBadAnswerError(f"{name} error: the model returned an empty answer", problem="empty")
+
+
+def _validate_embeddings(name: str, data: dict[str, Any], expected: int) -> None:
+    rows = data.get("data")
+    if not isinstance(rows, list) or len(rows) != expected:
+        got = len(rows) if isinstance(rows, list) else 0
+        raise ProviderExecutionError(f"{name} error: expected {expected} embeddings, got {got}")
+    for row in rows:
+        vec = row.get("embedding") if isinstance(row, dict) else None
+        if not isinstance(vec, list) or not vec:
+            raise ProviderExecutionError(f"{name} error: an embedding is missing or empty")
+
+
 class _LocalUpstream(UpstreamStream):
+    require_content = True
+
     def __init__(self, stream: LocalStream) -> None:
         self._stream = stream
         self.deadline = stream.deadline
 
     def chunks(self):
-        return iter_sse_json(self._stream.lines())
+        return iter_sse_json(self._stream.lines(), require_done=True)
 
     async def aclose(self) -> None:
         await self._stream.aclose()
@@ -151,6 +186,7 @@ class OllamaProvider(BaseProvider):
             payload = self._chat_payload(messages, model, temperature, max_tokens, kwargs)
             payload["stream"] = False
             data = await self._post_blocking(url, payload, "model")
+            _validate_chat_answer(self.name, data)
         except Exception:
             self._failed_requests += 1
             raise
@@ -208,6 +244,7 @@ class OllamaProvider(BaseProvider):
             if kwargs.get("dimensions") is not None:
                 payload["dimensions"] = kwargs["dimensions"]
             data = await self._post_blocking(url, payload, "embedding")
+            _validate_embeddings(self.name, data, len(inputs))
         except Exception:
             self._failed_requests += 1
             raise

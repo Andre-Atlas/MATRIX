@@ -1,132 +1,207 @@
 import type { GatewayStats } from "@/lib/types";
-import { formatLatencyMs, formatUSD } from "@/lib/gateway";
+import {
+  formatLatencyOrNull,
+  formatRate,
+  formatUSD,
+  formatWindowHours,
+  metricsProvenance,
+  sumProviderOutcomes,
+} from "@/lib/gateway";
+import { SimulatedBadge } from "@/components/ui";
 
 export interface GatewayMetricsProps {
   stats: GatewayStats;
+  /** Window asked for; the server's `window_hours` wins when present. */
+  windowHours?: number;
 }
 
-export function GatewayMetrics({ stats }: GatewayMetricsProps) {
-  const hitRatePct = (stats.cache_hit_rate * 100).toFixed(1);
-  const totalCost = stats.total_cost_usd ?? 0;
-  const savedCost = stats.saved_cost_usd ?? stats.cost_saved_usd ?? 0;
-  const grossCost = totalCost + savedCost;
-  const savingsPct = grossCost > 0 ? ((savedCost / grossCost) * 100).toFixed(1) : "0.0";
-  const cacheHits = stats.cache_hits ?? Math.round(stats.total_requests * stats.cache_hit_rate);
-  const p50Ms = stats.latency_p50_ms ?? stats.avg_latency_ms;
-  const p99Ms = stats.latency_p99_ms ?? null;
+/** Explicit "no data" marker: a missing metric is never shown as 0. */
+export function NoData({ label = "Sem dados" }: { label?: string }) {
+  return <span className="text-sm font-medium italic text-zinc-400">{label}</span>;
+}
+
+const card = "relative overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/70 p-4";
+
+export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
+  const hours = stats.window_hours ?? windowHours ?? 24;
+  const windowLabel = formatWindowHours(hours);
+  const total = stats.total_requests ?? 0;
+  const hasCalls = total > 0;
+
+  // Cache: the M1 `cache` block has nulls for "no data"; older servers only send the flat fields.
+  const cache = stats.cache;
+  const cacheHits = cache?.hits ?? stats.cache_hits ?? null;
+  const hitRate = cache ? cache.hit_rate : hasCalls ? stats.cache_hit_rate : null;
+  const hitRateLabel = formatRate(hitRate);
+  const cacheP50 = formatLatencyOrNull(cache?.latency_p50_ms);
+  const cacheP99 = formatLatencyOrNull(cache?.latency_p99_ms);
+
+  // Costs only mean something when there were calls in the window.
+  const totalCost = stats.total_cost_usd ?? null;
+  const savedCost = stats.saved_cost_usd ?? stats.cost_saved_usd ?? null;
+  const grossCost = (totalCost ?? 0) + (savedCost ?? 0);
+  const savingsPct = hasCalls && grossCost > 0 && savedCost != null ? formatRate(savedCost / grossCost) : null;
+
+  // Overall latency: the server keeps 0.0 for an empty window (compatibility); that is "no data".
+  const p50 = hasCalls ? formatLatencyOrNull(stats.latency_p50_ms) : null;
+  const p99 = hasCalls ? formatLatencyOrNull(stats.latency_p99_ms) : null;
+  const avg = hasCalls ? formatLatencyOrNull(stats.avg_latency_ms) : null;
+
+  const outcomes = sumProviderOutcomes(stats);
+  const provenance = metricsProvenance(total, stats.simulated_requests);
 
   return (
-    <section aria-label="Gateway KPI Metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {/* 1. Total Requests */}
-      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 transition-colors hover:border-zinc-700/80">
-        <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-          <span>Total de Requisições</span>
-          <span className="inline-flex items-center gap-1 rounded bg-zinc-800/80 px-1.5 py-0.5 text-[11px] text-zinc-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            {stats.throughput_rpm ? `${stats.throughput_rpm} req/min` : "Live"}
+    <section aria-label={`Métricas do gateway, janela de ${windowLabel}`} className="space-y-2">
+      {provenance === "simulated" || provenance === "mixed" ? (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-amber-200">
+          <SimulatedBadge
+            label={provenance === "mixed" ? "Real + simulado" : "Simulado"}
+            reason={`${stats.simulated_requests} de ${total} chamadas simuladas`}
+          />
+          <span>
+            {stats.simulated_requests?.toLocaleString("pt-BR")} de {total.toLocaleString("pt-BR")} chamadas da janela
+            foram simuladas (provedor mock); as métricas abaixo {provenance === "mixed" ? "misturam real e simulado" : "não são reais"}.
           </span>
-        </div>
-        <div className="mt-3 flex items-baseline gap-2">
-          <span className="text-2xl font-bold tracking-tight text-zinc-100">
-            {stats.total_requests.toLocaleString("en-US")}
-          </span>
-          <span className="text-xs text-zinc-400 font-mono">24h</span>
-        </div>
-        <div className="mt-3 flex items-center justify-between text-xs text-zinc-400">
-          <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            Direct: {(stats.requests_by_status?.DIRECT ?? Math.max(0, stats.total_requests - cacheHits)).toLocaleString("en-US")}
-          </span>
-          <span className="text-zinc-400">
-            Fallbacks: {stats.fallback_events_24h ?? 0}
-          </span>
-        </div>
-      </div>
+        </p>
+      ) : null}
 
-      {/* 2. Cache Hit Rate */}
-      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 transition-colors hover:border-zinc-700/80">
-        <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-          <span>Taxa de Cache Hit %</span>
-          <span className="inline-flex items-center rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-            SEMANTIC
-          </span>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 1. Requests */}
+        <div className={card}>
+          <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
+            <span>Total de Requisições</span>
+            <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+              últimas {windowLabel}
+            </span>
+          </div>
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="text-2xl font-bold tracking-tight text-zinc-100">{total.toLocaleString("pt-BR")}</span>
+            {stats.throughput_rpm ? (
+              <span className="font-mono text-xs text-zinc-400">{stats.throughput_rpm} req/min</span>
+            ) : null}
+          </div>
+          <dl className="mt-3 grid grid-cols-3 gap-1 text-xs text-zinc-400">
+            <div>
+              <dt>Sucesso</dt>
+              <dd className="font-mono text-zinc-200">{outcomes ? outcomes.successes.toLocaleString("pt-BR") : "—"}</dd>
+            </div>
+            <div>
+              <dt>Erros</dt>
+              <dd className="font-mono text-zinc-200">{outcomes ? outcomes.errors.toLocaleString("pt-BR") : "—"}</dd>
+            </div>
+            <div>
+              <dt>Fallbacks 24h</dt>
+              <dd className="font-mono text-zinc-200">{(stats.fallback_events_24h ?? 0).toLocaleString("pt-BR")}</dd>
+            </div>
+          </dl>
+          {!hasCalls && <p className="mt-2 text-xs text-zinc-400">Nenhuma chamada nas últimas {windowLabel}.</p>}
         </div>
-        <div className="mt-3 flex items-baseline gap-2">
-          <span className="text-2xl font-bold tracking-tight text-emerald-400">
-            {hitRatePct}%
-          </span>
-          <span className="text-xs text-zinc-400 font-mono">
-            ({cacheHits.toLocaleString("en-US")} hits)
-          </span>
-        </div>
-        {/* Progress Bar */}
-        <div className="mt-3">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+
+        {/* 2. Cache */}
+        <div className={card}>
+          <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
+            <span>Taxa de Cache Hit</span>
+            {cacheHits != null && (
+              <span className="font-mono text-[11px] text-zinc-400">{cacheHits.toLocaleString("pt-BR")} hits</span>
+            )}
+          </div>
+          <div className="mt-3 flex items-baseline gap-2">
+            {hitRateLabel ? (
+              <span className="text-2xl font-bold tracking-tight text-emerald-400">{hitRateLabel}</span>
+            ) : (
+              <NoData />
+            )}
+          </div>
+          {hitRate != null && (
             <div
-              className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-              style={{ width: `${Math.min(100, Math.max(0, stats.cache_hit_rate * 100))}%` }}
+              className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800"
               role="progressbar"
-              aria-label="Semantic cache hit rate"
-              aria-valuenow={Number(hitRatePct)}
+              aria-label="Taxa de cache hit"
+              aria-valuenow={Math.round(hitRate * 1000) / 10}
               aria-valuemin={0}
               aria-valuemax={100}
-            />
-          </div>
-          <div className="mt-1.5 flex justify-between text-[11px] text-zinc-400">
-            <span>Cache exato & similar</span>
-            <span>Threshold &ge; 0.90</span>
+              aria-valuetext={hitRateLabel ?? undefined}
+            >
+              <div
+                className="h-full rounded-full bg-emerald-500"
+                style={{ width: `${Math.min(100, Math.max(0, hitRate * 100))}%` }}
+              />
+            </div>
+          )}
+          <div className="mt-2 text-xs text-zinc-400">
+            Latência do cache:{" "}
+            {cacheP50 ? (
+              <span className="font-mono text-zinc-200">
+                p50 {cacheP50} · p99 {cacheP99 ?? "—"}
+              </span>
+            ) : (
+              <span className="italic">sem hits na janela</span>
+            )}
+            {cache?.latency_sampled && <span> (amostra das {cache.latency_samples} mais recentes)</span>}
           </div>
         </div>
-      </div>
 
-      {/* 3. Cost Saved in USD */}
-      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 transition-colors hover:border-zinc-700/80">
-        <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-          <span>Economia em USD ($)</span>
-          <span className="inline-flex items-center rounded bg-emerald-900/40 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-            -{savingsPct}% custo
-          </span>
+        {/* 3. Cost */}
+        <div className={card}>
+          <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
+            <span>Economia em USD</span>
+            {savingsPct && (
+              <span className="rounded bg-emerald-900/40 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                −{savingsPct} do custo
+              </span>
+            )}
+          </div>
+          <div className="mt-3 flex items-baseline gap-2">
+            {hasCalls && savedCost != null ? (
+              <>
+                <span className="text-2xl font-bold tracking-tight text-emerald-400">{formatUSD(savedCost)}</span>
+                <span className="font-mono text-xs text-zinc-400">poupado pelo cache</span>
+              </>
+            ) : (
+              <NoData />
+            )}
+          </div>
+          <div className="mt-3 flex items-center justify-between text-xs text-zinc-400">
+            <span>Gasto real:</span>
+            <span className="font-mono text-zinc-300">{hasCalls && totalCost != null ? formatUSD(totalCost) : "—"}</span>
+          </div>
         </div>
-        <div className="mt-3 flex items-baseline gap-2">
-          <span className="text-2xl font-bold tracking-tight text-emerald-400">
-            {formatUSD(savedCost)}
-          </span>
-          <span className="text-xs text-zinc-400 font-mono">poupado</span>
-        </div>
-        <div className="mt-3 flex items-center justify-between text-xs text-zinc-400">
-          <span>Gasto Real:</span>
-          <span className="font-mono text-zinc-300">{formatUSD(totalCost)}</span>
-        </div>
-      </div>
 
-      {/* 4. Latency p50 / p99 */}
-      <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 transition-colors hover:border-zinc-700/80">
-        <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-          <span>Latência p50 / p99</span>
-          <span className="inline-flex items-center rounded bg-zinc-800/80 px-1.5 py-0.5 text-[10px] font-mono text-zinc-300">
-            {formatLatencyMs(stats.avg_latency_ms)} avg
-          </span>
-        </div>
-        <div className="mt-3 flex items-baseline gap-3">
-          <div>
-            <span className="text-xs uppercase text-zinc-400 font-semibold mr-1">p50</span>
-            <span className="text-2xl font-bold tracking-tight text-sky-400">
-              {formatLatencyMs(p50Ms)}
-            </span>
+        {/* 4. Latency */}
+        <div className={card}>
+          <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
+            <span>Latência p50 / p99</span>
+            {avg && (
+              <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">média {avg}</span>
+            )}
           </div>
-          <div className="text-zinc-600">/</div>
-          <div>
-            <span className="text-xs uppercase text-zinc-400 font-semibold mr-1">p99</span>
-            <span className="text-xl font-bold tracking-tight text-amber-400">
-              {p99Ms == null ? "—" : formatLatencyMs(p99Ms)}
-            </span>
+          <div className="mt-3 flex items-baseline gap-3">
+            {p50 ? (
+              <>
+                <div>
+                  <span className="mr-1 text-xs font-semibold uppercase text-zinc-400">p50</span>
+                  <span className="text-2xl font-bold tracking-tight text-sky-400">{p50}</span>
+                </div>
+                <div className="text-zinc-500" aria-hidden="true">
+                  /
+                </div>
+                <div>
+                  <span className="mr-1 text-xs font-semibold uppercase text-zinc-400">p99</span>
+                  <span className="text-xl font-bold tracking-tight text-amber-400">{p99 ?? "—"}</span>
+                </div>
+              </>
+            ) : (
+              <NoData />
+            )}
           </div>
-        </div>
-        <div className="mt-3 flex items-center justify-between text-xs text-zinc-400">
-          <span>Cache: &lt;15ms</span>
-          <span className="text-zinc-400 font-mono">
-            {stats.active_providers != null ? `${stats.active_providers} providers` : "Live"}
-          </span>
+          <div className="mt-3 flex items-center justify-between text-xs text-zinc-400">
+            <span>Todas as chamadas (erros e cache incluídos)</span>
+            {stats.active_providers != null && (
+              <span className="font-mono">
+                {stats.healthy_providers ?? "—"}/{stats.active_providers} saudáveis
+              </span>
+            )}
+          </div>
         </div>
       </div>
     </section>

@@ -6,10 +6,37 @@ import { buildOnlineEvalRequest, describeFilter, emptyOnlineEvalForm, type Onlin
 import { formatPercent, formatTimestamp } from "@/lib/format";
 import { proxy } from "@/lib/proxy-client";
 import { useCan } from "@/components/auth/role-context";
-import { METRIC_TYPES, MODEL_PROVIDERS, SPAN_KINDS, type OnlineEval, type SpanKind } from "@/lib/types";
-import { Mono, td, th } from "@/components/ui";
-import { field, label, primaryBtn } from "@/components/evals/ui";
+import { METRIC_TYPES, MODEL_PROVIDERS, SPAN_KINDS, type OnlineEval, type OnlineEvalStats, type SpanKind } from "@/lib/types";
+import { Mono, NotEvaluatedBadge, SimulatedBadge, td, th } from "@/components/ui";
+import { JudgeBadge, field, label, primaryBtn } from "@/components/evals/ui";
 import { DeleteButton } from "./delete-button";
+
+/** Who scored the spans so far: real model, offline heuristic, or both. Nothing before the first scored span. */
+export function OnlineJudgeProvenance({ ev }: { ev: OnlineEval }) {
+  const stats = ev.stats;
+  if (!stats || stats.scored === 0) return <span className="text-zinc-400">no spans scored yet</span>;
+  const simulated = stats.scored_simulated;
+  const real = stats.scored - simulated;
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {real > 0 && <JudgeBadge provenance={{ kind: "llm", model: ev.model?.name ?? "server default", simulated: false }} />}
+      {simulated > 0 && <SimulatedBadge label={`${simulated} simulated`} reason="scored by the heuristic judge, not a model" />}
+    </span>
+  );
+}
+
+/** Spans the judge could not score. Never counted as a score of 0. */
+export function OnlineNotEvaluated({ stats }: { stats: OnlineEvalStats | undefined }) {
+  if (!stats) return <span className="text-zinc-600">—</span>;
+  if (stats.not_evaluated === 0) return <Mono className="text-zinc-400">0</Mono>;
+  const rate = stats.not_evaluated_rate;
+  return (
+    <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+      <NotEvaluatedBadge label={`${stats.not_evaluated} not evaluated`} />
+      {rate !== null && <Mono className="text-xs text-zinc-300">{formatPercent(rate, 1)} of attempts</Mono>}
+    </span>
+  );
+}
 
 export function OnlineEvalsSection({ evals }: { evals: OnlineEval[] }) {
   const router = useRouter();
@@ -41,12 +68,12 @@ export function OnlineEvalsSection({ evals }: { evals: OnlineEval[] }) {
       <h2 id="oe-h" className="text-sm font-semibold text-zinc-100">
         Online evals
       </h2>
-      <p className="mb-2 text-zinc-500">Score a sample of live traffic with a metric as spans arrive. Judge API keys come from the server environment.</p>
+      <p className="mb-2 text-zinc-500">Score a sample of live traffic with a metric as spans arrive. Judge API keys come from the server environment. A span the judge could not score is counted as not evaluated, never as 0.</p>
       {evals.length === 0 ? (
         <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-500">No online evals yet.</p>
       ) : (
         <div className="mb-3 overflow-x-auto rounded-md border border-zinc-800">
-          <table className="w-full min-w-[720px]">
+          <table className="w-full min-w-[1000px]">
             <thead className="border-b border-zinc-800 bg-zinc-900/60">
               <tr>
                 <th className={th}>Name</th>
@@ -54,6 +81,8 @@ export function OnlineEvalsSection({ evals }: { evals: OnlineEval[] }) {
                 <th className={`${th} text-right`}>Sampling</th>
                 <th className={th}>Filter</th>
                 <th className={th}>Judge</th>
+                <th className={`${th} text-right`}>Scored</th>
+                <th className={`${th} text-right`}>Not evaluated</th>
                 <th className={th}>Created (UTC)</th>
                 <th className={th}>
                   <span className="sr-only">Delete</span>
@@ -69,7 +98,16 @@ export function OnlineEvalsSection({ evals }: { evals: OnlineEval[] }) {
                     <Mono>{formatPercent(ev.sampling_rate, 0)}</Mono>
                   </td>
                   <td className={`${td} text-xs text-zinc-400`}>{describeFilter(ev.filter)}</td>
-                  <td className={`${td} font-mono text-xs text-zinc-400`}>{ev.model ? `${ev.model.provider}/${ev.model.name}` : <span className="text-zinc-600">server default</span>}</td>
+                  <td className={`${td} text-xs`}>
+                    <div className="font-mono text-zinc-400">{ev.model ? `${ev.model.provider}/${ev.model.name}` : <span className="text-zinc-500">server default</span>}</div>
+                    <div className="mt-1">
+                      <OnlineJudgeProvenance ev={ev} />
+                    </div>
+                  </td>
+                  <td className={`${td} text-right`}>{ev.stats ? <Mono>{ev.stats.scored}</Mono> : <span className="text-zinc-600">—</span>}</td>
+                  <td className={`${td} text-right`}>
+                    <OnlineNotEvaluated stats={ev.stats} />
+                  </td>
                   <td className={td}>
                     <Mono className="text-xs text-zinc-400">{formatTimestamp(ev.created_at)}</Mono>
                   </td>

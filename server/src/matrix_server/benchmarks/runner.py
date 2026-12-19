@@ -32,6 +32,7 @@ from matrix_server.egress import EgressError, EgressSettings, classify_ip, egres
 from matrix_server.egress.policy import best_effort_host, check_url
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import ArtifactLineage, BenchmarkRun, BenchmarkTaskResult
+from matrix_server.workers.context import JobLost, job_lost
 
 log = logging.getLogger(__name__)
 
@@ -630,8 +631,15 @@ def _record_benchmark_lineage(db: Session, run: BenchmarkRun) -> None:
 def run_benchmark_job(
     session_factory: sessionmaker[Session] | Session,
     benchmark_run_id: str,
+    *,
+    retry_transient: bool = False,
 ) -> None:
-    """Execute a benchmark run job: updates status to running, evaluates tasks, records summary metrics and lineage."""
+    """Execute a benchmark run job: updates status to running, evaluates tasks, records summary metrics and lineage.
+
+    `retry_transient` (the worker sets it): an unexpected failure puts the run back to `queued` so the
+    job's retry can redo the work, instead of marking it `failed` for good (audit F-5). Blocked or
+    unavailable engines are never retried. A run that lost the job lease (`JobLost`, F-14) is left
+    untouched: it belongs to whoever holds the lease now."""
     if isinstance(session_factory, Session):
         factory = sessionmaker(bind=session_factory.get_bind(), expire_on_commit=False)
     elif callable(session_factory):
@@ -664,22 +672,31 @@ def run_benchmark_job(
             # Detach read snapshot before external I/O so DB locks aren't held during HTTP calls
             db.expunge(run)
 
+        if job_lost():
+            raise JobLost(f"benchmark run {benchmark_run_id}: worker lease lost before the engine started")
         results = engine.run(run, task_defs, session_factory=factory)
+        if job_lost():
+            raise JobLost(f"benchmark run {benchmark_run_id}: worker lease lost; results discarded")
 
         with factory() as db, db.begin():
             persisted_run = db.get(BenchmarkRun, benchmark_run_id)
-            if persisted_run is None or persisted_run.status == "cancelled":
+            if persisted_run is None or persisted_run.status in ("cancelled", "completed", "failed"):
+                # cancelled by the user, or already settled by a concurrent execution of the same job
                 return
 
             for r in results:
                 db.add(r)
             db.flush()
 
-            primary_scores = [r.primary_score for r in results]
-            mean_score = round(sum(primary_scores) / len(primary_scores), 4) if primary_scores else 0.0
+            # F-7: the headline number never blends real scores with simulated (hash) ones. A run with
+            # real tasks averages only those; a run with none is fully simulated (and says so).
+            real_scores = [r.primary_score for r in results if not r.simulated]
+            scored = real_scores or [r.primary_score for r in results]
+            mean_score = round(sum(scored) / len(scored), 4) if scored else 0.0
             total_samples = sum(r.sample_count for r in results)
             summary = {
                 "mean_primary_score": mean_score,
+                "mean_basis": "real_tasks" if real_scores else "simulated_tasks",
                 "total_tasks": len(results),
                 "total_samples": total_samples,
                 "tasks": {r.task_name: r.primary_score for r in results},
@@ -718,8 +735,12 @@ def run_benchmark_job(
         # The API already set the status to `cancelled`; no results are kept.
         log.info("Benchmark run %s was cancelled while running", benchmark_run_id)
         return
+    except JobLost:
+        log.warning("Benchmark run %s: the worker lost the job lease; leaving the run to its new owner", benchmark_run_id)
+        raise
     except Exception as exc:
-        if isinstance(exc, (EgressError, EngineUnavailable, RealEngineError, BenchmarkCredentialError, ValueError)):
+        blocked = isinstance(exc, (EgressError, EngineUnavailable, RealEngineError, BenchmarkCredentialError, ValueError))
+        if blocked:
             exc.non_retryable = True
             log.warning(
                 "Benchmark run %s blocked/unavailable (%s): %s",
@@ -731,8 +752,13 @@ def run_benchmark_job(
             log.exception("Benchmark run %s failed", benchmark_run_id)
         with factory() as db, db.begin():
             failed_run = db.get(BenchmarkRun, benchmark_run_id)
-            if failed_run and failed_run.status != "cancelled":
-                failed_run.status = "failed"
+            # never overwrite a terminal state: `completed` stays completed (F-5), `cancelled` stays cancelled
+            if failed_run and failed_run.status not in ("cancelled", "completed", "failed"):
                 failed_run.error = str(exc)[:2000]
-                failed_run.finished_at = utcnow()
+                if retry_transient and not blocked:
+                    failed_run.status = "queued"  # the job retry redoes the work; the final-failure hook settles it
+                    failed_run.started_at = None
+                else:
+                    failed_run.status = "failed"
+                    failed_run.finished_at = utcnow()
         raise

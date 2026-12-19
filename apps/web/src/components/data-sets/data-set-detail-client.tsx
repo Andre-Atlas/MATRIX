@@ -6,6 +6,7 @@ import { useCan } from "@/components/auth/role-context";
 import { EmptyState, InlineErrorAlert, Mono, PageHeader, td, th } from "@/components/ui";
 import { formatTimestamp } from "@/lib/format";
 import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
+import { diffPageQuery, mergeDiffPage } from "@/lib/data-set-diff";
 import { explain, proxy } from "@/lib/proxy-client";
 import { formatBytes } from "@/lib/runs/format";
 import type {
@@ -209,24 +210,12 @@ export function DataSetDetailClient({
       }
       setDiffError(null);
       try {
-        const qs = new URLSearchParams({ limit: "100" });
-        if (kind !== "all") qs.set("kind", kind);
-        if (cursor) qs.set("cursor", cursor);
         const res = await proxy<DataSetDiffResponse>(
           "GET",
-          `data-sets/${encName}/versions/${fromVer}/diff/${toVer}?${qs.toString()}`,
+          `data-sets/${encName}/versions/${fromVer}/diff/${toVer}?${diffPageQuery({ limit: 100, kind, cursor })}`,
         );
         if (cursor) {
-          setDiffData((prev) =>
-            prev
-              ? {
-                  ...res,
-                  added: [...prev.added, ...res.added],
-                  removed: [...prev.removed, ...res.removed],
-                  modified: [...prev.modified, ...res.modified],
-                }
-              : res,
-          );
+          setDiffData((prev) => mergeDiffPage(prev, res));
         } else {
           setDiffData(res);
         }
@@ -1019,16 +1008,16 @@ export function DataSetDetailClient({
                   <>
                     <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
                       <span className="inline-flex items-center gap-1 rounded border border-emerald-700/70 bg-emerald-950/50 px-2 py-1 text-emerald-200">
-                        + {diffData.counts.added} Added
+                        + {diffData.counts?.added ?? "—"} Added
                       </span>
                       <span className="inline-flex items-center gap-1 rounded border border-red-700/70 bg-red-950/50 px-2 py-1 text-red-200">
-                        - {diffData.counts.removed} Removed
+                        - {diffData.counts?.removed ?? "—"} Removed
                       </span>
                       <span className="inline-flex items-center gap-1 rounded border border-amber-700/70 bg-amber-950/50 px-2 py-1 text-amber-200">
-                        ~ {diffData.counts.modified} Modified
+                        ~ {diffData.counts?.modified ?? "—"} Modified
                       </span>
                       <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-300">
-                        = {diffData.unchanged_count} Unchanged
+                        = {diffData.unchanged_count ?? "—"} Unchanged
                       </span>
                     </div>
 

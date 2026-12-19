@@ -14,3 +14,5 @@ coverage/
 *.tsbuildinfo
 test-results/
 playwright-report/
+server/artifacts/
+.DS_Store

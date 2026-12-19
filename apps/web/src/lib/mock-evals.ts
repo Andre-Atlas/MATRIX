@@ -104,6 +104,11 @@ const DEFAULT_THRESHOLD: Partial<Record<string, number>> = {
 const na = (reason: string): MetricScore => ({ value: null, passed: null, reason });
 const bool = (ok: boolean, reason: string): MetricScore => ({ value: ok ? 1 : 0, passed: ok, reason });
 
+const JUDGED_METRICS = new Set(["faithfulness", "answer_relevancy", "context_precision", "g_eval"]);
+
+/** The mock has no model behind it: its judged scores are the offline heuristic, i.e. simulated. */
+const HEURISTIC_PROVENANCE = { judge_kind: "heuristic" as const, judge_model: null, simulated: true };
+
 // ── simulated runs ───────────────────────────────────────────────────────────────────────
 
 type RunOpts = { hallucinate?: boolean; latency?: number; error?: string };
@@ -262,6 +267,7 @@ function simulate(store: Store, item: DatasetItem, v: Variant, metrics: MetricSp
         break;
       }
     }
+    if (output !== null && JUDGED_METRICS.has(m.type)) scores[key] = { ...scores[key], ...HEURISTIC_PROVENANCE };
   }
 
   return {
@@ -624,6 +630,8 @@ function experimentView(rec: ExperimentRec, now = Date.now()): { experiment: Exp
             cells_failed: results.filter((r) => r.error).length,
             partial: results.some((r) => r.error),
             judge: "heuristic" as const,
+            ...HEURISTIC_PROVENANCE,
+            not_evaluated: 0,
           },
         };
   return {
@@ -632,6 +640,7 @@ function experimentView(rec: ExperimentRec, now = Date.now()): { experiment: Exp
       error: rec.failWith ?? rec.exp.error,
       status,
       summary,
+      ...(summary ? HEURISTIC_PROVENANCE : { judge_kind: null, judge_model: null, simulated: null }),
       started_at: now >= rec.startAt ? iso(rec.startAt) : null,
       finished_at: finished !== null ? iso(finished) : null,
     },

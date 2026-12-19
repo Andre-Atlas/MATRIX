@@ -72,6 +72,9 @@ def run_worker() -> None:
             slots=settings.worker_slots,
             system_slot=settings.worker_system_slot,
             kinds=[k.strip() for k in settings.worker_kinds.split(",") if k.strip()] or None,
+            lease_seconds=settings.worker_lease_seconds,
+            health_file=settings.worker_health_file,
+            shutdown_grace=settings.worker_shutdown_seconds,
         )
     finally:
         engine.dispose()

@@ -29,6 +29,7 @@ from matrix_server.auth import (
     Role,
     require,
 )
+from matrix_server.gateway import stats as gateway_stats
 from matrix_server.gateway import virtual_keys
 from matrix_server.gateway.router import GatewayRouter, get_default_gateway_router
 from matrix_server.gateway.streaming import GatewaySSEResponse
@@ -193,6 +194,32 @@ class VirtualKeyCreate(BaseModel):
         return v
 
 
+class GatewayProviderStats(BaseModel):
+    name: str
+    requests: int
+    successes: int
+    errors: int
+    error_rate: float | None
+    availability: float | None
+    latency_p50_ms: float | None
+    latency_p99_ms: float | None
+    latency_samples: int
+    latency_sampled: bool
+    simulated: bool | None
+    simulated_requests: int
+    circuit_breaker: str | None
+
+
+class GatewayCacheStats(BaseModel):
+    hits: int
+    requests: int
+    hit_rate: float | None
+    latency_p50_ms: float | None
+    latency_p99_ms: float | None
+    latency_samples: int
+    latency_sampled: bool
+
+
 class GatewayStatsResponse(BaseModel):
     total_requests: int
     cache_hits: int
@@ -207,6 +234,14 @@ class GatewayStatsResponse(BaseModel):
     active_providers: int
     healthy_providers: int
     fallback_events_24h: int
+    # M1 (additive): real metrics, see docs/api/gateway-stats.md
+    window_hours: int
+    window_start: str
+    generated_at: str
+    simulated_requests: int
+    unattributed_errors: int
+    cache: GatewayCacheStats
+    providers: list[GatewayProviderStats]
 
 
 class ProviderStatusItem(BaseModel):
@@ -441,9 +476,11 @@ def revoke_virtual_key(key_id: str, request: Request, principal: AdminAuth, db: 
 def get_gateway_stats(
     principal: ViewerAuth,
     gateway: Annotated[GatewayRouter, Depends(get_gateway)],
+    window_hours: Annotated[int, Query(ge=1, le=gateway_stats.MAX_WINDOW_HOURS)] = gateway_stats.DEFAULT_WINDOW_HOURS,
 ) -> dict[str, Any]:
-    """Returns project-scoped gateway statistics from persistent logs."""
-    return gateway.get_stats(project_id=principal.project_id)
+    """Project-scoped statistics over the last `window_hours` (default 24, max 720), with real
+    per-provider latency percentiles, error rate and availability. Cached for a few seconds."""
+    return gateway_stats.get_gateway_stats(gateway, principal.project_id, window_hours)
 
 
 @router.get("/providers", response_model=GatewayProvidersResponse)

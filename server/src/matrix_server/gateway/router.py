@@ -17,6 +17,7 @@ Manages:
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import threading
@@ -210,6 +211,15 @@ class ProviderBusyError(ProviderExecutionError):
     @property
     def trips_circuit_breaker(self) -> bool:
         return False
+
+
+class ProviderBadAnswerError(ProviderExecutionError):
+    """A provider answered 2xx but the body is not an answer (F-9). `problem` is `empty`, `no_message`
+    or `not_text`; callers that care (the safety target) map it to their own error kinds."""
+
+    def __init__(self, message: str, *, problem: Literal["empty", "no_message", "not_text"]) -> None:
+        super().__init__(message)
+        self.problem = problem
 
 
 def _parse_iso_utc(value: str) -> datetime:
@@ -894,6 +904,17 @@ def _row_to_log_dict(row: GatewayRequest) -> dict[str, Any]:
     }
 
 
+_log = logging.getLogger(__name__)
+
+
+class _Windows(tuple):
+    """What `_admit` took (`(project_window, key_window, reserved)`), plus whether `_settle` already
+    gave it back or charged it: settling twice must not charge twice (F-4), and a cancelled request
+    releases only what is still unsettled (F-13)."""
+
+    settled: bool = False
+
+
 def _budget_exceeded(kind: str) -> HTTPException:
     return HTTPException(
         status_code=429,
@@ -1116,7 +1137,7 @@ class GatewayRouter:
 
     async def _admit(
         self, project_id: str, est_tokens: int, vkey: VirtualKeyContext | None, est_usd: float = 0.0
-    ) -> tuple[int, int | None, tuple[int, float]]:
+    ) -> _Windows:
         """Budget and rate limits before calling a provider: the key's (if any), then the project's.
         Returns `(project_window, key_window, reserved)` for `_settle`; `reserved` is the estimated
         spend taken from the key's budget (`(tokens, usd)`, zero for a key without a budget)."""
@@ -1182,12 +1203,12 @@ class GatewayRouter:
                     raise HTTPException(status_code=401, detail=UNAUTHORIZED_DETAIL)
                 raise _budget_exceeded(taken)
             reserved = (est_tokens, est_usd)
-        return window_start, key_window, reserved
+        return _Windows((window_start, key_window, reserved))
 
     async def _settle(
         self,
         project_id: str,
-        windows: tuple[int, int | None, tuple[int, float]],
+        windows: _Windows,
         est_tokens: int,
         actual_tokens: int,
         vkey: VirtualKeyContext | None,
@@ -1197,6 +1218,8 @@ class GatewayRouter:
     ) -> None:
         """Reconcile reserved tokens with actual usage and settle the key's spend: the real cost
         replaces what `_admit` reserved (`charge`), or the reservation is given back."""
+        if getattr(windows, "settled", False):
+            return
         window_start, key_window, (reserved_tokens, reserved_usd) = windows
         await run_in_threadpool(
             self.rate_limiter.reconcile_tokens,
@@ -1225,6 +1248,34 @@ class GatewayRouter:
                 )
             elif reserved_tokens or reserved_usd:
                 await run_in_threadpool(self._record_key_usage, vkey.id, -reserved_tokens, -reserved_usd, 0)
+        if isinstance(windows, _Windows):
+            windows.settled = True
+
+    async def _settle_best_effort(self, *args: Any, **kwargs: Any) -> None:
+        """`_settle` after the provider already answered: the answer is delivered whatever happens to
+        the accounting (a 503 here would make the client pay another provider for the same call)."""
+        try:
+            await self._settle(*args, **kwargs)
+        except Exception:  # noqa: BLE001 - see docstring
+            _log.exception("gateway: the spend of a delivered answer could not be settled")
+
+    async def _record_log_best_effort(self, **fields: Any) -> None:
+        try:
+            await run_in_threadpool(self._record_log, **fields)
+        except Exception:  # noqa: BLE001 - the answer was delivered; the log is the lesser loss
+            _log.exception("gateway: the request log of a delivered answer could not be written")
+
+    async def _release_unsettled(
+        self, project_id: str, windows: _Windows, est_tokens: int, vkey: VirtualKeyContext | None
+    ) -> None:
+        """A request that never reached its end (cancelled, or an unexpected error between admission and
+        the provider): hand the reservation back, shielded so the cancellation cannot cut it short."""
+        if windows.settled:
+            return
+        try:
+            await asyncio.shield(self._settle(project_id, windows, est_tokens, 0, vkey, charge=False))
+        except Exception:  # noqa: BLE001
+            _log.exception("gateway: could not release the reservation of an interrupted request")
 
     def _record_key_usage(self, key_id: str, tokens: int, cost_usd: float, requests: int) -> None:
         virtual_keys.record_usage(self.session_factory, key_id, cost_usd=cost_usd, tokens=tokens, requests=requests)
@@ -1280,7 +1331,46 @@ class GatewayRouter:
         windows = await self._admit(
             project_id, est_tokens, virtual_key, self._reserve_estimate(virtual_key, candidates, prompt_est, completion_reserve)
         )
+        try:
+            return await self._chat_admitted(
+                project_id=project_id,
+                model=model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                provider=provider,
+                route=route,
+                virtual_key=virtual_key,
+                kwargs=kwargs,
+                candidates=candidates,
+                log_model=log_model,
+                prompt_est=prompt_est,
+                est_tokens=est_tokens,
+                windows=windows,
+            )
+        except BaseException:
+            # F-13: cancelled (or broken) between admission and the provider's answer
+            await self._release_unsettled(project_id, windows, est_tokens, virtual_key)
+            raise
 
+    async def _chat_admitted(
+        self,
+        *,
+        project_id: str,
+        model: str,
+        messages: list[dict[str, Any]],
+        temperature: float,
+        max_tokens: int | None,
+        provider: str | None,
+        route: str,
+        virtual_key: VirtualKeyContext | None,
+        kwargs: dict[str, Any],
+        candidates: list[tuple[str, str]],
+        log_model: str,
+        prompt_est: int,
+        est_tokens: int,
+        windows: _Windows,
+    ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
         req_start = time.monotonic()
         if provider:
             cache_model_key = f"{provider}:{log_model}"
@@ -1289,12 +1379,14 @@ class GatewayRouter:
         else:
             cache_model_key = model
 
-        # 2. Per-project Cache Lookup
+        # 2. Per-project Cache Lookup. `max_tokens`, `stop`, `seed`, `tools`... change the answer: part of the key (S-5).
+        cache_params = {"max_tokens": max_tokens, **kwargs}
         cached = self.cache.get(
             model=cache_model_key,
             messages=messages,
             temperature=temperature,
             project_id=project_id,
+            params=cache_params,
         )
         if cached is not None:
             latency_ms = max(0.1, (time.monotonic() - req_start) * 1000.0)
@@ -1362,73 +1454,6 @@ class GatewayRouter:
                         max_tokens=max_tokens,
                         **filtered_kwargs,
                     )
-
-                call_latency_ms = (time.monotonic() - provider_start) * 1000.0
-                total_latency_ms = (time.monotonic() - req_start) * 1000.0
-
-                prov.record_latency(call_latency_ms)
-                cb.record_success()
-                self._latencies.append(total_latency_ms)
-
-                p_tokens, c_tokens, tot_tokens, usage_estimated = usage_or_estimate(
-                    response.get("usage"), prompt_tokens=prompt_est, completion=completion_text(response)
-                )
-                if usage_estimated:
-                    response["usage"] = {
-                        "prompt_tokens": p_tokens,
-                        "completion_tokens": c_tokens,
-                        "total_tokens": tot_tokens,
-                    }
-                else:
-                    tot_tokens = int((response.get("usage") or {}).get("total_tokens", p_tokens + c_tokens))
-                cost = compute_cost(
-                    billing_model(provider_name, upstream_model), input_tokens=p_tokens, output_tokens=c_tokens
-                )
-
-                is_simulated = bool(prov.is_simulated or provider_name == "mock")
-                x_matrix: dict[str, Any] = {
-                    "simulated": is_simulated,
-                    "provider": provider_name,
-                    "cache": "MISS",
-                }
-                if usage_estimated:
-                    x_matrix["usage_estimated"] = True
-                if warnings:
-                    x_matrix["warnings"] = warnings
-                response["x_matrix"] = x_matrix
-
-                # Store in project-isolated cache
-                self.cache.set(
-                    model=cache_model_key,
-                    messages=messages,
-                    temperature=temperature,
-                    response=response,
-                    prompt_tokens=p_tokens,
-                    completion_tokens=c_tokens,
-                    project_id=project_id,
-                )
-
-                # Reconcile actual tokens in shared rate-limit windows, charge the key (off event loop)
-                await self._settle(project_id, windows, est_tokens, tot_tokens, virtual_key, cost_usd=cost)
-
-                status: Literal["DIRECT", "FALLBACK"] = "DIRECT" if attempt == 0 else "FALLBACK"
-                await run_in_threadpool(
-                    self._record_log,
-                    project_id=project_id,
-                    route=route,
-                    model=upstream_model,
-                    provider=provider_name,
-                    status=status,
-                    latency_ms=total_latency_ms,
-                    prompt_tokens=p_tokens,
-                    completion_tokens=c_tokens,
-                    total_tokens=tot_tokens,
-                    cost_usd=cost,
-                    simulated=is_simulated,
-                )
-
-                return response, "MISS", provider_name
-
             except ProviderNotConfiguredError as exc:
                 not_configured_errors.append(exc)
                 attempt += 1
@@ -1448,6 +1473,75 @@ class GatewayRouter:
                 other_errors.append(f"{provider_name}: {sanitized}")
                 attempt += 1
                 continue
+
+            call_latency_ms = (time.monotonic() - provider_start) * 1000.0
+            total_latency_ms = (time.monotonic() - req_start) * 1000.0
+
+            prov.record_latency(call_latency_ms)
+            cb.record_success()
+            self._latencies.append(total_latency_ms)
+
+            p_tokens, c_tokens, tot_tokens, usage_estimated = usage_or_estimate(
+                response.get("usage"), prompt_tokens=prompt_est, completion=completion_text(response)
+            )
+            if usage_estimated:
+                response["usage"] = {
+                    "prompt_tokens": p_tokens,
+                    "completion_tokens": c_tokens,
+                    "total_tokens": tot_tokens,
+                }
+            else:
+                tot_tokens = int((response.get("usage") or {}).get("total_tokens", p_tokens + c_tokens))
+            cost = compute_cost(
+                billing_model(provider_name, upstream_model), input_tokens=p_tokens, output_tokens=c_tokens
+            )
+
+            is_simulated = bool(prov.is_simulated or provider_name == "mock")
+            x_matrix: dict[str, Any] = {
+                "simulated": is_simulated,
+                "provider": provider_name,
+                "cache": "MISS",
+            }
+            if usage_estimated:
+                x_matrix["usage_estimated"] = True
+            if warnings:
+                x_matrix["warnings"] = warnings
+            response["x_matrix"] = x_matrix
+
+            # Store in project-isolated cache
+            try:
+                self.cache.set(
+                    model=cache_model_key,
+                    messages=messages,
+                    temperature=temperature,
+                    response=response,
+                    prompt_tokens=p_tokens,
+                    completion_tokens=c_tokens,
+                    project_id=project_id,
+                    params=cache_params,
+                )
+            except Exception:  # noqa: BLE001 - a cache that cannot store is not a failed call
+                _log.exception("gateway: the answer could not be stored in the cache")
+
+            # Reconcile actual tokens in shared rate-limit windows, charge the key (off event loop)
+            await self._settle_best_effort(project_id, windows, est_tokens, tot_tokens, virtual_key, cost_usd=cost)
+
+            status: Literal["DIRECT", "FALLBACK"] = "DIRECT" if attempt == 0 else "FALLBACK"
+            await self._record_log_best_effort(
+                project_id=project_id,
+                route=route,
+                model=upstream_model,
+                provider=provider_name,
+                status=status,
+                latency_ms=total_latency_ms,
+                prompt_tokens=p_tokens,
+                completion_tokens=c_tokens,
+                total_tokens=tot_tokens,
+                cost_usd=cost,
+                simulated=is_simulated,
+            )
+
+            return response, "MISS", provider_name
 
         # All providers failed — release reserved estimated tokens (keep RPM count)
         await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
@@ -1589,6 +1683,43 @@ class GatewayRouter:
         windows = await self._admit(
             project_id, est_tokens, virtual_key, self._reserve_estimate(virtual_key, streamable, prompt_est, completion_reserve)
         )
+        try:
+            return await self._open_stream_admitted(
+                project_id=project_id,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                provider=provider,
+                route=route,
+                virtual_key=virtual_key,
+                kwargs=kwargs,
+                streamable=streamable,
+                log_model=log_model,
+                prompt_est=prompt_est,
+                est_tokens=est_tokens,
+                windows=windows,
+            )
+        except BaseException:
+            await self._release_unsettled(project_id, windows, est_tokens, virtual_key)  # F-13
+            raise
+
+    async def _open_stream_admitted(
+        self,
+        *,
+        project_id: str,
+        messages: list[dict[str, Any]],
+        temperature: float,
+        max_tokens: int | None,
+        provider: str | None,
+        route: str,
+        virtual_key: VirtualKeyContext | None,
+        kwargs: dict[str, Any],
+        streamable: list[tuple[str, str]],
+        log_model: str,
+        prompt_est: int,
+        est_tokens: int,
+        windows: _Windows,
+    ) -> GatewayStream:
         req_start = time.monotonic()
 
         not_configured_errors: list[ProviderNotConfiguredError] = []
@@ -1675,7 +1806,7 @@ class GatewayRouter:
         provider_name: str,
         simulated: bool,
         fallback: bool,
-        windows: tuple[int, int | None, tuple[int, float]],
+        windows: _Windows,
         est_tokens: int,
         virtual_key: VirtualKeyContext | None,
         circuit_breaker: CircuitBreaker,
@@ -1697,9 +1828,8 @@ class GatewayRouter:
                 billing_model(provider_name, model), input_tokens=out.prompt_tokens, output_tokens=out.completion_tokens
             )
             # Tokens produced before an error or a disconnect still count (and are charged).
-            await self._settle(project_id, windows, est_tokens, out.total_tokens, virtual_key, cost_usd=cost)
-            await run_in_threadpool(
-                self._record_log,
+            await self._settle_best_effort(project_id, windows, est_tokens, out.total_tokens, virtual_key, cost_usd=cost)
+            await self._record_log_best_effort(
                 project_id=project_id,
                 route=route,
                 model=model,
@@ -1755,6 +1885,37 @@ class GatewayRouter:
         windows = await self._admit(
             project_id, est_tokens, virtual_key, self._reserve_estimate(virtual_key, candidates, est_tokens, 0)
         )
+        try:
+            return await self._embed_admitted(
+                project_id=project_id,
+                inputs=inputs,
+                route=route,
+                virtual_key=virtual_key,
+                kwargs=kwargs,
+                prov=prov,
+                provider_name=provider_name,
+                upstream_model=upstream_model,
+                est_tokens=est_tokens,
+                windows=windows,
+            )
+        except BaseException:
+            await self._release_unsettled(project_id, windows, est_tokens, virtual_key)  # F-13
+            raise
+
+    async def _embed_admitted(
+        self,
+        *,
+        project_id: str,
+        inputs: list[str],
+        route: str,
+        virtual_key: VirtualKeyContext | None,
+        kwargs: dict[str, Any],
+        prov: BaseProvider,
+        provider_name: str,
+        upstream_model: str,
+        est_tokens: int,
+        windows: _Windows,
+    ) -> tuple[dict[str, Any], str]:
         req_start = time.monotonic()
         cb = self.get_circuit_breaker(project_id, provider_name)
         errors: list[ProviderNotConfiguredError] = []
@@ -1767,6 +1928,18 @@ class GatewayRouter:
             try:
                 with self._project_context(project_id):
                     data = await prov.embed(upstream_model, inputs, **filtered)
+            except ProviderNotConfiguredError as exc:
+                errors.append(exc)
+            except ProviderExecutionError as exc:
+                if exc.trips_circuit_breaker:
+                    cb.record_failure()
+                if isinstance(exc, ProviderBusyError):
+                    busy.append(exc)
+                other.append(f"{provider_name}: {sanitize_provider_error(exc)}")
+            except Exception as exc:  # noqa: BLE001
+                cb.record_failure()
+                other.append(f"{provider_name}: {sanitize_provider_error(exc)}")
+            else:
                 cb.record_success()
                 latency_ms = (time.monotonic() - req_start) * 1000.0
                 prov.record_latency(latency_ms)
@@ -1787,9 +1960,8 @@ class GatewayRouter:
                 data["x_matrix"] = x_matrix
                 data.setdefault("object", "list")
                 data["model"] = upstream_model
-                await self._settle(project_id, windows, est_tokens, p_tokens, virtual_key, cost_usd=cost)
-                await run_in_threadpool(
-                    self._record_log,
+                await self._settle_best_effort(project_id, windows, est_tokens, p_tokens, virtual_key, cost_usd=cost)
+                await self._record_log_best_effort(
                     project_id=project_id,
                     route=route,
                     model=upstream_model,
@@ -1803,17 +1975,6 @@ class GatewayRouter:
                     simulated=is_simulated,
                 )
                 return data, provider_name
-            except ProviderNotConfiguredError as exc:
-                errors.append(exc)
-            except ProviderExecutionError as exc:
-                if exc.trips_circuit_breaker:
-                    cb.record_failure()
-                if isinstance(exc, ProviderBusyError):
-                    busy.append(exc)
-                other.append(f"{provider_name}: {sanitize_provider_error(exc)}")
-            except Exception as exc:  # noqa: BLE001
-                cb.record_failure()
-                other.append(f"{provider_name}: {sanitize_provider_error(exc)}")
         await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
         await self._raise_all_failed(
             project_id=project_id,

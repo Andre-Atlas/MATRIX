@@ -78,7 +78,6 @@ def test_stream_with_a_chunk_that_is_not_json_ends_in_an_error_event_and_an_erro
     assert row.status == "ERROR" and row.output_tokens == 0
 
 
-@pytest.mark.xfail(strict=True, reason="T-5: EOF without [DONE] (cut generation) is delivered and billed as DIRECT success")
 def test_stream_cut_before_done_is_an_upstream_stream_error_not_a_success(env):
     application, client, pid, headers = env
     resp = _ask(client, headers, "truncated", stream=True)
@@ -89,7 +88,6 @@ def test_stream_cut_before_done_is_an_upstream_stream_error_not_a_success(env):
     assert row.status == "ERROR"
 
 
-@pytest.mark.xfail(strict=True, reason="T-5/F-9: an empty or choice-less local answer is logged as DIRECT success")
 @pytest.mark.parametrize("model", ["empty", "nochoices"])
 @pytest.mark.parametrize("stream", [False, True])
 def test_empty_local_answer_is_not_a_billed_direct_success(env, model, stream):

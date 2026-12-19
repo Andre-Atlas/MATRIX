@@ -205,6 +205,7 @@ function seed(now: number): Store {
       model: { provider: "openai", name: "gpt-4o-mini" },
       enabled: true,
       created_at: iso(now - 5 * 24 * HOUR),
+      stats: { scored: 38, scored_simulated: 0, not_evaluated: 4, not_evaluated_rate: 4 / 42 },
     },
   ];
 

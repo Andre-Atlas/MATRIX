@@ -1,0 +1,56 @@
+"""Transaction-scoped per-key locks (audit S-1, S-3).
+
+`xact_lock(session, ns, key)` holds a lock on `key` of namespace `ns` until the session's current
+transaction ends (commit or rollback). On PostgreSQL it is `pg_advisory_xact_lock`, so it also holds
+across API processes; on SQLite (single process, tests and dev) it is an in-process striped lock released
+when the transaction ends. Use it to make "count, then insert" atomic per project, the way
+`storage/jobs.py` does for the job quota and `artifacts/service.py` does for the byte quota.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+from typing import Any
+
+from sqlalchemy import event, text
+from sqlalchemy.orm import Session
+
+SCAN_LOCK_NS = 0x6D78_7363  # "mxsc": open safety scans per project
+
+_STRIPES = 64
+_LOCAL_TIMEOUT = 60.0
+_local: dict[int, list[threading.Lock]] = {}
+_registry_lock = threading.Lock()
+_HELD = "matrix_keyed_xact_locks"
+
+
+class LockTimeout(Exception):
+    """The lock was not acquired in time (SQLite only); the caller answers 503."""
+
+
+def _stripes(ns: int) -> list[threading.Lock]:
+    with _registry_lock:
+        return _local.setdefault(ns, [threading.Lock() for _ in range(_STRIPES)])
+
+
+def xact_lock(session: Session, ns: int, key: str) -> None:
+    session.connection()  # begin the transaction the lock belongs to
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(:ns, hashtext(:k))"), {"ns": ns, "k": key})
+        return
+    lock = _stripes(ns)[int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) % _STRIPES]
+    held: list[threading.Lock] = session.info.setdefault(_HELD, [])
+    if lock in held:
+        return
+    if not lock.acquire(timeout=_LOCAL_TIMEOUT):
+        raise LockTimeout("busy; retry")
+    held.append(lock)
+
+
+@event.listens_for(Session, "after_transaction_end")
+def _release(session: Session, transaction: Any) -> None:
+    if transaction.parent is not None:  # savepoint: the lock outlives it
+        return
+    for lock in session.info.pop(_HELD, []):
+        lock.release()

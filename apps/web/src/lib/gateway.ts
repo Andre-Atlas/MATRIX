@@ -377,3 +377,72 @@ export function extractGatewayErrorMessage(payload: unknown, fallbackStatus: num
   }
   return `HTTP ${fallbackStatus}`;
 }
+
+// ── Real gateway metrics (M2, contract docs/api/gateway-stats.md) ──
+
+/** Windows offered by the gateway screen (hours). The server accepts 1..720. */
+export const GATEWAY_WINDOW_OPTIONS: ReadonlyArray<{ hours: number; label: string }> = [
+  { hours: 1, label: "1h" },
+  { hours: 24, label: "24h" },
+  { hours: 168, label: "7d" },
+  { hours: 720, label: "30d" },
+];
+
+export const DEFAULT_GATEWAY_WINDOW_HOURS = 24;
+
+/** `?window=` → hours. Only the offered options are accepted; anything else is the default. */
+export function parseGatewayWindow(raw: string | string[] | undefined): number {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  const n = Number(v);
+  return GATEWAY_WINDOW_OPTIONS.some((o) => o.hours === n) ? n : DEFAULT_GATEWAY_WINDOW_HOURS;
+}
+
+/** Short label of a window in hours ("1h", "24h", "7d", "30d", or "N h"). */
+export function formatWindowHours(hours: number): string {
+  const opt = GATEWAY_WINDOW_OPTIONS.find((o) => o.hours === hours);
+  if (opt) return opt.label;
+  return hours % 24 === 0 ? `${hours / 24}d` : `${hours}h`;
+}
+
+/** A 0..1 rate as a percentage, or `null` when there is no data (never a made-up 0). */
+export function formatRate(rate: number | null | undefined, digits = 1): string | null {
+  if (rate == null || !Number.isFinite(rate)) return null;
+  return `${(rate * 100).toFixed(digits)}%`;
+}
+
+/** Latency or `null` when there is no data. */
+export function formatLatencyOrNull(ms: number | null | undefined): string | null {
+  if (ms == null || !Number.isFinite(ms)) return null;
+  return formatLatencyMs(ms);
+}
+
+export type MetricsProvenance = "none" | "real" | "simulated" | "mixed";
+
+/**
+ * Whether a provider's (or the whole window's) numbers came from real calls, simulated calls, or a mix.
+ * `simulated` is the server flag (true if any call was simulated, null without calls); the count tells
+ * "all simulated" from "mixed".
+ */
+export function metricsProvenance(
+  requests: number,
+  simulatedRequests: number | null | undefined,
+  simulated?: boolean | null,
+): MetricsProvenance {
+  if (!requests || simulated === null) return "none";
+  const sim = simulatedRequests ?? 0;
+  if (sim > 0 && sim < requests) return "mixed";
+  if (sim >= requests || simulated === true) return "simulated";
+  return "real";
+}
+
+/** Totals over `providers[]` plus the errors that had no provider. */
+export function sumProviderOutcomes(stats: GatewayStats): { successes: number; errors: number } | null {
+  if (!Array.isArray(stats.providers)) return null;
+  let successes = 0;
+  let errors = stats.unattributed_errors ?? 0;
+  for (const p of stats.providers) {
+    successes += p.successes;
+    errors += p.errors;
+  }
+  return { successes, errors };
+}

@@ -234,7 +234,12 @@ def resolve_inspect_policy(sandbox_policy: dict[str, Any] | None) -> dict[str, A
     if policy.get("memory") is None and policy.get("memory_mb") is None:
         policy["memory"] = DEFAULT_INSPECT_MEMORY
     policy.pop("image", None)
-    return validate_sandbox_policy(policy, image=image)
+    try:
+        return validate_sandbox_policy(policy, image=image)
+    except SandboxPolicyError as exc:
+        if "allowlist" in str(exc):
+            raise SandboxPolicyError(f"{exc}; list it in MATRIX_SANDBOX_IMAGES (the Inspect image is {inspect_image()})") from exc
+        raise
 
 
 def build_inspect_run_args(resolved: dict[str, Any], container_name: str, run_id: str) -> list[str]:
@@ -765,7 +770,11 @@ def _finalize(
         passed = sum(1 for t in transcripts if t.status == "passed")
         run.total_tasks = total
         run.passed_tasks = passed
-        run.pass_rate = (passed / total) if total else None
+        # F-8: only a run that ended `completed` (every planned sample answered) has a pass rate.
+        run.pass_rate = (passed / total) if (total and run.status == "completed") else None
+        planned = engine_info.get("planned_tasks")
+        if isinstance(planned, int) and planned > 0:
+            engine_info = {**engine_info, "coverage": round(total / planned, 4)}
         run.total_tokens = tokens
         run.total_cost_usd = 0.0  # local model: no paid API involved (ADR-016)
         run.simulated = False
@@ -796,7 +805,7 @@ def execute_inspect_run(
     """Run a sandbox run's tasks as one real Inspect AI evaluation and persist the results."""
     docker = docker or CliDockerClient()
     image = (sandbox_policy or {}).get("image") or inspect_image()
-    engine_info: dict[str, Any] = {"engine": "inspect", "executed": False, "image": image}
+    engine_info: dict[str, Any] = {"engine": "inspect", "executed": False, "image": image, "planned_tasks": len(tasks)}
 
     def fail(status: str, message: str) -> None:
         _finalize(

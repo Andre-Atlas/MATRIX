@@ -60,6 +60,13 @@ describe("mock authorization", () => {
     expect(await status(mockGet(`/api/v1/projects/${PROJECT_B}/members`, {}, viewer))).toBe(403);
   });
 
+  it("virtual keys of the gateway need admin even to list, like the server (C3-L4)", async () => {
+    const { token } = await login();
+    expect(await status(mockGet("/api/v1/gateway/keys", {}, ctx(token, PROJECT_B)))).toBe(403);
+    expect(await status(mockSend("POST", "/api/v1/gateway/keys", { name: "k" }, ctx(token, PROJECT_B)))).toBe(403);
+    expect(await status(mockGet("/api/v1/gateway/keys", {}, ctx(token, PROJECT_A)))).toBe(0);
+  });
+
   it("logout revokes the session", async () => {
     const { token } = await login();
     expect(await mockSend("POST", "/api/v1/auth/logout", undefined, ctx(token))).toBe(NO_CONTENT);

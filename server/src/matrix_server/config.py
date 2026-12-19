@@ -3,12 +3,16 @@ from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MATRIX_")
 
     database_url: str = "sqlite:///./matrix.db"
+    # Serve `/docs`, `/redoc` and `/openapi.json` (MATRIX_API_DOCS=1). Off by default (audit S-8): the schema
+    # lists every route and is public. `make dev-api` turns it on; the compose stack keeps it off.
+    api_docs: bool = False
     span_store: Literal["memory", "clickhouse"] = "memory"
     clickhouse_url: str = "http://localhost:8123"
     clickhouse_database: str = "matrix"
@@ -43,6 +47,14 @@ class Settings(BaseSettings):
     # Comma-separated job kinds the general slots take (empty: all), e.g. to run benchmarks on their
     # own `--scale`d worker service.
     worker_kinds: str = ""
+    # Job lease (audit P-8): a worker killed without warning leaves its job `running` until the lease
+    # expires; the heartbeat renews it every third of this. Lower = faster recovery after SIGKILL.
+    worker_lease_seconds: float = Field(default=300, ge=15)
+    # On SIGTERM the slots finish their jobs; after this many seconds the rest go back to the queue.
+    # Keep it below the compose `stop_grace_period` (120s), or SIGKILL comes first.
+    worker_shutdown_seconds: float = Field(default=100, ge=1)
+    # Liveness file the compose healthcheck reads (`python -m matrix_server.workers.health`, audit P-5).
+    worker_health_file: str = "/tmp/matrix-worker.alive"
 
     # Users and web sessions (ADR-006, contract G0 section 1).
     session_idle_ttl_seconds: int = 7 * 24 * 3600
@@ -83,18 +95,54 @@ class Settings(BaseSettings):
     # File data-sets (contract G3 section 2): files per version (MATRIX_DATA_SET_MAX_FILES). A manifest
     # is also bounded by `max_body_bytes` (about 150 bytes per entry), whichever is reached first.
     data_set_max_files: int = 100_000
+    # Manifest rows (files of every version) one project may hold in total (MATRIX_DATA_SET_MAX_PROJECT_FILES,
+    # audit S-3): 413 beyond it; deleting data-sets frees rows. ~370 bytes of database per row.
+    data_set_max_project_files: int = Field(default=500_000, ge=1)
 
     # Sandboxes (ADR-010, T7): operator image allowlist and default container resource limits.
-    sandbox_images: str = "python:3.12-slim"
+    # First image = the default of the `docker` backend. The second is the Inspect image built by `make
+    # sandbox-image` (`sandboxes.inspect_engine.DEFAULT_INSPECT_IMAGE`; a test keeps them equal): without
+    # it the `inspect` backend answered 422 with the default configuration (audit P-3).
+    sandbox_images: str = "python:3.12-slim,matrix-sandbox-inspect:0.3.293"
     sandbox_pids_limit: int = 128
     sandbox_memory: str = "512m"
     sandbox_cpus: float = 1.0
+
+    # `/vectors/projection` and `/vectors/drift` (embeddings + clustering, audit S-4): a result is reused for
+    # this many seconds per project and parameters (MATRIX_VECTOR_CACHE_SECONDS; 0 = no cache). New traces
+    # show up after at most this long.
+    vector_cache_seconds: float = Field(default=30.0, ge=0)
 
     # Registry webhooks & Dataset versioning (T6, contract G3).
     # MATRIX_SECRET_KEY is required to encrypt webhook secrets at rest (Fernet).
     secret_key: str | None = None
     # Cap on items materialized per dataset commit (O(n) rows in dataset_commit_items).
     max_dataset_commit_items: int = 10_000
+
+
+_EXAMPLE_SECRETS = frozenset({"change-me", "changeme"})  # the placeholders of deploy/.env.example
+
+
+def _url_password(url: str) -> str | None:
+    try:
+        return make_url(url).password
+    except Exception:  # noqa: BLE001 - not a URL we can read: nothing to report
+        return None
+
+
+def example_secret_warnings(settings: Settings) -> list[str]:
+    """Messages (the variable name, never the value) for secrets still set to the placeholder of
+    `deploy/.env.example` (audit S-6). Reported, not refused: `make verify-local` and quick starts run with them."""
+    found: list[str] = []
+    for var, value in (
+        ("MATRIX_DATABASE_URL", _url_password(settings.database_url)),
+        ("MATRIX_CLICKHOUSE_URL", _url_password(settings.clickhouse_url)),
+        ("MATRIX_ADMIN_TOKEN", settings.admin_token),
+        ("MATRIX_SECRET_KEY", settings.secret_key),
+    ):
+        if value and value.strip().lower() in _EXAMPLE_SECRETS:
+            found.append(f"{var} still holds the example placeholder from deploy/.env.example; set a real secret")
+    return found
 
 
 @lru_cache

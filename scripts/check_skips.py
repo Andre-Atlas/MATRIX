@@ -69,15 +69,6 @@ ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
 # e a entrada sai daqui. XPASS nunca é aceito.
 KNOWN_XFAILS = frozenset(
     {
-        ("tests/test_r5_aggregates.py", "F-7"),
-        ("tests/test_r5_aggregates.py", "F-8"),
-        ("tests/test_r5_concurrent_limits.py", "S-1"),
-        ("tests/test_r5_gateway_local_degraded.py", "T-5"),
-        ("tests/test_r5_gateway_local_degraded.py", "T-5/F-9"),
-        ("tests/test_r5_job_lease_retry.py", "F-5"),
-        ("tests/test_r5_job_lease_retry.py", "F-14"),
-        ("tests/test_r5_sweeps_importance.py", "F-12"),
-        ("tests/test_vectors_drift.py", "F-10"),
     }
 )
 XFAIL_LINE = re.compile(r"^XFAIL (.*?)::\S+ - ([A-Z]-\d+(?:/[A-Z]-\d+)*): ")

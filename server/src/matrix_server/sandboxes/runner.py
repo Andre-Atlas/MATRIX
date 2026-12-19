@@ -501,7 +501,8 @@ def _force_cleanup_container(container_name: str) -> None:
                 env=env,
             )
         except Exception as exc:  # noqa: BLE001
-            log.debug("Ignoring error during container cleanup (%s): %s", subcmd, exc)
+            # F-17: a container that survives keeps its memory and CPU; leave a trace an operator can see
+            log.warning("Could not clean up container %s (%s): %s", container_name, subcmd[1], exc)
 
 
 # --- Task Domain Object ----------------------------------------------------
@@ -785,8 +786,9 @@ def execute_step(
                     stderr = str(exc)
                     exit_code = 1
             else:
-                stdout = f"Executed tool: {tool_args.get('name', 'custom')}"
-                exit_code = 0
+                # F-16: nothing ran, so nothing succeeded
+                stderr = f"Unknown tool action {action!r} (tool {tool_args.get('name', 'custom')!r}): nothing was executed"
+                exit_code = 1
         else:
             stderr = f"Unsupported tool: {tool_name}"
             exit_code = 1
@@ -990,14 +992,18 @@ def evaluate_scorer(
         existing = [f for f in expected_files if sandbox.file_exists(f)]
         missing = [f for f in expected_files if not sandbox.file_exists(f)]
         passed = len(missing) == 0 and len(expected_files) > 0
-        score = (len(existing) / len(expected_files)) if expected_files else 1.0
+        score = (len(existing) / len(expected_files)) if expected_files else 0.0
         status = "passed" if passed else "failed"
         scorer_details.update({
             "expected_files": expected_files,
             "existing": existing,
             "missing": missing,
         })
-        if not passed:
+        if not expected_files:
+            # F-16: no expectation is no measurement, never a full score
+            status = "error"
+            error = "file_exists scorer needs files (scorer_config.files or the task's expected_files)"
+        elif not passed:
             error = f"Missing expected files: {', '.join(missing)}"
 
     elif scorer_name == "regex":
@@ -1040,10 +1046,13 @@ def evaluate_scorer(
                 else:
                     mismatches[rel_path] = {"expected": exp_hash, "actual": actual}
         passed = len(mismatches) == 0 and len(expected_hashes) > 0
-        score = (len(matches) / len(expected_hashes)) if expected_hashes else 1.0
+        score = (len(matches) / len(expected_hashes)) if expected_hashes else 0.0
         status = "passed" if passed else "failed"
         scorer_details.update({"matches": matches, "mismatches": mismatches})
-        if not passed:
+        if not expected_hashes:
+            status = "error"
+            error = "artifact_hash scorer needs hashes (scorer_config.hashes or the task's expected_hashes)"
+        elif not passed:
             error = f"Hash verification mismatch: {mismatches}"
 
     elif scorer_name == "llm_judge":
@@ -1062,7 +1071,10 @@ def evaluate_scorer(
             if not passed:
                 error = "LLM judge evaluation below passing threshold"
         status = "passed" if passed else "failed"
-        scorer_details.update({"rubric": rubric, "score": score, "passed": passed})
+        # F-16: the name stays for API compatibility, but this is a substring match, not a judge model.
+        scorer_details.update({
+            "rubric": rubric, "score": score, "passed": passed, "method": "substring_match", "real_judge": False,
+        })
 
     else:
         status = "failed"
@@ -1450,7 +1462,15 @@ def run_sandbox_job(
             passed = sum(1 for t in transcripts_created if t.status == "passed")
             run.total_tasks = total
             run.passed_tasks = passed
-            run.pass_rate = (passed / total) if total > 0 else 0.0
+            # F-8: a rate over the transcripts received says nothing about the tasks planned. Only a run
+            # that ended `completed` has a pass rate; the others expose how far they got in `engine_info`.
+            run.pass_rate = (passed / total) if (total > 0 and run.status == "completed") else None
+            planned = len(tasks)
+            run.engine_info = {
+                **(run.engine_info if isinstance(run.engine_info, dict) else {}),
+                "planned_tasks": planned,
+                "coverage": round(total / planned, 4) if planned else None,
+            }
             run.total_tokens = total_tokens_accum
             run.total_cost_usd = round(total_cost_usd_accum, 6)
             run.finished_at = utcnow()
