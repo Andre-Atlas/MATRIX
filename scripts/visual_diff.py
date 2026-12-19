@@ -164,6 +164,25 @@ def layout_causes(base_file: Path, head_file: Path, limit: int = 4) -> list[str]
     return notes
 
 
+def elements_in(head_file: Path, box: tuple[int, int, int, int], limit: int = 4) -> list[str]:
+    """Leaf elements of the head page that lie inside the changed area, to name what changed."""
+    if not head_file.exists():
+        return []
+    _, nodes = _load(head_file)
+    x0, y0, x1, y1 = box
+    has_child = {nd["parent"] for nd in nodes}
+    found = []
+    for i, nd in enumerate(nodes):
+        bx, by, bw, bh = nd["box"]
+        if i in has_child or bw < 1 or bh < 1:
+            continue
+        if bx + bw >= x0 - 2 and bx <= x1 + 2 and by + bh >= y0 - 2 and by <= y1 + 2:
+            found.append(f"<{nd['tag']} class=\"{nd['cls'][:80]}\"> {nd['text']}".rstrip())
+            if len(found) >= limit:
+                break
+    return found
+
+
 def compare(base: Path, head: Path, out: Path) -> list[tuple[str, str]]:
     rows: list[tuple[str, str]] = []
     out.mkdir(parents=True, exist_ok=True)
@@ -189,6 +208,8 @@ def compare(base: Path, head: Path, out: Path) -> list[tuple[str, str]]:
         ys, xs = np.nonzero(changed)
         box = f"x {xs.min()}-{xs.max()}, y {ys.min()}-{ys.max()}"
         causes = layout_causes(base / name.replace(".png", ".layout.json"), head / name.replace(".png", ".layout.json"))
+        if not causes:
+            causes = ["in: " + c for c in elements_in(head / name.replace(".png", ".layout.json"), (xs.min(), ys.min(), xs.max(), ys.max()))]
         why = "".join(f"; {c}" for c in causes)
         rows.append((name, f"{share:.3f}% of pixels changed ({box}){size}{why}"))
         mask = Image.fromarray((changed * 255).astype("uint8"))

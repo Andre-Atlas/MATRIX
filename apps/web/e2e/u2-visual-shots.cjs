@@ -63,7 +63,9 @@ const STYLE_PROPS = [
   "font-family", "font-size", "font-weight", "line-height", "letter-spacing", "text-transform",
   "margin-top", "margin-bottom", "padding-top", "padding-bottom", "padding-left", "gap",
   "outline-style", "opacity", "cursor", "display", "vertical-align", "appearance",
-  "font-feature-settings", "text-align", "background-image",
+  "font-feature-settings", "text-align", "background-image", "border-right-color",
+  "border-right-width", "padding-right", "color-scheme", "accent-color", "text-indent",
+  "font-variation-settings", "-webkit-text-fill-color", "text-decoration-line", "white-space",
 ];
 
 async function dumpLayout(page, file) {
