@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { apiGet } from "@/lib/api";
 import { formatTimestamp, truncate } from "@/lib/format";
-import type { AnnotationListItem, Dataset, ListResponse, OnlineEval, Rule } from "@/lib/types";
+import type { Alert, AnnotationListItem, Dataset, ListResponse, OnlineEval, Rule } from "@/lib/types";
 import { EmptyState, Mono, PageHeader, Segmented, td, th } from "@/components/ui";
 import { OnlineEvalsSection } from "@/components/annotations/online-evals-section";
+import { recentEvalAlerts } from "@/lib/online-eval-alerts";
 import { RulesSection } from "@/components/annotations/rules-section";
 import { secondaryBtn } from "@/components/evals/ui";
 
@@ -14,12 +15,14 @@ type SP = { status?: string; cursor?: string };
 export default async function AnnotationsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const status = sp.status === "done" ? "done" : "pending";
-  const [queue, rules, evals, datasets] = await Promise.all([
+  const [queue, rules, evals, datasets, alerts] = await Promise.all([
     apiGet<ListResponse<AnnotationListItem>>("/api/v1/annotations", { status, cursor: sp.cursor, limit: 25 }),
     apiGet<{ items: Rule[] }>("/api/v1/rules"),
     apiGet<{ items: OnlineEval[] }>("/api/v1/online-evals"),
     apiGet<ListResponse<Dataset>>("/api/v1/datasets"),
+    apiGet<ListResponse<Alert>>("/api/v1/alerts", { limit: 100 }),
   ]);
+  const notEvaluatedAlerts = recentEvalAlerts(alerts.items, Date.now());
 
   return (
     <div>
@@ -75,14 +78,14 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
                     </Link>
                   </td>
                   <td className={td}>
-                    <span className="font-medium text-zinc-100">{a.trace_name ?? <span className="text-zinc-500">trace unavailable</span>}</span>
-                    <Mono className="ml-2 text-[11px] text-zinc-600">{a.trace_id.slice(0, 8)}</Mono>
+                    <span className="font-medium text-zinc-100">{a.trace_name ?? <span className="text-zinc-400">trace unavailable</span>}</span>
+                    <Mono className="ml-2 text-[11px] text-zinc-400">{a.trace_id.slice(0, 8)}</Mono>
                   </td>
                   <td className={`${td} max-w-[18rem] truncate text-zinc-300`} title={a.input_preview ?? undefined}>
-                    {a.input_preview ? truncate(a.input_preview, 90) : <span className="text-zinc-600">—</span>}
+                    {a.input_preview ? truncate(a.input_preview, 90) : <span className="text-zinc-400">—</span>}
                   </td>
                   <td className={`${td} max-w-[18rem] truncate text-zinc-400`} title={a.output_preview ?? undefined}>
-                    {a.output_preview ? truncate(a.output_preview, 90) : <span className="text-zinc-600">—</span>}
+                    {a.output_preview ? truncate(a.output_preview, 90) : <span className="text-zinc-400">—</span>}
                   </td>
                   <td className={td}>
                     <Mono className="text-xs text-zinc-400">{formatTimestamp((status === "done" ? a.completed_at : null) ?? a.created_at)}</Mono>
@@ -112,7 +115,7 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
       )}
 
       <RulesSection rules={rules.items} datasets={datasets.items} />
-      <OnlineEvalsSection evals={evals.items} />
+      <OnlineEvalsSection evals={evals.items} alerts={notEvaluatedAlerts} />
     </div>
   );
 }

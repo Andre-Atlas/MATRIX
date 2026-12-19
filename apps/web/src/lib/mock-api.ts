@@ -14,6 +14,7 @@ import {
   mockVectorDrift,
   mockVectorProjection,
 } from "./mock-data";
+import { calibrationGet, calibrationSend } from "./mock-calibration";
 import { evalExportJsonl, evalGet, evalSend } from "./mock-evals";
 import { createMockGatewayKey, listMockGatewayKeys, revokeMockGatewayKey } from "./mock-gateway";
 import { dataSetFileDownload, dataSetsGet, dataSetsSend } from "./mock-data-sets";
@@ -231,6 +232,9 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
   const dataSetsResult = dataSetsGet(p, params);
   if (dataSetsResult !== undefined) return dataSetsResult as T;
 
+  const calibrationResult = calibrationGet(p, params);
+  if (calibrationResult !== undefined) return calibrationResult as T;
+
   const evalResult = evalGet(p);
   if (evalResult !== undefined) return evalResult as T;
 
@@ -264,6 +268,7 @@ export async function mockSend<T>(
     return createMockSafetyScan(body as CreateSafetyScanRequest) as T;
   }
   const out =
+    calibrationSend(m, p, body) ??
     evalSend(m, p, body) ??
     opsSend(m, p, body) ??
     runsSend(m, p, body) ??
