@@ -76,8 +76,13 @@ def _bearer(request: Request) -> str | None:
 
 
 def _authenticate_virtual_key(request: Request, raw: str) -> GatewayCaller:
+    """Without a transaction of its own (R1 of ciclo 7, G1-L2): the lookup is one `SELECT` in autocommit, so
+    PostgreSQL sees one round trip instead of `BEGIN`, `SELECT` and `COMMIT`. The `last_used_at` update (at
+    most once a minute per key) is a single statement and commits by itself. The connection goes back to the
+    pool with its isolation level restored."""
     db: Session = request.app.state.session_factory()
     try:
+        db.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
         ctx = virtual_keys.authenticate_virtual_key(db, raw)
         db.commit()
     except Exception:
