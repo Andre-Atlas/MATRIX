@@ -229,3 +229,25 @@ def test_status_dir_is_the_one_backup_status_mounts():
     assert "./observability/textfile:/textfile:ro" in compose
     assert backup.STATUS_DIR == ROOT / "deploy" / "observability" / "textfile"
     assert (backup.STATUS_DIR / ".gitignore").exists()
+
+
+def test_ch_restore_skips_the_insert_of_an_empty_table(tmp_path, monkeypatch):
+    """clickhouse-client refuses an INSERT with no data (NO_DATA_TO_INSERT): an empty table is only a CREATE."""
+    ddl = "CREATE TABLE matrix.spans (`id` String) ENGINE = MergeTree ORDER BY id"
+    section = {"tables": {"spans": {"engine": "MergeTree", "rows": 0, "file": "clickhouse.spans.native.gz", "create": ddl}}}
+    sent: list[str] = []
+
+    class FakeCompose:
+        def stream_in(self, command, path, compressed=False):
+            sent.append(" ".join(command))
+
+    monkeypatch.setattr(backup, "_ch", lambda compose, query: "")
+    monkeypatch.setattr(backup, "_ch_cmd", lambda compose, query, *extra: [query])
+    monkeypatch.setattr(backup, "ch_count", lambda compose, db, table, engine: 0)
+    monkeypatch.setattr(backup, "ch_database_exists", lambda compose, db: False)
+    backup.ch_restore(FakeCompose(), tmp_path, section, "matrix", "matrix_before")
+    assert sent == []
+    section["tables"]["spans"]["rows"] = 1
+    monkeypatch.setattr(backup, "ch_count", lambda compose, db, table, engine: 1)
+    backup.ch_restore(FakeCompose(), tmp_path, section, "matrix", "matrix_before")
+    assert len(sent) == 1

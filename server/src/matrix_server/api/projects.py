@@ -68,22 +68,30 @@ def list_my_projects(db: DbSession, ctx: CurrentUser) -> dict[str, Any]:
 
 
 def owned_user_created_projects(db: Session, user_id: str) -> int:
-    """Projects `user_id` owns that a user created through `POST /api/v1/projects` (K2).
+    """Slots `user_id` takes against `max_projects_per_user` (K2): projects a user created through
+    `POST /api/v1/projects` that `user_id` owns, plus those `user_id` created and is still a member
+    of, whatever the role.
 
     The creator is read from the `project.create` audit row, written in the same transaction as the
     project and kept after it is deleted: `actor_kind` is `user` for this route and `system` for the
-    admin API and the CLI, so projects the admin creates never count. Counting ownership (not
-    authorship) means a handed-over project takes a slot of its new owner, and a user who leaves a
-    project they created frees theirs.
+    admin API and the CLI, so projects the admin creates never count. A handed-over project takes a
+    slot of its new owner, and a user who leaves a project they created (or deletes it) frees theirs.
+    Demoting yourself to admin does not: the creator would keep running the project from a freed
+    slot, and the limit would be bypassed by adding any user as owner first (Z1 do ciclo 6, K2-M1).
     """
     user_created = select(AuditLog.project_id).where(
         AuditLog.action == "project.create", AuditLog.actor_kind == "user"
     )
+    created_by_me = select(AuditLog.project_id).where(
+        AuditLog.action == "project.create", AuditLog.actor_kind == "user", AuditLog.actor_id == user_id
+    )
     return db.scalar(
-        select(func.count(Membership.id)).where(
+        select(func.count(func.distinct(Membership.project_id))).where(
             Membership.user_id == user_id,
-            Membership.role == Role.OWNER.label,
-            Membership.project_id.in_(user_created),
+            or_(
+                and_(Membership.role == Role.OWNER.label, Membership.project_id.in_(user_created)),
+                Membership.project_id.in_(created_by_me),
+            ),
         )
     ) or 0
 

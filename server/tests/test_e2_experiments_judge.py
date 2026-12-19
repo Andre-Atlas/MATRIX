@@ -211,3 +211,22 @@ def test_the_judge_budget_counts_down_on_an_injected_clock():
                 budget.check_budget()
         assert budget.call_timeout(7.0) == 7.0  # no budget outside the block
     assert budget.monotonic() != clock.now  # the real clock is back
+
+
+def test_regressions_do_not_compare_two_judge_models():
+    """Z1 do ciclo 6 (J-M4): a baseline judged by qwen2.5:1.5b and a run judged by qwen2.5:7b (ADR-020)."""
+    def row(item, value, model, **extra):
+        score = {"value": value, "passed": None if value is None else value >= 0.7, "simulated": False,
+                 "judge_kind": "llm", "judge_model": model, **extra}
+        return SimpleNamespace(item_id=item, variant="v", scores={"f": score}, output="o", error=None)
+
+    base = [row("1", 1.0, "qwen2.5:1.5b"), row("2", 1.0, "qwen2.5:7b"), row("3", 1.0, None),
+            row("4", 1.0, "qwen2.5:1.5b")]
+    current = [row("1", 0.2, "qwen2.5:7b"), row("2", 0.2, "qwen2.5:7b"), row("3", 0.2, "qwen2.5:7b"),
+               row("4", None, "qwen2.5:7b", not_evaluated=True)]
+    regressions = eval_runner.find_regressions(base, current)
+    assert sorted((r["item_id"], bool(r.get("not_evaluated"))) for r in regressions) == [
+        ("2", False), ("3", False), ("4", True)
+    ]
+    incomparable = eval_runner.find_incomparable(base, current)
+    assert [(c["item_id"], c["reason"]) for c in incomparable] == [("1", "judge_model")]
