@@ -103,4 +103,4 @@
 
 - Ruling: o Z1 audita a partir do `main` (`c68943a`), já com o PR #4 mesclado e as fases do Ciclo 5 até a O1 — o André pediu seguir sem parar e aprovações só em lote — os achados citam o código atual, não o de `b9706f1`.
 - Ruling: três revisores em paralelo (R3/V1, R2/M1, web/SDK) e cada achado conferido no código antes de entrar no relatório — escopo grande — custo: tokens.
-- Resultado: 0 CRITICAL e 0 HIGH abertos; 2 HIGH, 2 MEDIUM e 2 LOW corrigidos no PR da auditoria; 10 MEDIUM e 17 LOW para a triagem K0. Relatório em `auditoria-final-z1.md`.
+- Resultado: 0 CRITICAL e 0 HIGH abertos; 2 HIGH, 2 MEDIUM e 2 LOW corrigidos no PR da auditoria; 9 MEDIUM e 17 LOW para a triagem K0 (a D1 fechou o de `GET /online-evals`). Relatório em `auditoria-final-z1.md`.

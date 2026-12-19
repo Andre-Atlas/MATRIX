@@ -16,7 +16,7 @@ Frentes, cada uma revisada em paralelo e com os achados conferidos no código an
 ## Resumo
 
 **0 CRITICAL e 0 HIGH abertos.** Dois HIGH foram encontrados e corrigidos neste Z1, junto com dois MEDIUM e
-dois LOW pequenos (PR da auditoria, abaixo). Ficam abertos 10 MEDIUM e 17 LOW, todos com destino sugerido
+dois LOW pequenos (PR da auditoria, abaixo). Ficam abertos 9 MEDIUM e 17 LOW (o décimo, a lentidão de `GET /online-evals`, a D1 resolveu durante este Z1), todos com destino sugerido
 para a triagem K0 do Ciclo 5. O que só se verifica no Mac está na seção "Pendências do Mac" e não bloqueia.
 
 ## Verificação executada (nuvem, `main` em `c68943a`)
@@ -80,7 +80,7 @@ Testes novos: `server/tests/test_z1_gateway_cascade_fixes.py` (falham sem a corr
 | Z1-M9 | Tabela e gráfico de médias do experimento ignoram a proveniência por variante × métrica do resumo do servidor; o selo da coluna vem da primeira célula e o "best" pode comparar real com simulado. Hoje o runner usa um juiz por execução, então o impacto é teórico. | `experiments/[experimentId]/page.tsx:495-499`, `variant-chart.tsx` | J4 |
 | Z1-M10 | Acessibilidade: o motivo do selo de simulado fica só em `aria-label`/`title` de um `<span>` sem papel; leitor de tela e teclado não sabem qual chip é simulado. | `components/ui.tsx:66` | J4 (axe WCAG 2.2 AA) |
 | Z1-M11 | Acessibilidade (anterior ao ciclo): cada ponto do projetor 2D é uma parada de Tab, até 1000. | `components/vectors/vector-projector.tsx:627` | J4 ou nova issue de web |
-| Z1-M12 | Pré-auditoria: `GET /online-evals` varre todas as notas (493 ms com 500 mil linhas). | `api/online_evals.py` | já é a D1 |
+| Z1-M12 | Pré-auditoria: `GET /online-evals` varre todas as notas (493 ms com 500 mil linhas). | `api/online_evals.py` | **resolvido pela D1** (PR #10, migração 0014), mesclada durante este Z1 |
 
 ### LOW
 
