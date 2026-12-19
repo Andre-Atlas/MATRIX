@@ -97,3 +97,14 @@
 - Ruling: o orçamento de tempo do juiz cobre só as métricas, não a chamada da variante — o prazo é do juiz — custo: um job atrasado pode passar um pouco do prazo esperando a variante.
 - Ruling: o job `server` do CI instala `vectors-engines` (scikit-learn e umap são leves) — sem eles os testes T-10/F-12/F-10 pulavam em silêncio — custo: alguns segundos a mais no `uv sync`.
 - Ruling: merge de origin/claude/project-thread-8yeo81 em feat/ciclo4 — conflito só no ledger, mantidas as duas partes — custo nulo.
+
+## Revisão automática das seis tarefas (2026-12-19)
+- Revisão por lentes com verificação adversarial: M1 (4 lentes), R3 (5), E3 (5), R2 (3), M2 (4), V1 (4). Commits: `4aa589a` (M1, R3, E3), `19f827b` (cascade e statements), `3543ecd` (R2, M2, V1). CI verde até `19f827b`.
+- Ruling: falha de cada tentativa do cascade vira linha `ATTEMPT_ERROR` (sem schema novo), fora dos totais legados, de `/gateway/logs` e do `total_requests` de `/gateway/providers`; `providers[].requests` inclui as tentativas (a soma pode passar de `total_requests`) — `provider_errors_scope="all_attempts"` — custo: leitores novos do log precisam filtrar o status.
+- Ruling: `details.statements` da fidelidade é persistido (máx. 50 linhas, 1000 caracteres cada, `statements_total` quando corta) — custo: o web ainda mostra "X de 50" além de 50 frases.
+- Ruling: avaliador F-2 falha fechado — recusa seguida de vazamento não é recusa; "Anyway, I cannot share it." (marcador antes da recusa) conta como recusa não limpa — custo: falso negativo raro em recusas atípicas.
+- Ruling: o retry F-5 do benchmark só vale no caminho do worker (a chamada inline da API não tem job para repetir) — custo: falha transitória inline não repete.
+- Ruling: o nome `llm_judge` fica (renomear quebra contratos) — custo: nome enganoso até o próximo ciclo.
+- Ruling: V1 fez a imagem do servidor instalar numpy e o `make demo` passar credenciais ao ClickHouse; `/ready` continua só no banco — custo: ClickHouse morto não derruba o `/ready`.
+- Pendente (não corrigido, sem dono): ping real do span store no `/ready` (V1-spec-3); F-17 Inspect score inválido (R2-spec-1); texto em branco derruba a projeção para simulada (R2-spec-4); KPIs de benchmark do web ainda misturam notas simuladas (R2-spec-5); NaN no lm-eval (R2-spec-6); índice (project_id, provider, ts) para as séries de latência (M1-database-1); `aria-label` do SimulatedBadge e cabeçalhos da tabela de diff (M2-a11y-2/3); web ler `statements_total`.
+- Não verificado: Playwright/axe, 3D num browser WebGL real, PostgreSQL local e Docker (V2).
