@@ -1,14 +1,28 @@
 @import "tailwindcss";
 
 /*
-  Tailwind 4 ships a new default palette (OKLCH, a little more saturated) and a new default sans
-  font stack. MATRIX keeps the Tailwind 3 values, so the upgrade changes no screen by itself and
+  Tailwind 4 ships a new default palette (OKLCH, a little more saturated), a new default sans
+  font stack and line heights as ratios. MATRIX keeps the Tailwind 3 values, so the upgrade changes no screen by itself and
   the WCAG contrast checked in earlier cycles still holds (U2, Ciclo 6). Only the color families
   that the app uses are listed; the mono stack did not change.
 */
 @theme {
   --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
     "Segoe UI Symbol", "Noto Color Emoji";
+
+  /*
+    Tailwind 3 gave each text size an absolute line height (text-sm: 1.25rem), which children
+    inherit as is. Tailwind 4 uses a ratio (calc(1.25 / 0.875)), so a child with text-[11px]
+    under text-sm got a 15.7px line instead of 20px and every list and table became shorter.
+  */
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
 
   --color-zinc-50: #fafafa;
   --color-zinc-100: #f4f4f5;
