@@ -265,10 +265,27 @@ def _fk_name(table: str, column: str) -> str | None:
 
 
 def _repoint_fk(table: str, column: str, target: str, name: str) -> None:
+    if op.get_bind().dialect.name == "sqlite":
+        _repoint_fk_sqlite(table, column, target, name)
+        return
     old = _fk_name(table, column)
     if old:
         op.drop_constraint(old, table, type_="foreignkey")
     op.create_foreign_key(name, table, target, [column], ["id"], ondelete="SET NULL")
+
+
+def _repoint_fk_sqlite(table: str, column: str, target: str, name: str) -> None:
+    """SQLite cannot ALTER a constraint (T2, ciclo 5): batch mode copies the table. A foreign key created inline is
+    unnamed in SQLite, so the batch names reflected foreign keys by a convention and drops it by that name."""
+    convention = {"fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s"}
+    old = next(
+        (fk for fk in sa.inspect(op.get_bind()).get_foreign_keys(table) if fk["constrained_columns"] == [column]),
+        None,
+    )
+    with op.batch_alter_table(table, naming_convention=convention) as batch_op:
+        if old is not None:
+            batch_op.drop_constraint(old["name"] or f"fk_{table}_{column}_{old['referred_table']}", type_="foreignkey")
+        batch_op.create_foreign_key(name, target, [column], ["id"], ondelete="SET NULL")
 
 
 def _parse_ts(value: Any) -> datetime | None:
