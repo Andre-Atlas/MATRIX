@@ -233,3 +233,33 @@ def test_a_request_that_waited_at_the_gate_reuses_the_answer_it_waited_for(env, 
     summary = _audit_rows(client, "vectors.embed")
     assert len(summary) == 1, [r.detail for r in summary]
     assert summary[0].detail["requests"] == len(state["calls"])
+
+
+@pytest.mark.parametrize("route", [PROJ, DRIFT])
+def test_a_lost_embed_summary_is_logged_at_error_with_the_count(env, monkeypatch, caplog, route):
+    """Z1-L2: if the `vectors.embed` summary row cannot be written, the successful calls it stood for have
+    no audit row at all. That is logged at ERROR with how many calls went unrecorded (not a quiet warning)."""
+    import logging
+
+    from matrix_server import audit as audit_mod
+
+    client, auth, state = env
+    real_record = audit_mod.record
+
+    def failing_summary(session, *, action, **kwargs):
+        if action == "vectors.embed":
+            raise RuntimeError("audit table unavailable")
+        return real_record(session, action=action, **kwargs)
+
+    monkeypatch.setattr(audit_mod, "record", failing_summary)
+    with caplog.at_level(logging.WARNING):
+        resp = client.get(route, headers=auth)
+    assert resp.status_code == 200  # the read itself still answers
+    calls = len(state["calls"])
+    assert calls >= 1 and _audit_rows(client, "vectors.embed") == []
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR and "vectors.embed" in r.getMessage()]
+    assert len(errors) == 1, [r.getMessage() for r in caplog.records]
+    msg = errors[0].getMessage()
+    assert f"{calls} successful local-model call(s)" in msg and "NOT recorded" in msg
+    assert errors[0].exc_info is not None
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING and "vectors.embed" in r.getMessage()]

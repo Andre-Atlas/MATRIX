@@ -224,3 +224,102 @@ def test_numpy_projection_is_fast_at_the_audit_size():
     proj.cluster_embeddings(vecs, k=4)
     proj._min_cosine_distances(vecs, vecs)
     assert time.perf_counter() - started < 0.5  # the audit measured 1.6 s in pure Python
+
+
+# --- Z1-L13: connect_timeout for PostgreSQL, ClickHouse ping in /ready -----------------------------
+
+
+class _FakeClickHouseStore:
+    def __init__(self, up=True, raises=False):
+        self.up, self.raises, self.timeouts = up, raises, []
+
+    def ping(self, timeout):
+        self.timeouts.append(timeout)
+        if self.raises:
+            raise OSError("connection refused host=ch password=secret")
+        return self.up
+
+
+def _clickhouse_app(tmp_path, monkeypatch, store):
+    import matrix_server.app as app_mod
+    from matrix_server.runs.store import MemoryMetricStore
+
+    monkeypatch.setattr(app_mod, "build_span_store", lambda _settings: store)
+    monkeypatch.setattr(app_mod, "build_metric_store", lambda _settings: MemoryMetricStore())
+    return create_app(Settings(database_url=f"sqlite:///{tmp_path}/ready.db", span_store="clickhouse"))
+
+
+def test_ready_pings_clickhouse_when_it_is_the_span_store(tmp_path, monkeypatch):
+    from matrix_server.app import READY_CLICKHOUSE_TIMEOUT_SECONDS
+
+    store = _FakeClickHouseStore(up=True)
+    app = _clickhouse_app(tmp_path, monkeypatch, store)
+    resp = TestClient(app).get("/ready")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ready", "dependencies": {"database": "ok", "clickhouse": "ok"}}
+    assert store.timeouts == [READY_CLICKHOUSE_TIMEOUT_SECONDS] and 0 < READY_CLICKHOUSE_TIMEOUT_SECONDS < 3
+    app.state.db_engine.dispose()
+
+
+def test_ready_is_503_when_clickhouse_is_down(tmp_path, monkeypatch):
+    for store in (_FakeClickHouseStore(up=False), _FakeClickHouseStore(raises=True)):
+        app = _clickhouse_app(tmp_path, monkeypatch, store)
+        client = TestClient(app)
+        resp = client.get("/ready")
+        assert resp.status_code == 503
+        assert resp.json() == {"status": "unavailable", "dependencies": {"database": "ok", "clickhouse": "unavailable"}}
+        assert "secret" not in resp.text
+        assert client.get("/health").json() == {"status": "ok"}
+        app.state.db_engine.dispose()
+
+
+def test_memory_span_store_is_not_pinged(tmp_path):
+    app = _app(tmp_path)
+    assert "clickhouse" not in TestClient(app).get("/ready").json()["dependencies"]
+    app.state.db_engine.dispose()
+
+
+def test_clickhouse_span_store_ping_uses_the_short_timeout_and_never_raises():
+    from matrix_server.storage.spans import ClickHouseSpanStore
+
+    class _Client:
+        def __init__(self, result):
+            self.result, self.calls = result, []
+
+        def ping(self, timeout=None):
+            self.calls.append(timeout)
+            if isinstance(self.result, Exception):
+                raise self.result
+            return self.result
+
+    ok = _Client(True)
+    assert ClickHouseSpanStore("http://ch:8123", "matrix", client=ok).ping(timeout=1.5) is True and ok.calls == [1.5]
+    assert ClickHouseSpanStore("http://ch:8123", "matrix", client=_Client(False)).ping() is False
+    assert ClickHouseSpanStore("http://ch:8123", "matrix", client=_Client(RuntimeError("x"))).ping() is False
+
+
+def test_postgres_engine_gets_a_connect_timeout(monkeypatch):
+    import matrix_server.storage.db as db_mod
+
+    seen = []
+    monkeypatch.setattr(db_mod, "create_engine", lambda url, **kw: seen.append((url, kw)) or object())
+    db_mod.make_engine("postgresql://u:p@db:5432/matrix")
+    db_mod.make_engine("postgresql+psycopg://u:p@db/matrix", pool_size=4)
+    assert seen[0][1]["connect_args"] == {"connect_timeout": db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS}
+    assert seen[1][1]["connect_args"] == {"connect_timeout": db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS}
+    assert seen[1][1]["pool_size"] == 4 and seen[0][1]["pool_pre_ping"] is True
+    assert 0 < db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS <= 10
+    # a timeout chosen in the URL wins (no connect_args override)
+    db_mod.make_engine("postgresql://u:p@db/matrix?connect_timeout=30")
+    assert "connect_args" not in seen[2][1] and "connect_timeout=30" in seen[2][0]
+
+
+def test_sqlite_engine_has_no_postgres_connect_timeout(tmp_path):
+    from matrix_server.storage.db import make_engine
+
+    engine = make_engine(f"sqlite:///{tmp_path}/x.db")
+    try:
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql("select 1").scalar() == 1
+    finally:
+        engine.dispose()

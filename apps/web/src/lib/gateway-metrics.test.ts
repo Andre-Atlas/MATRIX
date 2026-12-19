@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  fallbackWindowHours,
   formatLatencyOrNull,
   formatRate,
   formatWindowHours,
@@ -45,6 +46,20 @@ describe("metricsProvenance", () => {
     expect(metricsProvenance(10, 3, true)).toBe("mixed");
     expect(metricsProvenance(10, 3)).toBe("mixed");
     expect(metricsProvenance(10, undefined, true)).toBe("simulated");
+    expect(metricsProvenance(10, undefined, false)).toBe("real");
+  });
+  it("is unknown, never real, when both simulation fields are missing (Z1-L16)", () => {
+    expect(metricsProvenance(10, undefined)).toBe("unknown");
+    expect(metricsProvenance(10, null, undefined)).toBe("unknown");
+    expect(metricsProvenance(0, undefined)).toBe("none");
+  });
+});
+
+describe("fallbackWindowHours", () => {
+  it("is the window capped at 24h", () => {
+    expect(fallbackWindowHours(1)).toBe(1);
+    expect(fallbackWindowHours(24)).toBe(24);
+    expect(fallbackWindowHours(168)).toBe(24);
   });
 });
 

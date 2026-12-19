@@ -19,6 +19,7 @@ from matrix_server.domain.spans import SpanKind
 from matrix_server.egress.local_models import (
     aggregate_success_audit,
     get_local_model_settings,
+    log_unrecorded_successes,
     resolve_local_model_base_url,
 )
 from matrix_server.gateway.local_gate import local_model_gate
@@ -45,6 +46,7 @@ from matrix_server.vectors.projection import (
     QueryItem,
     VectorPoint,
     cluster_embeddings,
+    is_blank_text,
     run_vector_projection,
 )
 from matrix_server.vectors.response_cache import VectorResponseCache
@@ -113,7 +115,10 @@ def _extract_items_from_spans(
             if len(queries) + len(documents) >= max_items:
                 break
             # Extract query from LLM/CHAIN/AGENT root spans
-            if s.input and (s.kind in (SpanKind.LLM, SpanKind.CHAIN, SpanKind.AGENT) or not s.parent_span_id):
+            # Z1-L8: a blank input or document has nothing to embed and no place on the map
+            if not is_blank_text(s.input) and (
+                s.kind in (SpanKind.LLM, SpanKind.CHAIN, SpanKind.AGENT) or not s.parent_span_id
+            ):
                 queries.append(
                     QueryItem(
                         id=f"q-{s.span_id}",
@@ -128,6 +133,8 @@ def _extract_items_from_spans(
             for doc in s.documents:
                 if len(queries) + len(documents) >= max_items:
                     break
+                if is_blank_text(doc.content):
+                    continue
                 documents.append(
                     DocumentItem(
                         id=f"doc-{doc.id or s.span_id}",
@@ -265,9 +272,12 @@ def _record_embed_summary(request: Request, principal: Principal, route: str, re
             detail={"purpose": "embedding", "local": True, "requests": requests, "route": route},
         )
         session.commit()
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 - logged at ERROR with the traceback by the helper below
         session.rollback()
-        logger.warning("could not record the vectors.embed audit summary", exc_info=True)
+        # Z1-L2: those calls have no audit row of their own; losing the summary is not a mere warning.
+        log_unrecorded_successes(
+            requests, action="vectors.embed", project_id=principal.project_id, route=route, error=exc
+        )
     finally:
         session.close()
 
@@ -442,14 +452,14 @@ def _compute_drift(
         for t in traces_ref:
             res = by_trace.get(t.trace_id)
             if res and res[1]:
-                s = next((sp for sp in res[1] if sp.input), None)
+                s = next((sp for sp in res[1] if not is_blank_text(sp.input)), None)
                 if s and s.input:
                     ref_queries.append(QueryItem(id=s.span_id, text=s.input))
 
         for t in traces_prod:
             res = by_trace.get(t.trace_id)
             if res and res[1]:
-                s = next((sp for sp in res[1] if sp.input), None)
+                s = next((sp for sp in res[1] if not is_blank_text(sp.input)), None)
                 if s and s.input:
                     prod_queries.append(QueryItem(id=s.span_id, text=s.input))
 

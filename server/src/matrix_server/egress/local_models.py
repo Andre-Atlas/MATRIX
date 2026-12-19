@@ -239,6 +239,27 @@ def aggregate_success_audit() -> Iterator[SuccessTally]:
         _SUCCESS_TALLY.reset(token)
 
 
+def log_unrecorded_successes(
+    requests: int,
+    *,
+    action: str,
+    project_id: str | None,
+    route: str | None = None,
+    error: BaseException | None = None,
+) -> None:
+    """Z1-L2: the summary row for a tally could not be written. Those calls got no `egress.request` row
+    either, so they are now in no audit table: say so at ERROR, with how many went unrecorded."""
+    logger.error(
+        "audit summary %s NOT recorded: %d successful local-model call(s) left without an audit row "
+        "(project=%s route=%s)",
+        action,
+        requests,
+        project_id,
+        route,
+        exc_info=error,
+    )
+
+
 # Pooled connections to the operator's local model servers (audit R-10). No cap on open connections
 # (the local model gate caps the callers); a few idle ones are kept briefly for the next call.
 LOCAL_POOL_LIMITS = httpx.Limits(max_connections=None, max_keepalive_connections=8, keepalive_expiry=5.0)

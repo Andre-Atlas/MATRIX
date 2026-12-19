@@ -19,15 +19,13 @@ export function VectorsDashboard({ projection, drift }: VectorsDashboardProps) {
     ? projection.clusters.find((c) => c.id === selectedClusterId)
     : null;
 
+  // The page banner covers projection and drift together; the projector gets only its own provenance,
+  // exactly as the server sent it (no drift conditions, no invented engine; "—" when missing, Z1-L16).
   const isSimulated =
     projection.simulated === true ||
     drift.simulated === true ||
     projection.engine === "pca-lite" ||
     drift.mode === "demo";
-
-  const engineLabel = projection.engine || (isSimulated ? "pca-lite" : "umap+hdbscan");
-  const embeddingLabel =
-    projection.embedding || (isSimulated ? "hash-3gram (demo)" : undefined);
 
   return (
     <div className="space-y-6">
@@ -41,9 +39,9 @@ export function VectorsDashboard({ projection, drift }: VectorsDashboardProps) {
       >
         <EngineProvenanceBadge
           simulated={isSimulated}
-          engine={engineLabel}
-          embedding={embeddingLabel}
-          reason={isSimulated ? projection.engine || "pca-lite / demo" : undefined}
+          engine={projection.engine}
+          embedding={projection.embedding}
+          reason={isSimulated ? projection.engine || (drift.mode === "demo" ? "drift demo mode" : undefined) : undefined}
         />
         <span>
           {isSimulated
@@ -91,9 +89,9 @@ export function VectorsDashboard({ projection, drift }: VectorsDashboardProps) {
           clusters={projection.clusters}
           selectedClusterId={selectedClusterId}
           onClusterSelect={setSelectedClusterId}
-          simulated={isSimulated}
-          engine={engineLabel}
-          embedding={embeddingLabel}
+          simulated={projection.simulated}
+          engine={projection.engine}
+          embedding={projection.embedding}
           totalPoints={projection.total_points}
         />
       </section>

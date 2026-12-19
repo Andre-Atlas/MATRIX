@@ -623,6 +623,8 @@ export type VectorCluster = {
   keywords?: string[];
 };
 
+export type KnowledgeGapSeverity = "critical" | "warning" | "low";
+
 export type KnowledgeGap = {
   id: string;
   cluster_id: string;
@@ -630,7 +632,8 @@ export type KnowledgeGap = {
   query_text: string | null;
   missing_topic: string;
   frequency: number;
-  severity: "critical" | "warning" | "low";
+  /** null when the server does not send one (shown as "—", never a made-up "warning"). */
+  severity: KnowledgeGapSeverity | null;
   suggested_action: string | null;
   last_detected: string | null;
 };
@@ -910,6 +913,10 @@ export type GatewayCacheStats = {
   latency_p99_ms: number | null;
   latency_samples: number;
   latency_sampled: boolean;
+  /** true if any cache hit replayed a simulated (mock) answer; false if all were real; null without hits. */
+  simulated?: boolean | null;
+  /** How many cache hits were simulated. */
+  simulated_requests?: number;
 };
 
 /** One item of `providers[]` in `GET /gateway/stats`, over `window_hours`. */

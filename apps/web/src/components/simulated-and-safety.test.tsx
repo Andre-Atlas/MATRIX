@@ -23,9 +23,18 @@ afterEach(() => {
 describe("SimulatedBadge, NotEvaluatedBadge, EngineProvenanceBadge & InlineErrorAlert (WCAG 2.2 AA)", () => {
   it("renders SimulatedBadge with non-color-only icon and text", () => {
     render(<SimulatedBadge />);
-    const badge = screen.getByLabelText(/Simulated/i);
+    const badge = screen.getByTitle(/Simulated/i);
     expect(badge.textContent).toContain("Simulated");
-    expect(badge.getAttribute("aria-label")).toMatch(/Simulated/i);
+    // Z1-M10: no aria-label on a role-less span; the name is the text itself.
+    expect(badge.getAttribute("aria-label")).toBeNull();
+  });
+
+  it("puts the SimulatedBadge reason in sr-only text inside the badge (Z1-M10)", () => {
+    render(<SimulatedBadge reason="mock gateway" />);
+    const badge = screen.getByTitle("Simulated (mock gateway)");
+    const sr = badge.querySelector(".sr-only");
+    expect(sr?.textContent).toBe(" (mock gateway)");
+    expect(badge.textContent).toBe("Simulated (mock gateway)");
   });
 
   it("renders NotEvaluatedBadge with accessible text", () => {
@@ -38,11 +47,12 @@ describe("SimulatedBadge, NotEvaluatedBadge, EngineProvenanceBadge & InlineError
     const { rerender } = render(
       <EngineProvenanceBadge simulated={false} engine="umap+hdbscan" embedding="all-MiniLM-L6-v2" />,
     );
-    expect(screen.getByLabelText("Real engine (umap+hdbscan · all-MiniLM-L6-v2)").textContent).toContain("Real engine");
+    const real = screen.getByTitle("Real engine (umap+hdbscan · all-MiniLM-L6-v2)");
+    expect(real.textContent).toBe("Real engine (umap+hdbscan · all-MiniLM-L6-v2)");
     expect(screen.getByText("umap+hdbscan · all-MiniLM-L6-v2")).toBeTruthy();
 
     rerender(<EngineProvenanceBadge simulated={true} engine="pca-lite" />);
-    expect(screen.getByLabelText("Simulated (pca-lite)").textContent).toContain("Simulated");
+    expect(screen.getByTitle("Simulated (pca-lite)").textContent).toContain("Simulated");
     expect(screen.getByText("pca-lite")).toBeTruthy();
   });
 
@@ -95,7 +105,7 @@ describe("Safety not_evaluated handling", () => {
     expect(screen.getAllByText("Not evaluated").length).toBeGreaterThan(0);
     expect(screen.queryByText("100")).toBeNull();
     expect(screen.queryByText("100%")).toBeNull();
-    expect(screen.getByText(/Simulated/i)).toBeTruthy();
+    expect(screen.getByText("Simulated")).toBeTruthy();
   });
 
   it("summarizeScan preserves not_evaluated status with null safety_score (never defaults to 100)", () => {

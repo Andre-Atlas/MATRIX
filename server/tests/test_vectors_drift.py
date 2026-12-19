@@ -1186,3 +1186,95 @@ def test_extract_items_from_spans_scores_and_max_items():
 
     bounded_qs, bounded_ds = _extract_items_from_spans(_StubStore(), "p1", max_items=4)
     assert len(bounded_qs) + len(bounded_ds) == 4
+
+
+# ==============================================================================
+# Z1-L8: a blank text is left out, it does not send the whole batch to the hash
+# ==============================================================================
+
+
+def test_a_blank_text_is_left_out_of_the_projection_not_the_whole_batch(local_ollama_stub):
+    _require_vectors_engines()
+    from matrix_server.vectors import run_vector_projection
+
+    url, state = local_ollama_stub
+    qs = [QueryItem(id=f"q{i}", text=f"query text {i}") for i in range(6)] + [QueryItem(id="q-blank", text="   ")]
+    ds = [DocumentItem(id=f"d{i}", text=f"doc text {i}") for i in range(6)] + [DocumentItem(id="d-blank", text="")]
+    res = run_vector_projection(qs, ds, prefer_real=True, settings=_stub_settings(url))
+    assert res.simulated is False and res.embedding == "ollama/all-minilm"
+    ids = {p.id for p in res.points}
+    assert "q-blank" not in ids and "d-blank" not in ids and len(ids) == 12
+    assert sum(c["count"] for c in state["calls"]) == 12  # the blank texts were never sent to the model
+
+
+def test_only_blank_texts_give_an_empty_projection(local_ollama_stub):
+    from matrix_server.vectors import run_vector_projection
+
+    url, state = local_ollama_stub
+    res = run_vector_projection(
+        [QueryItem(id="q", text=" \n\t")], [DocumentItem(id="d", text="")], settings=_stub_settings(url)
+    )
+    assert res.points == [] and res.simulated is True and state["calls"] == []
+
+
+def test_blank_span_texts_are_not_extracted():
+    from datetime import UTC, datetime
+
+    from matrix_server.api.vectors import _extract_items_from_spans
+    from matrix_server.domain.spans import Document, Span, SpanKind, TraceSummary
+
+    now = datetime.now(UTC)
+
+    class _StubStore:
+        def list_traces(self, project_id: str, limit: int = 100):
+            return [TraceSummary(trace_id="t1", name="root", start_time=now, end_time=now, duration_ms=1.0,
+                                 status="ok", span_count=2)], None
+
+        def get_traces_batch(self, project_id: str, trace_ids: list[str]):
+            summary, _ = self.list_traces(project_id)
+            spans = [
+                Span(trace_id="t1", span_id="s0", name="blank", kind=SpanKind.LLM, start_time=now, end_time=now,
+                     input="   ", documents=[Document(id="d-blank", content=" \n", score=0.5)]),
+                Span(trace_id="t1", span_id="s1", name="real", kind=SpanKind.LLM, start_time=now, end_time=now,
+                     input="a question", documents=[Document(id="d-real", content="a doc", score=0.5)]),
+            ]
+            return {"t1": (summary[0], spans)}
+
+    qs, ds = _extract_items_from_spans(_StubStore(), "p1")
+    assert [q.id for q in qs] == ["q-s1"] and [d.id for d in ds] == ["doc-d-real"]
+
+
+def test_a_blank_span_input_keeps_real_embeddings_in_projection_and_drift(client_env, local_ollama_stub, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from opentelemetry.proto.trace.v1.trace_pb2 import Span as PbSpan
+    from otlp_payloads import export_request, kvs
+
+    url, _ = local_ollama_stub
+    monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", url)
+    monkeypatch.setenv("MATRIX_LOCAL_LLM_URL", url)
+    monkeypatch.setenv("MATRIX_LOCAL_EMBED_MODEL", "all-minilm")
+    client, auth = client_env
+    _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)
+
+    ns = int((datetime.now(UTC) - timedelta(minutes=5)).timestamp()) * 1_000_000_000
+    blank = PbSpan(
+        trace_id=bytes.fromhex(f"{0xEE01:032x}"), span_id=bytes.fromhex(f"{0xEF01:016x}"), name="blank-agent",
+        kind=PbSpan.SPAN_KIND_SERVER, start_time_unix_nano=ns, end_time_unix_nano=ns + 1_000_000,
+        attributes=kvs({
+            "openinference.span.kind": "AGENT",
+            "input.value": "   ",
+            "retrieval.documents.0.document.id": "blank-doc",
+            "retrieval.documents.0.document.content": " ",
+        }),
+    )
+    resp = client.post("/v1/traces", content=export_request([blank]).SerializeToString(),
+                       headers={"Content-Type": "application/x-protobuf", **auth})
+    assert resp.status_code == 200
+
+    proj = client.get("/api/v1/vectors/projection", headers=auth).json()
+    assert proj["embedding"] == "ollama/all-minilm"  # not "hash-3gram (demo)" because of one blank input
+    assert "doc-blank-doc" not in {p["id"] for p in proj["points"]}
+    assert all(p["text_preview"].strip() for p in proj["points"])
+    drift = client.get("/api/v1/vectors/drift?reference_window_days=7&production_window_days=1", headers=auth).json()
+    assert drift["embedding"] == "ollama/all-minilm"

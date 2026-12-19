@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { KnowledgeGap, VectorCluster } from "@/lib/types";
-import { filterKnowledgeGaps } from "@/lib/vectors";
+import { GAP_SEVERITY_NONE, filterKnowledgeGaps } from "@/lib/vectors";
 
 interface ClusterGapListProps {
   clusters: VectorCluster[];
@@ -11,7 +11,7 @@ interface ClusterGapListProps {
   onSelectCluster?: (clusterId: string | null) => void;
 }
 
-const SEVERITY_STYLE: Record<KnowledgeGap["severity"], { badge: string; dot: string; label: string }> = {
+const SEVERITY_STYLE: Record<NonNullable<KnowledgeGap["severity"]>, { badge: string; dot: string; label: string }> = {
   critical: {
     badge: "border-red-800/80 bg-red-950/50 text-red-300",
     dot: "bg-red-400",
@@ -106,6 +106,7 @@ export function ClusterGapList({
               <option value="critical">Critical</option>
               <option value="warning">Warning</option>
               <option value="low">Low</option>
+              <option value={GAP_SEVERITY_NONE}>Not reported (—)</option>
             </select>
             <input
               type="search"
@@ -264,7 +265,7 @@ export function ClusterGapList({
             </div>
           ) : (
             filteredGaps.map((gap) => {
-              const sev = SEVERITY_STYLE[gap.severity] ?? SEVERITY_STYLE.low;
+              const sev = gap.severity ? SEVERITY_STYLE[gap.severity] : null;
               const formattedDate = gap.last_detected
                 ? new Date(gap.last_detected).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
                 : "—";
@@ -276,12 +277,19 @@ export function ClusterGapList({
                 >
                   <div className="space-y-1.5 max-w-2xl">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${sev.badge}`}
-                      >
-                        <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${sev.dot}`} />
-                        {sev.label}
-                      </span>
+                      {sev ? (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${sev.badge}`}
+                        >
+                          <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${sev.dot}`} />
+                          {sev.label}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Severity <span aria-hidden="true">—</span>
+                          <span className="sr-only">not reported</span>
+                        </span>
+                      )}
                       <span className="font-semibold text-zinc-100 text-sm">
                         {gap.missing_topic}
                       </span>

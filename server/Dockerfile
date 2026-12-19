@@ -15,11 +15,16 @@ COPY src ./src
 COPY alembic.ini ./
 COPY migrations ./migrations
 RUN uv sync --frozen --no-dev \
-    && mkdir -p /app/artifacts \
-    && chown matrix:matrix /app /app/artifacts
+    && mkdir -p /app/artifacts /app/data \
+    && chown matrix:matrix /app/artifacts /app/data
 ENV PATH="/app/.venv/bin:$PATH"
-# Code and virtualenv stay root-owned (read-only for the service); only /app/artifacts (local
-# artifact store) and /app itself are writable by the unprivileged user.
+# /app, src, .venv, migrations and alembic.ini stay root-owned: the service can read them but not
+# change, rename or replace them (audit Z1-L12). The unprivileged user writes only to
+#   /app/artifacts  local artifact store (MATRIX_ARTIFACT_LOCAL_DIR; a volume in deploy/compose.yaml)
+#   /app/data       the default SQLite file below, used only when MATRIX_DATABASE_URL is not set
+#                   (deploy/compose.yaml sets PostgreSQL); the code default ./matrix.db would land in /app
+# and /tmp (worker liveness file, scratch). The worker's /tmp file is per container.
+ENV MATRIX_DATABASE_URL="sqlite:////app/data/matrix.db"
 USER matrix
 EXPOSE 8000
 CMD ["matrix-api"]
