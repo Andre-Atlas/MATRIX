@@ -86,6 +86,61 @@ class GatewayRateLimiter:
             return self._acquire_db(project_id, scope, window_start, est, rpm_limit, tpm_limit)
         return self._acquire_memory(project_id, scope, window_start, est, rpm_limit, tpm_limit)
 
+    def window_start_now(self) -> int:
+        """Start of the current fixed window, by the limiter's clock."""
+        return _current_window_start(self.window_seconds, self.clock())
+
+    def acquire_in(
+        self,
+        db: Session,
+        project_id: str,
+        estimated_tokens: int = 0,
+        scope: str = "default",
+        limits: tuple[int, int] | None = None,
+        window_start: int | None = None,
+    ) -> str | None:
+        """`acquire` inside the caller's transaction (G1): one upsert, no commit. Returns None when
+        admitted, else the reason. On a refusal the caller must roll the transaction back (the upsert
+        already counted the request); on success it commits, together with its other statements."""
+        est = max(0, int(estimated_tokens))
+        start = window_start if window_start is not None else self.window_start_now()
+        rpm_limit, tpm_limit = limits if limits is not None else self.get_limits(project_id)
+        new_rpm, new_tpm = self._upsert_window(db, project_id, scope, start, est)
+        if new_rpm > rpm_limit:
+            return f"RPM limit of {rpm_limit} exceeded for project {project_id} (current: {new_rpm - 1})"
+        if new_tpm > tpm_limit:
+            return (
+                f"TPM limit of {tpm_limit} exceeded for project {project_id} "
+                f"(current: {new_tpm - est}, requested: {est})"
+            )
+        return None
+
+    def _upsert_window(
+        self, db: Session, project_id: str, scope: str, window_start: int, estimated_tokens: int
+    ) -> tuple[int, int]:
+        dialect = db.bind.dialect.name if db.bind is not None else "sqlite"
+        insert_fn = pg_insert if dialect == "postgresql" else sqlite_insert
+        stmt = (
+            insert_fn(GatewayRateWindow)
+            .values(
+                project_id=project_id,
+                scope=scope,
+                window_start=window_start,
+                request_count=1,
+                token_count=estimated_tokens,
+            )
+            .on_conflict_do_update(
+                index_elements=["project_id", "scope", "window_start"],
+                set_={
+                    "request_count": GatewayRateWindow.request_count + 1,
+                    "token_count": GatewayRateWindow.token_count + estimated_tokens,
+                },
+            )
+            .returning(GatewayRateWindow.request_count, GatewayRateWindow.token_count)
+        )
+        row = db.execute(stmt).one()
+        return int(row[0]), int(row[1])
+
     def _acquire_db(
         self,
         project_id: str,
@@ -97,51 +152,15 @@ class GatewayRateLimiter:
     ) -> tuple[bool, str | None, int]:
         assert self.session_factory is not None
         with self.session_factory() as db:
-            dialect = db.bind.dialect.name if db.bind is not None else "sqlite"
-            insert_fn = pg_insert if dialect == "postgresql" else sqlite_insert
-
-            stmt = (
-                insert_fn(GatewayRateWindow)
-                .values(
-                    project_id=project_id,
-                    scope=scope,
-                    window_start=window_start,
-                    request_count=1,
-                    token_count=estimated_tokens,
-                )
-                .on_conflict_do_update(
-                    index_elements=["project_id", "scope", "window_start"],
-                    set_={
-                        "request_count": GatewayRateWindow.request_count + 1,
-                        "token_count": GatewayRateWindow.token_count + estimated_tokens,
-                    },
-                )
-                .returning(GatewayRateWindow.request_count, GatewayRateWindow.token_count)
+            reason = self.acquire_in(
+                db, project_id, estimated_tokens, scope, (rpm_limit, tpm_limit), window_start=window_start
             )
-            row = db.execute(stmt).one()
-            new_rpm, new_tpm = int(row[0]), int(row[1])
-
-            if new_rpm > rpm_limit:
+            if reason is not None:
                 db.rollback()
-                return (
-                    False,
-                    f"RPM limit of {rpm_limit} exceeded for project {project_id} (current: {new_rpm - 1})",
-                    window_start,
-                )
-            if new_tpm > tpm_limit:
-                db.rollback()
-                return (
-                    False,
-                    (
-                        f"TPM limit of {tpm_limit} exceeded for project {project_id} "
-                        f"(current: {new_tpm - estimated_tokens}, requested: {estimated_tokens})"
-                    ),
-                    window_start,
-                )
-
+                return False, reason, window_start
             db.commit()
 
-        self._maybe_cleanup_db(window_start)
+        self.maybe_cleanup(window_start)
         return True, None, window_start
 
     def _acquire_memory(
@@ -195,16 +214,7 @@ class GatewayRateLimiter:
 
         if self.session_factory is not None:
             with self.session_factory() as db:
-                expr = GatewayRateWindow.token_count + delta
-                db.execute(
-                    update(GatewayRateWindow)
-                    .where(
-                        GatewayRateWindow.project_id == project_id,
-                        GatewayRateWindow.scope == scope,
-                        GatewayRateWindow.window_start == window_start,
-                    )
-                    .values(token_count=case((expr < 0, 0), else_=expr))
-                )
+                self.reconcile_in(db, project_id, window_start, estimated_tokens, actual_tokens, scope)
                 db.commit()
             return
 
@@ -213,6 +223,35 @@ class GatewayRateLimiter:
             win = self._memory_windows.get(key)
             if win is not None and win.window_start == window_start:
                 win.token_count = max(0, win.token_count + delta)
+
+    def reconcile_in(
+        self,
+        db: Session,
+        project_id: str,
+        window_start: int,
+        estimated_tokens: int,
+        actual_tokens: int,
+        scope: str = "default",
+    ) -> None:
+        """`reconcile_tokens` inside the caller's transaction (G1): one `UPDATE` (none when the
+        estimate was exact), no commit."""
+        delta = max(0, int(actual_tokens)) - max(0, int(estimated_tokens))
+        if delta == 0:
+            return
+        expr = GatewayRateWindow.token_count + delta
+        db.execute(
+            update(GatewayRateWindow)
+            .where(
+                GatewayRateWindow.project_id == project_id,
+                GatewayRateWindow.scope == scope,
+                GatewayRateWindow.window_start == window_start,
+            )
+            .values(token_count=case((expr < 0, 0), else_=expr))
+        )
+
+    def maybe_cleanup(self, current_window_start: int) -> None:
+        """Every `cleanup_interval` admissions, delete a batch of expired windows (own transaction)."""
+        self._maybe_cleanup_db(current_window_start)
 
     def _maybe_cleanup_db(self, current_window_start: int) -> None:
         if self.session_factory is None:

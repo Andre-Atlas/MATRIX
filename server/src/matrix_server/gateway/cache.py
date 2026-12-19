@@ -10,6 +10,8 @@ Features:
   prompt in other case can ask for another answer (Z1-L15)
 - Per-entry TTL; LRU eviction in O(1) with a per-project cap under the global one, so one project
   cannot push the others' entries out (Z1-L11)
+- A cap in bytes as well (global and per project, G1): a few huge answers cannot take the worker's memory
+  while staying under the entry counts; an answer bigger than the project's byte cap is not cached
 - Each entry remembers the provider and model that produced it, so a caller can refuse an answer that
   came from a model it may not use (virtual keys, Z1-L5)
 - Per-project and global metrics: hits, misses, tokens saved, USD cost saved
@@ -126,6 +128,21 @@ class CacheEntry:
     expires_at: float
     origin_provider: str | None = None  # who produced the answer (Z1-L5); None when the caller did not say
     origin_model: str | None = None
+    size_bytes: int = 0  # what the entry counts against the byte caps (`entry_size_bytes`)
+
+
+# What an entry costs besides its answer: the two keys (64 hex chars each), the indexes and the object.
+ENTRY_OVERHEAD_BYTES = 512
+
+
+def entry_size_bytes(response: Any) -> int:
+    """Approximate memory of a cached answer: its compact JSON length plus a fixed overhead. Not exact
+    (Python objects take more than their JSON), but proportional, which is what a cap needs."""
+    try:
+        body = json.dumps(response, separators=(",", ":"), default=str)
+    except (TypeError, ValueError):
+        body = str(response)
+    return len(body.encode("utf-8")) + ENTRY_OVERHEAD_BYTES
 
 
 # `accept(entry)` decides whether a caller may receive an entry (e.g. a virtual key limited to some models).
@@ -145,6 +162,8 @@ class GatewayCache:
     default_ttl_seconds: int = 3600
     max_entries: int = 10_000
     max_entries_per_project: int = 2_000
+    max_bytes: int = 256 * 1024 * 1024
+    max_bytes_per_project: int = 64 * 1024 * 1024
     enable_semantic_cache: bool = True
 
     # Both in least-recently-used order (oldest first): a hit or a set moves the entry to the end.
@@ -152,6 +171,8 @@ class GatewayCache:
     _project_keys: dict[str, OrderedDict[str, None]] = field(default_factory=dict)
     _semantic_index: dict[str, str] = field(default_factory=dict)  # semantic_key -> primary_key
     _project_stats: dict[str, _ProjectCacheCounters] = field(default_factory=dict)
+    _project_bytes: dict[str, int] = field(default_factory=dict)
+    _bytes: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     _hits: int = 0
@@ -251,7 +272,8 @@ class GatewayCache:
         origin_model: str | None = None,
     ) -> str:
         """Stores a completion response in the cache scoped by project_id. `origin_provider` and
-        `origin_model` name who produced it, for `get(..., accept=...)`."""
+        `origin_model` name who produced it, for `get(..., accept=...)`. An answer bigger than the
+        project's (or the global) byte cap is not stored; the key is returned all the same."""
         now = time.monotonic()
         ttl = ttl_seconds if ttl_seconds is not None else self.default_ttl_seconds
         expires_at = now + ttl
@@ -274,10 +296,13 @@ class GatewayCache:
 
         exact_key = compute_cache_key(model, messages, temperature, semantic=False, project_id=project_id, params=params)
         sem_key = compute_cache_key(model, messages, temperature, semantic=True, project_id=project_id, params=params)
+        size = entry_size_bytes(response)  # serializing a large answer is CPU work: outside the lock
 
         with self._lock:
             self._evict_entry(exact_key)  # a replaced entry leaves both orders before the caps are checked
-            self._make_room(project_id, now)
+            if size > min(max(1, int(self.max_bytes_per_project)), max(1, int(self.max_bytes))):
+                return exact_key  # would evict everything and still not fit
+            self._make_room(project_id, now, size)
 
             entry = CacheEntry(
                 key=exact_key,
@@ -293,9 +318,12 @@ class GatewayCache:
                 expires_at=expires_at,
                 origin_provider=origin_provider,
                 origin_model=origin_model,
+                size_bytes=size,
             )
 
             self._entries[exact_key] = entry
+            self._bytes += size
+            self._project_bytes[project_id] = self._project_bytes.get(project_id, 0) + size
             self._project_keys.setdefault(project_id, OrderedDict())[exact_key] = None
             if self.enable_semantic_cache:
                 self._semantic_index[sem_key] = exact_key
@@ -322,11 +350,18 @@ class GatewayCache:
             keys.pop(key, None)
             if not keys:
                 self._project_keys.pop(entry.project_id, None)
+        self._bytes -= entry.size_bytes
+        left = self._project_bytes.get(entry.project_id, 0) - entry.size_bytes
+        if left > 0:
+            self._project_bytes[entry.project_id] = left
+        else:
+            self._project_bytes.pop(entry.project_id, None)
 
-    def _make_room(self, project_id: str, now: float) -> None:
-        """Before storing one entry of `project_id` (caller must hold _lock), in amortized O(1):
-        expired entries at the old end go first, then the project's own least recently used entries
-        down to its cap, then the globally least recently used down to the global cap."""
+    def _make_room(self, project_id: str, now: float, size: int = 0) -> None:
+        """Before storing one entry of `project_id` of `size` bytes (caller must hold _lock), in
+        amortized O(1): expired entries at the old end go first, then the project's own least recently
+        used entries down to its caps (entries and bytes), then the globally least recently used down
+        to the global caps."""
         while self._entries:
             oldest = next(iter(self._entries.values()))
             if oldest.expires_at > now:
@@ -334,11 +369,15 @@ class GatewayCache:
             self._evict_entry(oldest.key)
         own = self._project_keys.get(project_id)
         per_project = max(1, int(self.max_entries_per_project))
-        while own and len(own) >= per_project:
+        per_project_bytes = max(1, int(self.max_bytes_per_project))
+        while own and (
+            len(own) >= per_project or self._project_bytes.get(project_id, 0) + size > per_project_bytes
+        ):
             self._evict_entry(next(iter(own)))
             own = self._project_keys.get(project_id)
         limit = max(1, int(self.max_entries))
-        while len(self._entries) >= limit:
+        limit_bytes = max(1, int(self.max_bytes))
+        while self._entries and (len(self._entries) >= limit or self._bytes + size > limit_bytes):
             self._evict_entry(next(iter(self._entries)))
 
     def clear(self) -> None:
@@ -347,6 +386,8 @@ class GatewayCache:
             self._entries.clear()
             self._project_keys.clear()
             self._semantic_index.clear()
+            self._project_bytes.clear()
+            self._bytes = 0
 
     def reset_stats(self) -> None:
         """Resets telemetry metrics."""
@@ -373,6 +414,7 @@ class GatewayCache:
                     "tokens_saved": c.tokens_saved,
                     "cost_saved_usd": round(c.cost_saved_usd, 6),
                     "cached_entries": entries_count,
+                    "cached_bytes": self._project_bytes.get(project_id, 0),
                 }
             total = self._hits + self._misses
             rate = round(self._hits / total, 4) if total > 0 else 0.0
@@ -384,4 +426,5 @@ class GatewayCache:
                 "tokens_saved": self._tokens_saved,
                 "cost_saved_usd": round(self._cost_saved_usd, 6),
                 "cached_entries": len(self._entries),
+                "cached_bytes": self._bytes,
             }
