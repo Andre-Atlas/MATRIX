@@ -6,8 +6,12 @@ is deferred). Every cache key and telemetry counter is strictly isolated by `pro
 Features:
 - Deterministic SHA-256 hash key of (project_id, model, messages, temperature, params), where `params`
   are the other request parameters that change the answer (`max_tokens`, `stop`, `seed`, `tools`, ...; S-5)
-- Semantic prompt normalization key for robust matching (scoped to project_id)
-- Per-entry TTL and expiration pruning
+- Semantic prompt key (scoped to project_id) that only collapses whitespace: casing is kept, since a
+  prompt in other case can ask for another answer (Z1-L15)
+- Per-entry TTL; LRU eviction in O(1) with a per-project cap under the global one, so one project
+  cannot push the others' entries out (Z1-L11)
+- Each entry remembers the provider and model that produced it, so a caller can refuse an answer that
+  came from a model it may not use (virtual keys, Z1-L5)
 - Per-project and global metrics: hits, misses, tokens saved, USD cost saved
 - Integration with MATRIX pricing engine
 """
@@ -20,6 +24,8 @@ import json
 import re
 import threading
 import time
+from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -54,8 +60,9 @@ def _canonicalize_messages(messages: list[dict[str, Any]] | list[Any]) -> list[d
 
 
 def _normalize_text(text: str) -> str:
-    """Normalizes whitespace and casing for semantic prompt lookup."""
-    return re.sub(r"\s+", " ", text).strip().lower()
+    """Collapses whitespace for semantic prompt lookup. Casing is kept: "List the IDs" and "list the
+    ids" (or a code or a name) can need different answers (Z1-L15)."""
+    return re.sub(r"\s+", " ", text).strip()
 
 
 # Request fields that never change the completion: they stay out of the key so they do not split the cache.
@@ -117,6 +124,12 @@ class CacheEntry:
     cost_usd: float
     created_at: float
     expires_at: float
+    origin_provider: str | None = None  # who produced the answer (Z1-L5); None when the caller did not say
+    origin_model: str | None = None
+
+
+# `accept(entry)` decides whether a caller may receive an entry (e.g. a virtual key limited to some models).
+EntryFilter = Callable[[CacheEntry], bool]
 
 
 @dataclass
@@ -131,9 +144,12 @@ class _ProjectCacheCounters:
 class GatewayCache:
     default_ttl_seconds: int = 3600
     max_entries: int = 10_000
+    max_entries_per_project: int = 2_000
     enable_semantic_cache: bool = True
 
-    _entries: dict[str, CacheEntry] = field(default_factory=dict)
+    # Both in least-recently-used order (oldest first): a hit or a set moves the entry to the end.
+    _entries: OrderedDict[str, CacheEntry] = field(default_factory=OrderedDict)
+    _project_keys: dict[str, OrderedDict[str, None]] = field(default_factory=dict)
     _semantic_index: dict[str, str] = field(default_factory=dict)  # semantic_key -> primary_key
     _project_stats: dict[str, _ProjectCacheCounters] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -171,8 +187,11 @@ class GatewayCache:
         temperature: float = 0.7,
         project_id: str = "",
         params: dict[str, Any] | None = None,
+        accept: EntryFilter | None = None,
     ) -> dict[str, Any] | None:
-        """Looks up a cached response by exact SHA-256 hash or semantic prompt hash (scoped by project_id)."""
+        """Looks up a cached response by exact SHA-256 hash or semantic prompt hash (scoped by project_id).
+
+        An entry that `accept` refuses is a miss for this caller and stays cached for the others."""
         now = time.monotonic()
         exact_key = compute_cache_key(model, messages, temperature, semantic=False, project_id=project_id, params=params)
 
@@ -198,8 +217,9 @@ class GatewayCache:
                         entry = candidate
 
             if entry is not None and entry.project_id == project_id:
-                if entry.expires_at > now:
+                if entry.expires_at > now and (accept is None or accept(entry)):
                     # Cache Hit!
+                    self._touch(entry)
                     self._hits += 1
                     self._tokens_saved += entry.total_tokens
                     self._cost_saved_usd += entry.cost_usd
@@ -207,7 +227,7 @@ class GatewayCache:
                     proj_counters.tokens_saved += entry.total_tokens
                     proj_counters.cost_saved_usd += entry.cost_usd
                     return copy.deepcopy(entry.response)
-                else:
+                elif entry.expires_at <= now:
                     # Expired, evict
                     self._evict_entry(entry.key)
 
@@ -227,8 +247,11 @@ class GatewayCache:
         ttl_seconds: int | None = None,
         project_id: str = "",
         params: dict[str, Any] | None = None,
+        origin_provider: str | None = None,
+        origin_model: str | None = None,
     ) -> str:
-        """Stores a completion response in the cache scoped by project_id."""
+        """Stores a completion response in the cache scoped by project_id. `origin_provider` and
+        `origin_model` name who produced it, for `get(..., accept=...)`."""
         now = time.monotonic()
         ttl = ttl_seconds if ttl_seconds is not None else self.default_ttl_seconds
         expires_at = now + ttl
@@ -253,8 +276,8 @@ class GatewayCache:
         sem_key = compute_cache_key(model, messages, temperature, semantic=True, project_id=project_id, params=params)
 
         with self._lock:
-            if len(self._entries) >= self.max_entries:
-                self._prune_lru_or_expired(now)
+            self._evict_entry(exact_key)  # a replaced entry leaves both orders before the caps are checked
+            self._make_room(project_id, now)
 
             entry = CacheEntry(
                 key=exact_key,
@@ -268,35 +291,61 @@ class GatewayCache:
                 cost_usd=cost_usd,
                 created_at=now,
                 expires_at=expires_at,
+                origin_provider=origin_provider,
+                origin_model=origin_model,
             )
 
             self._entries[exact_key] = entry
+            self._project_keys.setdefault(project_id, OrderedDict())[exact_key] = None
             if self.enable_semantic_cache:
                 self._semantic_index[sem_key] = exact_key
 
         return exact_key
 
+    def _touch(self, entry: CacheEntry) -> None:
+        """Marks an entry as the most recently used (caller must hold _lock). O(1)."""
+        self._entries.move_to_end(entry.key)
+        keys = self._project_keys.get(entry.project_id)
+        if keys is not None and entry.key in keys:
+            keys.move_to_end(entry.key)
+
     def _evict_entry(self, key: str) -> None:
         """Evicts an entry by exact key (caller must hold _lock)."""
         entry = self._entries.pop(key, None)
-        if entry and entry.semantic_key in self._semantic_index:
+        if entry is None:
+            return
+        # Only drop the semantic mapping if it still points here: a newer entry may own that semantic key.
+        if self._semantic_index.get(entry.semantic_key) == key:
             self._semantic_index.pop(entry.semantic_key, None)
+        keys = self._project_keys.get(entry.project_id)
+        if keys is not None:
+            keys.pop(key, None)
+            if not keys:
+                self._project_keys.pop(entry.project_id, None)
 
-    def _prune_lru_or_expired(self, now: float) -> None:
-        """Evicts expired entries or oldest entry if full."""
-        expired = [k for k, v in self._entries.items() if v.expires_at <= now]
-        for k in expired:
-            self._evict_entry(k)
-
-        if len(self._entries) >= self.max_entries:
-            # Evict earliest created
-            oldest_key = min(self._entries.keys(), key=lambda k: self._entries[k].created_at)
-            self._evict_entry(oldest_key)
+    def _make_room(self, project_id: str, now: float) -> None:
+        """Before storing one entry of `project_id` (caller must hold _lock), in amortized O(1):
+        expired entries at the old end go first, then the project's own least recently used entries
+        down to its cap, then the globally least recently used down to the global cap."""
+        while self._entries:
+            oldest = next(iter(self._entries.values()))
+            if oldest.expires_at > now:
+                break
+            self._evict_entry(oldest.key)
+        own = self._project_keys.get(project_id)
+        per_project = max(1, int(self.max_entries_per_project))
+        while own and len(own) >= per_project:
+            self._evict_entry(next(iter(own)))
+            own = self._project_keys.get(project_id)
+        limit = max(1, int(self.max_entries))
+        while len(self._entries) >= limit:
+            self._evict_entry(next(iter(self._entries)))
 
     def clear(self) -> None:
         """Clears all cached entries and semantic indexes."""
         with self._lock:
             self._entries.clear()
+            self._project_keys.clear()
             self._semantic_index.clear()
 
     def reset_stats(self) -> None:
@@ -315,7 +364,7 @@ class GatewayCache:
                 c = self._project_stats.get(project_id, _ProjectCacheCounters())
                 total = c.hits + c.misses
                 rate = round(c.hits / total, 4) if total > 0 else 0.0
-                entries_count = sum(1 for e in self._entries.values() if e.project_id == project_id)
+                entries_count = len(self._project_keys.get(project_id, ()))
                 return {
                     "hits": c.hits,
                     "misses": c.misses,
