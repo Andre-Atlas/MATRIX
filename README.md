@@ -50,7 +50,8 @@ make dev-web   # web em :3000
 
 1. Copie `deploy/.env.example` para `deploy/.env` (o compose lê esse arquivo sozinho; ele não deve ir
    para o git) e troque todo `change-me`. As senhas entram em URLs: use só caracteres seguros para URL,
-   por exemplo `openssl rand -hex 24`. Obrigatórias: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD` e
+   por exemplo `openssl rand -hex 24`. Obrigatórias: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD`,
+   `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` (o compose as exige mesmo sem o perfil `dev`) e
    `MATRIX_WEB_ORIGIN` (origem pública da web, ex. `https://matrix.exemplo.com`; o `Origin` de login,
    logout e escritas tem de ser exatamente esta). **Uso local** em HTTP puro: `MATRIX_WEB_ORIGIN=http://localhost:3000`
    e `MATRIX_INSECURE_COOKIES=1` (já repassada ao serviço `web`). `MATRIX_ADMIN_TOKEN`
@@ -188,10 +189,10 @@ Web (`apps/web`):
 | `MATRIX_WEB_TRUST_FORWARDED_FOR` | — | `1` = há um proxy reverso confiável na frente do Next: usa o último `X-Forwarded-For` como IP do cliente e o `X-Forwarded-Proto` como esquema |
 | `MATRIX_INSECURE_COOKIES` | — | `1` = cookies sem `Secure` em produção (só HTTP local). Com Secure os cookies se chamam `__Host-matrix_session` e `__Host-matrix_project`; sem, `matrix_session` e `matrix_project` |
 
-Compose: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD` e `MATRIX_WEB_ORIGIN` (obrigatórias);
+Compose: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD`, `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` e `MATRIX_WEB_ORIGIN` (obrigatórias);
 `MATRIX_DATABASE_URL` e `MATRIX_CLICKHOUSE_URL` são montadas a partir das senhas. Exemplo completo em
 [`deploy/.env.example`](deploy/.env.example). `make demo` usa o PostgreSQL e o ClickHouse do compose, no banco
-`matrix_demo` (criado sozinho, com a `POSTGRES_PASSWORD` de `deploy/.env`), e não depende de nenhuma chave de API da web.
+`matrix_demo` (criado sozinho, com a `POSTGRES_PASSWORD` e a `CLICKHOUSE_PASSWORD` de `deploy/.env`), e não depende de nenhuma chave de API da web.
 
 ## Demo ponta a ponta
 

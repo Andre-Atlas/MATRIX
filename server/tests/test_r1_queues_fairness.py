@@ -630,7 +630,7 @@ def test_the_worker_sizes_its_database_pool_from_its_slots(tmp_path, monkeypatch
 
     monkeypatch.setattr(signal, "signal", lambda *a: None)
     monkeypatch.setattr(db_mod, "make_engine", spy)
-    monkeypatch.setattr(runner, "run_forever", lambda *a, **k: seen.setdefault("run", k))
+    monkeypatch.setattr(runner, "run_forever", lambda *a, **k: seen.setdefault("run", k) and 0)
     monkeypatch.setenv("MATRIX_DATABASE_URL", f"sqlite:///{tmp_path}/w.db")
     monkeypatch.setenv("MATRIX_WORKER_SLOTS", "4")
     monkeypatch.setenv("MATRIX_WORKER_SYSTEM_SLOT", "true")

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Banco do `make demo` (auditoria P-14): garante o banco `matrix_demo` no PostgreSQL do compose e imprime
 a URL SQLAlchemy dele. A senha vem de `MATRIX_DEMO_DATABASE_URL` (URL completa, nada é criado) ou de
-`POSTGRES_PASSWORD` (ambiente ou `deploy/.env`, a mesma do compose). Sem ela, falha dizendo o que falta."""
+`POSTGRES_PASSWORD` (ambiente ou `deploy/.env`, a mesma do compose). Sem ela, falha dizendo o que falta.
+`--clickhouse` imprime a URL do ClickHouse do compose (usuário `default`, senha de `CLICKHOUSE_PASSWORD`),
+ou `MATRIX_CLICKHOUSE_URL` se já definida."""
 
 from __future__ import annotations
 
@@ -32,7 +34,32 @@ def demo_urls(password: str, host: str = "localhost", port: str = "5432") -> tup
     return f"{base}/matrix", f"{base}/{DEMO_DB}"
 
 
-def main() -> int:
+def clickhouse_url(password: str, host: str = "localhost", port: str = "8123") -> str:
+    """URL HTTP do ClickHouse do compose, como `MATRIX_CLICKHOUSE_URL` da api (usuário `default`)."""
+    return f"http://default:{quote(password, safe='')}@{host}:{port}"
+
+
+def _clickhouse_main() -> int:
+    explicit = os.environ.get("MATRIX_CLICKHOUSE_URL")
+    if explicit:
+        print(explicit)
+        return 0
+    env = read_env_file(ROOT / "deploy" / ".env")
+    password = os.environ.get("CLICKHOUSE_PASSWORD") or env.get("CLICKHOUSE_PASSWORD", "")
+    if not password:
+        print(
+            "error: defina CLICKHOUSE_PASSWORD (a do compose, em deploy/.env) ou MATRIX_CLICKHOUSE_URL",
+            file=sys.stderr,
+        )
+        return 1
+    print(clickhouse_url(password))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if "--clickhouse" in args:
+        return _clickhouse_main()
     explicit = os.environ.get("MATRIX_DEMO_DATABASE_URL")
     if explicit:
         print(explicit)

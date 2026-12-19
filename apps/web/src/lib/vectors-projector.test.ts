@@ -51,4 +51,19 @@ describe("3D projector helpers", () => {
   it("keeps the server's simulated flag, also from metadata", () => {
     expect(adaptVectorsData({ points: [], metadata: { simulated: true, engine: "pca-lite" } }, {}).projection).toMatchObject({ simulated: true, engine: "pca-lite" });
   });
+  it("reads the real drift cluster_distribution object ({reference, production}) into top clusters", () => {
+    const { drift, projection } = adaptVectorsData(
+      { points: [], clusters: [{ id: "0", name: "Billing" }, { id: "1", name: "Auth" }] },
+      { status: "critical", cluster_distribution: { reference: { "0": 0.5, "1": 0.5 }, production: { "0": 0.2, "1": 0.8 } } },
+    );
+    expect(drift.top_drifting_clusters).toHaveLength(2);
+    expect(drift.top_drifting_clusters[0]).toMatchObject({ cluster_id: "0", cluster_name: "Billing", drift_score: 0.3, status: "critical" });
+    expect(drift.clusters_drifting).toBe(2);
+    expect(projection.clusters).toHaveLength(2);
+  });
+  it("does not invent a confidence rate for clusters that have none", () => {
+    const { projection } = adaptVectorsData({ points: [], clusters: [{ id: "0", name: "A" }, { id: "1", name: "B", confidence_rate: 0.5 }] }, {});
+    expect(projection.clusters[0].confidence_rate).toBeNull();
+    expect(projection.clusters[1].confidence_rate).toBe(0.5);
+  });
 });

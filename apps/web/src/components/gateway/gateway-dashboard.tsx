@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { EngineProvenanceBadge } from "@/components/ui";
-import { GATEWAY_WINDOW_OPTIONS, formatWindowHours } from "@/lib/gateway";
+import { GATEWAY_WINDOW_OPTIONS, formatWindowHours, type GatewayStatsM1 } from "@/lib/gateway";
 import type {
   GatewayLogEntry,
   GatewayProviderStatus,
@@ -204,6 +204,7 @@ export function GatewayDashboard({
               providers={stats.providers}
               windowHours={effectiveWindow}
               unattributedErrors={stats.unattributed_errors}
+              errorsScope={(stats as GatewayStatsM1).provider_errors_scope}
             />
             <ProviderCircuitBoard providers={providers} metrics={stats.providers} />
           </>

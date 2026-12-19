@@ -167,6 +167,28 @@ export function filterKnowledgeGaps(
   });
 }
 
+/**
+ * Real `GET /vectors/drift` sends `cluster_distribution` as `{ reference: {id: share}, production: {id: share} }`.
+ * Score = |production - reference| per cluster id; names come from the projection clusters.
+ */
+function fromDistributionObject(dist: any, clusters: Array<{ id: string; name: string }>): any[] {
+  const ref = dist?.reference;
+  const prod = dist?.production;
+  if (!ref || !prod || typeof ref !== "object" || typeof prod !== "object" || Array.isArray(dist)) return [];
+  const ids = Array.from(new Set([...Object.keys(ref), ...Object.keys(prod)]));
+  return ids
+    .map((id) => {
+      const score = Number(Math.abs(Number(prod[id] ?? 0) - Number(ref[id] ?? 0)).toFixed(3));
+      return {
+        cluster_id: id,
+        cluster_name: clusters.find((c) => c.id === id)?.name ?? `Cluster ${id}`,
+        drift_score: score,
+        status: score >= 0.2 ? "critical" : score >= 0.08 ? "warning" : "healthy",
+      };
+    })
+    .sort((a, b) => b.drift_score - a.drift_score);
+}
+
 /** Adapts raw backend API responses to the frontend's VectorProjectionResponse & VectorDriftResponse structures. */
 export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any; drift: any } {
   const points = (rawProj?.points || []).map((p: any) => ({
@@ -190,7 +212,8 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
       id: String(c.id ?? c.cluster_id ?? 0),
       name: c.name || c.label || `Cluster ${c.cluster_id ?? c.id ?? 0}`,
       description: c.description,
-      confidence_rate: c.confidence_rate ?? 0.88,
+      // The server does not send it: absent stays null (rendered as "sem dados"), never an invented value.
+      confidence_rate: typeof c.confidence_rate === "number" ? c.confidence_rate : null,
       point_count:
         c.count ??
         c.point_count ??
@@ -311,7 +334,7 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
               status: st,
             };
           })
-        : [];
+        : fromDistributionObject(rawDrift?.cluster_distribution, clusters);
 
   const clustersDriftingCount =
     rawDrift?.clusters_drifting ??
@@ -427,6 +450,26 @@ export function hasWebGL(doc: Document | undefined = typeof document === "undefi
 /** `prefers-reduced-motion: reduce`. */
 export function prefersReducedMotion(win: Window | undefined = typeof window === "undefined" ? undefined : window): boolean {
   return Boolean(win?.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+}
+
+/**
+ * 2D plot (viewBox 800x500, zoom and pan around the centre): the new pan that brings the point at (cx, cy)
+ * inside the visible area, keeping `margin` units from the edge. Unchanged when it is already visible.
+ */
+export function panIntoView(
+  cx: number,
+  cy: number,
+  zoom: number,
+  pan: { x: number; y: number },
+  margin = 30,
+  size = { w: 800, h: 500 },
+): { x: number; y: number } {
+  const sx = size.w / 2 + zoom * (cx - size.w / 2) + pan.x;
+  const sy = size.h / 2 + zoom * (cy - size.h / 2) + pan.y;
+  const fit = (v: number, max: number) => (v < margin ? margin - v : v > max - margin ? max - margin - v : 0);
+  const dx = fit(sx, size.w);
+  const dy = fit(sy, size.h);
+  return dx === 0 && dy === 0 ? pan : { x: pan.x + dx, y: pan.y + dy };
 }
 
 export type View3D = { alpha: number; beta: number; distance: number };

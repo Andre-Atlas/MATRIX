@@ -145,3 +145,35 @@ async def test_a_request_cancelled_before_the_provider_answers_releases_its_rese
         await task
     assert env.spent() == (0, 0.0), "the budget reservation leaked"
     assert env.tpm_now() == 0, "the TPM reservation leaked"
+
+
+@pytest.mark.asyncio
+async def test_a_request_cancelled_while_settling_a_delivered_answer_settles_exactly_once(env, monkeypatch):
+    """Review R2-correctness-3: a cancellation inside the post-answer settle must not reconcile the
+    windows a second time nor refund the reservation of a call the provider already answered."""
+    import threading
+    import time
+
+    vk = env.key(budget_tokens=100_000, tpm_limit=10**9)  # a key window too, so both scopes settle
+    real = env.gw.rate_limiter.reconcile_tokens
+    calls: list[tuple] = []
+    entered = threading.Event()
+
+    def slow_reconcile(**kw):
+        calls.append((kw.get("scope"), kw["actual_tokens"]))
+        entered.set()
+        time.sleep(0.2)
+        return real(**kw)
+
+    monkeypatch.setattr(env.gw.rate_limiter, "reconcile_tokens", slow_reconcile)
+    task = asyncio.create_task(env.gw.route_chat_completion(env.pid, "m", MSG, provider="mock", virtual_key=vk))
+    while not entered.is_set():
+        await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(1.0)  # let the shielded settle finish its threads
+    assert len(calls) == 2, calls  # project window once, key window once
+    actual = calls[0][1]
+    assert actual > 0 and all(c[1] == actual for c in calls), calls
+    assert env.spent()[0] == actual, "the delivered call escaped the key budget"

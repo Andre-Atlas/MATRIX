@@ -1,2 +1,13 @@
 node_modules
 .next
+# Local env files never enter the build context: Next.js inlines NEXT_PUBLIC_* at build time and the
+# standalone output copies .env/.env.production into the image. Pass configuration at run time.
+.env
+.env.*
+!.env.example
+.git
+coverage
+test-results
+playwright-report
+*.tsbuildinfo
+.DS_Store

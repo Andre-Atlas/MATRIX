@@ -372,10 +372,40 @@ def cluster_embeddings(
     return assignments, centroids
 
 
-def _sq_distances(np, points, centers):
-    """(n, k) squared Euclidean distances without an (n, k, dim) temporary."""
-    d = (points * points).sum(axis=1)[:, None] - 2.0 * (points @ centers.T) + (centers * centers).sum(axis=1)[None, :]
-    return np.maximum(d, 0.0)
+def _py_sum(np, terms):
+    """Elementwise `sum()` of a sequence of equal-shape arrays with the same bits as Python's builtin
+    (3.12+: Neumaier-compensated, in order), so the vectorized k-means breaks ties like the pure path."""
+    f = c = None
+    for x in terms:
+        if f is None:
+            f = np.array(x, dtype=float)
+            c = np.zeros_like(f)
+            continue
+        t = f + x
+        c += np.where(np.abs(f) >= np.abs(x), (f - t) + x, (x - t) + f)
+        f = t
+    return np.where((c != 0) & np.isfinite(c), f + c, f)
+
+
+def _sq_distances(np, points, centers, chunk_elems: int = 4_000_000):
+    """(n, k) squared Euclidean distances with the bits of `euclidean_distance_sq`: per-dimension
+    squared differences summed in order like Python's `sum()`. A duplicate point gets exactly 0 and
+    equal points equal distances, so argmin/argmax break ties toward the first index like the pure
+    path (the ||p||^2 - 2p.c + ||c||^2 expansion left rounding residues there; review
+    V1-correctness-1). Chunked over points to bound the (rows, k, dim) temporary."""
+    n, k = points.shape[0], centers.shape[0]
+    rows = max(1, chunk_elems // max(1, k * points.shape[1]))
+    out = np.empty((n, k))
+    for start in range(0, n, rows):
+        diff = points[start:start + rows, None, :] - centers[None, :, :]
+        sq = diff * diff
+        out[start:start + rows] = _py_sum(np, (sq[:, :, d] for d in range(sq.shape[2])))
+    return out
+
+
+def _seq_mean(np, rows):
+    """Column means as the pure path computes them: `sum(column) / len` (`np.mean` sums pairwise)."""
+    return _py_sum(np, rows) / rows.shape[0]
 
 
 def _cluster_embeddings_np(np, embeddings, k: int, max_iter: int) -> tuple[list[int], list[list[float]]]:
@@ -383,8 +413,8 @@ def _cluster_embeddings_np(np, embeddings, k: int, max_iter: int) -> tuple[list[
     re-seeded from the point furthest from its centroid), vectorized (audit R-4)."""
     points = np.asarray(embeddings, dtype=float)
     n = points.shape[0]
-    mean = points.mean(axis=0)
-    first = int(np.argmin(((points - mean) ** 2).sum(axis=1)))
+    mean = _seq_mean(np, points)
+    first = int(np.argmin(_sq_distances(np, points, mean[None, :])[:, 0]))
     centroids = [points[first].copy()]
     nearest = _sq_distances(np, points, centroids[0][None, :])[:, 0]
     for _ in range(1, k):
@@ -401,9 +431,9 @@ def _cluster_embeddings_np(np, embeddings, k: int, max_iter: int) -> tuple[list[
         for c in range(k):
             mask = assignments == c
             if mask.any():
-                centers[c] = points[mask].mean(axis=0)
+                centers[c] = _seq_mean(np, points[mask])
             else:
-                own = ((points - centers[assignments]) ** 2).sum(axis=1)
+                own = _sq_distances(np, points, centers)[np.arange(n), assignments]
                 centers[c] = points[int(np.argmax(own))]
     return [int(a) for a in assignments], [[float(x) for x in row] for row in centers]
 

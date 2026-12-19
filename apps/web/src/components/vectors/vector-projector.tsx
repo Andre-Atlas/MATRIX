@@ -8,6 +8,7 @@ import {
   POINT_SHAPES,
   filterVectorPoints,
   hasWebGL,
+  panIntoView,
   prefersReducedMotion,
   stepView3D,
   type View3D,
@@ -246,6 +247,10 @@ export function VectorProjector({
 
   const handleMouseUp = () => setIsPanning(false);
 
+  // Single-pointer / keyboard alternative to dragging (WCAG 2.5.7).
+  const PAN_STEP = 60;
+  const handlePanStep = (dx: number, dy: number) => setPan((p) => ({ x: p.x + dx, y: p.y + dy }));
+
   return (
     <div className="flex flex-col rounded-lg border border-zinc-800 bg-zinc-900/60 shadow-lg">
       {/* Top Header & Interactive Controls Bar */}
@@ -455,6 +460,25 @@ export function VectorProjector({
           >
             −
           </button>
+          {(
+            [
+              ["←", "Pan left", PAN_STEP, 0],
+              ["→", "Pan right", -PAN_STEP, 0],
+              ["↑", "Pan up", 0, PAN_STEP],
+              ["↓", "Pan down", 0, -PAN_STEP],
+            ] as const
+          ).map(([glyph, label, dx, dy]) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => handlePanStep(dx, dy)}
+              title={label}
+              aria-label={label}
+              className="flex h-7 w-7 items-center justify-center rounded text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              {glyph}
+            </button>
+          ))}
           <button
             type="button"
             onClick={handleReset}
@@ -628,7 +652,11 @@ export function VectorProjector({
                   role="button"
                   aria-label={`${point.type}: ${point.label}${point.cluster_name ? ` (${point.cluster_name})` : ""}`}
                   className="cursor-pointer transition-transform focus:outline-none"
-                  onFocus={() => setHoveredPoint(point)}
+                  onFocus={() => {
+                    setHoveredPoint(point);
+                    // A focused point must be visible (WCAG 2.4.7 / 2.4.11): pan it into view.
+                    setPan((p) => panIntoView(coord.cx, coord.cy, zoom, p));
+                  }}
                   onBlur={() => setHoveredPoint(null)}
                   onMouseEnter={() => setHoveredPoint(point)}
                   onMouseLeave={() => setHoveredPoint(null)}

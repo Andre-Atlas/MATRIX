@@ -1464,12 +1464,17 @@ def run_sandbox_job(
             run.passed_tasks = passed
             # F-8: a rate over the transcripts received says nothing about the tasks planned. Only a run
             # that ended `completed` has a pass rate; the others expose how far they got in `engine_info`.
-            run.pass_rate = (passed / total) if (total > 0 and run.status == "completed") else None
+            # A transcript with status "error" was not evaluated (scorer misconfigured, test harness broke):
+            # it is neither a pass nor a failure, so it stays out of the denominator.
+            evaluated = sum(1 for t in transcripts_created if t.status != "error")
+            run.pass_rate = (passed / evaluated) if (evaluated > 0 and run.status == "completed") else None
             planned = len(tasks)
             run.engine_info = {
                 **(run.engine_info if isinstance(run.engine_info, dict) else {}),
                 "planned_tasks": planned,
                 "coverage": round(total / planned, 4) if planned else None,
+                "evaluated_tasks": evaluated,
+                "errored_tasks": total - evaluated,
             }
             run.total_tokens = total_tokens_accum
             run.total_cost_usd = round(total_cost_usd_accum, 6)

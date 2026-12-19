@@ -1227,6 +1227,10 @@ class GatewayRouter:
         replaces what `_admit` reserved (`charge`), or the reservation is given back."""
         if getattr(windows, "settled", False):
             return
+        # Claim the settlement before the first await: a cancellation in the middle must not let
+        # `_release_unsettled` reconcile and refund a second time (review R2-correctness-3).
+        if isinstance(windows, _Windows):
+            windows.settled = True
         window_start, key_window, (reserved_tokens, reserved_usd) = windows
         await run_in_threadpool(
             self.rate_limiter.reconcile_tokens,
@@ -1255,14 +1259,13 @@ class GatewayRouter:
                 )
             elif reserved_tokens or reserved_usd:
                 await run_in_threadpool(self._record_key_usage, vkey.id, -reserved_tokens, -reserved_usd, 0)
-        if isinstance(windows, _Windows):
-            windows.settled = True
 
     async def _settle_best_effort(self, *args: Any, **kwargs: Any) -> None:
         """`_settle` after the provider already answered: the answer is delivered whatever happens to
         the accounting (a 503 here would make the client pay another provider for the same call)."""
         try:
-            await self._settle(*args, **kwargs)
+            # shielded: a client that disconnects now does not cut the charge of a delivered answer short
+            await asyncio.shield(self._settle(*args, **kwargs))
         except Exception:  # noqa: BLE001 - see docstring
             _log.exception("gateway: the spend of a delivered answer could not be settled")
 

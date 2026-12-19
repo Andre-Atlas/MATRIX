@@ -32,6 +32,18 @@ def worker_pool_size(slots: int, system_slot: bool) -> int:
     return 3 * (slots + int(system_slot)) + 2
 
 
+def _finish_worker(engine, stragglers: int) -> None:
+    """Close the pool; after a forced release (`stragglers` > 0) end the process at once. A normal exit
+    would join the executor threads of the straggler handlers (concurrent.futures' atexit hook), which
+    keep calling providers for a job another worker may already run (review V1-ops-1)."""
+    engine.dispose()
+    if stragglers:
+        import logging
+
+        logging.shutdown()
+        os._exit(0)
+
+
 def run_worker() -> None:
     import logging
     import signal
@@ -64,8 +76,9 @@ def run_worker() -> None:
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     session_factory = make_session_factory(engine)
     schedule_periodic_jobs(session_factory)
+    stragglers = 0
     try:
-        runner.run_forever(
+        stragglers = runner.run_forever(
             session_factory,
             stop_event=stop_event,
             worker_id=worker_id,
@@ -77,7 +90,7 @@ def run_worker() -> None:
             shutdown_grace=settings.worker_shutdown_seconds,
         )
     finally:
-        engine.dispose()
+        _finish_worker(engine, stragglers)
 
 
 def _build_admin_parser() -> argparse.ArgumentParser:

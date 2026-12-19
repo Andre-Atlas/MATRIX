@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local
+.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image server-image worker-host verify-local
 
 test:
 	cd server && uv run pytest -q
@@ -51,6 +51,14 @@ sandbox-image:
 	docker build $(if $(SANDBOX_BUILD_CA),--secret id=ca$(comma)src=$(SANDBOX_BUILD_CA),) \
 		-t $(SANDBOX_INSPECT_IMAGE) deploy/sandbox-inspect
 
+# API/worker image (server/Dockerfile). Behind a TLS-intercepting proxy pass its CA the same way:
+# make server-image BUILD_CA=/path/ca.crt (a build secret for the `uv` steps, not baked in; audit P-13).
+SERVER_IMAGE ?= matrix-server:local
+BUILD_CA ?=
+
+server-image:
+	docker build $(if $(BUILD_CA),--secret id=ca$(comma)src=$(BUILD_CA),) -t $(SERVER_IMAGE) server
+
 worker-host:
 	cd server && MATRIX_SANDBOX_IMAGES="python:3.12-slim,$(SANDBOX_INSPECT_IMAGE)" uv run matrix-worker
 
@@ -58,10 +66,13 @@ comma := ,
 
 # `make demo` usa o banco `matrix_demo` do PostgreSQL do compose (criado se faltar), com a senha de
 # POSTGRES_PASSWORD (ambiente ou deploy/.env). MATRIX_DEMO_DATABASE_URL aponta outro banco (auditoria P-14).
+# O ClickHouse do compose pede a senha de CLICKHOUSE_PASSWORD (ambiente ou deploy/.env); MATRIX_CLICKHOUSE_URL
+# definida no ambiente vale no lugar dela.
 demo:
 	@url=$$(uv run --project server python scripts/demo_db.py) || exit 1; \
+	ch=$$(uv run --project server python scripts/demo_db.py --clickhouse) || exit 1; \
 	(cd server && MATRIX_DATABASE_URL="$$url" uv run alembic upgrade head) && \
-	MATRIX_DATABASE_URL="$$url" uv run --project server python scripts/verify_mvp.py
+	MATRIX_DATABASE_URL="$$url" MATRIX_CLICKHOUSE_URL="$$ch" uv run --project server python scripts/verify_mvp.py
 
 verify-local:
 	cd server && uv sync --frozen --extra engines --extra vectors-engines

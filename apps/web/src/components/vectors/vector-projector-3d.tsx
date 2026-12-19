@@ -25,6 +25,20 @@ export type VectorProjector3DProps = {
   height?: number;
 };
 
+/** Camera currently shown by the chart (after mouse drags), falling back to `fallback`. */
+function liveCamera(c: echarts.ECharts, fallback: View3D): View3D {
+  try {
+    const opt = c.getOption() as { grid3D?: Array<{ viewControl?: Partial<View3D> }> } | undefined;
+    const vc = opt?.grid3D?.[0]?.viewControl;
+    if (vc && typeof vc.alpha === "number" && typeof vc.beta === "number" && typeof vc.distance === "number") {
+      return { ...fallback, alpha: vc.alpha, beta: vc.beta, distance: vc.distance };
+    }
+  } catch {
+    /* no option yet */
+  }
+  return fallback;
+}
+
 export default function VectorProjector3D({
   points,
   view,
@@ -38,6 +52,10 @@ export default function VectorProjector3D({
   const chart = useRef<echarts.ECharts | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  // The `view` object last pushed to the chart: while it is unchanged, the camera belongs to the mouse.
+  const appliedView = useRef<View3D | null>(null);
 
   useEffect(() => {
     if (!ref.current) return;
@@ -55,7 +73,15 @@ export default function VectorProjector3D({
     });
     const ro = new ResizeObserver(() => c.resize());
     ro.observe(ref.current);
+    // A lost GL context never reaches setOption's try/catch: listen for it on the container (capture,
+    // because the event does not bubble).
+    const host = ref.current;
+    const onLost = () => onErrorRef.current?.(new Error("webglcontextlost"));
+    host.addEventListener("webglcontextlost", onLost, true);
+    host.addEventListener("webglcontextcreationerror", onLost, true);
     return () => {
+      host.removeEventListener("webglcontextlost", onLost, true);
+      host.removeEventListener("webglcontextcreationerror", onLost, true);
       ro.disconnect();
       c.dispose();
       chart.current = null;
@@ -67,11 +93,20 @@ export default function VectorProjector3D({
     const c = chart.current;
     if (!c) return;
     try {
-      c.setOption(build3DOption(points, { reducedMotion, view, selectedId }), { notMerge: true, lazyUpdate: true });
+      // Only the toolbar changes `view`; a click or a filter must not undo a mouse rotation, so in that case
+      // the live camera is read back from the chart and fed into the new option.
+      const effective = appliedView.current === view ? liveCamera(c, view) : view;
+      appliedView.current = view;
+      c.setOption(build3DOption(points, { reducedMotion, view: effective, selectedId }), { notMerge: true });
+      // echarts-gl swallows a failed GL context and draws its own English message instead of throwing.
+      const noGl = () => ref.current?.querySelector(".ecgl-nowebgl");
+      if (noGl()) {
+        onErrorRef.current?.(new Error("WebGL indisponível"));
+      }
     } catch (err) {
-      onError?.(err);
+      onErrorRef.current?.(err);
     }
-  }, [points, reducedMotion, view, selectedId, onError]);
+  }, [points, reducedMotion, view, selectedId]);
 
   // The canvas is hidden from assistive tech; the surrounding figure carries the label, the keyboard camera
   // controls and the data table alternative.

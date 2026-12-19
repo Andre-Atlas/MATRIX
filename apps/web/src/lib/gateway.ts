@@ -435,8 +435,18 @@ export function metricsProvenance(
   return "real";
 }
 
+/**
+ * `GET /gateway/stats` fields added by M1 that `types.ts` does not declare yet.
+ * `provider_errors_scope`: `all_attempts` means `providers[].errors` counts every failed cascade attempt (even
+ * the ones a fallback recovered); `final_attempt` (older servers, or absent) counts only the final outcome.
+ */
+export type GatewayStatsM1 = GatewayStats & {
+  provider_errors_scope?: "all_attempts" | "final_attempt";
+  cache?: NonNullable<GatewayStats["cache"]> & { simulated?: boolean | null; simulated_requests?: number };
+};
+
 /** Totals over `providers[]` plus the errors that had no provider. */
-export function sumProviderOutcomes(stats: GatewayStats): { successes: number; errors: number } | null {
+export function sumProviderOutcomes(stats: GatewayStatsM1): { successes: number; errors: number } | null {
   if (!Array.isArray(stats.providers)) return null;
   let successes = 0;
   let errors = stats.unattributed_errors ?? 0;

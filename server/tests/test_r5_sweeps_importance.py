@@ -104,3 +104,13 @@ def test_a_constant_target_has_no_importance_to_report():
     importance, note = compute_importance(PARAMS, _trials(30, lambda p: 3.0), seed=1)
     assert importance is None
     assert note and "constant" in note.lower()
+
+
+def test_constant_parameters_with_a_varying_target_do_not_blame_the_target():
+    """Review R2-spec-3: when the parameters, not the target, are constant the note must say so."""
+    trials = [({"lr": 0.5, "bs": 1}, 0.1 + 0.07 * i) for i in range(12)]
+    params = {"lr": {"type": "float", "min": 0.0, "max": 1.0}, "bs": {"type": "int", "min": 1, "max": 8}}
+    importance, note = compute_importance(params, trials, seed=1)
+    assert importance is None
+    assert note and "target metric is constant" not in note
+    assert "parameters" in note.lower()

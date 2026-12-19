@@ -1,4 +1,5 @@
 import type { GatewayStats } from "@/lib/types";
+import type { GatewayStatsM1 } from "@/lib/gateway";
 import {
   formatLatencyOrNull,
   formatRate,
@@ -10,7 +11,7 @@ import {
 import { SimulatedBadge } from "@/components/ui";
 
 export interface GatewayMetricsProps {
-  stats: GatewayStats;
+  stats: GatewayStats | GatewayStatsM1;
   /** Window asked for; the server's `window_hours` wins when present. */
   windowHours?: number;
 }
@@ -22,7 +23,8 @@ export function NoData({ label = "Sem dados" }: { label?: string }) {
 
 const card = "relative overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/70 p-4";
 
-export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
+export function GatewayMetrics({ stats: rawStats, windowHours }: GatewayMetricsProps) {
+  const stats: GatewayStatsM1 = rawStats;
   const hours = stats.window_hours ?? windowHours ?? 24;
   const windowLabel = formatWindowHours(hours);
   const total = stats.total_requests ?? 0;
@@ -48,6 +50,9 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
   const avg = hasCalls ? formatLatencyOrNull(stats.avg_latency_ms) : null;
 
   const outcomes = sumProviderOutcomes(stats);
+  // all_attempts: errors count failed cascade attempts, so they can exceed the request counter.
+  const byAttempt = stats.provider_errors_scope === "all_attempts";
+  const cacheSimulated = stats.cache?.simulated === true || (stats.cache?.simulated_requests ?? 0) > 0;
   const provenance = metricsProvenance(total, stats.simulated_requests);
 
   return (
@@ -82,11 +87,11 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
           </div>
           <dl className="mt-3 grid grid-cols-3 gap-1 text-xs text-zinc-400">
             <div>
-              <dt>Sucesso</dt>
+              <dt>{byAttempt ? "Tentativas ok" : "Sucesso"}</dt>
               <dd className="font-mono text-zinc-200">{outcomes ? outcomes.successes.toLocaleString("pt-BR") : "—"}</dd>
             </div>
             <div>
-              <dt>Erros</dt>
+              <dt>{byAttempt ? "Tentativas com erro" : "Erros"}</dt>
               <dd className="font-mono text-zinc-200">{outcomes ? outcomes.errors.toLocaleString("pt-BR") : "—"}</dd>
             </div>
             <div>
@@ -94,6 +99,11 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
               <dd className="font-mono text-zinc-200">{(stats.fallback_events_24h ?? 0).toLocaleString("pt-BR")}</dd>
             </div>
           </dl>
+          {byAttempt && (
+            <p className="mt-2 text-xs text-zinc-400">
+              Contam tentativas, não pedidos: um erro recuperado por fallback entra em &quot;Tentativas com erro&quot;.
+            </p>
+          )}
           {!hasCalls && <p className="mt-2 text-xs text-zinc-400">Nenhuma chamada nas últimas {windowLabel}.</p>}
         </div>
 
@@ -101,6 +111,7 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
         <div className={card}>
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
             <span>Taxa de Cache Hit</span>
+            {cacheSimulated && <SimulatedBadge reason="hits de cache com resposta simulada" />}
             {cacheHits != null && (
               <span className="font-mono text-[11px] text-zinc-400">{cacheHits.toLocaleString("pt-BR")} hits</span>
             )}

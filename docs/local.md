@@ -154,7 +154,7 @@ O comando `make verify-local` executa [`scripts/verify_local.py`](../scripts/ver
 
 ### 2.6 Demo ponta a ponta (`make demo`)
 
-Com o PostgreSQL e o ClickHouse do compose de pé (`make up`, ou ao menos esses dois serviços), `make demo` cria o banco `matrix_demo` no PostgreSQL (se faltar), aplica as migrações nele e roda `scripts/verify_mvp.py`, que usa o banco ClickHouse `matrix_demo`. A senha é a `POSTGRES_PASSWORD` do ambiente ou de `deploy/.env` (a mesma do compose); sem ela o alvo para com um aviso. `MATRIX_DEMO_DATABASE_URL` aponta outro banco já pronto (nada é criado):
+Com o PostgreSQL e o ClickHouse do compose de pé (`make up`, ou ao menos esses dois serviços), `make demo` cria o banco `matrix_demo` no PostgreSQL (se faltar), aplica as migrações nele e roda `scripts/verify_mvp.py`, que usa o banco ClickHouse `matrix_demo`. As senhas são a `POSTGRES_PASSWORD` e a `CLICKHOUSE_PASSWORD` do ambiente ou de `deploy/.env` (as mesmas do compose; o ClickHouse recusa o usuário `default` sem senha); sem elas o alvo para com um aviso. `MATRIX_DEMO_DATABASE_URL` aponta outro banco PostgreSQL já pronto (nada é criado) e `MATRIX_CLICKHOUSE_URL`, outro ClickHouse:
 
 ```bash
 make demo

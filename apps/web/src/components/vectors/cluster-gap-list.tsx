@@ -142,7 +142,8 @@ export function ClusterGapList({
             <tbody className="divide-y divide-zinc-800/60">
               {clusters.map((cluster) => {
                 const isSelected = selectedClusterId === cluster.id;
-                const assertivenessPercent = Math.round(cluster.confidence_rate * 100);
+                const confidence = cluster.confidence_rate as number | null | undefined;
+                const assertivenessPercent = typeof confidence === "number" ? Math.round(confidence * 100) : null;
                 const health = CLUSTER_HEALTH_STYLE[cluster.health_status];
 
                 return (
@@ -165,8 +166,9 @@ export function ClusterGapList({
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-semibold tabular-nums text-zinc-200">
-                          {assertivenessPercent}%
+                          {assertivenessPercent === null ? <span className="font-sans text-xs font-medium italic text-zinc-400">sem dados</span> : `${assertivenessPercent}%`}
                         </span>
+                        {assertivenessPercent !== null && (
                         <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800">
                           <div
                             className={`h-full ${
@@ -179,6 +181,7 @@ export function ClusterGapList({
                             style={{ width: `${assertivenessPercent}%` }}
                           />
                         </div>
+                        )}
                       </div>
                     </td>
 

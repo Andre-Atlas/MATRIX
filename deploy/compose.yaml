@@ -1,7 +1,8 @@
 name: matrix
 
 # Required variables (put them in deploy/.env; see README "Stack completa via docker compose"):
-# POSTGRES_PASSWORD, CLICKHOUSE_PASSWORD (URL-safe characters: they are embedded in URLs).
+# POSTGRES_PASSWORD, CLICKHOUSE_PASSWORD (URL-safe characters: they are embedded in URLs),
+# RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY (interpolated even when the `dev` profile is off).
 # MATRIX_WEB_ORIGIN is required (public origin of the web, e.g. https://matrix.example.com; for local
 # use http://localhost:3000 plus MATRIX_INSECURE_COOKIES=1 if you serve plain HTTP). deploy/.env.example
 # lists every variable. The web has its own login (users/sessions) and holds no API key.

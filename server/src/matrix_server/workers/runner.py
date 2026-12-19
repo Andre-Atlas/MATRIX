@@ -97,6 +97,12 @@ def run_final_failure_hooks(session_factory: sessionmaker[Session], job: Job) ->
                       getattr(hook, "__qualname__", repr(hook)), type(exc).__name__)
 
 
+# JobContext of the job each slot (worker id) is running now, so a forced shutdown can tell the
+# stragglers' handlers to stop before their jobs go back to the queue (review V1-ops-1).
+_ACTIVE: dict[str, JobContext] = {}
+_ACTIVE_LOCK = threading.Lock()
+
+
 class _Heartbeat:
     """Renews the job lease every `lease_seconds / 3`; sets `ctx.lost` once the job is no longer ours."""
 
@@ -161,6 +167,8 @@ def run_once(
         return True
     ctx = JobContext(job_id=job.id, worker_id=worker_id)
     token = current_job.set(ctx)
+    with _ACTIVE_LOCK:
+        _ACTIVE[worker_id] = ctx
     session = session_factory()
     try:
         with _Heartbeat(session_factory, ctx, lease_seconds):
@@ -191,6 +199,9 @@ def run_once(
     finally:
         session.close()
         current_job.reset(token)
+        with _ACTIVE_LOCK:
+            if _ACTIVE.get(worker_id) is ctx:
+                del _ACTIVE[worker_id]
     return True
 
 
@@ -253,6 +264,16 @@ def _liveness_loop(
         stop_event.wait(interval)
 
 
+def _mark_running_jobs_lost(worker_ids: list[str]) -> None:
+    """Set `lost` on the jobs these slots are running: handlers polling `job_lost()` (and the pending
+    cells of a thread pool) stop, and nothing they produce is committed."""
+    with _ACTIVE_LOCK:
+        for wid in worker_ids:
+            ctx = _ACTIVE.get(wid)
+            if ctx is not None:
+                ctx.lost.set()
+
+
 def _release_worker_jobs(session_factory: sessionmaker[Session], worker_ids: list[str]) -> int:
     """Hand back the jobs these slots still hold, for another worker to take at once instead of
     waiting for the lease to expire (P-8). The forced release does not spend an attempt."""
@@ -281,7 +302,7 @@ def run_forever(
     health_file: Path | str | None = None,
     health_interval: float = 5.0,
     shutdown_grace: float | None = None,
-) -> None:
+) -> int:
     """Loop until `stop_event` is set; each slot sleeps `poll_interval` when it finds no job.
 
     `slots` general slots run jobs at once (of `kinds`, if given), each in its own thread with its own
@@ -289,8 +310,11 @@ def run_forever(
     slot that holds the lease: a job is never run by two slots, here or in another process.
     `system_slot` adds one slot that only takes `SYSTEM_JOB_KINDS` (audit P-7). On stop, each slot
     finishes its current job and the call returns once all have; with `shutdown_grace` it waits at most
-    that long, then releases the jobs still running to the queue and returns (audit P-8: the compose
-    `stop_grace_period` must be longer, or the orchestrator SIGKILLs first). `health_file` is touched
+    that long, then marks the jobs still running lost, releases them to the queue and returns the
+    number of slots still busy (audit P-8: the compose `stop_grace_period` must be longer, or the
+    orchestrator SIGKILLs first). The caller must then end the process at once (`cli._finish_worker`):
+    a straggler handler, or the executor threads it started, must not keep working on a job that
+    another worker may already hold. Returns 0 after a clean stop. `health_file` is touched
     every `health_interval` seconds while the slots and the database are alive (audit P-5). A slot that
     dies on a `BaseException` stops the others, and the call raises."""
     stop_event = stop_event or threading.Event()
@@ -337,6 +361,7 @@ def run_forever(
             break
     stragglers = [t for t in threads if t.is_alive()]
     if stragglers:
+        _mark_running_jobs_lost([wid for wid, _ in lanes])
         released = _release_worker_jobs(session_factory, [wid for wid, _ in lanes])
         log.warning(
             "worker %s: %d slot(s) still busy after %.0fs; released %d job(s) to the queue",
@@ -345,3 +370,4 @@ def run_forever(
     if died:
         raise RuntimeError(f"worker {worker_id}: {len(died)} slot(s) died") from died[0]
     log.info("worker %s stopped", worker_id)
+    return len(stragglers)

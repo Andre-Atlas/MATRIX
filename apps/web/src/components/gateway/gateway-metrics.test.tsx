@@ -44,7 +44,44 @@ describe("GatewayMetrics", () => {
   });
 });
 
+describe("GatewayMetrics with provider_errors_scope=all_attempts", () => {
+  // One request: A failed, B answered. providers[].errors counts A's failed attempt.
+  const recovered = {
+    ...EMPTY, total_requests: 1, provider_errors_scope: "all_attempts" as const,
+    providers: [prov({ name: "a", requests: 1, successes: 0, errors: 1 }), prov({ name: "b", requests: 1, successes: 1, errors: 0 })],
+  };
+
+  it("labels Sucesso/Erros as attempts so they do not read as more outcomes than requests", () => {
+    render(<GatewayMetrics stats={recovered} />);
+    expect(screen.getByText("Tentativas ok")).toBeTruthy();
+    expect(screen.getByText("Tentativas com erro")).toBeTruthy();
+    expect(screen.getByText(/recuperado por fallback/)).toBeTruthy();
+    expect(screen.queryByText("Erros")).toBeNull();
+  });
+
+  it("keeps Sucesso/Erros for servers without the scope", () => {
+    render(<GatewayMetrics stats={{ ...recovered, provider_errors_scope: undefined }} />);
+    expect(screen.getByText("Sucesso")).toBeTruthy();
+    expect(screen.getByText("Erros")).toBeTruthy();
+  });
+
+  it("flags the cache card when cache hits replayed simulated responses", () => {
+    render(<GatewayMetrics stats={{ ...recovered, cache: { ...EMPTY.cache!, hits: 1, requests: 1, hit_rate: 1, simulated: true, simulated_requests: 1 } }} />);
+    expect(screen.getByLabelText(/hits de cache com resposta simulada/)).toBeTruthy();
+  });
+});
+
 describe("ProviderMetricsTable", () => {
+  it("explains that Erros counts failed attempts under all_attempts", () => {
+    render(<ProviderMetricsTable windowHours={24} providers={[prov({})]} errorsScope="all_attempts" />);
+    expect(screen.getByText(/inclusive as recuperadas por fallback/)).toBeTruthy();
+  });
+
+  it("gives the mixed ratio as text, not only as an aria-label", () => {
+    render(<ProviderMetricsTable windowHours={24} providers={[prov({ simulated: true, simulated_requests: 3 })]} />);
+    expect(screen.getByText(/3 de 10 chamadas simuladas/, { selector: ".sr-only" })).toBeTruthy();
+  });
+
   it("renders nulls as 'sem dados' and marks real, simulated and mixed providers", () => {
     render(
       <ProviderMetricsTable

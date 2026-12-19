@@ -940,9 +940,13 @@ def compute_importance(
 
     total = sum(raw_scores.values())
     if total <= 0.0:
-        # F-12: no split reduced the error, which is what a constant target looks like. A uniform 1/n
-        # would be an invented result presented as the output of a computation.
-        return None, "the target metric is constant across the completed runs, so no parameter explains it"
+        # F-12: no split reduced the error. A uniform 1/n would be an invented result presented as the
+        # output of a computation; the note names what was constant (review R2-spec-3).
+        if len(set(y)) <= 1:
+            return None, "the target metric is constant across the completed runs, so no parameter explains it"
+        if len({tuple(row) for row in X}) <= 1:
+            return None, "the parameters did not vary across the completed runs, so none of them explains the target"
+        return None, "no parameter explains the variation of the target across the completed runs"
     result = [{"param": name, "importance": raw_scores[name] / total} for name in param_names]
 
     result.sort(key=lambda item: item["importance"], reverse=True)

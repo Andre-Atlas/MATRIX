@@ -7,6 +7,8 @@ export interface ProviderMetricsTableProps {
   providers: GatewayProviderStats[] | undefined;
   windowHours: number;
   unattributedErrors?: number;
+  /** `provider_errors_scope` of the stats; `all_attempts` makes Erros count failed attempts, not requests. */
+  errorsScope?: "all_attempts" | "final_attempt";
 }
 
 function Cell({ value }: { value: string | null }) {
@@ -25,15 +27,16 @@ export function ProvenanceTag({ p }: { p: GatewayProviderStats }) {
     );
   }
   if (kind === "simulated") return <SimulatedBadge reason="todas as chamadas simuladas" />;
+  const reason = `${p.simulated_requests} de ${p.requests} chamadas simuladas`;
   return (
-    <SimulatedBadge
-      label="Real + simulado"
-      reason={`${p.simulated_requests} de ${p.requests} chamadas simuladas`}
-    />
+    <>
+      <SimulatedBadge label="Real + simulado" reason={reason} />
+      <span className="sr-only"> ({reason})</span>
+    </>
   );
 }
 
-export function ProviderMetricsTable({ providers, windowHours, unattributedErrors }: ProviderMetricsTableProps) {
+export function ProviderMetricsTable({ providers, windowHours, unattributedErrors, errorsScope }: ProviderMetricsTableProps) {
   const windowLabel = formatWindowHours(windowHours);
   return (
     <section
@@ -46,6 +49,9 @@ export function ProviderMetricsTable({ providers, windowHours, unattributedError
       <p className="mt-0.5 text-xs text-zinc-400">
         Calculadas sobre as chamadas registradas nas últimas {windowLabel}. Latência só das chamadas bem-sucedidas;
         acertos de cache não entram (o cache vale para o projeto).
+        {errorsScope === "all_attempts"
+          ? " Erros contam toda tentativa que falhou, inclusive as recuperadas por fallback; por isso podem passar das chamadas."
+          : ""}
       </p>
 
       {providers === undefined ? (
