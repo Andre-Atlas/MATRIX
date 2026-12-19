@@ -20,6 +20,9 @@ dependencies = [
   "boto3>=1.43.127",
   "argon2-cffi>=25.1.0",
   "cryptography>=50.0.2",
+  # PCA and k-means of /vectors run vectorised with numpy, not in pure Python inside the request
+  # (audit R-4); the image installs no extras, so it has to be a base dependency (Z1, ciclo 4).
+  "numpy>=2",
 ]
 
 [project.optional-dependencies]

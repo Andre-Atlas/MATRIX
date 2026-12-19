@@ -1493,8 +1493,10 @@ class GatewayRouter:
                         **filtered_kwargs,
                     )
             except ProviderNotConfiguredError as exc:
+                # Nothing was called: like an open breaker, it does not make the next provider a fallback
+                # (Z1, ciclo 4: the default order without an OpenAI key marked every answer FALLBACK and hid
+                # its latency from the M1 percentiles).
                 not_configured_errors.append(exc)
-                attempt += 1
                 continue
             except ProviderExecutionError as exc:
                 if exc.trips_circuit_breaker:
@@ -1535,7 +1537,13 @@ class GatewayRouter:
                     "total_tokens": tot_tokens,
                 }
             else:
-                tot_tokens = int((response.get("usage") or {}).get("total_tokens", p_tokens + c_tokens))
+                # Tolerant like usage_or_estimate: a provider's `total_tokens: null` (or junk) must not turn a
+                # paid, successful call into a 500 with no log (Z1, ciclo 4; F-4 residue).
+                raw_total = (response.get("usage") or {}).get("total_tokens")
+                try:
+                    tot_tokens = max(0, int(raw_total)) if raw_total is not None else p_tokens + c_tokens
+                except (TypeError, ValueError):
+                    tot_tokens = p_tokens + c_tokens
             cost = compute_cost(
                 billing_model(provider_name, upstream_model), input_tokens=p_tokens, output_tokens=c_tokens
             )
@@ -1787,8 +1795,10 @@ class GatewayRouter:
                         **filtered_kwargs,
                     )
             except ProviderNotConfiguredError as exc:
+                # Nothing was called: like an open breaker, it does not make the next provider a fallback
+                # (Z1, ciclo 4: the default order without an OpenAI key marked every answer FALLBACK and hid
+                # its latency from the M1 percentiles).
                 not_configured_errors.append(exc)
-                attempt += 1
                 continue
             except Exception as exc:  # noqa: BLE001 - fallback to the next provider
                 if not isinstance(exc, ProviderExecutionError) or exc.trips_circuit_breaker:
