@@ -24,7 +24,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict, deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -39,7 +39,7 @@ from starlette.concurrency import run_in_threadpool
 from matrix_server.auth import UNAUTHORIZED_DETAIL
 from matrix_server.egress.local_models import get_local_model_settings
 from matrix_server.gateway import virtual_keys
-from matrix_server.gateway.cache import GatewayCache
+from matrix_server.gateway.cache import CacheEntry, GatewayCache
 from matrix_server.gateway.circuit_breaker import CircuitBreaker, CircuitState
 from matrix_server.gateway.http_pool import AsyncClientPool, shared_pool
 from matrix_server.gateway.local_catalog import (
@@ -1104,6 +1104,23 @@ class GatewayRouter:
             )
         return allowed
 
+    @staticmethod
+    def _cache_filter(
+        vkey: VirtualKeyContext | None, candidates: list[tuple[str, str]]
+    ) -> Callable[[CacheEntry], bool] | None:
+        """For a key limited to some models, a cached answer counts only if the `(provider, model)` that
+        produced it is one this key may use (`candidates` is already `_check_key_model`'s output).
+        Without it, a limited key got from the cache the answer another key of the project obtained by
+        fallback to a provider this one cannot use (Z1-L5). An entry of unknown origin is refused."""
+        if vkey is None or vkey.allowed_models is None:
+            return None
+        allowed = frozenset(candidates)
+
+        def accept(entry: CacheEntry) -> bool:
+            return (entry.origin_provider, entry.origin_model) in allowed
+
+        return accept
+
     def _check_key_pricing(self, vkey: VirtualKeyContext | None, candidates: list[tuple[str, str]]) -> None:
         """A key with a USD budget needs priced models: an unlisted remote model would cost 0 and
         never use the budget. Local and simulated providers are free by definition."""
@@ -1425,6 +1442,7 @@ class GatewayRouter:
             temperature=temperature,
             project_id=project_id,
             params=cache_params,
+            accept=self._cache_filter(virtual_key, candidates),
         )
         if cached is not None:
             latency_ms = max(0.1, (time.monotonic() - req_start) * 1000.0)
@@ -1467,6 +1485,7 @@ class GatewayRouter:
         other_errors: list[str] = []
         busy_errors: list[ProviderBusyError] = []
         attempt = 0
+        provider_failures = 0  # calls that reached a provider and failed (not busy, breaker or unconfigured)
 
         for provider_name, upstream_model in candidates:
             prov = self.providers.get(provider_name)
@@ -1501,11 +1520,14 @@ class GatewayRouter:
             except ProviderExecutionError as exc:
                 if exc.trips_circuit_breaker:
                     cb.record_failure()
-                if isinstance(exc, ProviderBusyError):
-                    busy_errors.append(exc)
                 sanitized = sanitize_provider_error(exc)
                 other_errors.append(f"{provider_name}: {sanitized}")
                 attempt += 1
+                if isinstance(exc, ProviderBusyError):
+                    # Healthy but saturated (Z1-M7): not a failure of the provider, so no ATTEMPT_ERROR.
+                    busy_errors.append(exc)
+                    continue
+                provider_failures += 1
                 await self._record_attempt_error(
                     project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized
                 )
@@ -1515,6 +1537,7 @@ class GatewayRouter:
                 sanitized = sanitize_provider_error(exc)
                 other_errors.append(f"{provider_name}: {sanitized}")
                 attempt += 1
+                provider_failures += 1
                 await self._record_attempt_error(
                     project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized
                 )
@@ -1571,6 +1594,8 @@ class GatewayRouter:
                     completion_tokens=c_tokens,
                     project_id=project_id,
                     params=cache_params,
+                    origin_provider=provider_name,
+                    origin_model=upstream_model,
                 )
             except Exception:  # noqa: BLE001 - a cache that cannot store is not a failed call
                 _log.exception("gateway: the answer could not be stored in the cache")
@@ -1607,6 +1632,7 @@ class GatewayRouter:
             other_errors=other_errors,
             latency_ms=total_latency_ms,
             busy_errors=busy_errors,
+            provider_failures=provider_failures,
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -1621,9 +1647,16 @@ class GatewayRouter:
         other_errors: list[str],
         latency_ms: float,
         busy_errors: list[ProviderBusyError] | None = None,
+        provider_failures: int = 0,
     ) -> None:
         """Log the failure and raise 503 (`provider_not_configured` when nothing is configured), or
-        429 with `Retry-After` when every provider that was tried only said it is saturated (R-1)."""
+        429 with `Retry-After` when every provider that was tried only said it is saturated (R-1).
+
+        The `ERROR` row names the explicit `provider` only when a call reached it and failed
+        (`provider_failures > 0`). Blocked by an open breaker, not configured or only saturated
+        (`ProviderBusyError`), nothing failed at the provider: the row goes to `provider="none"`, like a
+        cascade, so the M1 availability of a healthy provider does not drop (Z1-M7)."""
+        provider = provider if provider is not None and provider_failures > 0 else None
         if not_configured_errors and not other_errors:
             missing_vars = [e.env_var for e in not_configured_errors]
             err_msg = "; ".join(str(e) for e in not_configured_errors)
@@ -1778,6 +1811,7 @@ class GatewayRouter:
         other_errors: list[str] = []
         busy_errors: list[ProviderBusyError] = []
         attempt = 0
+        provider_failures = 0  # calls that reached a provider and failed (not busy, breaker or unconfigured)
         for provider_name, upstream_model in streamable:
             prov = self.providers[provider_name]
             cb = self.get_circuit_breaker(project_id, provider_name)
@@ -1804,11 +1838,13 @@ class GatewayRouter:
             except Exception as exc:  # noqa: BLE001 - fallback to the next provider
                 if not isinstance(exc, ProviderExecutionError) or exc.trips_circuit_breaker:
                     cb.record_failure()
-                if isinstance(exc, ProviderBusyError):  # the local gate is full (D2): 429, not 503
-                    busy_errors.append(exc)
                 sanitized = sanitize_provider_error(exc)
                 other_errors.append(f"{provider_name}: {sanitized}")
                 attempt += 1
+                if isinstance(exc, ProviderBusyError):  # the local gate is full (D2): 429, not 503
+                    busy_errors.append(exc)  # healthy, only saturated: no ATTEMPT_ERROR (Z1-M7)
+                    continue
+                provider_failures += 1
                 await self._record_attempt_error(
                     project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized
                 )
@@ -1852,6 +1888,7 @@ class GatewayRouter:
             other_errors=other_errors,
             latency_ms=(time.monotonic() - req_start) * 1000.0,
             busy_errors=busy_errors,
+            provider_failures=provider_failures,
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -1979,6 +2016,7 @@ class GatewayRouter:
         errors: list[ProviderNotConfiguredError] = []
         other: list[str] = []
         busy: list[ProviderBusyError] = []
+        failed = 0
         if not cb.can_execute():
             other.append(f"{provider_name}: Circuit breaker is {cb.state} (blocked)")
         else:
@@ -1993,9 +2031,12 @@ class GatewayRouter:
                     cb.record_failure()
                 if isinstance(exc, ProviderBusyError):
                     busy.append(exc)
+                else:
+                    failed += 1
                 other.append(f"{provider_name}: {sanitize_provider_error(exc)}")
             except Exception as exc:  # noqa: BLE001
                 cb.record_failure()
+                failed += 1
                 other.append(f"{provider_name}: {sanitize_provider_error(exc)}")
             else:
                 cb.record_success()
@@ -2043,6 +2084,7 @@ class GatewayRouter:
             other_errors=other,
             latency_ms=(time.monotonic() - req_start) * 1000.0,
             busy_errors=busy,
+            provider_failures=failed,
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
