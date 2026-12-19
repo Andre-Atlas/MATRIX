@@ -61,9 +61,10 @@ export function SimulatedBadge({
   className?: string;
 }) {
   const fullLabel = reason ? `${label} (${reason})` : label;
+  // The reason is real text (sr-only), not only aria-label/title on a role-less span: screen readers and
+  // keyboard users get it with the visible label (Z1-M10). `title` stays as a mouse tooltip.
   return (
     <span
-      aria-label={fullLabel}
       title={fullLabel}
       className={`inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/70 bg-amber-950/70 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-amber-200 ${className}`}
     >
@@ -76,6 +77,7 @@ export function SimulatedBadge({
         <path d="M6 2a1 1 0 0 0 0 2h.5v2.764l-3.31 5.516A1.5 1.5 0 0 0 4.476 14.5h7.048a1.5 1.5 0 0 0 1.286-2.22L9.5 6.764V4h.5a1 1 0 1 0 0-2H6Zm2 5.236 2.758 4.597a.25.25 0 0 1-.214.37H5.456a.25.25 0 0 1-.214-.37L8 7.236Z" />
       </svg>
       <span>{label}</span>
+      {reason ? <span className="sr-only">{` (${reason})`}</span> : null}
     </span>
   );
 }
@@ -135,7 +137,6 @@ export function EngineProvenanceBadge({
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <span
-        aria-label={fullLabel}
         title={fullLabel}
         className={`inline-flex shrink-0 items-center gap-1 rounded border border-emerald-700/70 bg-emerald-950/60 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-emerald-200 ${className}`}
       >
@@ -148,6 +149,7 @@ export function EngineProvenanceBadge({
           <path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0L3.22 8.28a.75.75 0 1 1 1.06-1.06L7 9.94l5.72-5.72a.75.75 0 0 1 1.06 0Z" />
         </svg>
         <span>Real engine</span>
+        {details.length > 0 && <span className="sr-only">{` (${details.join(" · ")})`}</span>}
       </span>
       {details.length > 0 && (
         <span className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">

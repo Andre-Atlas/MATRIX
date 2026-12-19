@@ -54,12 +54,12 @@ describe("experiments list", () => {
       };
     });
     render(await ExperimentsPage());
-    expect(screen.getByLabelText("Judge: real model qwen2.5:1.5b").textContent).toContain("qwen2.5:1.5b");
-    expect(screen.getByLabelText(/^Simulated · heuristic judge/).textContent).toContain("heuristic judge");
+    expect(screen.getByTitle("Judge: real model qwen2.5:1.5b").textContent).toContain("qwen2.5:1.5b");
+    expect(screen.getByTitle(/^Simulated · heuristic judge/).textContent).toContain("heuristic judge");
     expect(screen.getAllByLabelText("1 not evaluated")).toHaveLength(1);
     // The queued experiment has no judge yet: no badge on its row.
     const row = screen.getByText("queued", { selector: "a" }).closest("tr")!;
-    expect(within(row).queryByLabelText(/judge/i)).toBeNull();
+    expect(within(row).queryByTitle(/judge/i)).toBeNull();
   });
 });
 
@@ -106,12 +106,12 @@ describe("experiment detail", () => {
     wire();
     render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e1" }), searchParams: Promise.resolve({}) }));
     const header = screen.getByRole("heading", { name: "judged" }).closest("header")!;
-    expect(within(header).getByLabelText("Judge: real model qwen2.5:1.5b")).toBeTruthy();
+    expect(within(header).getByTitle("Judge: real model qwen2.5:1.5b")).toBeTruthy();
     expect(within(header).getByLabelText("1 not evaluated")).toBeTruthy();
     expect(within(header).getByText("Not comparable").nextElementSibling!.textContent).toBe("1");
     const note = screen.getByRole("region", { name: "Cells not comparable with the baseline" });
     expect(note.textContent).toMatch(/1 cell is not comparable/);
-    expect(within(note).getByLabelText(/^Simulated · heuristic judge/)).toBeTruthy(); // baseline
+    expect(within(note).getByTitle(/^Simulated · heuristic judge/)).toBeTruthy(); // baseline
     expect(note.textContent).toMatch(/not .no regression./);
     // The matrix flags the cell itself.
     expect(screen.getAllByText("not comparable").length).toBeGreaterThan(0);
@@ -136,7 +136,7 @@ describe("experiment detail", () => {
     render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e1" }), searchParams: Promise.resolve({ item: "i1", variant: "A" }) }));
     const panel = screen.getByRole("complementary", { name: "Cell detail" });
     const triad = within(panel).getByRole("region", { name: "RAG triad" });
-    expect(within(triad).getByLabelText("Judge: real model qwen2.5:1.5b")).toBeTruthy();
+    expect(within(triad).getByTitle("Judge: real model qwen2.5:1.5b")).toBeTruthy();
     expect(triad.textContent).toContain("1 of 2 supported by the context");
     expect(within(triad).getByText(/Unsupported:/).closest("li")!.textContent).toContain("No context mentions caching.");
     expect(within(triad).getByText(/^Supported:/).closest("li")!.textContent).toContain("Compare TTFT first.");
@@ -165,7 +165,7 @@ describe("MetricChip and JudgeBadge", () => {
   });
   it("says so when the model name was not recorded", () => {
     render(<JudgeBadge provenance={{ kind: "llm", model: null, simulated: false }} />);
-    expect(screen.getByLabelText("Judge: real model (name not recorded)")).toBeTruthy();
+    expect(screen.getByTitle("Judge: real model (name not recorded)")).toBeTruthy();
   });
 });
 
@@ -190,8 +190,8 @@ describe("online evals", () => {
     const first = byName("Faithfulness sample");
     expect(within(first).getByLabelText("4 not evaluated")).toBeTruthy();
     expect(first.textContent).toContain("9.5% of attempts");
-    expect(within(first).getByLabelText("Judge: real model qwen2.5:1.5b")).toBeTruthy();
-    expect(within(byName("Offline")).getByLabelText("5 simulated (scored by the heuristic judge, not a model)")).toBeTruthy();
+    expect(within(first).getByTitle("Judge: real model qwen2.5:1.5b")).toBeTruthy();
+    expect(within(byName("Offline")).getByTitle("5 simulated (scored by the heuristic judge, not a model)")).toBeTruthy();
     expect(byName("Fresh").textContent).toContain("no spans scored yet");
     expect(byName("Old server").textContent).not.toContain("not evaluated");
   });
@@ -249,8 +249,8 @@ describe("review fixes (E3 findings)", () => {
       />,
     );
     const row = screen.getAllByRole("row").find((r) => r.textContent!.includes("NoModel"))!;
-    expect(within(row).getByLabelText("Judge: real model (name not recorded)")).toBeTruthy();
-    expect(within(row).queryByLabelText(/server default/)).toBeNull();
+    expect(within(row).getByTitle("Judge: real model (name not recorded)")).toBeTruthy();
+    expect(within(row).queryByTitle(/server default/)).toBeNull();
     expect(row.textContent).not.toContain("Model judge · server default");
   });
 
@@ -260,8 +260,76 @@ describe("review fixes (E3 findings)", () => {
 
   it("E3-spec-3: simulated trace scores carry a Simulated marker", () => {
     const { container, rerender } = render(<SimulatedScoresMark names={["faithfulness"]} />);
-    expect(screen.getByLabelText(/Simulated.*faithfulness/)).toBeTruthy();
+    expect(screen.getByTitle(/Simulated.*faithfulness/)).toBeTruthy();
     rerender(<SimulatedScoresMark names={undefined} />);
     expect(container.innerHTML).toBe("");
+  });
+});
+
+describe("provenance per variant × metric on the experiment page (K0: Z1-M9, Z1-L16)", () => {
+  const real = score({ value: 0.6, passed: false });
+  const lexical = score({ value: 0.95, passed: true });
+  function detail(): ExperimentDetail {
+    // B's cell looks real, but the server's summary says its mean is simulated: the LLM judged with the
+    // lexical embedder (answer_relevancy needs the embedder, ADR-018 §3).
+    const summary = {
+      A: { answer_relevancy: { mean: 0.6, pass_rate: 0, ...LLM } },
+      B: { answer_relevancy: { mean: 0.95, pass_rate: 1, ...LLM, simulated: true } },
+      _meta: meta({ ...LLM, not_evaluated: 0 }),
+    } as never;
+    return {
+      experiment: {
+        id: "e2", name: "mixed", dataset_id: "ds1", baseline_experiment_id: null, status: "done",
+        variants: [
+          { label: "A", prompt: { template: "{{question}}", type: "text" }, model: { provider: "openai", name: "gpt-4o-mini" } },
+          { label: "B", prompt: { template: "{{question}}", type: "text" }, model: { provider: "openai", name: "gpt-4o" } },
+        ],
+        metrics: [{ type: "answer_relevancy" }],
+        error: null, summary, ...LLM,
+        created_at: "2026-12-18T10:00:00Z", started_at: "2026-12-18T10:00:01Z", finished_at: "2026-12-18T10:05:00Z",
+      },
+      results: [
+        { item_id: "i1", variant: "A", output: "a", latency_ms: 10, cost_usd: 0, input_tokens: 1, output_tokens: 1, error: null, scores: { answer_relevancy: real } },
+        { item_id: "i1", variant: "B", output: "b", latency_ms: 10, cost_usd: 0, input_tokens: 1, output_tokens: 1, error: null, scores: { answer_relevancy: lexical } },
+      ],
+      summary,
+      regressions: [],
+    };
+  }
+
+  it("shows a badge per combination and does not rank a simulated mean against a real one", async () => {
+    apiGetMock.mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/v1/experiments/")) return detail();
+      return { dataset: { id: "ds1", name: "golden" }, items: [{ id: "i1", input: { question: "q1" }, expected_output: null, context: [] }] };
+    });
+    render(await ExperimentPage({ params: Promise.resolve({ experimentId: "e2" }), searchParams: Promise.resolve({}) }));
+    const summary = screen.getByRole("region", { name: "Summary" });
+    const table = within(summary).getByRole("table");
+    expect(within(table).getByText("judge differs per variant")).toBeTruthy();
+    expect(within(table).getByText("real and simulated means: not ranked")).toBeTruthy();
+    expect(table.textContent).not.toContain("(best)");
+    const rows = within(table).getAllByRole("row");
+    const rowB = rows.find((r) => r.textContent!.includes("gpt-4o") && !r.textContent!.includes("gpt-4o-mini"))!;
+    const badge = within(rowB).getByTitle(/^Simulated · lexical embedder/);
+    expect(badge.textContent).toContain("model qwen2.5:1.5b judged with the lexical embedder (simulated)");
+    expect(badge.textContent).not.toContain("heuristic judge");
+    const rowA = rows.find((r) => r.textContent!.includes("gpt-4o-mini"))!;
+    expect(within(rowA).getByTitle("Judge: real model qwen2.5:1.5b")).toBeTruthy();
+    // The chart names the unranked column too.
+    expect(within(summary).getByText(/not ranked \(real and simulated\): answer_relevancy/)).toBeTruthy();
+  });
+
+  it("JudgeBadge says an LLM judged with the lexical embedder, not the heuristic judge", () => {
+    render(<JudgeBadge provenance={{ kind: "llm", model: "qwen2.5:1.5b", simulated: true }} />);
+    const badge = screen.getByTitle(/^Simulated · lexical embedder/);
+    expect(badge.querySelector(".sr-only")!.textContent).toContain("model qwen2.5:1.5b judged with the lexical embedder (simulated)");
+    expect(badge.textContent).not.toMatch(/heuristic/);
+  });
+
+  it("puts the real judge's full name in text, not only in a label (Z1-M10)", () => {
+    render(<JudgeBadge provenance={{ kind: "llm", model: "qwen2.5:1.5b", simulated: false }} />);
+    const badge = screen.getByTitle("Judge: real model qwen2.5:1.5b");
+    expect(badge.getAttribute("aria-label")).toBeNull();
+    expect(badge.querySelector(".sr-only")!.textContent).toBe("Judge: real model qwen2.5:1.5b");
   });
 });

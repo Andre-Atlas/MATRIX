@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellKey, experimentProvenance, incomparableMap, isNotEvaluated, metricProvenance, scoreProvenance, inputPreview, matrixRows, regressionMap, summarizeMatrix, summaryMeta, summaryVariants, toSummaryRecord, usesHeuristicJudge } from "./eval-matrix";
+import { cellKey, columnProvenance, experimentProvenance, serverCellProvenance, incomparableMap, isNotEvaluated, metricProvenance, scoreProvenance, inputPreview, matrixRows, regressionMap, summarizeMatrix, summaryMeta, summaryVariants, toSummaryRecord, usesHeuristicJudge } from "./eval-matrix";
 import type { DatasetItem, ExperimentResult, MetricScore, Regression } from "./types";
 
 const s = (value: number | null, passed: boolean | null = value === null ? null : value >= 0.7): MetricScore => ({
@@ -50,7 +50,7 @@ describe("summarizeMatrix", () => {
     expect(m.variants).toEqual(["A", "B"]);
     expect(m.cells.A.f.mean).toBeCloseTo(0.75);
     expect(m.cells.A.f.pass_rate).toBe(0.5);
-    expect(m.cells.B.f).toEqual({ mean: 0.9, pass_rate: 1, n: 1, not_evaluated: 0, simulated_excluded: 0 });
+    expect(m.cells.B.f).toEqual({ mean: 0.9, pass_rate: 1, n: 1, not_evaluated: 0, simulated_excluded: 0, provenance: null });
     expect(m.cells.B.lat.pass_rate).toBe(1);
   });
 
@@ -59,7 +59,7 @@ describe("summarizeMatrix", () => {
     expect(m.best.f).toEqual(["B"]);
     expect(m.best.lat).toEqual(["B"]);
     expect(m.best.missing).toEqual([]);
-    expect(m.cells.A.missing).toEqual({ mean: null, pass_rate: null, n: 0, not_evaluated: 0, simulated_excluded: 0 });
+    expect(m.cells.A.missing).toEqual({ mean: null, pass_rate: null, n: 0, not_evaluated: 0, simulated_excluded: 0, provenance: null });
   });
 
   it("does not highlight a column where every variant ties", () => {
@@ -225,5 +225,53 @@ describe("judge provenance", () => {
     ]);
     expect(map.get(cellKey("i1", "A"))).toEqual(["f", "g"]);
     expect(incomparableMap(undefined).size).toBe(0);
+  });
+});
+
+describe("provenance per variant × metric (Z1-M9)", () => {
+  const llm = { value: 0.9, passed: true, reason: "ok", judge_kind: "llm" as const, judge_model: "qwen2.5:1.5b", simulated: false };
+  const fake = { value: 0.95, passed: true, reason: "lexical", judge_kind: "heuristic" as const, judge_model: null, simulated: true };
+  const res = (variant: string, item: string, score: object): ExperimentResult =>
+    ({ item_id: item, variant, output: "o", latency_ms: 1, cost_usd: 0, input_tokens: 1, output_tokens: 1, error: null, scores: { f: score } }) as ExperimentResult;
+
+  it("never marks best between a real mean and a simulated one, and says the column is mixed", () => {
+    const m = summarizeMatrix([res("A", "1", llm), res("B", "1", fake)], ["f"]);
+    expect(m.cells.A.f.provenance).toEqual({ kind: "llm", model: "qwen2.5:1.5b", simulated: false });
+    expect(m.cells.B.f.provenance).toEqual({ kind: "heuristic", model: null, simulated: true });
+    // B's simulated 0.95 is higher, but it is not comparable with A's real 0.90.
+    expect(m.best.f).toEqual([]);
+    expect(m.mixed_provenance.f).toBe(true);
+    expect(columnProvenance(m, "f")).toBe("per-cell");
+  });
+
+  it("still ranks variants that share a provenance", () => {
+    const m = summarizeMatrix([res("A", "1", llm), res("B", "1", { ...llm, value: 0.5 })], ["f"]);
+    expect(m.best.f).toEqual(["A"]);
+    expect(m.mixed_provenance.f).toBe(false);
+    expect(columnProvenance(m, "f")).toEqual({ kind: "llm", model: "qwen2.5:1.5b", simulated: false });
+  });
+
+  it("takes the server's summary provenance over the one derived from the cells", () => {
+    // The cells look real, but the server says B's mean is simulated (LLM judge + lexical embedder).
+    const summary = {
+      A: { f: { mean: 0.9, pass_rate: 1, judge_kind: "llm" as const, judge_model: "qwen2.5:1.5b", simulated: false } },
+      B: { f: { mean: 0.5, pass_rate: 0, judge_kind: "llm" as const, judge_model: "qwen2.5:1.5b", simulated: true, simulated_excluded: 2 } },
+      _meta: { cells_total: 2, cells_failed: 0, partial: false, judge: "llm" as const },
+    };
+    const m = summarizeMatrix([res("A", "1", llm), res("B", "1", { ...llm, value: 0.5 })], ["f"], undefined, summary);
+    expect(m.cells.B.f.provenance).toEqual({ kind: "llm", model: "qwen2.5:1.5b", simulated: true });
+    expect(m.cells.B.f.simulated_excluded).toBe(2);
+    expect(m.best.f).toEqual([]);
+    expect(m.mixed_provenance.f).toBe(true);
+    expect(serverCellProvenance(summary, "_meta", "f")).toBeNull();
+    // No judge_kind in the server aggregate (older server, unjudged metric): derived from the cells.
+    expect(serverCellProvenance({ A: { f: { mean: 1, pass_rate: 1 } } }, "A", "f")).toBeNull();
+  });
+
+  it("has no provenance for an unjudged metric", () => {
+    const m = summarizeMatrix([result("i1", "A", { lat: s(1) }), result("i1", "B", { lat: s(0.2) })], ["lat"]);
+    expect(m.cells.A.lat.provenance).toBeNull();
+    expect(columnProvenance(m, "lat")).toBeNull();
+    expect(m.best.lat).toEqual(["A"]);
   });
 });

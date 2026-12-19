@@ -38,32 +38,46 @@ export function ExperimentStatusBadge({ status }: { status: ExperimentStatus }) 
 }
 
 /**
- * Who judged: a real model (name shown) or the offline heuristic ("Simulated"). Distinguished by icon and
+ * Label and reason of a simulated provenance. The heuristic judge is simulated as a whole; an LLM judge is
+ * simulated when the metric also needed the embedder and it was the lexical one (ADR-018 §3): then the model
+ * did judge, and the badge says so instead of calling it the heuristic judge (Z1-L16).
+ */
+export function simulatedJudgeText(p: JudgeProvenance): { label: string; reason: string } {
+  if (p.kind === "llm") {
+    const who = p.model ? `model ${p.model}` : "a model (name not recorded)";
+    return {
+      label: "Simulated · lexical embedder",
+      reason: `${who} judged with the lexical embedder (simulated), not a real embedding model`,
+    };
+  }
+  return { label: "Simulated · heuristic judge", reason: "lexical scores for tests and demos, not from a model" };
+}
+
+/**
+ * Who judged: a real model (name shown) or a simulated score ("Simulated"). Distinguished by icon and
  * words, never by colour alone. Renders nothing when no judge scored (provenance null).
  */
 export function JudgeBadge({ provenance, className = "" }: { provenance: JudgeProvenance | null; className?: string }) {
   if (!provenance) return null;
   if (provenance.simulated) {
-    return (
-      <SimulatedBadge
-        label="Simulated · heuristic judge"
-        reason="lexical scores for tests and demos, not from a model"
-        className={className}
-      />
-    );
+    const { label: text, reason } = simulatedJudgeText(provenance);
+    return <SimulatedBadge label={text} reason={reason} className={className} />;
   }
   const text = provenance.model ? `Model judge · ${provenance.model}` : "Model judge";
   const full = provenance.model ? `Judge: real model ${provenance.model}` : "Judge: real model (name not recorded)";
+  // The full text is sr-only content (the visible one may be truncated); `title` is only a mouse tooltip (Z1-M10).
   return (
     <span
-      aria-label={full}
       title={full}
       className={`inline-flex shrink-0 items-center gap-1 rounded border border-sky-600/70 bg-sky-950/70 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-sky-100 ${className}`}
     >
       <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3 shrink-0 text-sky-300">
         <path d="M5 1.5A1.5 1.5 0 0 1 6.5 3v.5h3V3a1.5 1.5 0 1 1 1.6 1.5c.5.3.9.8.9 1.5v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6c0-.7.4-1.2.9-1.5A1.5 1.5 0 0 1 5 1.5ZM6 8a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm4 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
       </svg>
-      <span className="max-w-[16rem] truncate">{text}</span>
+      <span aria-hidden="true" className="max-w-[16rem] truncate">
+        {text}
+      </span>
+      <span className="sr-only">{full}</span>
     </span>
   );
 }
@@ -79,7 +93,10 @@ export function PartialBadge({ meta }: { meta: { cells_failed: number; cells_tot
 function provenanceTitle(score: MetricScore | undefined): string {
   const p = scoreProvenance(score);
   if (!p) return "";
-  return p.simulated ? " · simulated (heuristic judge)" : ` · judged by ${p.model ?? "a model"}`;
+  if (!p.simulated) return ` · judged by ${p.model ?? "a model"}`;
+  return p.kind === "llm"
+    ? ` · simulated (${p.model ?? "a model"} judged with the lexical embedder)`
+    : " · simulated (heuristic judge)";
 }
 
 export function formatMetricValue(v: number | null | undefined): string {
