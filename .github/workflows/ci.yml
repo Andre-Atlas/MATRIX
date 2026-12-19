@@ -266,30 +266,46 @@ jobs:
           done
           E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/a3-flows.spec.ts e2e/judge-calibration.spec.ts e2e/judge-provenance.spec.ts --trace off
           node e2e/a3-a11y-shots.cjs http://127.0.0.1:3105 /tmp/a3-shots-ci
-          node e2e/u2-visual-shots.cjs http://127.0.0.1:3105 /tmp/u2-visual-shots
-      # U2 (Ciclo 6): on pull requests, the same screens built from the base branch, and a pixel comparison.
-      # Differences do not fail the job; they are listed in the job summary and an annotation.
-      - name: Visual diff of the main screens against the base branch (pull requests)
-        if: github.event_name == 'pull_request'
+
+  # U2 (Ciclo 6): on pull requests, full-page screenshots of the main screens built from the base and
+  # from the pull request (mock mode, no services), compared pixel by pixel. Differences do not fail
+  # the job; they go to the job summary and one annotation, and the images to the artifact.
+  visual:
+    if: github.event_name == 'pull_request'
+    needs: [web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Build the web from the pull request and from its base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           git worktree add /tmp/base-src "$BASE_SHA"
+          (cd apps/web && npm ci && npx playwright install --with-deps chromium && npm run build)
           (cd /tmp/base-src/apps/web && npm ci && npm run build)
-          cd /tmp/base-src/apps/web
-          MATRIX_MOCK=1 MATRIX_WEB_ORIGIN=http://127.0.0.1:3106 MATRIX_INSECURE_COOKIES=1 npx next start -p 3106 >/tmp/matrix-web-base.log 2>&1 &
-          PID=$!
-          trap "kill $PID 2>/dev/null || true" EXIT
-          for i in $(seq 1 30); do
-            if curl -s -o /dev/null http://127.0.0.1:3106/login; then break; fi
-            sleep 0.5
-          done
-          node "$GITHUB_WORKSPACE/apps/web/e2e/u2-visual-shots.cjs" http://127.0.0.1:3106 /tmp/u2-visual-shots-base
-          cd "$GITHUB_WORKSPACE"
-          uv run --no-project --with pillow --with numpy python scripts/visual_diff.py /tmp/u2-visual-shots-base /tmp/u2-visual-shots /tmp/u2-visual-diff
-      # U2 (Ciclo 6): full-page screenshots of the main screens (and, on pull requests, the base and the diff).
-      - name: Upload screenshots of the main screens
+      - name: Screenshots of the main screens, base and pull request
+        run: |
+          start() {
+            (cd "$1" && MATRIX_MOCK=1 MATRIX_WEB_ORIGIN=http://127.0.0.1:$2 MATRIX_INSECURE_COOKIES=1 npx next start -p "$2" >"/tmp/web-$2.log" 2>&1 &)
+            for i in $(seq 1 30); do
+              if curl -s -o /dev/null "http://127.0.0.1:$2/login"; then return 0; fi
+              sleep 0.5
+            done
+          }
+          start /tmp/base-src/apps/web 3106
+          start "$GITHUB_WORKSPACE/apps/web" 3105
+          node apps/web/e2e/u2-visual-shots.cjs http://127.0.0.1:3106 /tmp/u2-visual-shots-base
+          node apps/web/e2e/u2-visual-shots.cjs http://127.0.0.1:3105 /tmp/u2-visual-shots
+      - name: Visual diff
+        run: uv run --no-project --with pillow --with numpy python scripts/visual_diff.py /tmp/u2-visual-shots-base /tmp/u2-visual-shots /tmp/u2-visual-diff
+      - name: Upload the screenshots and the diff
         if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -12,6 +12,7 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -22,6 +23,35 @@ from PIL import Image, ImageChops
 # A channel must move by more than this (0-255) for the pixel to count as changed. It keeps
 # anti-aliasing noise out without hiding a real color change.
 THRESHOLD = 16
+
+
+def layout_causes(base_file: Path, head_file: Path, limit: int = 4) -> list[str]:
+    """Innermost elements whose size changed, from the *.layout.json dumps of u2-visual-shots.cjs."""
+    if not base_file.exists() or not head_file.exists():
+        return []
+    a = json.loads(base_file.read_text())
+    b = json.loads(head_file.read_text())
+    n = min(len(a), len(b))
+    for i in range(n):
+        if a[i]["tag"] != b[i]["tag"] or a[i]["parent"] != b[i]["parent"]:
+            n = i
+            break
+    notes = [] if n == len(a) == len(b) else [f"DOM differs after element {n} ({len(a)} -> {len(b)} elements)"]
+    changed = [abs(a[i]["box"][2] - b[i]["box"][2]) >= 1 or abs(a[i]["box"][3] - b[i]["box"][3]) >= 1 for i in range(n)]
+    inner = [False] * n
+    for i in range(n - 1, -1, -1):
+        p = b[i]["parent"]
+        if 0 <= p < n and (changed[i] or inner[i]):
+            inner[p] = True
+    for i in range(n):
+        if changed[i] and not inner[i]:
+            cls = b[i]["cls"][:90]
+            text = f' "{b[i]["text"]}"' if b[i]["text"] else ""
+            ab, bb = a[i]["box"], b[i]["box"]
+            notes.append(f"<{b[i]['tag']} class=\"{cls}\">{text} {ab[2]}x{ab[3]} -> {bb[2]}x{bb[3]}")
+            if len(notes) >= limit:
+                break
+    return notes
 
 
 def compare(base: Path, head: Path, out: Path) -> list[tuple[str, str]]:
@@ -48,7 +78,9 @@ def compare(base: Path, head: Path, out: Path) -> list[tuple[str, str]]:
             continue
         ys, xs = np.nonzero(changed)
         box = f"x {xs.min()}-{xs.max()}, y {ys.min()}-{ys.max()}"
-        rows.append((name, f"{share:.3f}% of pixels changed ({box}){size}"))
+        causes = layout_causes(base / name.replace(".png", ".layout.json"), head / name.replace(".png", ".layout.json"))
+        why = "".join(f"; {c}" for c in causes)
+        rows.append((name, f"{share:.3f}% of pixels changed ({box}){size}{why}"))
         mask = Image.fromarray((changed * 255).astype("uint8"))
         marked = b2.copy()
         marked.paste(Image.new("RGB", (w, h), (255, 0, 0)), (0, 0), mask)
@@ -78,7 +110,7 @@ def main() -> int:
             fh.writelines(f"| {name} | {what} |\n" for name, what in rows)
             fh.write(f"\n{len(changed)} of {len(rows)} screen(s) differ. Images: artifact `telas-principais`.\n")
     if os.environ.get("GITHUB_ACTIONS"):
-        body = "%0A".join(lines) if lines else "no screenshots"
+        body = "%0A".join(line.replace("%", "%25") for line in lines) if lines else "no screenshots"
         print(f"::notice title=Visual diff ({len(changed)} of {len(rows)} screens differ)::{body}")
     return 0
 

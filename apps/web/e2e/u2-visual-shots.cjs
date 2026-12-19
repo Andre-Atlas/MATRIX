@@ -56,6 +56,30 @@ async function launchBrowser() {
   }
 }
 
+// Box of every element in DOM order, so a diff can name the element whose size changed.
+async function dumpLayout(page, file) {
+  const nodes = await page.evaluate(() => {
+    const out = [];
+    const walk = (el, parent, depth) => {
+      if (out.length >= 6000) return;
+      const r = el.getBoundingClientRect();
+      const me = out.length;
+      out.push({
+        tag: el.tagName.toLowerCase(),
+        cls: typeof el.className === "string" ? el.className : "",
+        text: (el.childElementCount === 0 ? el.textContent || "" : "").trim().slice(0, 40),
+        parent,
+        depth,
+        box: [r.x, r.y + window.scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10),
+      });
+      for (const child of el.children) walk(child, me, depth + 1);
+    };
+    walk(document.body, -1, 0);
+    return out;
+  });
+  fs.writeFileSync(file, JSON.stringify(nodes));
+}
+
 async function settle(page) {
   await page.waitForSelector("main, form");
   try {
@@ -80,6 +104,7 @@ async function settle(page) {
   await page.goto(`${BASE}/login`);
   await settle(page);
   await page.screenshot({ path: path.join(OUT, "00-login.png"), fullPage: true });
+  await dumpLayout(page, path.join(OUT, "00-login.layout.json"));
 
   await page.fill('input[name="email"]', "demo@example.com");
   await page.fill('input[name="password"]', "demo-password-123");
@@ -87,6 +112,7 @@ async function settle(page) {
   await page.waitForURL((u) => new URL(u).pathname === "/projects");
   await settle(page);
   await page.screenshot({ path: path.join(OUT, "01-projects.png"), fullPage: true });
+  await dumpLayout(page, path.join(OUT, "01-projects.layout.json"));
   await page.click('li:has-text("Support Copilot") button:has-text("Open")');
   await page.waitForURL((u) => !new URL(u).pathname.startsWith("/projects"));
 
@@ -96,6 +122,7 @@ async function settle(page) {
       if (marker) await page.waitForSelector(`text=${marker}`);
       await settle(page);
       await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
+      await dumpLayout(page, path.join(OUT, `${name}.layout.json`));
       console.log(`SHOT  ${route} (${res ? res.status() : "?"}) -> ${name}.png`);
     } catch (err) {
       failed++;
