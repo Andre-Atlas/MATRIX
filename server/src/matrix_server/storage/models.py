@@ -71,6 +71,8 @@ class Score(Base):
     __tablename__ = "scores"
     __table_args__ = (
         Index("ix_scores_project_trace", "project_id", "trace_id"),
+        # F1 (revision 0015, Z1-L1 of the ciclo 5): the `not_evaluated` alert counts one metric of one project over a window.
+        Index("ix_scores_project_name_created", "project_id", "name", "created_at"),
         # Automated scores carry a dedup key (online evals: "online:{eval}:{trace}:{span}") so a
         # job delivered twice records one score; NULL (human/SDK scores) never conflicts.
         UniqueConstraint("project_id", "dedup_key", name="uq_scores_dedup"),
@@ -462,6 +464,9 @@ class Job(Base):
     run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     locked_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # F1 (revision 0015): end of the lease, written by the worker that holds the job (claim and heartbeat), from its own
+    # lease length; claims compare only this with `now` (Z1-M3). NULL for a job claimed before 0015: `locked_at` rule.
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

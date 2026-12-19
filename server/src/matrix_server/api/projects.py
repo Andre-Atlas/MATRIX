@@ -16,8 +16,9 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -35,6 +36,7 @@ from matrix_server.auth import (
     require_user,
 )
 from matrix_server.storage.db import get_db, utcnow
+from matrix_server.storage.locks import PROJECT_CREATE_LOCK_NS, LockTimeout, xact_lock
 from matrix_server.storage.models import ApiKey, AuditLog, Membership, Project, User
 
 DbSession = Annotated[Session, Depends(get_db)]
@@ -65,16 +67,56 @@ def list_my_projects(db: DbSession, ctx: CurrentUser) -> dict[str, Any]:
     return {"items": memberships_out(db, ctx.user.id)}
 
 
+def owned_user_created_projects(db: Session, user_id: str) -> int:
+    """Projects `user_id` owns that a user created through `POST /api/v1/projects` (K2).
+
+    The creator is read from the `project.create` audit row, written in the same transaction as the
+    project and kept after it is deleted: `actor_kind` is `user` for this route and `system` for the
+    admin API and the CLI, so projects the admin creates never count. Counting ownership (not
+    authorship) means a handed-over project takes a slot of its new owner, and a user who leaves a
+    project they created frees theirs.
+    """
+    user_created = select(AuditLog.project_id).where(
+        AuditLog.action == "project.create", AuditLog.actor_kind == "user"
+    )
+    return db.scalar(
+        select(func.count(Membership.id)).where(
+            Membership.user_id == user_id,
+            Membership.role == Role.OWNER.label,
+            Membership.project_id.in_(user_created),
+        )
+    ) or 0
+
+
 @router.post("", status_code=201)
 def create_my_project(
     request: Request, db: DbSession, ctx: CurrentUser, payload: Annotated[Any, Body()] = None
 ) -> dict[str, Any]:
-    if not request.app.state.settings.allow_project_creation:
+    settings = request.app.state.settings
+    if not settings.allow_project_creation:
         raise HTTPException(status_code=403, detail="project creation is disabled")
     body: ProjectIn = parse_body(ProjectIn, payload)
     name = body.name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="name must not be blank")
+    # Count, then insert, under a lock per user held until the request commits, as for the per-project
+    # quotas: two concurrent requests cannot both take the last free slot.
+    try:
+        xact_lock(db, PROJECT_CREATE_LOCK_NS, ctx.user.id)
+    except LockTimeout:
+        raise HTTPException(status_code=503, detail="project creation is busy; retry") from None
+    limit = settings.max_projects_per_user
+    owned = owned_user_created_projects(db, ctx.user.id)
+    if owned >= limit:
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=403,
+            content={"detail": {
+                "code": "project_limit_reached",
+                "message": f"you already own {owned} projects, the most a user can create ({limit}); "
+                           "delete one or ask an administrator to create it",
+                "limit": limit,
+            }},
+        )
     try:
         with db.begin_nested():
             project, _ = create_project(db, name, owner_user_id=ctx.user.id, with_key=False)

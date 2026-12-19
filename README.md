@@ -97,7 +97,7 @@ local): a imagem não traz esses pacotes nem acesso ao socket do Docker.
 ```bash
 cp deploy/.env.example deploy/.env   # se ainda não existir (o compose exige as senhas)
 make llm-up     # sobe só o serviço ollama (porta 127.0.0.1:11434, volume ollama-data)
-make llm-pull   # baixa qwen2.5:0.5b (chat), all-minilm (embeddings) e moondream (visão), ~2,2 GB
+make llm-pull   # baixa qwen2.5:0.5b (chat), all-minilm (embeddings), moondream (visão) e qwen2.5:7b (juiz), ~6,9 GB
 make verify-local   # sobe infra + Ollama + RustFS e roda a suíte completa sem skips
 ```
 
@@ -140,6 +140,7 @@ que falha quando o código passa a ler uma variável `MATRIX_*` que não está e
 | `MATRIX_MAX_POINTS_PER_RUN`, `MATRIX_MAX_POINTS_PER_KEY` | `50000000`, `10000000` | Pontos de métrica aceitos por run e por chave (*ciclo 2*) |
 | `MATRIX_SESSION_IDLE_TTL_SECONDS`, `MATRIX_SESSION_ABSOLUTE_TTL_SECONDS` | 7 dias, 30 dias | Validade das sessões web (*ciclo 2*) |
 | `MATRIX_ALLOW_PROJECT_CREATION` | `true` | Qualquer usuário logado pode criar projeto (*ciclo 2*) |
+| `MATRIX_MAX_PROJECTS_PER_USER` | `5` | Projetos que um usuário pode ter como dono, entre os criados por usuários em `POST /api/v1/projects`; acima disso, 403 `project_limit_reached`. Projetos criados pelo admin (API de admin e CLI) não contam; quem passa a ser dono de um projeto passa a contá-lo. Fecha o contorno das cotas por projeto criando projetos novos (*ciclo 6*, K2) |
 | `MATRIX_TRUSTED_PROXY_HEADER` | — | Cabeçalho com o IP real, sobrescrito por um proxy confiável (entrada mais à direita). Só vale para conexões vindas de `MATRIX_TRUSTED_PROXIES`. Server e web devem usar o mesmo valor (no compose, a mesma variável vai aos dois) |
 | `MATRIX_TRUSTED_PROXIES` | — (nunca confia no cabeçalho) | CIDRs/endereços, separados por vírgula, dos proxies cujo `MATRIX_TRUSTED_PROXY_HEADER` é aceito; de qualquer outro peer o cabeçalho é ignorado. No compose, liste a rede interna de onde a web chama a API, por exemplo `172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` (exemplo: restrinja à sua rede). A trava de login por IP só vale com IP real do cliente (cabeçalho aceito ou conexão direta de endereço público); quando a API só vê o IP do proxy (loopback, privado ou da lista), ficam as travas por e-mail+IP e por e-mail |
 | `MATRIX_MAX_RUNS_PER_PROJECT`, `MATRIX_MAX_ACTIVE_RUNS_PER_PROJECT` | `100000`, `1000` | Runs por projeto (409 acima) e runs `running` por projeto (429 acima) |
@@ -157,7 +158,7 @@ que falha quando o código passa a ler uma variável `MATRIX_*` que não está e
 | `MATRIX_LOCAL_LLM_URL` | `http://127.0.0.1:11434` | Servidor que os motores usam; ignorado se não estiver em `MATRIX_LOCAL_MODEL_ENDPOINTS` |
 | `MATRIX_LOCAL_CHAT_MODEL`, `MATRIX_LOCAL_EMBED_MODEL`, `MATRIX_LOCAL_VISION_MODEL` | `qwen2.5:0.5b`, `all-minilm`, `moondream` | Modelos locais padrão de chat, embedding e visão |
 | `MATRIX_JUDGE_PROVIDER` | vazio (`fake`) | Juiz de experimentos e avaliações online. Vazio/`fake`: juiz heurístico offline, **só para teste/demo** (o worker avisa no log e os scores saem marcados `heuristic`). `openai` ou `anthropic`: juiz por LLM |
-| `MATRIX_JUDGE_MODEL` | — | Modelo do juiz; obrigatório com provider diferente de `fake` |
+| `MATRIX_JUDGE_MODEL` | `qwen2.5:7b` com o juiz local ([ADR-020](docs/adr/020-juiz-padrao-qwen2.5-7b.md)) | Modelo do juiz; obrigatório com `openai` ou `anthropic` |
 | `MATRIX_EMBEDDING_MODEL` | `text-embedding-3-small` | Embedder quando o juiz é `openai` |
 | `MATRIX_OPENAI_BASE_URL` | API da OpenAI | Endpoint compatível com OpenAI (variantes, juiz e embedder) |
 | `MATRIX_JUDGE_BASE_URL` | `MATRIX_OPENAI_BASE_URL` | Endpoint só do juiz/embedder |

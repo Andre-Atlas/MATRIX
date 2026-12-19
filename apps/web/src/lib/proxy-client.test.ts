@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorMessage } from "./proxy-client";
+import { ProxyError, errorCode, errorMessage, explain } from "./proxy-client";
 
 describe("errorMessage", () => {
   it("reads a string detail and a validation list", () => {
@@ -17,5 +17,25 @@ describe("errorMessage", () => {
   it("falls back to the status and the raw text for other bodies", () => {
     expect(errorMessage(500, "boom")).toBe("500: boom");
     expect(errorMessage(502, "")).toBe("Request failed (502)");
+  });
+});
+
+describe("project limit (K2)", () => {
+  const body = JSON.stringify({
+    detail: { code: "project_limit_reached", message: "you already own 5 projects, the most a user can create (5); delete one or ask an administrator to create it", limit: 5 },
+  });
+
+  it("reads the code of an object detail", () => {
+    expect(errorCode(body)).toBe("project_limit_reached");
+    expect(errorCode(JSON.stringify({ detail: "project creation is disabled" }))).toBeUndefined();
+    expect(errorCode("not json")).toBeUndefined();
+  });
+
+  it("explains the limit as a limit, not as a missing permission", () => {
+    const e = new ProxyError(403, errorMessage(403, body), undefined, errorCode(body));
+    expect(explain(e)).toBe(
+      "Project limit reached: you already own 5 projects, the most a user can create (5); delete one or ask an administrator to create it.",
+    );
+    expect(explain(new ProxyError(403, "project creation is disabled"))).toBe("Not allowed: Project creation is disabled.");
   });
 });

@@ -351,6 +351,7 @@ def test_postgres_engine_gets_keepalives_and_tcp_user_timeout_without_overriding
 
     seen = []
     monkeypatch.setattr(db_mod, "create_engine", lambda url, **kw: seen.append((url, kw)) or object())
+    monkeypatch.setattr(db_mod, "install_idle_ping", lambda *_a, **_k: None)
     db_mod.make_engine("postgresql://u:p@db:5432/matrix")
     args = seen[0][1]["connect_args"]
     assert args == db_mod.POSTGRES_CONNECTION_DEFAULTS

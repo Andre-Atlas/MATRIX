@@ -1164,30 +1164,35 @@ class GatewayRouter:
     ) -> _Windows:
         """Budget and rate limits before calling a provider: the key's (if any), then the project's.
         Returns `(project_window, key_window, reserved)` for `_settle`; `reserved` is the estimated
-        spend taken from the key's budget (`(tokens, usd)`, zero for a key without a budget)."""
-        key_window: int | None = None
+        spend taken from the key's budget (`(tokens, usd)`, zero for a key without a budget).
+
+        With a shared database the whole admission is one transaction (G1, R-10): a refusal at any
+        step rolls back the steps before it, so nothing has to be given back afterwards."""
         if vkey is not None:
             exhausted = vkey.budget_exhausted()
             if exhausted is not None:
                 raise _budget_exceeded(exhausted)
-            if vkey.rpm_limit is not None or vkey.tpm_limit is not None:
-                limits = (
-                    vkey.rpm_limit if vkey.rpm_limit is not None else 2**31 - 1,
-                    vkey.tpm_limit if vkey.tpm_limit is not None else 2**62,
+        if self._shared_db():
+            return await run_in_threadpool(self._admit_db, project_id, est_tokens, vkey, est_usd)
+        key_window: int | None = None
+        if vkey is not None and (vkey.rpm_limit is not None or vkey.tpm_limit is not None):
+            limits = (
+                vkey.rpm_limit if vkey.rpm_limit is not None else 2**31 - 1,
+                vkey.tpm_limit if vkey.tpm_limit is not None else 2**62,
+            )
+            allowed, reason, key_window = await run_in_threadpool(
+                self.rate_limiter.acquire,
+                project_id,
+                estimated_tokens=est_tokens,
+                scope=vkey.rate_scope,
+                limits=limits,
+            )
+            if not allowed:
+                kind = "TPM" if reason and reason.startswith("TPM") else "RPM"
+                raise HTTPException(
+                    status_code=429,
+                    detail={"code": "key_rate_limited", "message": f"{kind} limit of the virtual key exceeded."},
                 )
-                allowed, reason, key_window = await run_in_threadpool(
-                    self.rate_limiter.acquire,
-                    project_id,
-                    estimated_tokens=est_tokens,
-                    scope=vkey.rate_scope,
-                    limits=limits,
-                )
-                if not allowed:
-                    kind = "TPM" if reason and reason.startswith("TPM") else "RPM"
-                    raise HTTPException(
-                        status_code=429,
-                        detail={"code": "key_rate_limited", "message": f"{kind} limit of the virtual key exceeded."},
-                    )
 
         async def release_key_window() -> None:
             if vkey is not None and key_window is not None:
@@ -1229,6 +1234,55 @@ class GatewayRouter:
             reserved = (est_tokens, est_usd)
         return _Windows((window_start, key_window, reserved))
 
+    def _shared_db(self) -> bool:
+        """Router, rate limiter and key budgets all use the same database: their writes of one request
+        can share a transaction."""
+        return self.session_factory is not None and self.rate_limiter.session_factory is self.session_factory
+
+    def _admit_db(
+        self, project_id: str, est_tokens: int, vkey: VirtualKeyContext | None, est_usd: float
+    ) -> _Windows:
+        """`_admit` in one transaction: the key's window, the project's window and the key's budget
+        reservation, in that order (the order of the refusals stays the same as before G1)."""
+        assert self.session_factory is not None
+        limiter = self.rate_limiter
+        window_start = limiter.window_start_now()
+        key_window: int | None = None
+        reserved: tuple[int, float] = (0, 0.0)
+        with self.session_factory() as db:
+            if vkey is not None and (vkey.rpm_limit is not None or vkey.tpm_limit is not None):
+                limits = (
+                    vkey.rpm_limit if vkey.rpm_limit is not None else 2**31 - 1,
+                    vkey.tpm_limit if vkey.tpm_limit is not None else 2**62,
+                )
+                reason = limiter.acquire_in(
+                    db, project_id, est_tokens, scope=vkey.rate_scope, limits=limits, window_start=window_start
+                )
+                if reason is not None:
+                    db.rollback()
+                    kind = "TPM" if reason.startswith("TPM") else "RPM"
+                    raise HTTPException(
+                        status_code=429,
+                        detail={"code": "key_rate_limited", "message": f"{kind} limit of the virtual key exceeded."},
+                    )
+                key_window = window_start
+            reason = limiter.acquire_in(db, project_id, est_tokens, window_start=window_start)
+            if reason is not None:
+                db.rollback()
+                raise HTTPException(status_code=429, detail=reason)
+            if vkey is not None and (vkey.budget_tokens is not None or vkey.budget_usd is not None):
+                # one conditional UPDATE: concurrent calls cannot all pass a check made before any is paid
+                if not virtual_keys.reserve_budget_in(db, vkey.id, tokens=est_tokens, usd=est_usd):
+                    db.rollback()
+                    taken = virtual_keys.budget_refusal(db, vkey.id)
+                    if taken == "gone":
+                        raise HTTPException(status_code=401, detail=UNAUTHORIZED_DETAIL)
+                    raise _budget_exceeded(taken)
+                reserved = (est_tokens, est_usd)
+            db.commit()
+        limiter.maybe_cleanup(window_start)
+        return _Windows((window_start, key_window, reserved))
+
     async def _settle(
         self,
         project_id: str,
@@ -1239,10 +1293,24 @@ class GatewayRouter:
         *,
         cost_usd: float = 0.0,
         charge: bool = True,
+        log: dict[str, Any] | None = None,
     ) -> None:
         """Reconcile reserved tokens with actual usage and settle the key's spend: the real cost
-        replaces what `_admit` reserved (`charge`), or the reservation is given back."""
+        replaces what `_admit` reserved (`charge`), or the reservation is given back. `log` (the
+        fields of `_record_log`) writes the request's log row too: with a shared database the
+        settlement and the row are one transaction (G1, R-10)."""
         if getattr(windows, "settled", False):
+            if log is not None:
+                await run_in_threadpool(self._record_log, **log)
+            return
+        if self._shared_db():
+            await run_in_threadpool(
+                self._settle_db, project_id, windows, est_tokens, actual_tokens, vkey, cost_usd, charge, log
+            )
+            if isinstance(windows, _Windows):
+                windows.settled = True
+            if log is not None:
+                self._maybe_cleanup_requests()
             return
         window_start, key_window, (reserved_tokens, reserved_usd) = windows
         await run_in_threadpool(
@@ -1274,14 +1342,65 @@ class GatewayRouter:
                 await run_in_threadpool(self._record_key_usage, vkey.id, -reserved_tokens, -reserved_usd, 0)
         if isinstance(windows, _Windows):
             windows.settled = True
+        if log is not None:
+            await run_in_threadpool(self._record_log, **log)
 
-    async def _settle_best_effort(self, *args: Any, **kwargs: Any) -> None:
+    def _settle_db(
+        self,
+        project_id: str,
+        windows: _Windows,
+        est_tokens: int,
+        actual_tokens: int,
+        vkey: VirtualKeyContext | None,
+        cost_usd: float,
+        charge: bool,
+        log: dict[str, Any] | None,
+    ) -> None:
+        """`_settle` in one transaction: both windows, the key's spend and (with `log`) the log row."""
+        assert self.session_factory is not None
+        limiter = self.rate_limiter
+        window_start, key_window, (reserved_tokens, reserved_usd) = windows
+        entry = self._log_entry(**log) if log is not None else None
+        with self.session_factory() as db:
+            # Rows in the order `_admit_db` locks them (key window, project window, key), so two
+            # transactions of the same key never wait on each other in a cycle on PostgreSQL.
+            if vkey is not None and key_window is not None:
+                limiter.reconcile_in(db, project_id, key_window, est_tokens, actual_tokens, scope=vkey.rate_scope)
+            limiter.reconcile_in(db, project_id, window_start, est_tokens, actual_tokens)
+            if vkey is not None:
+                if charge:
+                    virtual_keys.record_usage_in(
+                        db, vkey.id, cost_usd=cost_usd - reserved_usd, tokens=actual_tokens - reserved_tokens, requests=1
+                    )
+                elif reserved_tokens or reserved_usd:
+                    virtual_keys.record_usage_in(db, vkey.id, cost_usd=-reserved_usd, tokens=-reserved_tokens, requests=0)
+            if entry is not None:
+                db.add(self._log_row(entry))
+            db.commit()
+        if entry is not None:
+            self._remember_log(entry)
+
+    async def _settle_best_effort(self, *args: Any, log: dict[str, Any] | None = None, **kwargs: Any) -> None:
         """`_settle` after the provider already answered: the answer is delivered whatever happens to
-        the accounting (a 503 here would make the client pay another provider for the same call)."""
+        the accounting (a 503 here would make the client pay another provider for the same call).
+        With `log`, a failed joint transaction is retried as two: the settlement alone, then the log
+        row alone, so neither is lost because of the other (as before G1)."""
+        if log is None:
+            try:
+                await self._settle(*args, **kwargs)
+            except Exception:  # noqa: BLE001 - see docstring
+                _log.exception("gateway: the spend of a delivered answer could not be settled")
+            return
+        try:
+            await self._settle(*args, log=log, **kwargs)
+            return
+        except Exception:  # noqa: BLE001 - see docstring
+            _log.exception("gateway: settlement and log of a delivered answer failed together; retrying apart")
         try:
             await self._settle(*args, **kwargs)
         except Exception:  # noqa: BLE001 - see docstring
             _log.exception("gateway: the spend of a delivered answer could not be settled")
+        await self._record_log_best_effort(**log)
 
     async def _record_attempt_error(
         self,
@@ -1454,9 +1573,6 @@ class GatewayRouter:
             tot_tokens = usage.get("total_tokens", p_tokens + c_tokens)
             cost = compute_cost(log_model, input_tokens=p_tokens, output_tokens=c_tokens)
 
-            # Reconcile tokens to 0 for cache hit (counts against RPM, zero new tokens, no spend)
-            await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
-
             was_simulated = bool((cached.get("x_matrix") or {}).get("simulated", False))
             cached["x_matrix"] = {
                 "simulated": was_simulated,
@@ -1464,19 +1580,27 @@ class GatewayRouter:
                 "cache": "HIT",
             }
 
-            await run_in_threadpool(
-                self._record_log,
-                project_id=project_id,
-                route=route,
-                model=log_model,
-                provider="cache",
-                status="CACHE_HIT",
-                latency_ms=latency_ms,
-                prompt_tokens=p_tokens,
-                completion_tokens=c_tokens,
-                total_tokens=tot_tokens,
-                cost_usd=cost,
-                simulated=was_simulated,
+            # Reconcile tokens to 0 for cache hit (counts against RPM, zero new tokens, no spend), and the log row
+            await self._settle(
+                project_id,
+                windows,
+                est_tokens,
+                0,
+                virtual_key,
+                charge=False,
+                log={
+                    "project_id": project_id,
+                    "route": route,
+                    "model": log_model,
+                    "provider": "cache",
+                    "status": "CACHE_HIT",
+                    "latency_ms": latency_ms,
+                    "prompt_tokens": p_tokens,
+                    "completion_tokens": c_tokens,
+                    "total_tokens": tot_tokens,
+                    "cost_usd": cost,
+                    "simulated": was_simulated,
+                },
             )
             return cached, "HIT", "cache"
 
@@ -1600,22 +1724,28 @@ class GatewayRouter:
             except Exception:  # noqa: BLE001 - a cache that cannot store is not a failed call
                 _log.exception("gateway: the answer could not be stored in the cache")
 
-            # Reconcile actual tokens in shared rate-limit windows, charge the key (off event loop)
-            await self._settle_best_effort(project_id, windows, est_tokens, tot_tokens, virtual_key, cost_usd=cost)
-
+            # Reconcile actual tokens in shared rate-limit windows, charge the key, log (off event loop)
             status: Literal["DIRECT", "FALLBACK"] = "DIRECT" if attempt == 0 else "FALLBACK"
-            await self._record_log_best_effort(
-                project_id=project_id,
-                route=route,
-                model=upstream_model,
-                provider=provider_name,
-                status=status,
-                latency_ms=total_latency_ms,
-                prompt_tokens=p_tokens,
-                completion_tokens=c_tokens,
-                total_tokens=tot_tokens,
+            await self._settle_best_effort(
+                project_id,
+                windows,
+                est_tokens,
+                tot_tokens,
+                virtual_key,
                 cost_usd=cost,
-                simulated=is_simulated,
+                log={
+                    "project_id": project_id,
+                    "route": route,
+                    "model": upstream_model,
+                    "provider": provider_name,
+                    "status": status,
+                    "latency_ms": total_latency_ms,
+                    "prompt_tokens": p_tokens,
+                    "completion_tokens": c_tokens,
+                    "total_tokens": tot_tokens,
+                    "cost_usd": cost,
+                    "simulated": is_simulated,
+                },
             )
 
             return response, "MISS", provider_name
@@ -1923,20 +2053,27 @@ class GatewayRouter:
                 billing_model(provider_name, model), input_tokens=out.prompt_tokens, output_tokens=out.completion_tokens
             )
             # Tokens produced before an error or a disconnect still count (and are charged).
-            await self._settle_best_effort(project_id, windows, est_tokens, out.total_tokens, virtual_key, cost_usd=cost)
-            await self._record_log_best_effort(
-                project_id=project_id,
-                route=route,
-                model=model,
-                provider=provider_name,
-                status=status,
-                latency_ms=out.latency_ms,
-                prompt_tokens=out.prompt_tokens,
-                completion_tokens=out.completion_tokens,
-                total_tokens=out.total_tokens,
+            await self._settle_best_effort(
+                project_id,
+                windows,
+                est_tokens,
+                out.total_tokens,
+                virtual_key,
                 cost_usd=cost,
-                simulated=simulated,
-                error_sanitized=(out.error or "")[:500] or None,
+                log={
+                    "project_id": project_id,
+                    "route": route,
+                    "model": model,
+                    "provider": provider_name,
+                    "status": status,
+                    "latency_ms": out.latency_ms,
+                    "prompt_tokens": out.prompt_tokens,
+                    "completion_tokens": out.completion_tokens,
+                    "total_tokens": out.total_tokens,
+                    "cost_usd": cost,
+                    "simulated": simulated,
+                    "error_sanitized": (out.error or "")[:500] or None,
+                },
             )
 
         return finalize
@@ -2059,19 +2196,26 @@ class GatewayRouter:
                 data["x_matrix"] = x_matrix
                 data.setdefault("object", "list")
                 data["model"] = upstream_model
-                await self._settle_best_effort(project_id, windows, est_tokens, p_tokens, virtual_key, cost_usd=cost)
-                await self._record_log_best_effort(
-                    project_id=project_id,
-                    route=route,
-                    model=upstream_model,
-                    provider=provider_name,
-                    status="DIRECT",
-                    latency_ms=latency_ms,
-                    prompt_tokens=p_tokens,
-                    completion_tokens=0,
-                    total_tokens=p_tokens,
+                await self._settle_best_effort(
+                    project_id,
+                    windows,
+                    est_tokens,
+                    p_tokens,
+                    virtual_key,
                     cost_usd=cost,
-                    simulated=is_simulated,
+                    log={
+                        "project_id": project_id,
+                        "route": route,
+                        "model": upstream_model,
+                        "provider": provider_name,
+                        "status": "DIRECT",
+                        "latency_ms": latency_ms,
+                        "prompt_tokens": p_tokens,
+                        "completion_tokens": 0,
+                        "total_tokens": p_tokens,
+                        "cost_usd": cost,
+                        "simulated": is_simulated,
+                    },
                 )
                 return data, provider_name
         await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False)
@@ -2088,7 +2232,7 @@ class GatewayRouter:
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
-    def _record_log(
+    def _log_entry(
         self,
         *,
         project_id: str,
@@ -2103,9 +2247,9 @@ class GatewayRouter:
         cost_usd: float,
         simulated: bool = False,
         error_sanitized: str | None = None,
-    ) -> None:
+    ) -> GatewayRequestLog:
         now_dt = datetime.now(UTC)
-        log = GatewayRequestLog(
+        return GatewayRequestLog(
             id=f"gw-{uuid.uuid4().hex[:12]}",
             timestamp=now_dt.isoformat().replace("+00:00", "Z"),
             project_id=project_id,
@@ -2121,29 +2265,37 @@ class GatewayRouter:
             simulated=simulated,
             error_sanitized=error_sanitized,
         )
-        with self._logs_lock:
-            (self._attempt_logs if status == ATTEMPT_ERROR else self._logs).append(log)
 
+    @staticmethod
+    def _log_row(log: GatewayRequestLog) -> GatewayRequest:
+        return GatewayRequest(
+            id=log.id,
+            project_id=log.project_id,
+            ts=_parse_iso_utc(log.timestamp),
+            route=log.route,
+            model=log.model,
+            provider=log.provider,
+            status=log.status,
+            latency_ms=log.latency_ms,
+            input_tokens=log.prompt_tokens,
+            output_tokens=log.completion_tokens,
+            cost_usd=log.cost_usd,
+            cache_hit=(log.status == "CACHE_HIT"),
+            simulated=log.simulated,
+            error_sanitized=log.error_sanitized,
+        )
+
+    def _remember_log(self, log: GatewayRequestLog) -> None:
+        with self._logs_lock:
+            (self._attempt_logs if log.status == ATTEMPT_ERROR else self._logs).append(log)
+
+    def _record_log(self, **fields: Any) -> None:
+        """Keeps the log in memory and, with a database, writes its row in a transaction of its own."""
+        log = self._log_entry(**fields)
+        self._remember_log(log)
         if self.session_factory is not None:
             with self.session_factory() as db:
-                db.add(
-                    GatewayRequest(
-                        id=log.id,
-                        project_id=project_id,
-                        ts=now_dt,
-                        route=route,
-                        model=model,
-                        provider=provider,
-                        status=status,
-                        latency_ms=latency_ms,
-                        input_tokens=prompt_tokens,
-                        output_tokens=completion_tokens,
-                        cost_usd=cost_usd,
-                        cache_hit=(status == "CACHE_HIT"),
-                        simulated=simulated,
-                        error_sanitized=error_sanitized,
-                    )
-                )
+                db.add(self._log_row(log))
                 db.commit()
             self._maybe_cleanup_requests()
 

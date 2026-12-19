@@ -36,6 +36,8 @@ ROOT = Path(__file__).resolve().parent.parent
 COMPOSE_FILE = ROOT / "deploy" / "compose.yaml"
 SERVER_DIR = ROOT / "server"
 DEFAULT_MODELS = ("qwen2.5:0.5b", "all-minilm", "moondream")
+# Local judge model (ADR-020); pulled too so the live judge test (`engines`) runs instead of skipping.
+DEFAULT_JUDGE_MODEL = "qwen2.5:7b"
 RESERVED_DBS = frozenset({"matrix", "postgres", "template0", "template1"})
 
 
@@ -189,7 +191,12 @@ def main() -> int:
     chat_model = _resolve_model("MATRIX_LOCAL_CHAT_MODEL", "LOCAL_CHAT_MODEL", DEFAULT_MODELS[0], cfg)
     embed_model = _resolve_model("MATRIX_LOCAL_EMBED_MODEL", "LOCAL_EMBED_MODEL", DEFAULT_MODELS[1], cfg)
     vision_model = _resolve_model("MATRIX_LOCAL_VISION_MODEL", "LOCAL_VISION_MODEL", DEFAULT_MODELS[2], cfg)
-    required_models = list(dict.fromkeys([chat_model, embed_model, vision_model]))
+    models = [chat_model, embed_model, vision_model]
+    # The judge model only belongs to Ollama when the judge provider is empty (local default) or ollama.
+    judge_provider = os.environ.get("MATRIX_JUDGE_PROVIDER", "").strip() or cfg.get("MATRIX_JUDGE_PROVIDER", "")
+    if judge_provider.strip() in ("", "ollama"):
+        models.append(_resolve_model("MATRIX_JUDGE_MODEL", "LOCAL_JUDGE_MODEL", DEFAULT_JUDGE_MODEL, cfg))
+    required_models = list(dict.fromkeys(models))
     llm_url = os.environ.get("MATRIX_LOCAL_LLM_URL", "http://127.0.0.1:11434").rstrip("/")
     keep_up = os.environ.get("MATRIX_VERIFY_KEEP_UP") == "1"
 

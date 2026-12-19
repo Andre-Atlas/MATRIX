@@ -178,6 +178,33 @@ jobs:
           uv run pytest -q -rxXs | tee "$RUNNER_TEMP/pytest-sdk.out"
           python3 ../../scripts/check_skips.py --strict-local "$RUNNER_TEMP/pytest-sdk.out"
 
+  # X1 (ciclo 7): TypeScript SDK. Unit tests, the OpenAPI contract and generated types checked against the
+  # server, then integration tests against a real API and worker (trace shows up, prompt read, experiment run).
+  sdk-ts:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/typescript
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+      - name: Sync server virtualenv for the contract and live tests
+        working-directory: server
+        run: uv sync --frozen
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+      - name: OpenAPI contract and generated types match the server
+        run: npm run openapi:check
+      - name: Integration against a live server (API + worker)
+        run: npm run test:integration
+      - run: npm run build
+
   web:
     runs-on: ubuntu-latest
     defaults:
