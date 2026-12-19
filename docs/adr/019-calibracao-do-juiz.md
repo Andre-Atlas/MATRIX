@@ -37,3 +37,9 @@ O plano do ciclo 5 dizia que só a D1 abriria a revisão 0013 e que as outras ta
 - Os números saem com tudo o que é preciso para reproduzi-los: a versão do conjunto, o modelo, o hash do prompt e se é simulado.
 - O conjunto inicial é rascunho: os números sobre ele medem o mecanismo, não o juiz. O padrão do juiz só muda com dado de rótulo humano (plano do ciclo 5, decisão 3).
 - As chamadas do juiz na calibração seguem o ADR-018: vão para o log de saída local, não para a tabela de auditoria (a linha de auditoria por chamada é da J3).
+
+## Adendo: tela e SDK (J4, AND-80)
+- **Web**: `/judge` lista as calibrações e mostra a tabela "Agreement by judge model", com a calibração terminada mais recente de cada juiz em cada versão do conjunto, para comparar modelos lado a lado. `/judge/{id}` mostra a proveniência (commit, hash do conteúdo, modelo, hash do prompt, se é simulado), a concordância por métrica e os casos em que juiz e humano mais divergem, com filtro por métrica (`?metric=`). Um conjunto rascunho leva o selo "Draft labels" em todo lugar, para que ninguém leia esses números como concordância com pessoas. O formulário (só para membros) inicia uma calibração com o juiz padrão, com Ollama ou com a heurística, e cria o conjunto inicial.
+- **Alerta de não avaliados**: a coluna "Not evaluated" das avaliações online mostra um selo que leva a `/alerts` quando a avaliação teve um alerta da J3 nas últimas 24 h. A página de alertas aceita alertas sem trace e mostra a origem (regra ou avaliação online).
+- **SDK**: `client.calibrations` com `create`, `list`, `get` e `create_starter_set`. `create` só aceita `judge_provider` `ollama` ou `fake` e recusa métricas desconhecidas antes de chamar o servidor. `Calibration.divergent()` ordena os casos pela diferença. Campos ausentes viram `None`, e `raw` guarda a resposta inteira.
+- O teste de navegador `e2e/judge-calibration.spec.ts` roda no CI junto com o da A3, com axe (WCAG 2.2 AA).

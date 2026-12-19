@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { apiGet } from "@/lib/api";
 import { formatTimestamp, truncate } from "@/lib/format";
-import type { AnnotationListItem, Dataset, ListResponse, OnlineEval, Rule } from "@/lib/types";
+import type { Alert, AnnotationListItem, Dataset, ListResponse, OnlineEval, Rule } from "@/lib/types";
 import { EmptyState, Mono, PageHeader, Segmented, td, th } from "@/components/ui";
 import { OnlineEvalsSection } from "@/components/annotations/online-evals-section";
+import { recentEvalAlerts } from "@/lib/online-eval-alerts";
 import { RulesSection } from "@/components/annotations/rules-section";
 import { secondaryBtn } from "@/components/evals/ui";
 
@@ -14,12 +15,14 @@ type SP = { status?: string; cursor?: string };
 export default async function AnnotationsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const status = sp.status === "done" ? "done" : "pending";
-  const [queue, rules, evals, datasets] = await Promise.all([
+  const [queue, rules, evals, datasets, alerts] = await Promise.all([
     apiGet<ListResponse<AnnotationListItem>>("/api/v1/annotations", { status, cursor: sp.cursor, limit: 25 }),
     apiGet<{ items: Rule[] }>("/api/v1/rules"),
     apiGet<{ items: OnlineEval[] }>("/api/v1/online-evals"),
     apiGet<ListResponse<Dataset>>("/api/v1/datasets"),
+    apiGet<ListResponse<Alert>>("/api/v1/alerts", { limit: 100 }),
   ]);
+  const notEvaluatedAlerts = recentEvalAlerts(alerts.items, Date.now());
 
   return (
     <div>
@@ -112,7 +115,7 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
       )}
 
       <RulesSection rules={rules.items} datasets={datasets.items} />
-      <OnlineEvalsSection evals={evals.items} />
+      <OnlineEvalsSection evals={evals.items} alerts={notEvaluatedAlerts} />
     </div>
   );
 }

@@ -16,6 +16,7 @@ const NAV = [
   { href: "/datasets", label: "Datasets" },
   { href: "/data-sets", label: "Data Sets" },
   { href: "/experiments", label: "Experiments" },
+  { href: "/judge", label: "Judge Calibration" },
   { href: "/runs", label: "Runs" },
   { href: "/sweeps", label: "Sweeps" },
   { href: "/training", label: "Training" },
