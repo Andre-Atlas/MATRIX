@@ -3,9 +3,10 @@
 `GET /gateway/stats` used to aggregate the whole retention window on every call. This module:
 
 * bounds the window (`window_hours`, default 24, max `MAX_WINDOW_HOURS`);
-* aggregates counts and sums in SQL (one `GROUP BY provider`) and reads only a capped, most-recent
-  sample of `latency_ms` per series to compute percentiles in Python, so the numbers are identical on
-  SQLite and PostgreSQL (no `percentile_cont`, no dialect branch);
+* aggregates counts and sums in SQL (a `GROUP BY provider` over the request rows, another over the
+  `ATTEMPT_ERROR` rows) and reads only a capped, most-recent sample of `latency_ms` per series (one query
+  each) to compute percentiles in Python, so the numbers are identical on SQLite and PostgreSQL (no
+  `percentile_cont`, no dialect branch);
 * keeps the result for a few seconds per (gateway, project, window) — TTL only, no invalidation.
 
 Nothing is invented: a provider (or the cache) with no data reports `null`, never `0`. Latency
@@ -19,6 +20,9 @@ Each failed attempt of a cascade (no explicit `provider`) is logged as an `ATTEM
 provider that failed, also when a later provider answered. Those rows count in that provider's
 `requests`, `errors`, `error_rate` and `availability` only: they are not requests, so the top-level
 totals, the legacy counters, the cache block and every latency sample leave them out.
+
+The top-level averages and percentiles mix real and simulated (`mock`) rows; `simulated_requests` says how
+many of them are simulated. `fallback_events_24h` covers `min(window_hours, 24)` hours (Z1-L10).
 """
 
 from __future__ import annotations

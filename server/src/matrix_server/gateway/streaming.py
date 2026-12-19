@@ -146,7 +146,12 @@ class UpstreamStream:
 
 class HttpxSSEStream(UpstreamStream):
     """OpenAI-style SSE over an open `httpx.Response` (`stream=True`). `owned_client` is closed too
-    (a one-off client); a shared pool client is left open."""
+    (a one-off client); a shared pool client is left open.
+
+    The OpenAI chat API and the compatible servers end every stream with `data: [DONE]`, so by default
+    an EOF before it is a cut generation and ends the stream as an error, not as a paid success
+    (Z1-L6). Only `OpenAIProvider` builds this class (Anthropic does not stream through the gateway and
+    uses another event format); `require_done=False` is there for a compatible server that omits it."""
 
     def __init__(
         self,
@@ -155,17 +160,19 @@ class HttpxSSEStream(UpstreamStream):
         owned_client: httpx.AsyncClient | None = None,
         deadline: float | None = None,
         max_bytes: int = MAX_STREAM_BYTES,
+        require_done: bool = True,
     ) -> None:
         self._response = response
         self._owned_client = owned_client
         self._deadline = deadline
         self.deadline = deadline
         self._max_bytes = max_bytes
+        self._require_done = require_done
         self.closed = False
 
     def chunks(self) -> AsyncIterator[dict[str, Any]]:
         lines = iter_capped_lines(self._response.aiter_raw(), max_bytes=self._max_bytes, deadline=self._deadline)
-        return iter_sse_json(lines)
+        return iter_sse_json(lines, require_done=self._require_done)
 
     async def aclose(self) -> None:
         if self.closed:
