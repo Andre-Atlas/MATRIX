@@ -213,6 +213,7 @@ function seed(now: number): Store {
     { id: "alr_1", rule_id: "rule_low_faith", trace_id: pick(ok, 3), message: "Rule “Low faithfulness to queue”: faithfulness 0.42 < 0.5", created_at: iso(now - 70 * MIN) },
     { id: "alr_2", rule_id: "rule_low_faith", trace_id: pick(ok, 6), message: "Rule “Low faithfulness to queue”: faithfulness 0.31 < 0.5", created_at: iso(now - 9 * HOUR) },
     { id: "alr_3", rule_id: null, trace_id: pick(failed, 0), message: "Online eval “Faithfulness sample”: faithfulness 0.40 below threshold 0.7", created_at: iso(now - 22 * HOUR) },
+    { id: "alr_4", rule_id: null, online_eval_id: "oe_faith", trace_id: null, message: "Online eval 'Faithfulness sample': the judge could not score 4 of 12 sampled spans in the last 24 h (33%, limit 20%)", created_at: iso(now - 40 * MIN) },
   ];
 
   const pairs: Pair[] = [
