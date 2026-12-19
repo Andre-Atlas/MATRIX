@@ -237,11 +237,12 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
   Alguma senha ou token (`MATRIX_DATABASE_URL`, `MATRIX_CLICKHOUSE_URL`, `MATRIX_ADMIN_TOKEN`, `MATRIX_SECRET_KEY`) ainda vale `change-me`, o valor de `deploy/.env.example`. O servidor só avisa (nunca imprime o valor) para não quebrar `make verify-local` e subidas rápidas; troque antes de expor a stack. O PostgreSQL publicado em `127.0.0.1` usa o superusuário `matrix` do contêiner: uma role de aplicação sem superusuário exigiria dois URLs (migração e aplicação) e fica como melhoria futura.
 
 - **Fixar imagens por digest (auditoria S-7)**
-  `python3 scripts/check_compose.py --pins` lista as imagens do compose sem `@sha256:` (`clickhouse`, `ollama`, `pgvector`, `rustfs:latest`). Só `deploy/sandbox-inspect/Dockerfile` já tem digest. Com rede e Docker, para cada imagem:
+  Desde o ciclo 5 (O1) toda imagem do `deploy/compose.yaml` e todo `FROM` de `server/Dockerfile` e `apps/web/Dockerfile` levam o digest do **índice** multi-arch (`imagem:tag@sha256:<digest>`): a tag fica de rótulo e o digest manda, então a imagem serve em arm64 e amd64 e não muda por baixo. O `rustfs` saiu de `latest` para uma tag versionada. O teste `server/tests/test_check_compose.py` falha se uma imagem do compose ou um `FROM` desses Dockerfiles ficar sem digest, e `python3 scripts/check_compose.py --pins` lista as que estiverem.
+  Para atualizar uma imagem (nova versão ou correção de segurança da mesma tag), com rede e Docker:
   ```bash
   docker buildx imagetools inspect clickhouse/clickhouse-server:24.8 --format '{{.Manifest.Digest}}'   # digest do índice multi-arch
   ```
-  e troque no `deploy/compose.yaml` por `image: clickhouse/clickhouse-server:24.8@sha256:<digest>` (a tag fica de rótulo; o digest manda). Use o digest do **índice** (não de uma plataforma) para a imagem servir em arm64 e amd64. Faça o mesmo no `FROM` de `server/Dockerfile` e `apps/web/Dockerfile`, troque `rustfs/rustfs:latest` por uma tag versionada antes de fixar, e revise os digests a cada atualização de versão (`docker buildx imagetools inspect` de novo, `make verify-local`).
+  troque o digest no `deploy/compose.yaml` (ou no `FROM`) e rode `make verify-local`. Sem Docker, o cabeçalho `Docker-Content-Digest` da API do registro (pedindo `application/vnd.oci.image.index.v1+json`) dá o mesmo valor. As tags `24.8`, `pg16` e `22-alpine` recebem correções do fornecedor; com o digest fixo, elas só entram quando alguém atualizar o digest, então revise os digests a cada ciclo.
 
 - **Memória alta do Ollama após os testes**
   `OLLAMA_KEEP_ALIVE=5m` descarrega o modelo da RAM após 5 minutos ocioso. Para descarregar mais rápido em máquinas com pouca RAM, reduza para `OLLAMA_KEEP_ALIVE=1m` em `deploy/.env`.
