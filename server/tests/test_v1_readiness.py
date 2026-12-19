@@ -305,13 +305,13 @@ def test_postgres_engine_gets_a_connect_timeout(monkeypatch):
     monkeypatch.setattr(db_mod, "create_engine", lambda url, **kw: seen.append((url, kw)) or object())
     db_mod.make_engine("postgresql://u:p@db:5432/matrix")
     db_mod.make_engine("postgresql+psycopg://u:p@db/matrix", pool_size=4)
-    assert seen[0][1]["connect_args"] == {"connect_timeout": db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS}
-    assert seen[1][1]["connect_args"] == {"connect_timeout": db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS}
+    assert seen[0][1]["connect_args"]["connect_timeout"] == db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS
+    assert seen[1][1]["connect_args"]["connect_timeout"] == db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS
     assert seen[1][1]["pool_size"] == 4 and seen[0][1]["pool_pre_ping"] is True
     assert 0 < db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS <= 10
-    # a timeout chosen in the URL wins (no connect_args override)
+    # a timeout chosen in the URL wins (no connect_timeout override; keepalives still added, Z1 cycle 5)
     db_mod.make_engine("postgresql://u:p@db/matrix?connect_timeout=30")
-    assert "connect_args" not in seen[2][1] and "connect_timeout=30" in seen[2][0]
+    assert "connect_timeout" not in seen[2][1]["connect_args"] and "connect_timeout=30" in seen[2][0]
 
 
 def test_sqlite_engine_has_no_postgres_connect_timeout(tmp_path):
