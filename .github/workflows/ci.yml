@@ -69,6 +69,16 @@ jobs:
           PY
           uv run alembic upgrade head
           uv run alembic check
+      # C1 (ciclo 7): short load smoke over real HTTP (mock provider, schema from the step above, spans in
+      # ClickHouse): chat miss, chat hit, stream and OTLP ingestion. Fails on any error or a wrong cache result.
+      - name: Load smoke (gateway and OTLP ingestion, C1)
+        timeout-minutes: 2
+        env:
+          MATRIX_DATABASE_URL: postgresql+psycopg://matrix:matrix@localhost:5432/matrix_test
+          MATRIX_SPAN_STORE: clickhouse
+          MATRIX_CLICKHOUSE_URL: http://localhost:8123
+          MATRIX_CLICKHOUSE_DATABASE: matrix_load_smoke
+        run: uv run python ../scripts/load_gateway_otlp.py --smoke
 
   # T2 (ciclo 5): the whole Alembic chain from an empty database, up, down to base and up again, on both engines,
   # with the schema checked against the models at head each time (`alembic check`).
