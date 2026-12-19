@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
 
 import pytest
 from fake_ollama import DEFAULT_JUDGE_MODEL, serve_fake_ollama
@@ -78,12 +77,24 @@ def test_llm_score_names_the_model(env, fake):  # noqa: F811
     assert _trace(client, auth)["simulated_scores"] == []
 
 
-def test_a_client_cannot_claim_provenance(env):  # noqa: F811
-    _, client, auth = env
+@pytest.mark.parametrize("source", ["sdk", "llm"])
+def test_a_client_cannot_claim_provenance(env, source):  # noqa: F811
+    """Provenance is written by the judge only: a client score that claims to be a real (or simulated) LLM
+    judgment is stored as a plain score, in the response, in the trace's scores and in the database."""
+    app, client, auth = env
     _ingest(client, auth)
+    forged = {"judge_kind": "llm", "judge_model": DEFAULT_JUDGE_MODEL, "simulated": True}
     resp = client.post("/api/v1/scores", headers=auth, json={
-        "trace_id": AGENT_TRACE_ID, "name": "mine", "value": 1, "source": "sdk", "judge_kind": "llm"})
-    assert resp.status_code == 422 or resp.json()["judge_kind"] is None
+        "trace_id": AGENT_TRACE_ID, "name": "mine", "value": 1, "source": source, **forged})
+    assert resp.status_code == 201, resp.text  # the fields are ignored, not an error
+    unclaimed = {"judge_kind": None, "judge_model": None, "simulated": False}
+    assert {k: resp.json()[k] for k in forged} == unclaimed
+    listed = client.get(f"/api/v1/traces/{AGENT_TRACE_ID}/scores", headers=auth)
+    assert listed.status_code == 200
+    (mine,) = [sc for sc in listed.json() if sc["name"] == "mine"]
+    assert mine["id"] == resp.json()["id"] and {k: mine[k] for k in forged} == unclaimed
+    (row,) = [sc for sc in _scores(app) if sc.name == "mine"]
+    assert (row.judge_kind, row.judge_model, row.simulated) == (None, None, False)
 
 
 @pytest.mark.parametrize("reply", ["hostile <not json>", "", '{"statements": []}'])
@@ -137,15 +148,13 @@ def test_judge_down_is_recorded_after_the_last_attempt(env, fake):  # noqa: F811
 
 def test_slow_judge_is_bounded_and_recorded(env, fake, monkeypatch):  # noqa: F811
     app, client, auth = env
-    fake.delay_s = 3.0
+    fake.delay_s = 60.0  # a reply this late would be scored: the outcome shows the cut (audit T-16)
     monkeypatch.setenv("MATRIX_JUDGE_CELL_TIMEOUT_S", "0.3")
     _faith(client, auth)
     _ingest(client, auth)
-    started = time.monotonic()
     runner.run_once(app.state.session_factory, "w1")
     while runner.run_once(app.state.session_factory, "w1"):
         pass
-    assert time.monotonic() - started < 2.5 * 3
     assert _scores(app) == []
     assert any("time budget" in r.reason for r in _records(app))
 

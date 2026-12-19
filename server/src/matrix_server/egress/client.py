@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json as jsonlib
 import ssl
+import threading
 import time
 import zlib
 from collections.abc import Callable, Mapping
@@ -68,17 +69,44 @@ class _PinnedBackend(httpcore.SyncBackend):
         return super().connect_tcp(ip, port, timeout, local_address, socket_options)
 
 
+# One request, one connection: what a user-URL hop gets (nothing is kept between requests).
+ONE_SHOT_LIMITS = httpx.Limits(max_connections=1, max_keepalive_connections=0)
+
+
 class _PinnedTransport(httpx.HTTPTransport):
     """HTTPTransport whose pool dials the validated IP; TLS SNI/verification use the URL host."""
 
-    def __init__(self, target: EgressTarget, ssl_context: ssl.SSLContext) -> None:
+    def __init__(
+        self, target: EgressTarget, ssl_context: ssl.SSLContext, *, limits: httpx.Limits = ONE_SHOT_LIMITS
+    ) -> None:
         super().__init__(verify=ssl_context, trust_env=False)
         self._pool = httpcore.ConnectionPool(
             ssl_context=ssl_context,
-            max_connections=1,
-            max_keepalive_connections=0,
+            max_connections=limits.max_connections,
+            max_keepalive_connections=limits.max_keepalive_connections,
+            keepalive_expiry=limits.keepalive_expiry,
             network_backend=_PinnedBackend(target.host, target.ip),
         )
+
+
+# --- TLS context (R-10) ----------------------------------------------------------------------------
+
+_ssl_context: ssl.SSLContext | None = None
+_ssl_lock = threading.Lock()
+
+
+def shared_ssl_context() -> ssl.SSLContext:
+    """The process's verifying TLS context for egress (certifi bundle, `trust_env=False`), built once.
+
+    `httpx.create_ssl_context` loads the whole CA bundle (about 4 ms of CPU) and used to run for every
+    client, even for plain-http loopback calls (audit R-10). A context is safe to share between threads
+    and connections; nobody mutates it after it is built (a test that needs another CA sets its own
+    context on the client instance)."""
+    global _ssl_context
+    with _ssl_lock:
+        if _ssl_context is None:
+            _ssl_context = httpx.create_ssl_context(trust_env=False)
+        return _ssl_context
 
 
 # --- response ------------------------------------------------------------------------------------
@@ -164,7 +192,7 @@ class EgressClient:
         self.max_response_bytes = int(max_response_bytes)
         self.max_redirects = max(0, min(int(max_redirects), 10))
         self.settings = settings or EgressSettings()
-        self._ssl_context = httpx.create_ssl_context(trust_env=False)
+        self._ssl_context = shared_ssl_context()
 
     # audit ---------------------------------------------------------------------------------------
 
@@ -270,6 +298,14 @@ class EgressClient:
     def post(self, url: str, **kw: Any) -> EgressResponse:
         return self.request("POST", url, **kw)
 
+    def _http_client(self, target: EgressTarget) -> tuple[httpx.Client, bool]:
+        """The httpx client that carries one hop to `target`, and whether it is closed after the hop.
+
+        User URLs get a one-shot client pinned to the validated IP (no connection outlives the
+        request); `LocalModelClient` overrides this with a pooled client per pinned endpoint."""
+        transport = _PinnedTransport(target, self._ssl_context)
+        return httpx.Client(transport=transport, trust_env=False, follow_redirects=False), True
+
     def _send(
         self, target: EgressTarget, method: str, headers: httpx.Headers, body: bytes | None, deadline: float
     ) -> EgressResponse:
@@ -280,12 +316,10 @@ class EgressClient:
             remaining, connect=min(self.settings.connect_timeout, remaining), pool=min(1.0, remaining)
         )
         limit = self.max_response_bytes
-        transport = _PinnedTransport(target, self._ssl_context)
         try:
-            with httpx.Client(
-                transport=transport, trust_env=False, follow_redirects=False, timeout=timeout
-            ) as client:
-                req = client.build_request(method, target.url, headers=headers, content=body)
+            client, owned = self._http_client(target)
+            try:
+                req = client.build_request(method, target.url, headers=headers, content=body, timeout=timeout)
                 resp = client.send(req, stream=True)
                 try:
                     declared = resp.headers.get("content-length", "")
@@ -302,6 +336,9 @@ class EgressClient:
                     return EgressResponse(resp.status_code, resp.headers, data, str(target.url))
                 finally:
                     resp.close()
+            finally:
+                if owned:
+                    client.close()
         except EgressError as exc:
             exc.host = target.host
             raise

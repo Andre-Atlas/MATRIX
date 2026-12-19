@@ -94,6 +94,8 @@ class MatrixClient:
                 for processor in self._span_processors:
                     processor.force_flush()
                     processor.shutdown()
+        if self._data_sets is not None:
+            self._data_sets.close()
         self._http.close()
 
     def flush(self) -> None:
