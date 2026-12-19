@@ -36,6 +36,9 @@ def run_migrations_online() -> None:
     engine = make_engine(_database_url())
     try:
         with engine.connect() as connection:
+            sqlite = connection.dialect.name == "sqlite"
+            if sqlite:
+                _sqlite_foreign_keys(connection, enabled=False)
             context.configure(
                 connection=connection,
                 target_metadata=target_metadata,
@@ -46,8 +49,23 @@ def run_migrations_online() -> None:
             )
             with context.begin_transaction():
                 context.run_migrations()
+            if sqlite:
+                _sqlite_foreign_keys(connection, enabled=True)
     finally:
         engine.dispose()
+
+
+def _sqlite_foreign_keys(connection, *, enabled: bool) -> None:
+    """Batch mode on SQLite drops and recreates a table; with `foreign_keys=ON` (set by `make_engine`) that DROP runs
+    the ON DELETE actions of the tables pointing at it (CASCADE, SET NULL) and loses their rows (T2, ciclo 5). The
+    pragma only changes outside a transaction, so it is set before the migrations start; on the way back the
+    references are checked first, so a migration that left a dangling one fails here instead of passing quietly."""
+    if enabled:
+        dangling = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+        if dangling:
+            raise RuntimeError(f"foreign keys broken by the migrations: {dangling[:10]}")
+    connection.exec_driver_sql(f"PRAGMA foreign_keys={'ON' if enabled else 'OFF'}")
+    connection.commit()
 
 
 if context.is_offline_mode():
