@@ -132,6 +132,8 @@ def normalize_path(raw: str) -> str:
         raise InvalidInput(f"file path exceeds {MAX_PATH_CHARS} characters")
     if len(path.encode("utf-8", "surrogatepass")) > MAX_PATH_BYTES:
         raise InvalidInput(f"file path exceeds {MAX_PATH_BYTES} bytes in UTF-8")
+    if any(unicodedata.category(c) == "Cs" for c in path):  # a lone surrogate cannot be stored as UTF-8
+        raise InvalidInput("file path contains an unpaired surrogate")
     if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in path):
         raise InvalidInput("file path contains control characters")
     if "\\" in path:

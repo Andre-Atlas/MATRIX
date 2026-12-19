@@ -35,7 +35,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --frozen
+      # vectors-engines (scikit-learn, umap) is light enough for the plain job, and without it the T-10/F-12/F-10
+      # tests skip silently (pré-auditoria do Z1, ciclo 4).
+      - run: uv sync --frozen --extra vectors-engines
       - run: uv run ruff check .
       - name: Wait for ClickHouse
         run: |
@@ -260,6 +262,8 @@ jobs:
             tests/test_sandboxes_inspect.py \
             tests/test_safety_real_ollama.py \
             tests/test_gateway_ollama_live.py \
+            tests/test_evals_ollama_judge_live.py \
+            tests/test_e2_ollama_live.py \
             tests/test_vectors_drift.py | tee "$RUNNER_TEMP/pytest-engines.out"
           python3 ../scripts/check_skips.py --strict-local "$RUNNER_TEMP/pytest-engines.out"
 

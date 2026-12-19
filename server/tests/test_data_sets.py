@@ -499,3 +499,9 @@ def test_normalize_path_unit():
     assert service.normalize_path("a/b.txt") == "a/b.txt"
     with pytest.raises(service.InvalidInput):
         service.normalize_path("a/../b")
+
+
+def test_normalize_path_rejects_a_lone_surrogate():
+    # Pré-auditoria do Z1 (ciclo 4): `a\ud800b` passed every check and broke later on UTF-8 encode (500).
+    with pytest.raises(service.InvalidInput, match="surrogate"):
+        service.normalize_path("a\ud800b")

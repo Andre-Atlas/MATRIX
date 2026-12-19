@@ -16,6 +16,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -95,10 +96,22 @@ def judge_model(deps: EvalDeps | None) -> str | None:
     return getattr(deps.judge, "model", None)
 
 
-def judge_provenance(deps: EvalDeps | None) -> dict[str, Any]:
-    """`{judge_kind, judge_model, simulated}`: who judged, on every judged result."""
+# Metrics whose value also depends on the embedder (not only on the judge).
+EMBEDDER_METRIC_TYPES = frozenset({"answer_relevancy"})
+
+
+def judge_provenance(deps: EvalDeps | None, metric_type: str | None = None) -> dict[str, Any]:
+    """`{judge_kind, judge_model, simulated}`: who judged, on every judged result.
+
+    With `metric_type`, a metric that also needs the embedder is `simulated` when the embedder is
+    the lexical `HashingEmbedder`, even under an LLM judge (ADR-018 §3: a value that is partly
+    simulated is never shown as real)."""
     kind = judge_kind(deps)
-    return {"judge_kind": kind, "judge_model": judge_model(deps), "simulated": kind == "heuristic"}
+    simulated = kind == "heuristic"
+    if (kind == "llm" and metric_type in EMBEDDER_METRIC_TYPES
+            and isinstance(getattr(deps, "embedder", None), HashingEmbedder)):
+        simulated = True
+    return {"judge_kind": kind, "judge_model": judge_model(deps), "simulated": simulated}
 
 
 def with_provenance(scores: dict[str, Any] | None) -> dict[str, Any]:
@@ -343,7 +356,19 @@ def _score_dict(result: Any) -> dict[str, Any]:
     return {"value": _clean_number(result.value), "passed": result.passed, "reason": storable_text(result.reason)}
 
 
-def run_cell(item: dict[str, Any], variant: ResolvedVariant, metrics: list[Metric], deps: EvalDeps) -> CellResult:
+def run_cell(
+    item: dict[str, Any],
+    variant: ResolvedVariant,
+    metrics: list[Metric],
+    deps: EvalDeps,
+    budget: Callable[[], AbstractContextManager[Any]] | None = None,
+) -> CellResult:
+    """One item x variant: the variant's call, then the metrics.
+
+    `budget` (the judge's time budget) wraps only the metrics: the variant's own call keeps its
+    timeout, so a judge deadline never turns a generation into a provider error. A judge or
+    embedder that errors (down, 5xx, refused model) leaves its metric `not_evaluated`: it is not a
+    failed verdict and must not count in pass_rate or regressions (ADR-018)."""
     cell = CellResult(item_id=item["id"], variant=variant.label)
     messages, missing = render_messages(variant.prompt_type, variant.template, item["input"])
     notes = [f"missing variables: {', '.join(missing)}"] if missing else []
@@ -377,14 +402,19 @@ def run_cell(item: dict[str, Any], variant: ResolvedVariant, metrics: list[Metri
         latency_ms=cell.latency_ms,
         cost_usd=cell.cost_usd,
     )
-    results = evaluate_case(metrics, case, deps)
+    with budget() if budget is not None else nullcontext():
+        results = evaluate_case(metrics, case, deps)
     cell.scores = {name: _score_dict(r) for name, r in results.items()}
-    provenance = judge_provenance(deps)
-    if provenance["judge_kind"] is not None:
+    if judge_kind(deps) is not None:
         for m in metrics:
             if m.type in JUDGE_METRIC_TYPES and m.name in cell.scores:
+                provenance = judge_provenance(deps, m.type)
+                details = results[m.name].details
+                if details.get("error"):
+                    reason = storable_text(f"not evaluated: judge {results[m.name].reason}") or ""
+                    cell.scores[m.name] = {"value": None, "passed": None, "reason": reason}
                 cell.scores[m.name].update(provenance, details={"judge": provenance["judge_kind"]})
-                if results[m.name].details.get("not_evaluated"):
+                if details.get("not_evaluated") or details.get("error"):
                     cell.scores[m.name]["not_evaluated"] = True
     return cell
 
@@ -563,9 +593,10 @@ def run_experiment(session: Session, exp: Experiment) -> None:
         if lost is not None and lost.is_set():
             return None
         try:
-            # Set here: pool threads do not inherit the caller's context.
-            with judge_budget(cell_timeout, deadline=job_deadline, cancel=lost):
-                return run_cell(task[0], task[1], metrics, deps)
+            # The budget is opened inside run_cell (pool threads do not inherit the caller's
+            # context), around the metrics only.
+            return run_cell(task[0], task[1], metrics, deps, budget=lambda: judge_budget(
+                cell_timeout, deadline=job_deadline, cancel=lost))
         except JudgeCancelled:
             return None
 

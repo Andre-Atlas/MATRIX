@@ -84,3 +84,16 @@
 - Despacho: R2 · [core] C4 → opus/medium · R3 · [core] C4 → opus/medium · M1 · [core] C4 → opus/medium · E3 · [design] C3 → sonnet/medium · M2 · [design] C4 → opus/medium · V1 · [core] C4 → opus/medium.
 - Integração: suíte do servidor (sem PG/Docker) sem falhas, ruff limpo, `compose OK`, SDK 150 passed, web tsc limpo; vitest 602/603 — a falha é o teste instável da chave mock, já corrigido pela nuvem em 8d34a99 (vem no merge).
 - Revisão automática dessas seis tarefas: fluxo iniciado e interrompido pelo limite de uso; retomar após o push.
+
+## Nuvem entra no ciclo (2026-12-18)
+`ATLAS · fix+audit · auditoria · standard → pesquisa, correção, pré-auditoria do Z1 · lanes: auditoria`
+
+- Ruling: os seis itens em andamento (R2, R3, M1, E3, M2, V1) ficam com o Mac — o trabalho deles está no disco do Mac sem push (R3 terminado, M1 com código e testes, os outros pela metade) e refazer na nuvem duplicaria e colidiria no merge — custo: a nuvem não adianta esses seis hoje.
+- Ruling: a nuvem empurra para `claude/project-thread-8yeo81`, que sai de `feat/ciclo4`; o Mac mescla esse branch no `feat/ciclo4` ao voltar — o ambiente da nuvem só aceita esse branch — custo: um merge a mais por retomada.
+- Ruling: protocolo de trabalho conjunto em `coordenacao.md` (assumir e parar comentando no Linear, commit e push por item, `wip(...)` antes de parar) — o limite das 17h05 deixou seis itens presos no disco do Mac — custo: commits mais miúdos.
+- Fix: `mock-auth.test.ts` falhava às vezes no CI (`af595d7`, job web): o segredo base64url pode ter `_`, e `split("_")[2]` pegava um pedaço vazio ou curto. O teste agora corta pelo prefixo.
+- Ruling: a pré-auditoria do Z1 cobre só o que está no remoto (E1, E2, R1, R4, R5, V3) e corrige na hora o que não toca arquivos dos seis itens do Mac — achados em cotas ficam para depois da R3 — custo: o Z1 final ainda audita os seis itens. Relatório em `pre-auditoria-z1.md`.
+- Ruling: juiz que falha (erro do provedor) vira `not_evaluated` também no experimento, como já era no online — um erro de infraestrutura não é reprovação do modelo (ADR-018) — custo: pass_rate pode sair `None`.
+- Ruling: o orçamento de tempo do juiz cobre só as métricas, não a chamada da variante — o prazo é do juiz — custo: um job atrasado pode passar um pouco do prazo esperando a variante.
+- Ruling: o job `server` do CI instala `vectors-engines` (scikit-learn e umap são leves) — sem eles os testes T-10/F-12/F-10 pulavam em silêncio — custo: alguns segundos a mais no `uv sync`.
+- Ruling: merge de origin/claude/project-thread-8yeo81 em feat/ciclo4 — conflito só no ledger, mantidas as duas partes — custo nulo.
