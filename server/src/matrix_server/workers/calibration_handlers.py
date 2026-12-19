@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import select
@@ -19,11 +20,12 @@ from matrix_server.evals.budget import JudgeCancelled, judge_budget
 from matrix_server.evals.calibration import (
     CalibrationCase,
     calibrate,
+    embedder_identity,
     judge_prompt_hash,
     parse_case,
     summarize,
 )
-from matrix_server.evals.judge_audit import record_judge_calls
+from matrix_server.evals.judge_audit import record_judge_calls, record_judge_calls_aside
 from matrix_server.evals.providers import OpenAIEmbedder, get_provider
 from matrix_server.evals.runner import (
     ExperimentConfigError,
@@ -86,20 +88,34 @@ def build_judge(requested: dict[str, Any] | None):
 
 
 def _embedder_name(deps: Any) -> str | None:
-    embedder = getattr(deps, "embedder", None)
-    if embedder is None:
+    """`Type:model`, with the model the embedder really asks for (`OllamaEmbedder()` resolves
+    `MATRIX_LOCAL_EMBED_MODEL`), or the bare type when it has no model (the hashing embedder)."""
+    identity = embedder_identity(getattr(deps, "embedder", None))
+    if identity is None:
         return None
-    model = getattr(embedder, "model", None)
-    return f"{type(embedder).__name__}:{model}" if model else type(embedder).__name__
+    return f"{identity['type']}:{identity['model']}" if identity["model"] else identity["type"]
 
 
-def run_calibration(session: Session, cal: JudgeCalibration) -> None:
-    """Compute and store the calibration in `session` (no commit)."""
+def _served_judge_model(deps: Any) -> str | None:
+    """The judge model as the server named it in its answers, else the requested name (`judge_model`).
+    Several names (the server switched models mid-run) are all kept, sorted."""
+    served = sorted(getattr(getattr(deps, "judge", None), "served_models", None) or ())
+    if judge_kind(deps) == "llm" and served:
+        return ", ".join(served)[:200]
+    return judge_model(deps)
+
+
+def run_calibration(session: Session, cal: JudgeCalibration,
+                    on_deps: Callable[[Any], None] | None = None) -> None:
+    """Compute and store the calibration in `session` (no commit). `on_deps` gets the judge deps as soon
+    as they are built, so a caller can audit the judge's calls when the run fails afterwards."""
     cases = load_cases(session, cal.project_id, cal.commit_id)
     metric_types = list(cal.metric_types or [])
     if not any(m in c.labels for c in cases for m in metric_types):
         raise CalibrationConfigError("the calibration set version has no human label for the requested metrics")
     deps = build_judge(cal.judge)
+    if on_deps is not None:
+        on_deps(deps)
     lost = lost_event()
     deadline = time.monotonic() + judge_job_timeout()
     cell_timeout = judge_cell_timeout()
@@ -131,8 +147,8 @@ def run_calibration(session: Session, cal: JudgeCalibration) -> None:
     cal.cases = [r.to_dict() for r in rows]
     cal.case_count = len(cases)
     cal.judge_kind = judge_kind(deps)
-    cal.judge_model = judge_model(deps)
-    cal.prompt_hash = judge_prompt_hash(deps.judge)
+    cal.judge_model = _served_judge_model(deps)
+    cal.prompt_hash = judge_prompt_hash(deps.judge, deps.embedder, metric_types)
     cal.simulated = simulated_any
     errored = [r for r in rows if r.error]
     if rows and len(errored) == len(rows):
@@ -181,9 +197,10 @@ def run_judge_calibration(session: Session, job: Job) -> None:
         log.info("job %s: judge calibration %s already done", job.id, cal_id)
         return
     _set_status(session, cal_id, status="running", started_at=utcnow(), error=None)
+    used: list[Any] = []
     try:
         cal = session.get(JudgeCalibration, cal_id, populate_existing=True)
-        run_calibration(session, cal)
+        run_calibration(session, cal, on_deps=used.append)
     except JobLost:
         session.rollback()
         log.warning("job %s: lease lost, judge calibration %s left to its current owner", job.id, cal_id)
@@ -194,6 +211,9 @@ def run_judge_calibration(session: Session, job: Job) -> None:
         permanent = isinstance(exc, (CalibrationConfigError, ExperimentConfigError))
         final = permanent or job.attempts >= job.max_attempts
         log.error("judge calibration %s failed (attempt %d): %s", cal_id, job.attempts, type(exc).__name__)
+        if used:  # the judge was called before the failure: its audit row survives the rollback (J3)
+            record_judge_calls_aside(session, job.project_id, used[0], job_kind=CALIBRATE_JOB,
+                                     target=f"judge_calibration:{cal_id}")
         _set_status(
             session,
             cal_id,

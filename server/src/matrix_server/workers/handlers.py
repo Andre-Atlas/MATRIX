@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server.benchmarks.runner import run_benchmark_job
+from matrix_server.evals.judge_audit import record_judge_calls_aside
 from matrix_server.evals.runner import ExperimentConfigError, run_experiment
 from matrix_server.projects import PURGE_SPANS_JOB
 from matrix_server.sandboxes.runner import run_sandbox_job
@@ -61,9 +63,10 @@ def run_experiment_job(session: Session, job: Job) -> None:
         log.info("job %s: experiment %s already done", job.id, exp_id)
         return
     _set_status(session, exp_id, status="running", started_at=utcnow(), error=None)
+    used: list[Any] = []
     try:
         exp = session.get(Experiment, exp_id, populate_existing=True)
-        run_experiment(session, exp)
+        run_experiment(session, exp, on_deps=used.append)
         if exp.status == "failed":
             # Every cell failed: a recorded outcome, not a systemic error. The job succeeds (no retry).
             log.warning("experiment %s failed: %s", exp_id, exp.error)
@@ -75,6 +78,9 @@ def run_experiment_job(session: Session, job: Job) -> None:
         session.rollback()
         final = job.attempts >= job.max_attempts
         log.error("experiment %s failed (attempt %d): %s", exp_id, job.attempts, type(exc).__name__)
+        if used:  # the judge was called before the failure: its audit row survives the rollback (J3)
+            record_judge_calls_aside(session, job.project_id, used[0], job_kind="experiment.run",
+                                     target=f"experiment:{exp_id}")
         _set_status(
             session,
             exp_id,

@@ -19,7 +19,7 @@ from test_datasets_api import ADMIN, db_url, make_client  # noqa: F401  (db_url 
 from matrix_server.evals import calibration as cal
 from matrix_server.evals.judge import HeuristicJudge, LLMJudge
 from matrix_server.evals.metrics import context_precision_score
-from matrix_server.evals.providers import FakeProvider
+from matrix_server.evals.providers import FakeProvider, HashingEmbedder
 from matrix_server.storage.db import Base, make_engine
 from matrix_server.storage.models import AuditLog, JudgeCalibration
 from matrix_server.workers import calibration_handlers, runner
@@ -181,7 +181,9 @@ def test_heuristic_calibration_is_always_simulated_and_carries_provenance(env):
     out = _calibrate(env, dataset_id=starter["dataset_id"])
     assert out["status"] == "done" and out["error"] is None
     assert out["judge_kind"] == "heuristic" and out["judge_model"] is None and out["simulated"] is True
-    assert out["prompt_hash"] == cal.judge_prompt_hash(HeuristicJudge())
+    # Z1 of cycle 5: answer_relevancy is among the metrics, so the embedder is part of the hash.
+    assert out["prompt_hash"] == cal.judge_prompt_hash(HeuristicJudge(), HashingEmbedder(), cal.CALIBRATION_METRICS)
+    assert out["prompt_hash"] != cal.judge_prompt_hash(HeuristicJudge())
     assert out["set"] == {"dataset_id": starter["dataset_id"], "commit_id": starter["commit_id"],
                           "tree_hash": out["set"]["tree_hash"], "draft": True, "case_count": 24}
     assert len(out["set"]["tree_hash"]) == 64
