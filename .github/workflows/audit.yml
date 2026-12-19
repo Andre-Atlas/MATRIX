@@ -1,0 +1,45 @@
+# Dependency audit (Ciclo 5, K0; suggestion of the Z1 audit of Ciclo 4). Kept out of ci.yml on purpose: an
+# advisory published on any given day must not break the phase PRs. It runs on a schedule and by hand; a red
+# run here is a signal to open an issue, not a merge gate.
+name: audit
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  npm-audit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm audit --audit-level=high
+
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Export the locked requirements (server and SDK, every extra)
+        run: |
+          set -euo pipefail
+          (cd server && uv export --frozen --all-extras --no-hashes --no-emit-project -o "$RUNNER_TEMP/server-requirements.txt")
+          (cd sdk/python && uv export --frozen --all-extras --no-hashes --no-emit-project -o "$RUNNER_TEMP/sdk-requirements.txt")
+      # PYSEC-2026-1939 (sqlitedict 2.1.0) has no fixed release. sqlitedict only comes in through the server's
+      # `engines` extra (lm-eval; MATRIX does not import it). Ignored here until a fix exists (Z1-L19).
+      - name: pip-audit (server)
+        run: uvx pip-audit -r "$RUNNER_TEMP/server-requirements.txt" --no-deps --disable-pip --ignore-vuln PYSEC-2026-1939
+      - name: pip-audit (SDK)
+        run: uvx pip-audit -r "$RUNNER_TEMP/sdk-requirements.txt" --no-deps --disable-pip
