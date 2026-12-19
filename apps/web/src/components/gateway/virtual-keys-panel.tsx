@@ -296,7 +296,7 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. playground-local"
-                className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
+                className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
               />
             </label>
             <label className="block space-y-1 text-xs">
@@ -308,7 +308,7 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
                 value={rpmLimit}
                 onChange={(e) => setRpmLimit(e.target.value)}
                 placeholder="Unlimited"
-                className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
+                className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
               />
             </label>
             <label className="block space-y-1 text-xs">
@@ -320,7 +320,7 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
                 value={tpmLimit}
                 onChange={(e) => setTpmLimit(e.target.value)}
                 placeholder="Unlimited"
-                className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
+                className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
               />
             </label>
             <label className="block space-y-1 text-xs">
@@ -331,7 +331,7 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
                 value={budgetTokens}
                 onChange={(e) => setBudgetTokens(e.target.value)}
                 placeholder="e.g. 1000000 (best for local)"
-                className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
+                className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
               />
             </label>
             <label className="block space-y-1 text-xs">
@@ -343,7 +343,7 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
                 value={budgetUsd}
                 onChange={(e) => setBudgetUsd(e.target.value)}
                 placeholder="Unlimited"
-                className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
+                className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
               />
             </label>
             <label className="block space-y-1 text-xs">
@@ -352,7 +352,7 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
                 type="datetime-local"
                 value={expiresAt}
                 onChange={(e) => setExpiresAt(e.target.value)}
-                className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
               />
             </label>
           </div>
@@ -365,7 +365,7 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
               placeholder={
                 availableModels.length > 0 ? `e.g. local, ${availableModels.join(", ")}` : "e.g. local, qwen2.5:0.5b"
               }
-              className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
+              className="mt-1 w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400"
             />
           </label>
           {formError && (
