@@ -97,7 +97,7 @@ local): a imagem não traz esses pacotes nem acesso ao socket do Docker.
 ```bash
 cp deploy/.env.example deploy/.env   # se ainda não existir (o compose exige as senhas)
 make llm-up     # sobe só o serviço ollama (porta 127.0.0.1:11434, volume ollama-data)
-make llm-pull   # baixa qwen2.5:0.5b (chat), all-minilm (embeddings) e moondream (visão), ~2,2 GB
+make llm-pull   # baixa qwen2.5:0.5b (chat), all-minilm (embeddings), moondream (visão) e qwen2.5:7b (juiz), ~6,9 GB
 make verify-local   # sobe infra + Ollama + RustFS e roda a suíte completa sem skips
 ```
 
@@ -158,7 +158,7 @@ que falha quando o código passa a ler uma variável `MATRIX_*` que não está e
 | `MATRIX_LOCAL_LLM_URL` | `http://127.0.0.1:11434` | Servidor que os motores usam; ignorado se não estiver em `MATRIX_LOCAL_MODEL_ENDPOINTS` |
 | `MATRIX_LOCAL_CHAT_MODEL`, `MATRIX_LOCAL_EMBED_MODEL`, `MATRIX_LOCAL_VISION_MODEL` | `qwen2.5:0.5b`, `all-minilm`, `moondream` | Modelos locais padrão de chat, embedding e visão |
 | `MATRIX_JUDGE_PROVIDER` | vazio (`fake`) | Juiz de experimentos e avaliações online. Vazio/`fake`: juiz heurístico offline, **só para teste/demo** (o worker avisa no log e os scores saem marcados `heuristic`). `openai` ou `anthropic`: juiz por LLM |
-| `MATRIX_JUDGE_MODEL` | — | Modelo do juiz; obrigatório com provider diferente de `fake` |
+| `MATRIX_JUDGE_MODEL` | `qwen2.5:7b` com o juiz local ([ADR-020](docs/adr/020-juiz-padrao-qwen2.5-7b.md)) | Modelo do juiz; obrigatório com `openai` ou `anthropic` |
 | `MATRIX_EMBEDDING_MODEL` | `text-embedding-3-small` | Embedder quando o juiz é `openai` |
 | `MATRIX_OPENAI_BASE_URL` | API da OpenAI | Endpoint compatível com OpenAI (variantes, juiz e embedder) |
 | `MATRIX_JUDGE_BASE_URL` | `MATRIX_OPENAI_BASE_URL` | Endpoint só do juiz/embedder |

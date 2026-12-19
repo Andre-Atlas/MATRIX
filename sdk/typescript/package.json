@@ -1,0 +1,44 @@
+{
+  "name": "@matrix/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MATRIX SDK for TypeScript: tracing (OTLP/OpenInference), prompts, data-sets and experiments.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "pretest": "tsc -p tsconfig.test.json",
+    "test": "node --test --test-reporter=spec \"build/test/unit/*.test.js\"",
+    "pretest:integration": "tsc -p tsconfig.test.json",
+    "test:integration": "node --test --test-reporter=spec --test-concurrency=1 \"build/test/integration/*.test.js\"",
+    "openapi": "openapi-typescript openapi.json -o src/generated/openapi.ts",
+    "openapi:check": "node scripts/check-openapi.mjs"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/context-async-hooks": "3.2.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.303.0",
+    "@opentelemetry/resources": "3.2.0",
+    "@opentelemetry/sdk-trace": "3.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}
