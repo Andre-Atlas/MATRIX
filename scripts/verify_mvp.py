@@ -95,6 +95,26 @@ def _dump_logs(tmp: Path) -> None:
             print(f"\n--- {name} tail ({path}) ---\n{tail}", file=sys.stderr)
 
 
+def _clickhouse_url() -> str:
+    """`MATRIX_CLICKHOUSE_URL` se houver; senão o ClickHouse do compose, com a senha de `deploy/.env` (o
+    compose exige `CLICKHOUSE_PASSWORD`, então a URL sem credencial é recusada: V1 do ciclo 5)."""
+    explicit = os.environ.get("MATRIX_CLICKHOUSE_URL")
+    if explicit:
+        return explicit
+    password = os.environ.get("CLICKHOUSE_PASSWORD", "")
+    env_file = ROOT / "deploy" / ".env"
+    if not password and env_file.is_file():
+        for line in env_file.read_text().splitlines():
+            key, _, value = line.strip().partition("=")
+            if key.strip() == "CLICKHOUSE_PASSWORD":
+                password = value.strip().strip("'\"")
+    if not password:
+        return "http://localhost:8123"
+    from urllib.parse import quote
+
+    return f"http://default:{quote(password, safe='')}@localhost:8123"
+
+
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="matrix-verify-"))
     port = _free_port()
@@ -104,7 +124,7 @@ def main() -> int:
     env = {
         **os.environ,
         "MATRIX_SPAN_STORE": "clickhouse",
-        "MATRIX_CLICKHOUSE_URL": os.environ.get("MATRIX_CLICKHOUSE_URL", "http://localhost:8123"),
+        "MATRIX_CLICKHOUSE_URL": _clickhouse_url(),
         "MATRIX_CLICKHOUSE_DATABASE": os.environ.get("MATRIX_CLICKHOUSE_DATABASE", "matrix_demo"),
         "MATRIX_DATABASE_URL": os.environ.get(
             "MATRIX_DATABASE_URL", "postgresql+psycopg://matrix:matrix@localhost:5432/matrix"

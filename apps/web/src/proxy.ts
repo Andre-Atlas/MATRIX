@@ -1,13 +1,14 @@
 // Gate: no session cookie -> /login?next=… (pages) or 401 (API). It only checks that a well-formed
 // token cookie exists; the API decides whether it is still valid (a 401 there clears the cookie and
 // comes back to /login through /api/auth/expired). It also tells Server Components the current path.
+// Next 16 renamed the `middleware` file convention to `proxy` (same matcher; it runs on the Node.js runtime).
 import { NextResponse, type NextRequest } from "next/server";
 import { clearSessionCookies, safeNext, sessionCookieConflict, sessionFromCookieHeader } from "@/lib/session-cookie";
 
 // Reachable without a session. /api/auth/expired decides for itself (it clears and redirects).
 const PUBLIC = new Set(["/login", "/api/auth/login", "/api/auth/expired"]);
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const here = `${pathname}${search}`;
   const forward = new Headers(req.headers);

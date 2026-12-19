@@ -22,11 +22,16 @@ Servidor da MATRIX (FastAPI + SQLAlchemy). Comandos: `matrix-api`, `matrix-worke
 
 - Os metadados (projetos, chaves, prompts, datasets, experimentos, anotações, regras, alertas e a
   fila `jobs`) ficam no PostgreSQL; testes e modo dev usam SQLite. A URL vem de `MATRIX_DATABASE_URL`.
-- **Produção:** o esquema é gerenciado pelo Alembic. Antes de subir API e worker, rode:
+- **Produção:** o esquema é gerenciado pelo Alembic, com a role dona do schema, e API e worker usam uma role
+  sem superusuário (Ciclo 6, B1). Antes de subir API e worker, rode:
 
   ```bash
-  MATRIX_DATABASE_URL=postgresql+psycopg://usuario:senha@host:5432/matrix uv run alembic upgrade head
+  export MATRIX_MIGRATION_DATABASE_URL=postgresql+psycopg://dona:senha@host:5432/matrix
+  export MATRIX_DATABASE_URL=postgresql+psycopg://matrix_app:outra-senha@host:5432/matrix
+  uv run alembic upgrade head && uv run matrix-db-roles   # migra como a dona, depois cria/atualiza matrix_app
   ```
+
+  Sem `MATRIX_MIGRATION_DATABASE_URL`, o Alembic usa `MATRIX_DATABASE_URL` e o `matrix-db-roles` só avisa.
 
 - **Testes e dev:** `init_db` (`create_all`) cria as tabelas na hora; não use em produção.
 - Mudou um modelo em `storage/models.py`? Gere uma revisão, revise o arquivo e confira que nada ficou

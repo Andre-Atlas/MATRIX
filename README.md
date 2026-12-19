@@ -56,7 +56,7 @@ make dev-web   # web em :3000
    e `MATRIX_INSECURE_COOKIES=1` (já repassada ao serviço `web`). `MATRIX_ADMIN_TOKEN`
    (rotas `/api/v1/admin/*`) é opcional: o CLI `matrix-admin` funciona sem ele.
 
-2. Suba a stack (a API aplica `alembic upgrade head` antes de iniciar):
+2. Suba a stack (o serviço `migrate` aplica `alembic upgrade head` e acerta a role `matrix_app` antes de a API iniciar):
 
    ```bash
    make up   # docker compose -f deploy/compose.yaml up --build
@@ -126,7 +126,8 @@ que falha quando o código passa a ler uma variável `MATRIX_*` que não está e
 
 | Variável | Padrão | Efeito |
 |---|---|---|
-| `MATRIX_DATABASE_URL` | `sqlite:///./matrix.db` (na imagem do servidor: `sqlite:////app/data/matrix.db`) | Banco relacional (PostgreSQL em produção: `postgresql+psycopg://...`) |
+| `MATRIX_DATABASE_URL` | `sqlite:///./matrix.db` (na imagem do servidor: `sqlite:////app/data/matrix.db`) | Banco relacional (PostgreSQL em produção: `postgresql+psycopg://...`). No PostgreSQL, a role da aplicação, sem superusuário |
+| `MATRIX_MIGRATION_DATABASE_URL` | — | Dona do schema, usada só pelo Alembic e por `matrix-db-roles` (Ciclo 6, B1). Vazia: o Alembic usa `MATRIX_DATABASE_URL`. Veja `docs/local.md`, "PostgreSQL sem superusuário" |
 | `MATRIX_SPAN_STORE` | `memory` | `memory` (dev/teste) ou `clickhouse` |
 | `MATRIX_CLICKHOUSE_URL` | `http://localhost:8123` | ClickHouse dos spans; credenciais na URL (`http://usuario:senha@host:8123`) |
 | `MATRIX_CLICKHOUSE_DATABASE` | `matrix` | Banco do ClickHouse |
@@ -189,7 +190,9 @@ Web (`apps/web`):
 | `MATRIX_INSECURE_COOKIES` | — | `1` = cookies sem `Secure` em produção (só HTTP local). Com Secure os cookies se chamam `__Host-matrix_session` e `__Host-matrix_project`; sem, `matrix_session` e `matrix_project` |
 
 Compose: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD` e `MATRIX_WEB_ORIGIN` (obrigatórias);
-`MATRIX_DATABASE_URL` e `MATRIX_CLICKHOUSE_URL` são montadas a partir das senhas. Exemplo completo em
+`POSTGRES_APP_PASSWORD` liga a role `matrix_app`, sem superusuário, para API e worker (sem ela, eles usam o
+superusuário `matrix`, com aviso). `MATRIX_DATABASE_URL`, `MATRIX_MIGRATION_DATABASE_URL` (só no serviço `migrate`)
+e `MATRIX_CLICKHOUSE_URL` são montadas a partir das senhas. Exemplo completo em
 [`deploy/.env.example`](deploy/.env.example). `make demo` usa o PostgreSQL e o ClickHouse do compose, no banco
 `matrix_demo` (criado sozinho, com a `POSTGRES_PASSWORD` de `deploy/.env`), e não depende de nenhuma chave de API da web.
 

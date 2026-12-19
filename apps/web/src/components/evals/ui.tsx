@@ -152,7 +152,7 @@ export function MetricChip({ name, score, dim = false }: { name: string; score: 
       ? "border-emerald-800/60 bg-emerald-950/40 text-emerald-300"
       : passed === false
         ? "border-red-800/70 bg-red-950/50 text-red-300"
-        : "border-zinc-700/80 bg-zinc-800/50 text-zinc-500";
+        : "border-zinc-700/80 bg-zinc-800/50 text-zinc-400";
   const verdict = passed === true ? "pass" : passed === false ? "fail" : "n/a";
   return (
     <span

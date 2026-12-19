@@ -2,6 +2,9 @@ name: matrix
 
 # Required variables (put them in deploy/.env; see README "Stack completa via docker compose"):
 # POSTGRES_PASSWORD, CLICKHOUSE_PASSWORD (URL-safe characters: they are embedded in URLs).
+# POSTGRES_APP_PASSWORD (same rules) turns on the application role `matrix_app` (Ciclo 6 B1, audit S-6): api and
+# worker then connect without superuser and only the one-shot `migrate` service holds the password of `matrix`,
+# the superuser that owns the schema. Unset, api and worker keep connecting as `matrix` (with a warning).
 # MATRIX_WEB_ORIGIN is required (public origin of the web, e.g. https://matrix.example.com; for local
 # use http://localhost:3000 plus MATRIX_INSECURE_COOKIES=1 if you serve plain HTTP). deploy/.env.example
 # lists every variable. The web has its own login (users/sessions) and holds no API key.
@@ -83,12 +86,28 @@ services:
       timeout: 5s
       retries: 30
 
+  # One-shot, before api and worker (Ciclo 6 B1, audit S-6): `alembic upgrade head` as `matrix`, the schema owner,
+  # then `matrix-db-roles` creates or updates the role of MATRIX_DATABASE_URL (no SUPERUSER, CREATEROLE or
+  # CREATEDB, owner of nothing; rows only) and its grants. Runs again on every `up`; both steps are idempotent.
+  # Without POSTGRES_APP_PASSWORD both URLs name `matrix` and the second step only warns.
+  migrate:
+    build: ../server
+    restart: "no"
+    command: ["sh", "-c", "alembic upgrade head && exec matrix-db-roles"]
+    environment:
+      MATRIX_MIGRATION_DATABASE_URL: postgresql+psycopg://matrix:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/matrix
+      MATRIX_DATABASE_URL: &app-database-url postgresql+psycopg://matrix${POSTGRES_APP_PASSWORD:+_app}:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/matrix
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build: ../server
     restart: unless-stopped
-    command: ["sh", "-c", "alembic upgrade head && exec matrix-api"]
+    command: ["matrix-api"]
     environment: &server-env
-      MATRIX_DATABASE_URL: postgresql+psycopg://matrix:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/matrix
+      # The application role `matrix_app` (with POSTGRES_APP_PASSWORD), else `matrix`; see the `migrate` service.
+      MATRIX_DATABASE_URL: *app-database-url
       MATRIX_SPAN_STORE: clickhouse
       MATRIX_CLICKHOUSE_URL: http://default:${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in deploy/.env}@clickhouse:8123
       MATRIX_ADMIN_TOKEN: ${MATRIX_ADMIN_TOKEN:-}
@@ -166,7 +185,7 @@ services:
     healthcheck:
       # Readiness, not liveness (audit P-5): /ready runs SELECT 1 (PostgreSQL connect_timeout 5 s) and pings
       # ClickHouse (2 s, audit Z1-L13), so the stack is not "healthy" with either of them down.
-      # start_period covers `alembic upgrade head` (slow migrations do not burn retries).
+      # Migrations run before, in the `migrate` service (api waits for it to finish).
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
       start_period: 60s
       interval: 5s
@@ -177,6 +196,8 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   worker:
     build: ../server
@@ -211,7 +232,7 @@ services:
       MATRIX_WORKER_LEASE_SECONDS: ${MATRIX_WORKER_LEASE_SECONDS:-300}
     depends_on:
       api:
-        condition: service_healthy  # migrations run in the api container first
+        condition: service_healthy  # after `migrate`, which api waits for
 
   web:
     build: ../apps/web

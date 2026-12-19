@@ -82,23 +82,30 @@ export function SimulatedBadge({
   );
 }
 
-/** Visible, accessible badge for scans or evaluations that were not evaluated (no target). */
+/**
+ * Visible, accessible badge for scans or evaluations that were not evaluated (no target).
+ * The label is visible text and the optional reason is real sr-only text, never an `aria-label` on a
+ * role-less span (W1, Z1-L2 of cycle 5: axe `aria-prohibited-attr`). `title` stays as a mouse tooltip.
+ */
 export function NotEvaluatedBadge({
   label = "Not evaluated",
+  reason,
   className = "",
 }: {
   label?: string;
+  reason?: string;
   className?: string;
 }) {
   return (
     <span
-      aria-label={label}
+      title={reason ? `${label} (${reason})` : label}
       className={`inline-flex shrink-0 items-center gap-1 rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[11px] font-semibold leading-4 text-zinc-200 ${className}`}
     >
       <span aria-hidden="true" className="font-mono text-zinc-400">
         ⊘
       </span>
       <span>{label}</span>
+      {reason ? <span className="sr-only">{` (${reason})`}</span> : null}
     </span>
   );
 }
