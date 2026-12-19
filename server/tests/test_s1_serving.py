@@ -26,6 +26,7 @@ from sqlalchemy import select
 from matrix_server import cli, egress
 from matrix_server.app import create_app
 from matrix_server.config import Settings
+from matrix_server.egress import local_models
 from matrix_server.mlops.serving import ServingError, normalize_tag, parse_ref
 from matrix_server.storage.models import AuditLog
 
@@ -45,6 +46,18 @@ class TagServer:
         self.tags_status = 200
         self.requests: list[tuple[str, str]] = []
         self.url = ""
+
+
+def _forget_pooled(url: str) -> None:
+    """Drop a pooled client left for this host and port by an earlier test whose server had it (the OS
+    reuses ephemeral ports), so `created` counts only this test's client."""
+    port = int(url.rsplit(":", 1)[1])
+    pool = local_models._LOCAL_POOL
+    with pool._lock:
+        stale = [key for key in pool._clients if key[3] == port]
+        clients = [pool._clients.pop(key) for key in stale]
+    for client in clients:
+        client.close()
 
 
 @contextmanager
@@ -94,6 +107,7 @@ def serve_tags(monkeypatch) -> Iterator[TagServer]:
     finally:
         srv.shutdown()
         srv.server_close()
+        _forget_pooled(state.url)
         egress.set_resolver_for_tests(None)
         egress.set_dialer_for_tests(None)
 
