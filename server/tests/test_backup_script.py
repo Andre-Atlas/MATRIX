@@ -186,9 +186,57 @@ def test_database_names_from_the_manifest_or_the_environment_are_validated(monke
     for bad in ("matrix'; DROP", "a-b", "", None, "1abc"):
         with pytest.raises(backup.BackupError):
             backup.valid_name(bad)
+
+
+def test_clickhouse_database_is_the_stack_one_not_the_shell_one(monkeypatch, capsys):
+    """Z1 do Ciclo 7 (H1-02): the compose never passes MATRIX_CLICKHOUSE_DATABASE to the api, so the stack always
+    uses `matrix`; a shell with the load-test database exported used to back up (and restore) the wrong one."""
+    monkeypatch.setenv("MATRIX_CLICKHOUSE_DATABASE", "matrix_load")
+    assert backup.ch_database() == "matrix"
+    backup.warn_host_ch_database()
+    captured = capsys.readouterr()
+    assert "matrix_load" in captured.err + captured.out
     monkeypatch.setenv("MATRIX_CLICKHOUSE_DATABASE", "x' OR 1")
-    with pytest.raises(backup.BackupError):
-        backup.ch_database()
+    assert backup.ch_database() == "matrix"
+    compose_text = (ROOT / "deploy" / "compose.yaml").read_text()
+    assert "MATRIX_CLICKHOUSE_DATABASE" not in compose_text
+
+
+def test_parse_alembic_heads():
+    assert backup.parse_alembic_heads("0016 (head)\n") == {"0016"}
+    assert backup.parse_alembic_heads("INFO  [alembic] ...\n0015 (head)\n0016 (head)\n") == {"0015", "0016"}
+    assert backup.parse_alembic_heads("") == set()
+
+
+def test_restore_refuses_when_the_migrate_image_is_behind_the_code(tmp_path, monkeypatch):
+    """Z1 do Ciclo 7 (H1-01): the backup revision is checked against the checkout, but the image migrates. After a
+    git pull without a rebuild, the old image's `alembic upgrade head` failed with PostgreSQL already swapped."""
+    directory, _ = _backup_dir(tmp_path)
+    monkeypatch.setattr(backup, "code_revisions", lambda: {"0001": None, "0002": "0001"})
+    calls: list[tuple[str, ...]] = []
+
+    class ImageBehind:
+        def run(self, *args, **kwargs):
+            calls.append(args)
+            if args[:1] == ("run",) and "heads" in args:
+                return "0001 (head)\n"
+            raise AssertionError(f"touched the stack after the image check failed: {args}")
+
+    with pytest.raises(backup.Refused, match="imagem do serviço migrate"):
+        backup.cmd_restore(ImageBehind(), directory, confirm=True)
+    assert calls == [("run", "--rm", "--no-deps", "migrate", "alembic", "heads")]
+
+    class ImageCurrent(ImageBehind):
+        def run(self, *args, **kwargs):
+            calls.append(args)
+            if "heads" in args:
+                return "0002 (head)\n"
+            raise RuntimeError("stop here")
+
+    calls.clear()
+    with pytest.raises(RuntimeError, match="stop here"):
+        backup.cmd_restore(ImageCurrent(), directory, confirm=True)
+    assert calls[0][-1] == "heads" and calls[1][0] == "up"
 
 
 # --- Ciclo 8 P1 (AND-103): the time of the last backup that finished, for the stale-backup alert ---

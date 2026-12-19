@@ -148,9 +148,33 @@ def check_schema_revision(backup_revision: str | None, revisions: dict[str, str 
     if backup_revision not in revisions:
         raise Refused(
             f"o backup tem o schema na revisão {backup_revision}, que este código não conhece (a cabeça aqui é "
-            f"{head}): ele veio de um código mais novo. Atualize o código (git pull) e restaure de novo."
+            f"{head}): ele veio de um código mais novo. Atualize o código (git pull), reconstrua as imagens "
+            f"(make up) e restaure de novo."
         )
     return head
+
+
+_HEAD_RE = re.compile(r"^(\S+) \(head\)", re.MULTILINE)
+
+
+def parse_alembic_heads(output: str) -> set[str]:
+    return set(_HEAD_RE.findall(output))
+
+
+def check_image_head(compose: Compose, head: str) -> None:
+    """Recusa a restauração se a imagem do `migrate` não estiver na mesma cabeça do código (Z1 do Ciclo 7, H1-01).
+
+    A revisão do backup é conferida contra as migrações do checkout, mas quem migra é a imagem: depois de um
+    `git pull` sem reconstruir, o `alembic upgrade head` da imagem velha falharia com o PostgreSQL já trocado.
+    """
+    out = compose.run("run", "--rm", "--no-deps", "migrate", "alembic", "heads", capture=True)
+    heads = parse_alembic_heads(out)
+    if heads != {head}:
+        found = ", ".join(sorted(heads)) or "nenhuma"
+        raise Refused(
+            f"a imagem do serviço migrate está no schema {found} e o código em {head}; nada foi tocado. "
+            "Reconstrua as imagens (make up) e restaure de novo."
+        )
 
 
 def rewrite_create_table(ddl: str, database: str, table: str) -> str:
@@ -415,8 +439,19 @@ def valid_name(name: Any) -> str:
     return name
 
 
+# O compose não repassa MATRIX_CLICKHOUSE_DATABASE à api: a stack usa sempre este banco. A variável do shell
+# (a carga da C1 usa `matrix_load`) não vale para o backup nem para a restauração (Z1 do Ciclo 7, H1-02).
+CH_DATABASE = "matrix"
+
+
 def ch_database() -> str:
-    return valid_name(os.environ.get("MATRIX_CLICKHOUSE_DATABASE") or "matrix")
+    return CH_DATABASE
+
+
+def warn_host_ch_database() -> None:
+    env = os.environ.get("MATRIX_CLICKHOUSE_DATABASE")
+    if env and env != CH_DATABASE:
+        log(f"aviso: MATRIX_CLICKHOUSE_DATABASE={env} no shell é ignorado; a stack do compose usa o banco {CH_DATABASE}")
 
 
 def ch_wait_mutations(compose: Compose, database: str, timeout: float = 120.0) -> int:
@@ -697,7 +732,7 @@ def live_problems(compose: Compose, manifest: dict[str, Any], postgres: bool = T
     if postgres:
         problems += compare_counts(manifest["postgres"]["tables"], pg_counts(compose), "PostgreSQL")
     section = manifest["clickhouse"]
-    database = section["database"]
+    database = valid_name(section["database"])
     actual = {}
     if ch_database_exists(compose, database):
         actual = {t: ch_count(compose, database, t, e) for t, e in ch_tables(compose, database).items()}
@@ -752,6 +787,7 @@ def cmd_restore(compose: Compose, directory: Path, confirm: bool) -> None:
         print("Nada foi feito. Para seguir: make restore BACKUP=<pasta> CONFIRM=1")
         raise SystemExit(2)
 
+    check_image_head(compose, head)
     log("subindo postgres e clickhouse (se ainda não estiverem)")
     compose.run("up", "-d", "--wait", "postgres", "clickhouse")
     running = compose.running()
@@ -762,7 +798,15 @@ def cmd_restore(compose: Compose, directory: Path, confirm: bool) -> None:
     rustfs_was_running = "rustfs" in running
     stamp = _utcnow().strftime("%Y%m%dt%H%M%S")
     pg_old, ch_old = f"{PG_DATABASE}{OLD_SUFFIX}_{stamp}", f"{ch_target}{OLD_SUFFIX}_{stamp}"
-    pg_restore(compose, directory / PG_FILE, pg_old)  # falha aqui = banco atual intacto
+    try:
+        pg_restore(compose, directory / PG_FILE, pg_old)  # falha no pg_restore = banco atual intacto
+    except Exception as exc:
+        raise BackupError(
+            f"a restauração do PostgreSQL falhou: {exc}\nSe o banco {PG_DATABASE} sumiu, os dados de antes estão em "
+            f"{pg_old}."
+            + (f" {', '.join(stopped)} ficou parado." if stopped else "")
+            + " Corrija a causa e rode a restauração de novo."
+        ) from exc
     try:
         log("migrate: alembic upgrade head e permissões da role da aplicação")
         compose.run("run", "--rm", "migrate")
@@ -786,6 +830,7 @@ def cmd_restore(compose: Compose, directory: Path, confirm: bool) -> None:
             f"{pg_old} (PostgreSQL, se havia banco) e {ch_old} (ClickHouse, se a troca chegou lá); os volumes só "
             f"mudam depois que o tar inteiro foi lido."
             + (f" {', '.join(stopped)} ficou parado de propósito." if stopped else "")
+            + (" O rustfs pode ter ficado parado também." if manifest.get("rustfs") and rustfs_was_running else "")
             + " "
             "Corrija a causa e rode a restauração de novo: ela não apaga esses bancos."
         ) from exc
@@ -822,6 +867,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"[backup] não achei {shlex.split(args.compose)[0]!r} no PATH", file=sys.stderr)
         return 1
     compose = Compose(shlex.split(args.compose))
+    warn_host_ch_database()
     try:
         if args.command == "backup":
             cmd_backup(compose, args.out)
