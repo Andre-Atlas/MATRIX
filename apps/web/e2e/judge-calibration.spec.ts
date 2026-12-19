@@ -67,8 +67,8 @@ test.describe("judge calibration (J4)", () => {
   test("calibrate the starter set: the run is queued and listed", async ({ page }) => {
     await page.goto("/judge");
     const form = page.getByRole("form", { name: "Start a calibration" });
-    await form.getByLabel("Calibration set").selectOption({ label: "judge-calibration-starter" });
-    await form.getByLabel("Judge").selectOption("fake");
+    await form.getByRole("combobox", { name: /^Calibration set/ }).selectOption({ label: "judge-calibration-starter" });
+    await form.getByRole("combobox", { name: /^Judge/ }).selectOption("fake");
     await form.getByRole("button", { name: "Calibrate" }).click();
     await expect(form.getByText("Calibration queued.")).toBeVisible();
     await expect(page.getByRole("region", { name: "Calibrations" }).getByText("queued").first()).toBeVisible();

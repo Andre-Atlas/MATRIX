@@ -94,9 +94,9 @@ export function OnlineEvalsSection({ evals, alerts = {} }: { evals: OnlineEval[]
       <h2 id="oe-h" className="text-sm font-semibold text-zinc-100">
         Online evals
       </h2>
-      <p className="mb-2 text-zinc-500">Score a sample of live traffic with a metric as spans arrive. Judge API keys come from the server environment. A span the judge could not score is counted as not evaluated, never as 0.</p>
+      <p className="mb-2 text-zinc-400">Score a sample of live traffic with a metric as spans arrive. Judge API keys come from the server environment. A span the judge could not score is counted as not evaluated, never as 0.</p>
       {evals.length === 0 ? (
-        <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-500">No online evals yet.</p>
+        <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-400">No online evals yet.</p>
       ) : (
         <div className="mb-3 overflow-x-auto rounded-md border border-zinc-800">
           <table className="w-full min-w-[1000px]">
@@ -216,7 +216,7 @@ export function OnlineEvalsSection({ evals, alerts = {} }: { evals: OnlineEval[]
         )}
       </form>
       ) : (
-        <p className="text-xs text-zinc-500">Creating and deleting these requires the admin role.</p>
+        <p className="text-xs text-zinc-400">Creating and deleting these requires the admin role.</p>
       )}
     </section>
   );

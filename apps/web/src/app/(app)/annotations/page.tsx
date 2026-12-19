@@ -78,14 +78,14 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
                     </Link>
                   </td>
                   <td className={td}>
-                    <span className="font-medium text-zinc-100">{a.trace_name ?? <span className="text-zinc-500">trace unavailable</span>}</span>
-                    <Mono className="ml-2 text-[11px] text-zinc-600">{a.trace_id.slice(0, 8)}</Mono>
+                    <span className="font-medium text-zinc-100">{a.trace_name ?? <span className="text-zinc-400">trace unavailable</span>}</span>
+                    <Mono className="ml-2 text-[11px] text-zinc-400">{a.trace_id.slice(0, 8)}</Mono>
                   </td>
                   <td className={`${td} max-w-[18rem] truncate text-zinc-300`} title={a.input_preview ?? undefined}>
-                    {a.input_preview ? truncate(a.input_preview, 90) : <span className="text-zinc-600">—</span>}
+                    {a.input_preview ? truncate(a.input_preview, 90) : <span className="text-zinc-400">—</span>}
                   </td>
                   <td className={`${td} max-w-[18rem] truncate text-zinc-400`} title={a.output_preview ?? undefined}>
-                    {a.output_preview ? truncate(a.output_preview, 90) : <span className="text-zinc-600">—</span>}
+                    {a.output_preview ? truncate(a.output_preview, 90) : <span className="text-zinc-400">—</span>}
                   </td>
                   <td className={td}>
                     <Mono className="text-xs text-zinc-400">{formatTimestamp((status === "done" ? a.completed_at : null) ?? a.created_at)}</Mono>

@@ -51,9 +51,9 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
       <h2 id="rules-h" className="text-sm font-semibold text-zinc-100">
         Rules
       </h2>
-      <p className="mb-2 text-zinc-500">When a trace or score matches, queue it for review, save it as a regression case, or raise an alert.</p>
+      <p className="mb-2 text-zinc-400">When a trace or score matches, queue it for review, save it as a regression case, or raise an alert.</p>
       {rules.length === 0 ? (
-        <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-500">No rules yet. Create the first one below.</p>
+        <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-400">No rules yet. Create the first one below.</p>
       ) : (
         <div className="mb-3 overflow-x-auto rounded-md border border-zinc-800">
           <table className="w-full min-w-[720px]">
@@ -74,7 +74,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
                 <tr key={r.id}>
                   <td className={`${td} font-medium text-zinc-100`}>
                     {r.name}
-                    {!r.enabled && <span className="ml-2 text-xs text-zinc-500">disabled</span>}
+                    {!r.enabled && <span className="ml-2 text-xs text-zinc-400">disabled</span>}
                   </td>
                   <td className={td}>
                     <Mono className="text-xs text-zinc-300">{describeCondition(r.condition)}</Mono>
@@ -88,7 +88,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
                       ))}
                     </span>
                   </td>
-                  <td className={`${td} font-mono text-xs text-zinc-400`}>{r.dataset_id ? datasetName(r.dataset_id) : <span className="text-zinc-600">—</span>}</td>
+                  <td className={`${td} font-mono text-xs text-zinc-400`}>{r.dataset_id ? datasetName(r.dataset_id) : <span className="text-zinc-400">—</span>}</td>
                   <td className={td}>
                     <Mono className="text-xs text-zinc-400">{formatTimestamp(r.created_at)}</Mono>
                   </td>
@@ -150,7 +150,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
         </div>
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <legend className="sr-only">Actions</legend>
-          <span className="text-[11px] uppercase tracking-wider text-zinc-500">Then</span>
+          <span className="text-[11px] uppercase tracking-wider text-zinc-400">Then</span>
           {RULE_ACTIONS.map((a) => (
             <label key={a} className="flex cursor-pointer items-center gap-1.5">
               <input type="checkbox" checked={form.actions.includes(a)} onChange={() => set("actions", toggleAction(form.actions, a))} className="accent-emerald-500" />
@@ -158,7 +158,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
             </label>
           ))}
           {form.actions.includes("add_to_dataset") && (
-            <label className="flex items-center gap-1.5 text-zinc-500">
+            <label className="flex items-center gap-1.5 text-zinc-400">
               into
               <select value={form.datasetId} onChange={(e) => set("datasetId", e.target.value)} aria-label="Dataset" className={`${field} font-mono`}>
                 <option value="">Select dataset…</option>
@@ -181,7 +181,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
         </button>
       </form>
       ) : (
-        <p className="text-xs text-zinc-500">Creating and deleting these requires the admin role.</p>
+        <p className="text-xs text-zinc-400">Creating and deleting these requires the admin role.</p>
       )}
     </section>
   );
