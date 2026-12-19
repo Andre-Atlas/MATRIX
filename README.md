@@ -126,7 +126,7 @@ que falha quando o código passa a ler uma variável `MATRIX_*` que não está e
 
 | Variável | Padrão | Efeito |
 |---|---|---|
-| `MATRIX_DATABASE_URL` | `sqlite:///./matrix.db` | Banco relacional (PostgreSQL em produção: `postgresql+psycopg://...`) |
+| `MATRIX_DATABASE_URL` | `sqlite:///./matrix.db` (na imagem do servidor: `sqlite:////app/data/matrix.db`) | Banco relacional (PostgreSQL em produção: `postgresql+psycopg://...`) |
 | `MATRIX_SPAN_STORE` | `memory` | `memory` (dev/teste) ou `clickhouse` |
 | `MATRIX_CLICKHOUSE_URL` | `http://localhost:8123` | ClickHouse dos spans; credenciais na URL (`http://usuario:senha@host:8123`) |
 | `MATRIX_CLICKHOUSE_DATABASE` | `matrix` | Banco do ClickHouse |

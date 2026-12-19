@@ -45,8 +45,15 @@ def _normalize_url(url: str) -> str:
     return parsed.render_as_string(hide_password=False)
 
 
+# Seconds a new PostgreSQL connection may take before it fails (audit Z1-L13). Without it a database host
+# that drops packets holds `/ready` (and every request that opens a connection) for the OS TCP timeout,
+# minutes. A `connect_timeout` in the URL's query wins over this default.
+POSTGRES_CONNECT_TIMEOUT_SECONDS = 5
+
+
 def make_engine(url: str, pool_size: int | None = None) -> Engine:
-    """`pool_size` (PostgreSQL only): connections kept in the pool, e.g. sized from the worker's slots."""
+    """`pool_size` (PostgreSQL only): connections kept in the pool, e.g. sized from the worker's slots.
+    PostgreSQL connections get `connect_timeout` (`POSTGRES_CONNECT_TIMEOUT_SECONDS`) unless the URL sets one."""
     url = _normalize_url(url)
     if make_url(url).get_backend_name() == "sqlite":
         engine = create_engine(url, connect_args={"check_same_thread": False})
@@ -58,9 +65,12 @@ def make_engine(url: str, pool_size: int | None = None) -> Engine:
             cursor.close()
 
         return engine
+    kwargs: dict[str, Any] = {"pool_pre_ping": True}
+    if make_url(url).get_backend_name() == "postgresql" and "connect_timeout" not in make_url(url).query:
+        kwargs["connect_args"] = {"connect_timeout": POSTGRES_CONNECT_TIMEOUT_SECONDS}
     if pool_size is not None:
-        return create_engine(url, pool_pre_ping=True, pool_size=pool_size, max_overflow=5)
-    return create_engine(url, pool_pre_ping=True)
+        kwargs.update(pool_size=pool_size, max_overflow=5)
+    return create_engine(url, **kwargs)
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

@@ -158,7 +158,10 @@ def embed_texts(
     session_factory: Callable[[], Session] | None = None,
     settings: LocalModelSettings | None = None,
 ) -> EmbeddingResult:
-    """Embeds texts with Ollama when available and allowed, else deterministic hash-3gram fallback."""
+    """Embeds texts with Ollama when available and allowed, else deterministic hash-3gram fallback.
+
+    The vectors stay aligned with `texts`, so a blank text (which the local model never embeds, F-17)
+    sends the whole call to the fallback. Callers drop blank texts first (`is_blank_text`, Z1-L8)."""
     if not texts:
         return EmbeddingResult(vectors=[], embedding_label=DEFAULT_EMBEDDING_LABEL, simulated=True)
 
