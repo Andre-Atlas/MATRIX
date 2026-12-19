@@ -268,6 +268,27 @@ describe("provenance per variant × metric (Z1-M9)", () => {
     expect(serverCellProvenance({ A: { f: { mean: 1, pass_rate: 1 } } }, "A", "f")).toBeNull();
   });
 
+  it("does not conclude real for an LLM judge when the server sends no simulated flag (Z1 do ciclo 5)", () => {
+    const summary = {
+      A: { f: { mean: 0.9, pass_rate: 1, judge_kind: "llm" as const, judge_model: "qwen2.5:1.5b" } },
+      B: { f: { mean: 0.5, pass_rate: 0, judge_kind: "llm" as const, judge_model: "qwen2.5:1.5b", simulated: false } },
+      H: { f: { mean: 0.4, pass_rate: 0, judge_kind: "heuristic" as const, judge_model: null } },
+    };
+    expect(serverCellProvenance(summary, "A", "f")).toMatchObject({ kind: "llm", simulated: null });
+    expect(serverCellProvenance(summary, "H", "f")).toMatchObject({ kind: "heuristic", simulated: true });
+    const noFlag = { value: 0.9, passed: true, reason: "ok", judge_kind: "llm" as const, judge_model: "qwen2.5:1.5b" };
+    expect(scoreProvenance(noFlag)).toEqual({ kind: "llm", model: "qwen2.5:1.5b", simulated: null });
+    expect(experimentProvenance({ judge_kind: "llm", judge_model: "m1" })).toEqual({ kind: "llm", model: "m1", simulated: null });
+    // A mean of unknown provenance is not ranked against a real one.
+    const m = summarizeMatrix([res("A", "1", noFlag), res("B", "1", { ...llm, value: 0.5 })], ["f"], undefined, summary);
+    expect(m.cells.A.f.provenance?.simulated).toBeNull();
+    expect(m.best.f).toEqual([]);
+    expect(m.mixed_provenance.f).toBe(true);
+    // Derived from cells: one score without the flag makes the pooled provenance unknown, not real.
+    const pooled = summarizeMatrix([res("A", "1", noFlag), res("A", "2", llm)], ["f"]);
+    expect(pooled.cells.A.f.provenance?.simulated).toBeNull();
+  });
+
   it("has no provenance for an unjudged metric", () => {
     const m = summarizeMatrix([result("i1", "A", { lat: s(1) }), result("i1", "B", { lat: s(0.2) })], ["lat"]);
     expect(m.cells.A.lat.provenance).toBeNull();

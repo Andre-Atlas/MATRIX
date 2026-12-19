@@ -14,8 +14,12 @@ import {
   type Regression,
 } from "./types";
 
-/** Who judged a score or an experiment: a real model (`llm`) or the offline heuristic (simulated). */
-export type JudgeProvenance = { kind: JudgeKind; model: string | null; simulated: boolean };
+/**
+ * Who judged a score or an experiment: a real model (`llm`) or the offline heuristic (simulated).
+ * `simulated` is null when the server did not say for an LLM judge: the score may be real or simulated
+ * (lexical embedder), so it is shown as unknown ("—"), never assumed real (Z1 do ciclo 5, item 7).
+ */
+export type JudgeProvenance = { kind: JudgeKind; model: string | null; simulated: boolean | null };
 
 const isKind = (v: unknown): v is JudgeKind => v === "llm" || v === "heuristic";
 
@@ -24,7 +28,7 @@ export function scoreProvenance(score: MetricScore | null | undefined): JudgePro
   if (!score) return null;
   const kind = isKind(score.judge_kind) ? score.judge_kind : isKind(score.details?.judge) ? score.details.judge : null;
   if (!kind) return null;
-  return { kind, model: score.judge_model ?? null, simulated: score.simulated ?? kind === "heuristic" };
+  return { kind, model: score.judge_model ?? null, simulated: score.simulated ?? (kind === "heuristic" ? true : null) };
 }
 
 /** True when the judge could not score the cell: it has no value and no verdict, which is not "0" nor "passed". */
@@ -45,7 +49,7 @@ export function experimentProvenance(
   const kind = [exp?.judge_kind, meta?.judge_kind, legacy].find(isKind);
   if (kind) {
     const top = isKind(exp?.judge_kind) ? exp : meta;
-    return { kind, model: top?.judge_model ?? meta?.judge_model ?? null, simulated: top?.simulated ?? kind === "heuristic" };
+    return { kind, model: top?.judge_model ?? meta?.judge_model ?? null, simulated: top?.simulated ?? (kind === "heuristic" ? true : null) };
   }
   for (const r of results) {
     for (const s of Object.values(r.scores)) {
@@ -105,9 +109,10 @@ function poolProvenance(scores: MetricScore[]): JudgeProvenance | null {
   if (!ps.length) return null;
   const kinds = new Set(ps.map((p) => p.kind));
   const models = new Set(ps.map((p) => p.model));
-  const simulated = ps.every((p) => p.simulated);
+  // All simulated → simulated; any score of unknown provenance → unknown (never concluded real).
+  const simulated = ps.every((p) => p.simulated === true) ? true : ps.some((p) => p.simulated === null) ? null : false;
   // Mixed kinds only survive when no real value exists; the simulated side then decides the label.
-  const kind = kinds.size === 1 ? ps[0].kind : simulated ? "heuristic" : "llm";
+  const kind = kinds.size === 1 ? ps[0].kind : simulated === true ? "heuristic" : "llm";
   return { kind, model: models.size === 1 ? ps[0].model : null, simulated };
 }
 
@@ -127,14 +132,15 @@ export function serverCellProvenance(
   return {
     kind: agg.judge_kind,
     model: agg.judge_model ?? null,
-    simulated: typeof agg.simulated === "boolean" ? agg.simulated : agg.judge_kind === "heuristic",
+    // Without the server's flag an LLM mean is not concluded real: null (unknown); the heuristic is always simulated.
+    simulated: typeof agg.simulated === "boolean" ? agg.simulated : agg.judge_kind === "heuristic" ? true : null,
     simulated_excluded: typeof agg.simulated_excluded === "number" ? agg.simulated_excluded : null,
   };
 }
 
 /** Provenance class used to decide whether two means can be ranked against each other. */
-const provenanceClass = (p: JudgeProvenance | null): "none" | "real" | "simulated" =>
-  p === null ? "none" : p.simulated ? "simulated" : "real";
+const provenanceClass = (p: JudgeProvenance | null): "none" | "real" | "simulated" | "unknown" =>
+  p === null ? "none" : p.simulated === true ? "simulated" : p.simulated === false ? "real" : "unknown";
 
 export function summarizeMatrix(
   results: ExperimentResult[],
@@ -186,7 +192,8 @@ export function summarizeMatrix(
   for (const m of names) {
     const scored = order.filter((v) => cells[v][m].mean !== null);
     const classes = new Set(scored.map((v) => provenanceClass(cells[v][m].provenance)));
-    mixedProvenance[m] = classes.has("simulated") && classes.size > 1;
+    // A mean of unknown provenance may be simulated: it is not ranked against any other either.
+    mixedProvenance[m] = (classes.has("simulated") || classes.has("unknown")) && classes.size > 1;
     if (scored.length < 2 || mixedProvenance[m]) {
       best[m] = [];
       continue;

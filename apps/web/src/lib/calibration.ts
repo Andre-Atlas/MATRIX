@@ -32,33 +32,59 @@ export function perCase(ms: number | null | undefined): string | null {
 }
 
 /**
- * Words for a rank correlation, so the number is not read on colour alone. The cut-offs are the usual
- * reading of |rho| (0.7 strong, 0.4 moderate, 0.2 weak); a negative rho is named as such.
+ * Words for a rank correlation, so the number is not read on colour alone. The strength comes from |rho|
+ * (0.7 strong, 0.4 moderate, 0.2 weak, else none); "inverse" is added only when a negative correlation is
+ * itself at least weak, so a rho of −0.05 reads "none", not "inverse" (Z1 do ciclo 5).
  */
 export function agreementWord(rho: number | null | undefined): string | null {
   if (typeof rho !== "number" || !Number.isFinite(rho)) return null;
-  if (rho < 0) return "inverse";
-  if (rho >= 0.7) return "strong";
-  if (rho >= 0.4) return "moderate";
-  if (rho >= 0.2) return "weak";
-  return "none";
+  const r = Math.abs(rho);
+  const strength = r >= 0.7 ? "strong" : r >= 0.4 ? "moderate" : r >= 0.2 ? "weak" : "none";
+  return rho < 0 && strength !== "none" ? `${strength} inverse` : strength;
 }
 
-export type MetricRow = { metric: CalibrationMetric; label: string; agreement: CalibrationAgreement | null };
+export type MetricRow = {
+  metric: CalibrationMetric;
+  label: string;
+  agreement: CalibrationAgreement | null;
+  /** Who judged this metric, with the metric's own `simulated` (null before the run). */
+  judge: JudgeProvenance | null;
+};
 
 /** One row per metric the calibration measured, in the contract's order; absent summaries give null. */
-export function metricRows(cal: Pick<JudgeCalibration, "metrics" | "summary">): MetricRow[] {
+export function metricRows(cal: Pick<JudgeCalibration, "metrics" | "summary" | "judge_kind" | "judge_model" | "simulated">): MetricRow[] {
   return CALIBRATION_METRICS.filter((m) => cal.metrics.includes(m)).map((metric) => ({
     metric,
     label: METRIC_LABEL[metric],
     agreement: cal.summary?.[metric] ?? null,
+    judge: metricJudge(cal, metric),
   }));
 }
 
-/** The judge as the shared JudgeBadge expects it; null before the calibration ran. */
+/**
+ * The judge as the shared JudgeBadge expects it; null before the calibration ran. The heuristic is always
+ * simulated; for an LLM judge without the server's `simulated` it is null (unknown), never assumed real.
+ */
 export function calibrationJudge(cal: Pick<JudgeCalibration, "judge_kind" | "judge_model" | "simulated">): JudgeProvenance | null {
   if (!cal.judge_kind) return null;
-  return { kind: cal.judge_kind, model: cal.judge_model, simulated: cal.simulated ?? cal.judge_kind === "heuristic" };
+  const simulated = cal.judge_kind === "heuristic" ? true : typeof cal.simulated === "boolean" ? cal.simulated : null;
+  return { kind: cal.judge_kind, model: cal.judge_model, simulated };
+}
+
+/**
+ * The judge of one metric. The calibration's `simulated` is true when any metric was simulated (an LLM
+ * judge with the lexical embedder simulates only the metrics that need it), so the metric's own
+ * `summary[m].simulated` decides. Without it: the calibration's `false` holds for every metric (none was
+ * simulated); otherwise it is unknown (null).
+ */
+export function metricJudge(
+  cal: Pick<JudgeCalibration, "judge_kind" | "judge_model" | "simulated" | "summary">,
+  metric: CalibrationMetric,
+): JudgeProvenance | null {
+  const base = calibrationJudge(cal);
+  if (!base || base.kind === "heuristic") return base;
+  const own = cal.summary?.[metric]?.simulated;
+  return { ...base, simulated: typeof own === "boolean" ? own : base.simulated === false ? false : null };
 }
 
 /**
@@ -76,31 +102,35 @@ export function divergentCases(cases: CalibrationCaseRow[] | undefined, limit = 
   return [...scored, ...unscored].slice(0, Math.max(0, limit));
 }
 
+/** One row of the "by judge model" comparison: one metric of one calibration, with that metric's provenance. */
 export type ModelComparison = {
   key: string;
+  metric: CalibrationMetric;
   judge: JudgeProvenance;
   calibration: Pick<JudgeCalibration, "id" | "name" | "created_at" | "set">;
-  metrics: Partial<Record<CalibrationMetric, CalibrationAgreement>>;
+  agreement: CalibrationAgreement;
 };
 
+const provenanceKey = (p: JudgeProvenance) => (p.simulated === true ? "simulated" : p.simulated === false ? "real" : "unknown");
+
 /**
- * The latest finished calibration of each judge on each set version, newest first: the rows of the
- * "by judge model" comparison. Simulated (heuristic) runs stay apart from real ones by their own key.
+ * The latest finished calibration of each judge on each set version, per metric, newest first: the rows of
+ * the "by judge model" comparison. The key holds the metric's own provenance (real, simulated or unknown),
+ * so an LLM calibration whose lexical embedder simulated some metrics and a heuristic one on the same
+ * commit never merge into one row, and a simulated metric is never shown as the model's real agreement.
  */
 export function latestByJudge(cals: JudgeCalibration[]): ModelComparison[] {
   const seen = new Map<string, ModelComparison>();
   const done = cals.filter((c) => c.status === "done" && c.judge_kind).sort((a, b) => b.created_at.localeCompare(a.created_at));
   for (const c of done) {
-    const judge = calibrationJudge(c);
-    if (!judge) continue;
-    const key = `${c.set.commit_id}|${judge.simulated ? "heuristic" : (judge.model ?? "llm")}`;
-    if (seen.has(key)) continue;
-    const metrics: Partial<Record<CalibrationMetric, CalibrationAgreement>> = {};
-    for (const m of CALIBRATION_METRICS) {
-      const agreement = c.summary?.[m];
-      if (agreement) metrics[m] = agreement;
+    for (const metric of CALIBRATION_METRICS) {
+      const agreement = c.summary?.[metric];
+      const judge = metricJudge(c, metric);
+      if (!agreement || !judge) continue;
+      const key = [metric, c.set.commit_id, judge.kind, judge.model ?? "", provenanceKey(judge)].join("|");
+      if (seen.has(key)) continue;
+      seen.set(key, { key, metric, judge, calibration: { id: c.id, name: c.name, created_at: c.created_at, set: c.set }, agreement });
     }
-    seen.set(key, { key, judge, calibration: { id: c.id, name: c.name, created_at: c.created_at, set: c.set }, metrics });
   }
   return [...seen.values()];
 }

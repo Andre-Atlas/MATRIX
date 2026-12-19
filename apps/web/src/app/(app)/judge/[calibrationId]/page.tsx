@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { isDotParam } from "@/lib/path-segment";
 import { apiGet, isNotFound } from "@/lib/api";
 import { calibrationJudge, divergentCases, fixed, METRIC_LABEL, metricRows, short } from "@/lib/calibration";
 import { formatTimestamp } from "@/lib/format";
@@ -39,6 +40,7 @@ export default async function CalibrationPage({
   searchParams: Promise<{ metric?: string }>;
 }) {
   const { calibrationId } = await params;
+  if (isDotParam(calibrationId)) notFound(); // `.`/`..` would call another API path (Z1 do ciclo 5)
   const sp = await searchParams;
   let cal: JudgeCalibration;
   try {
@@ -103,7 +105,9 @@ export default async function CalibrationPage({
           <Fact term="Judge prompt hash">
             <Hash value={cal.prompt_hash} />
           </Fact>
-          <Fact term="Simulated">{cal.simulated === null ? <Dash /> : cal.simulated ? "yes (heuristic or hashing embedder)" : "no"}</Fact>
+          <Fact term="Simulated">
+            {cal.simulated === null ? <Dash /> : cal.simulated ? "yes, in at least one metric (see per metric below)" : "no"}
+          </Fact>
           <Fact term="Embedder">{meta?.embedder ? <Mono className="text-xs">{meta.embedder}</Mono> : <Dash />}</Fact>
           <Fact term="Labeled cases">
             <Mono>{cal.set.case_count}</Mono>
@@ -121,6 +125,9 @@ export default async function CalibrationPage({
             <thead className="border-b border-zinc-800 bg-zinc-900/60">
               <tr>
                 <th className={th}>Metric</th>
+                <th className={th} title="Real model or simulated, for this metric">
+                  Judged
+                </th>
                 {AGREEMENT_HEADERS.map((h) => (
                   <th key={h.key} className={`${th} text-right`} title={h.title}>
                     {h.label}
@@ -134,6 +141,7 @@ export default async function CalibrationPage({
                   <th scope="row" className={`${td} text-left font-medium text-zinc-100`}>
                     {r.label}
                   </th>
+                  <td className={td}>{r.judge ? <JudgeBadge provenance={r.judge} /> : <Dash />}</td>
                   <AgreementCells a={r.agreement} td={td} />
                 </tr>
               ))}
