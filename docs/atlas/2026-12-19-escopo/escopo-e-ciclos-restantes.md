@@ -4,7 +4,13 @@ Levantamento de 2026-12-19, sobre o `main` em `747b44d` (PR #51). Pedido do Andr
 
 Documento no Linear: [Escopo do MATRIX e ciclos restantes](https://linear.app/andreatlas/document/escopo-do-matrix-e-ciclos-restantes-dd1112ec74b3).
 
-Este documento só propõe. Não cria projetos nem issues, e não muda os Ciclos 7 e 8.
+## Aprovação
+
+**Aprovado pelo André em 2026-12-19, 14h11 (horário de São Paulo): "Aprovo, sem a E1".** Valem os 3 ciclos novos (9, 10 e 11), a lista de "não faremos" e o critério de pronto abaixo. A E1 do Ciclo 8 (AND-104, API com vários processos) foi cancelada.
+
+**Regra do André, 2026-12-19, 14h12:** "O projeto novamente deve rodar completamente local, no meu PC pessoal(macbook pro m5 pro) sem custos". O alvo de todos os ciclos é o MacBook Pro M5 Pro: Apple Silicon, Metal e MLX onde fizer sentido, sem GPU NVIDIA, serviço pago ou nuvem no caminho de uso.
+
+O Ciclo 9 está planejado em [`../2026-12-19-ciclo9/plan.md`](../2026-12-19-ciclo9/plan.md) (Linear P-AND-10).
 
 ## Resposta curta
 
@@ -66,7 +72,7 @@ Tudo útil, mas nada disso estava no blueprint: auditorias e backlog MEDIUM/LOW 
 A ordem segue o uso pessoal: primeiro o laço de desenvolvimento **de** modelos, que hoje termina numa avaliação simulada; depois o laço **com** modelos; por último o que completa o blueprint. Cada ciclo segue as regras atuais: tudo local e sem custo, fase por branch e PR, mescla com CI verde, trabalho só do Mac por card, auditoria final.
 
 ### Antes: fechar os Ciclos 7 e 8 (em execução)
-Ciclo 7: R1, W1, V1 no Mac e Z1. Ciclo 8: J1, E1, K1, V1 no Mac e Z1. Não proponho mudança de escopo, com uma observação para o André decidir: a **E1 (API com vários processos)** é preparo de escala que o uso pessoal dificilmente usa, e é a fase de maior risco do Ciclo 8. Se ele quiser, ela pode sair do ciclo sem afetar o escopo.
+Ciclo 7: R1, W1, V1 no Mac e Z1. Ciclo 8: J1, K1, V1 no Mac e Z1. A **E1 (API com vários processos)** saiu do Ciclo 8 por decisão do André em 2026-12-19.
 
 ### Ciclo 9: laço de desenvolvimento de modelos
 Fecha G7 e o resto de G1 e G3 para o caso "treinei um modelo, ele é melhor?".
@@ -108,6 +114,6 @@ O MATRIX fica pronto quando tudo isto vale ao mesmo tempo:
 3. **Laço de modelos de ponta a ponta no Mac:** fine-tune LoRA pequeno → run com curvas e telemetria → versão registrada → servida no Ollama → experimento com juiz e benchmark real → comparação com o modelo base → promoção a `@champion` → o gateway passa a usar o `@champion`.
 4. **Laço com modelos de ponta a ponta no Mac:** app instrumentado (ou chamada pelo gateway) → trace → span vira caso → playground compara dois modelos → experimento com as métricas novas → comparação cega → regra manda trace ruim para a fila → correção vira caso de regressão e par DPO.
 5. **Prova automática:** `make verify-local` e o roteiro do escopo terminam em OK no Mac, o CI fica verde e a auditoria final não deixa CRITICAL nem HIGH abertos.
-6. **Sem deploy e sem custo.**
+6. **Sem deploy e sem custo, tudo no MacBook Pro M5 Pro do André:** modelos no Ollama nativo (Metal), fine-tune pelo MLX-LM, nenhum serviço pago nem nuvem no caminho de uso. O CI no GitHub (repositório público, sem custo) continua como ferramenta de desenvolvimento, não de uso.
 
 Depois disso, o trabalho vira manutenção sob demanda (atualização de dependências, correções), sem ciclos novos.
