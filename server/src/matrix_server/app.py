@@ -46,6 +46,9 @@ from matrix_server.storage.spans import build_span_store
 
 logger = logging.getLogger(__name__)
 
+# `/ready` must answer before the orchestrator's probe gives up (compose: 3 s): ClickHouse gets this long.
+READY_CLICKHOUSE_TIMEOUT_SECONDS = 2.0
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -83,19 +86,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/ready")
     def ready() -> JSONResponse:
-        """Readiness (audit P-5): `SELECT 1` on the database. `/health` stays pure liveness. Public, so it
-        names the dependency and its state only, never the error. Sync: runs in the thread pool."""
+        """Readiness (audit P-5): `SELECT 1` on the database and, when spans live in ClickHouse, its `/ping`
+        (audit Z1-L13), both with short connection timeouts. `/health` stays pure liveness. Public, so it
+        names the dependencies and their state only, never the error. Sync: runs in the thread pool."""
+        dependencies: dict[str, str] = {}
         try:
             with app.state.session_factory() as session:
                 session.execute(text("SELECT 1"))
-            database = "ok"
+            dependencies["database"] = "ok"
         except Exception as exc:  # noqa: BLE001 - any failure means "not ready"
             logger.warning("readiness: database unavailable (%s)", type(exc).__name__)
-            database = "unavailable"
-        ready_ = database == "ok"
+            dependencies["database"] = "unavailable"
+        if settings.span_store == "clickhouse":
+            ping = getattr(app.state.span_store, "ping", None)
+            try:
+                reachable = callable(ping) and bool(ping(timeout=READY_CLICKHOUSE_TIMEOUT_SECONDS))
+            except Exception:  # noqa: BLE001 - any failure means "not ready"
+                reachable = False
+            if not reachable:
+                logger.warning("readiness: ClickHouse span store unreachable")
+            dependencies["clickhouse"] = "ok" if reachable else "unavailable"
+        ready_ = all(state == "ok" for state in dependencies.values())
         return JSONResponse(
             status_code=200 if ready_ else 503,
-            content={"status": "ready" if ready_ else "unavailable", "dependencies": {"database": database}},
+            content={"status": "ready" if ready_ else "unavailable", "dependencies": dependencies},
         )
 
     @app.exception_handler(JobQuotaExceeded)

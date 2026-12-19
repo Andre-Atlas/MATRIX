@@ -164,8 +164,9 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
-      # Readiness, not liveness (audit P-5): /ready runs SELECT 1, so the stack is not "healthy" with the
-      # database down. start_period covers `alembic upgrade head` (slow migrations do not burn retries).
+      # Readiness, not liveness (audit P-5): /ready runs SELECT 1 (PostgreSQL connect_timeout 5 s) and pings
+      # ClickHouse (2 s, audit Z1-L13), so the stack is not "healthy" with either of them down.
+      # start_period covers `alembic upgrade head` (slow migrations do not burn retries).
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
       start_period: 60s
       interval: 5s

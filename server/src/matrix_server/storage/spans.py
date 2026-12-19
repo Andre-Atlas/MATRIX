@@ -589,6 +589,14 @@ class ClickHouseSpanStore:
             autogenerate_session_id=False,
         )
 
+    def ping(self, timeout: float = 2.0) -> bool:
+        """Cheap reachability check for `/ready` (audit Z1-L13): ClickHouse's `/ping` with a short timeout.
+        Never raises; any failure is `False`."""
+        try:
+            return bool(self._client.ping(timeout=timeout))
+        except Exception:  # noqa: BLE001 - readiness only wants up/down
+            return False
+
     # ---- schema
 
     def ensure_schema(self) -> None:
