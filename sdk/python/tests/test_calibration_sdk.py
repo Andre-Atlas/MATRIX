@@ -188,3 +188,16 @@ def test_calibrations_client_is_shared():
     assert c.calibrations is c.calibrations
     assert isinstance(c.calibrations, mx.CalibrationsClient)
     c._http.close()
+
+
+def test_judge_text_and_starter_mark_are_kept():
+    # Z1 do ciclo 5: the judge's justification moved out of `reason` into `judge_text`; the starter set has a mark.
+    from matrix_sdk.calibration import CalibrationCase, StarterSet
+
+    case = CalibrationCase.from_api({"item_key": "k", "metric": "g_eval", "human": 1.0, "judge": 0.8,
+                                     "reason": "score 4/5", "judge_text": "fluent and grounded"})
+    assert (case.reason, case.judge_text) == ("score 4/5", "fluent and grounded")
+    assert CalibrationCase.from_api({"item_key": "k", "metric": "g_eval"}).judge_text is None
+    s = StarterSet.from_api({"dataset_id": "d", "commit_id": "c", "draft": False, "created": False, "starter": False})
+    assert s.starter is False
+    assert StarterSet.from_api({"dataset_id": "d"}).starter is None

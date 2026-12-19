@@ -358,3 +358,13 @@ describe("provenance per variant × metric on the experiment page (K0: Z1-M9, Z1
     expect(badge.querySelector(".sr-only")!.textContent).toBe("Judge: real model qwen2.5:1.5b");
   });
 });
+
+describe("judgeTextTitle (Z1 do ciclo 5)", () => {
+  it("marks the judge's justification as model output and skips it when absent", async () => {
+    const { judgeTextTitle } = await import("./ui");
+    expect(judgeTextTitle({ value: 0.8, passed: true, reason: "score 4/5", details: { judge_text: "fluent" } })).toBe(
+      " · judge's text (model output): fluent",
+    );
+    expect(judgeTextTitle({ value: 0.8, passed: true, reason: "score 4/5" })).toBe("");
+  });
+});

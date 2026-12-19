@@ -114,6 +114,7 @@ class CalibrationCase:
     error: bool = False
     ms: float | None = None
     reason: str = ""
+    judge_text: str | None = None  # the judge's justification, cleaned by the server: model output, not a verdict
     abs_error: float | None = None
     human_band: int | None = None
     judge_band: int | None = None
@@ -129,6 +130,7 @@ class CalibrationCase:
             error=bool(d.get("error")),
             ms=_float(d.get("ms")),
             reason=str(d.get("reason") or ""),
+            judge_text=d.get("judge_text") if isinstance(d.get("judge_text"), str) else None,
             abs_error=_float(d.get("abs_error")),
             human_band=_int(d.get("human_band")),
             judge_band=_int(d.get("judge_band")),
@@ -244,6 +246,7 @@ class StarterSet:
     case_count: int | None
     draft: bool | None
     created: bool | None
+    starter: bool | None = None  # carries the starter mark (a user dataset with the same name does not)
 
     @classmethod
     def from_api(cls, d: dict[str, Any]) -> StarterSet:
@@ -254,6 +257,7 @@ class StarterSet:
             case_count=_int(d.get("case_count")),
             draft=_bool(d.get("draft")),
             created=_bool(d.get("created")),
+            starter=_bool(d.get("starter")),
         )
 
 

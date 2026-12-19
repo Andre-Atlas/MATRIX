@@ -2076,6 +2076,8 @@ export type CalibrationCaseRow = {
   error: boolean;
   ms: number;
   reason: string;
+  /** The judge's own justification, cleaned by the server (no links, cut short). Model text, not a verdict. */
+  judge_text?: string | null;
   abs_error?: number;
   human_band?: number;
   judge_band?: number;

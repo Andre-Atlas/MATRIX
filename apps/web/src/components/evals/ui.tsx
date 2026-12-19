@@ -42,6 +42,12 @@ export function ExperimentStatusBadge({ status }: { status: ExperimentStatus }) 
  * simulated when the metric also needed the embedder and it was the lexical one (ADR-018 §3): then the model
  * did judge, and the badge says so instead of calling it the heuristic judge (Z1-L16).
  */
+/** The judge's own justification (`details.judge_text`, cleaned by the server), marked as model output. */
+export function judgeTextTitle(score: MetricScore | null | undefined): string {
+  const text = score?.details?.judge_text;
+  return typeof text === "string" && text ? ` · judge's text (model output): ${text}` : "";
+}
+
 export function simulatedJudgeText(p: JudgeProvenance): { label: string; reason: string } {
   if (p.kind === "llm") {
     const who = p.model ? `model ${p.model}` : "a model (name not recorded)";
@@ -150,7 +156,7 @@ export function MetricChip({ name, score, dim = false }: { name: string; score: 
   const verdict = passed === true ? "pass" : passed === false ? "fail" : "n/a";
   return (
     <span
-      title={`${name}: ${formatMetricValue(score?.value)} (${verdict})${score?.reason ? ` — ${score.reason}` : ""}${provenanceTitle(score)}`}
+      title={`${name}: ${formatMetricValue(score?.value)} (${verdict})${score?.reason ? ` — ${score.reason}` : ""}${judgeTextTitle(score)}${provenanceTitle(score)}`}
       className={`inline-flex items-center gap-1 rounded border px-1 text-[10px] leading-4 ${cls} ${dim ? "opacity-40" : ""}`}
     >
       {passed !== null && passed !== undefined && (
