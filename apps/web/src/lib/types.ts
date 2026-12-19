@@ -910,6 +910,10 @@ export type GatewayCacheStats = {
   latency_p99_ms: number | null;
   latency_samples: number;
   latency_sampled: boolean;
+  /** true if any cache hit replayed a simulated (mock) answer; false if all were real; null without hits. */
+  simulated?: boolean | null;
+  /** How many cache hits were simulated. */
+  simulated_requests?: number;
 };
 
 /** One item of `providers[]` in `GET /gateway/stats`, over `window_hours`. */

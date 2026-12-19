@@ -1,5 +1,6 @@
 import type { GatewayStats } from "@/lib/types";
 import {
+  fallbackWindowHours,
   formatLatencyOrNull,
   formatRate,
   formatUSD,
@@ -35,6 +36,8 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
   const hitRateLabel = formatRate(hitRate);
   const cacheP50 = formatLatencyOrNull(cache?.latency_p50_ms);
   const cacheP99 = formatLatencyOrNull(cache?.latency_p99_ms);
+  // Simulated cache hits replay a mock answer (contract: `cache.simulated`/`cache.simulated_requests`).
+  const cacheProvenance = cache ? metricsProvenance(cache.hits, cache.simulated_requests, cache.simulated) : "unknown";
 
   // Costs only mean something when there were calls in the window.
   const totalCost = stats.total_cost_usd ?? null;
@@ -47,8 +50,12 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
   const p99 = hasCalls ? formatLatencyOrNull(stats.latency_p99_ms) : null;
   const avg = hasCalls ? formatLatencyOrNull(stats.avg_latency_ms) : null;
 
+  // Attempts per provider (cache excluded; attempts a fallback recovered count as errors), not requests:
+  // the server sends no per-request status totals (docs/api/gateway-stats.md, Z1-M8).
   const outcomes = sumProviderOutcomes(stats);
   const provenance = metricsProvenance(total, stats.simulated_requests);
+  const fallbackLabel = `Fallbacks ${formatWindowHours(fallbackWindowHours(hours))}`;
+  const fallbacks = stats.fallback_events_24h;
 
   return (
     <section aria-label={`Métricas do gateway, janela de ${windowLabel}`} className="space-y-2">
@@ -62,6 +69,11 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
             {stats.simulated_requests?.toLocaleString("pt-BR")} de {total.toLocaleString("pt-BR")} chamadas da janela
             foram simuladas (provedor mock); as métricas abaixo {provenance === "mixed" ? "misturam real e simulado" : "não são reais"}.
           </span>
+        </p>
+      ) : provenance === "unknown" ? (
+        <p className="text-xs text-zinc-400">
+          Origem das chamadas (real ou simulada): <span aria-hidden="true">—</span>
+          <span className="sr-only">não informada pelo servidor</span>
         </p>
       ) : null}
 
@@ -82,18 +94,24 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
           </div>
           <dl className="mt-3 grid grid-cols-3 gap-1 text-xs text-zinc-400">
             <div>
-              <dt>Sucesso</dt>
+              <dt>Tentativas ok</dt>
               <dd className="font-mono text-zinc-200">{outcomes ? outcomes.successes.toLocaleString("pt-BR") : "—"}</dd>
             </div>
             <div>
-              <dt>Erros</dt>
+              <dt>Tentativas com erro</dt>
               <dd className="font-mono text-zinc-200">{outcomes ? outcomes.errors.toLocaleString("pt-BR") : "—"}</dd>
             </div>
             <div>
-              <dt>Fallbacks 24h</dt>
-              <dd className="font-mono text-zinc-200">{(stats.fallback_events_24h ?? 0).toLocaleString("pt-BR")}</dd>
+              <dt>{fallbackLabel}</dt>
+              <dd className="font-mono text-zinc-200">{fallbacks == null ? "—" : fallbacks.toLocaleString("pt-BR")}</dd>
             </div>
           </dl>
+          {outcomes && (
+            <p className="mt-1 text-[11px] text-zinc-400">
+              Tentativas por provedor, sem o cache: os erros incluem as tentativas que falharam e o fallback
+              recuperou, mais os pedidos que falharam sem provedor. Não é a contagem de pedidos.
+            </p>
+          )}
           {!hasCalls && <p className="mt-2 text-xs text-zinc-400">Nenhuma chamada nas últimas {windowLabel}.</p>}
         </div>
 
@@ -105,6 +123,18 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
               <span className="font-mono text-[11px] text-zinc-400">{cacheHits.toLocaleString("pt-BR")} hits</span>
             )}
           </div>
+          {(cacheProvenance === "simulated" || cacheProvenance === "mixed") && cache && (
+            <div className="mt-2">
+              <SimulatedBadge
+                label={cacheProvenance === "mixed" ? "Real + simulado" : "Simulado"}
+                reason={
+                  cache.simulated_requests != null
+                    ? `${cache.simulated_requests} de ${cache.hits} acertos repetiram resposta simulada`
+                    : "acertos repetiram resposta simulada (mock)"
+                }
+              />
+            </div>
+          )}
           <div className="mt-3 flex items-baseline gap-2">
             {hitRateLabel ? (
               <span className="text-2xl font-bold tracking-tight text-emerald-400">{hitRateLabel}</span>
