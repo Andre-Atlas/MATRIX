@@ -1,0 +1,498 @@
+"""Load test of the gateway and of OTLP ingestion over real HTTP (C1, ciclo 7).
+
+The API runs in a child process (uvicorn, one process, like `matrix-api`) with the gateway's mock
+provider (`simulated_latency_ms=0`, no network; `--provider/--model` pick another one, for the V1 round
+with a local model on the Mac), so the numbers are MATRIX's own cost: auth, rate
+limits, cache, request log, span decoding and storage. The load comes from this process: `concurrency`
+clients in a closed loop (each sends its next request as soon as the last one answers) for `duration`
+seconds per scenario, after a short warm-up that is not counted.
+
+Scenarios:
+    chat-miss  : `POST /api/v1/gateway/chat/completions`, a new prompt each time (cache miss)
+    chat-hit   : the same prompt every time (exact cache hit after the first request)
+    stream     : `stream: true`, a new prompt each time; latency to the end of the stream and to the
+                 first chunk (TTFB)
+    otlp       : `POST /v1/traces`, protobuf, a batch of OTLP_SPANS spans with new trace ids each time
+
+Report: requests/s, p50/p95/p99 and errors per scenario and concurrency, as Markdown on stdout and,
+with --json, as JSON. `--smoke` is the short CI run (a few seconds per scenario) that fails on any
+error, on a cache-hit rate under 90 % in chat-hit, or on a scenario with no request.
+
+    uv run --project server python scripts/load_gateway_otlp.py --concurrency 1,16 --duration 20
+    uv run --project server python scripts/load_gateway_otlp.py --smoke
+
+The database and span store come from the usual settings (`MATRIX_DATABASE_URL`, `MATRIX_SPAN_STORE`,
+`MATRIX_CLICKHOUSE_URL`, `MATRIX_CLICKHOUSE_DATABASE`); with no database URL a temporary SQLite file is
+used. Only for a throwaway database: the run creates a project and leaves its rows there. The server
+listens on 127.0.0.1 only; nothing leaves the machine.
+
+Cloud numbers compare cycles with each other; they are not absolute figures for a real install.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import platform
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+SCENARIOS = ("chat-miss", "chat-hit", "stream", "otlp")
+CHAT_ROUTE = "/api/v1/gateway/chat/completions"
+OTLP_ROUTE = "/v1/traces"
+OTLP_SPANS = int(os.environ.get("LOAD_OTLP_SPANS", "10"))
+CHAT_PROVIDER = "mock"
+CHAT_MODEL = "gpt-4o-mini"
+SMOKE_DURATION = 3.0
+SMOKE_WARMUP = 0.5
+SMOKE_CONCURRENCY = (4,)
+MIN_HIT_RATE = 0.9
+SERVER_START_TIMEOUT = 60.0
+
+
+# --------------------------------------------------------------------------------------------------
+# Statistics and report (pure; covered by server/tests/test_c1_load_report.py)
+
+
+def percentile(sorted_values: list[float], q: float) -> float:
+    """Nearest-rank percentile of an ascending list (q in 0..100); 0.0 for an empty list."""
+    if not sorted_values:
+        return 0.0
+    if q <= 0:
+        return sorted_values[0]
+    rank = -(-q * len(sorted_values) // 100)  # ceil(q/100 * n)
+    return sorted_values[min(int(rank), len(sorted_values)) - 1]
+
+
+@dataclass
+class Samples:
+    latencies_ms: list[float] = field(default_factory=list)
+    first_byte_ms: list[float] = field(default_factory=list)
+    errors: dict[str, int] = field(default_factory=dict)
+    cache: dict[str, int] = field(default_factory=dict)
+    spans: int = 0
+
+    def error(self, kind: str) -> None:
+        self.errors[kind] = self.errors.get(kind, 0) + 1
+
+
+def summarize(scenario: str, concurrency: int, seconds: float, samples: Samples) -> dict[str, Any]:
+    lat = sorted(samples.latencies_ms)
+    ok = len(lat)
+    row: dict[str, Any] = {
+        "scenario": scenario,
+        "concurrency": concurrency,
+        "seconds": round(seconds, 2),
+        "requests": ok,
+        "errors": sum(samples.errors.values()),
+        "error_kinds": dict(sorted(samples.errors.items())),
+        "rps": round(ok / seconds, 1) if seconds > 0 else 0.0,
+        "p50_ms": round(percentile(lat, 50), 2),
+        "p95_ms": round(percentile(lat, 95), 2),
+        "p99_ms": round(percentile(lat, 99), 2),
+        "max_ms": round(lat[-1], 2) if lat else 0.0,
+    }
+    if samples.first_byte_ms:
+        fb = sorted(samples.first_byte_ms)
+        row["ttfb_p50_ms"] = round(percentile(fb, 50), 2)
+        row["ttfb_p99_ms"] = round(percentile(fb, 99), 2)
+    if samples.cache:
+        total = sum(samples.cache.values())
+        row["cache"] = dict(sorted(samples.cache.items()))
+        row["cache_hit_rate"] = round(samples.cache.get("HIT", 0) / total, 3) if total else 0.0
+    if samples.spans:
+        row["spans_per_s"] = round(samples.spans / seconds, 1) if seconds > 0 else 0.0
+    return row
+
+
+def smoke_failures(rows: list[dict[str, Any]]) -> list[str]:
+    """Why a smoke run fails (empty when it passes)."""
+    problems: list[str] = []
+    for row in rows:
+        name = f"{row['scenario']}@{row['concurrency']}"
+        if row["requests"] == 0:
+            problems.append(f"{name}: no successful request")
+        if row["errors"]:
+            problems.append(f"{name}: {row['errors']} error(s) {row['error_kinds']}")
+        if row["scenario"] == "chat-hit" and row.get("cache_hit_rate", 0.0) < MIN_HIT_RATE:
+            problems.append(f"{name}: cache hit rate {row.get('cache_hit_rate', 0.0)} < {MIN_HIT_RATE}")
+        if row["scenario"] == "chat-miss" and row.get("cache", {}).get("HIT", 0):
+            problems.append(f"{name}: {row['cache']['HIT']} cache hit(s) in the miss scenario")
+    return problems
+
+
+def render_markdown(meta: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+    lines = [
+        (
+            f"backend `{meta['database']}` · spans `{meta['span_store']}` · {meta['cpus']} CPUs · "
+            f"Python {meta['python']} · {meta['duration_s']} s per scenario after {meta['warmup_s']} s of warm-up · "
+            f"OTLP batch of {meta['otlp_spans']} spans"
+        ),
+        "",
+        "| Cenário | Concorrência | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Máx (ms) | Erros | Observação |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for r in rows:
+        note = []
+        if "cache_hit_rate" in r:
+            note.append(f"hit {r['cache_hit_rate']:.0%}")
+        if "ttfb_p50_ms" in r:
+            note.append(f"TTFB p50 {r['ttfb_p50_ms']} / p99 {r['ttfb_p99_ms']} ms")
+        if "spans_per_s" in r:
+            note.append(f"{r['spans_per_s']} spans/s")
+        lines.append(
+            f"| {r['scenario']} | {r['concurrency']} | {r['rps']} | {r['p50_ms']} | {r['p95_ms']} | "
+            f"{r['p99_ms']} | {r['max_ms']} | {r['errors']} | {'; '.join(note)} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+# --------------------------------------------------------------------------------------------------
+# Server (child process)
+
+
+def _otlp_body(spans: int) -> bytes:
+    from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+    from opentelemetry.proto.common.v1.common_pb2 import AnyValue, InstrumentationScope, KeyValue
+    from opentelemetry.proto.resource.v1.resource_pb2 import Resource
+    from opentelemetry.proto.trace.v1.trace_pb2 import ResourceSpans, ScopeSpans, Span
+
+    def kv(key: str, value: Any) -> KeyValue:
+        if isinstance(value, int):
+            return KeyValue(key=key, value=AnyValue(int_value=value))
+        return KeyValue(key=key, value=AnyValue(string_value=str(value)))
+
+    trace_id = uuid.uuid4().bytes
+    now = time.time_ns()
+    root_id = os.urandom(8)
+    out: list[Span] = []
+    for i in range(spans):
+        span_id = root_id if i == 0 else os.urandom(8)
+        out.append(
+            Span(
+                trace_id=trace_id,
+                span_id=span_id,
+                parent_span_id=b"" if i == 0 else root_id,
+                name="agent" if i == 0 else f"llm {i}",
+                kind=Span.SPAN_KIND_INTERNAL if i == 0 else Span.SPAN_KIND_CLIENT,
+                start_time_unix_nano=now + i * 1_000_000,
+                end_time_unix_nano=now + (i + 1) * 1_000_000,
+                attributes=[
+                    kv("openinference.span.kind", "AGENT" if i == 0 else "LLM"),
+                    kv("llm.model_name", "gpt-4o-mini"),
+                    kv("llm.token_count.prompt", 120),
+                    kv("llm.token_count.completion", 40),
+                    kv("input.value", f"question {i} " + "lorem ipsum " * 20),
+                    kv("output.value", f"answer {i} " + "dolor sit amet " * 10),
+                ],
+            )
+        )
+    request = ExportTraceServiceRequest(
+        resource_spans=[
+            ResourceSpans(
+                resource=Resource(attributes=[kv("service.name", "load-c1")]),
+                scope_spans=[ScopeSpans(scope=InstrumentationScope(name="load-c1", version="1"), spans=out)],
+            )
+        ]
+    )
+    return request.SerializeToString()
+
+
+def serve(port: int, ready_file: Path) -> int:
+    import uvicorn
+
+    from matrix_server.app import create_app
+    from matrix_server.auth import create_project
+    from matrix_server.config import Settings
+    from matrix_server.gateway.router import MockProvider
+
+    tmp = None
+    if not os.environ.get("MATRIX_DATABASE_URL"):
+        tmp = tempfile.TemporaryDirectory()
+        os.environ["MATRIX_DATABASE_URL"] = f"sqlite:///{tmp.name}/load_c1.db"
+    settings = Settings()
+    app = create_app(settings)
+    gw = app.state.gateway_router
+    gw.bind_session_factory(app.state.session_factory)
+    gw.register_provider(MockProvider(name="mock", simulated_latency_ms=0))
+    with app.state.session_factory() as db:
+        project, write_key = create_project(db, f"load-c1-{uuid.uuid4().hex[:8]}")
+        db.commit()
+        pid = project.id
+    # The load measures the request path, not the limiter's refusals: limits far above what the run sends.
+    gw.rate_limiter.set_project_limits(pid, rpm=10**7, tpm=10**10)
+    meta = {
+        "project_id": pid,
+        "write_key": write_key,
+        "database": app.state.db_engine.dialect.name,
+        "span_store": settings.span_store,
+    }
+    tmp_ready = ready_file.with_suffix(".tmp")
+    tmp_ready.write_text(json.dumps(meta))
+    tmp_ready.replace(ready_file)  # atomic: the parent never reads a half-written file
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
+    try:
+        uvicorn.Server(config).run()
+    except KeyboardInterrupt:  # newer uvicorn re-raises the captured signal after a graceful shutdown
+        pass
+    if tmp is not None:
+        tmp.cleanup()
+    return 0
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def start_server() -> tuple[subprocess.Popen, str, dict[str, Any], tempfile.TemporaryDirectory]:
+    import httpx
+
+    port = _free_port()
+    work = tempfile.TemporaryDirectory()
+    ready = Path(work.name) / "ready.json"
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            os.path.abspath(__file__),
+            "--serve",
+            "--port",
+            str(port),
+            "--ready-file",
+            str(ready),
+        ],
+        env=os.environ.copy(),
+    )
+    base = f"http://127.0.0.1:{port}"
+    deadline = time.monotonic() + SERVER_START_TIMEOUT
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise SystemExit(f"server exited early with code {proc.returncode}")
+        if ready.exists():
+            try:
+                if httpx.get(f"{base}/health", timeout=1.0).status_code == 200:
+                    return proc, base, json.loads(ready.read_text()), work
+            except httpx.HTTPError:
+                pass
+        time.sleep(0.2)
+    proc.kill()
+    raise SystemExit("server did not start in time")
+
+
+def stop_server(proc: subprocess.Popen) -> None:
+    proc.send_signal(signal.SIGINT)  # uvicorn's graceful shutdown
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+# --------------------------------------------------------------------------------------------------
+# Load generator
+
+
+async def one_request(client, scenario: str, headers: dict[str, str], samples: Samples | None) -> None:
+    payload = _otlp_body(OTLP_SPANS) if scenario == "otlp" else b""  # built outside the timed part
+    started = time.perf_counter()
+    try:
+        if scenario == "otlp":
+            resp = await client.post(
+                OTLP_ROUTE,
+                content=payload,
+                headers={**headers, "content-type": "application/x-protobuf"},
+            )
+            ok = resp.status_code == 200
+        elif scenario == "stream":
+            body = {
+                "model": CHAT_MODEL,
+                "provider": CHAT_PROVIDER,
+                "stream": True,
+                "messages": [{"role": "user", "content": f"stream {uuid.uuid4()}"}],
+            }
+            first: float | None = None
+            done = False
+            async with client.stream("POST", CHAT_ROUTE, json=body, headers=headers) as resp:
+                ok = resp.status_code == 200
+                async for line in resp.aiter_lines():
+                    if first is None and line.startswith("data:"):
+                        first = time.perf_counter()
+                    if line.strip() == "data: [DONE]":
+                        done = True
+            if ok and not done:
+                if samples is not None:
+                    samples.error("stream-without-done")
+                return
+            if ok and samples is not None and first is not None:
+                samples.first_byte_ms.append((first - started) * 1000.0)
+        else:
+            content = "always the same prompt" if scenario == "chat-hit" else f"miss {uuid.uuid4()}"
+            body = {
+                "model": "gpt-4o-mini",
+                "provider": "mock",
+                "messages": [{"role": "user", "content": content}],
+            }
+            resp = await client.post(CHAT_ROUTE, json=body, headers=headers)
+            ok = resp.status_code == 200
+            if ok and samples is not None:
+                status = resp.headers.get("x-matrix-cache", "?")
+                samples.cache[status] = samples.cache.get(status, 0) + 1
+    except Exception as exc:  # noqa: BLE001 - counted, the run goes on
+        if samples is not None:
+            samples.error(type(exc).__name__)
+        return
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    if samples is None:
+        return
+    if not ok:
+        samples.error(f"http-{resp.status_code}")
+        return
+    samples.latencies_ms.append(elapsed_ms)
+    if scenario == "otlp":
+        samples.spans += OTLP_SPANS
+
+
+async def run_scenario(
+    base: str, headers: dict[str, str], scenario: str, concurrency: int, warmup: float, duration: float
+) -> dict[str, Any]:
+    import httpx
+
+    limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
+    async with httpx.AsyncClient(base_url=base, limits=limits, timeout=30.0) as client:
+        samples = Samples()
+        measuring = False
+        stop_at = time.perf_counter() + warmup + duration
+
+        async def worker() -> None:
+            while time.perf_counter() < stop_at:
+                await one_request(client, scenario, headers, samples if measuring else None)
+
+        tasks = [asyncio.create_task(worker()) for _ in range(concurrency)]
+        await asyncio.sleep(warmup)
+        measuring = True
+        measured_from = time.perf_counter()
+        await asyncio.gather(*tasks)
+        seconds = time.perf_counter() - measured_from
+    return summarize(scenario, concurrency, seconds, samples)
+
+
+def _git_commit() -> str:
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+            timeout=5,
+        )
+        return out.stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def main(argv: list[str] | None = None) -> int:
+    global CHAT_PROVIDER, CHAT_MODEL  # one run, one provider/model; read by one_request
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--port", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--ready-file", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--smoke", action="store_true", help="short CI run; fails on any error")
+    parser.add_argument("--concurrency", default=None, help="comma-separated levels (default 1,16)")
+    parser.add_argument(
+        "--duration", type=float, default=None, help="measured seconds per scenario (default 15)"
+    )
+    parser.add_argument(
+        "--warmup", type=float, default=None, help="unmeasured seconds per scenario (default 2)"
+    )
+    parser.add_argument("--scenarios", default=",".join(SCENARIOS), help=f"subset of {','.join(SCENARIOS)}")
+    parser.add_argument("--json", type=Path, help="also write the report as JSON here")
+    parser.add_argument(
+        "--provider",
+        default=CHAT_PROVIDER,
+        help="gateway provider for the chat scenarios (default mock; V1 on the Mac: a local model provider)",
+    )
+    parser.add_argument(
+        "--model", default=CHAT_MODEL, help=f"model for the chat scenarios (default {CHAT_MODEL})"
+    )
+    args = parser.parse_args(argv)
+    CHAT_PROVIDER, CHAT_MODEL = args.provider, args.model
+
+    if args.serve:
+        return serve(args.port, args.ready_file)
+
+    scenarios = [s for s in args.scenarios.split(",") if s]
+    unknown = [s for s in scenarios if s not in SCENARIOS]
+    if unknown:
+        parser.error(f"unknown scenario(s): {', '.join(unknown)}")
+    if args.smoke:
+        levels = (
+            [int(c) for c in args.concurrency.split(",")] if args.concurrency else list(SMOKE_CONCURRENCY)
+        )
+        duration = args.duration if args.duration is not None else SMOKE_DURATION
+        warmup = args.warmup if args.warmup is not None else SMOKE_WARMUP
+    else:
+        levels = [int(c) for c in (args.concurrency or "1,16").split(",")]
+        duration = args.duration if args.duration is not None else 15.0
+        warmup = args.warmup if args.warmup is not None else 2.0
+
+    proc, base, server, work = start_server()
+    try:
+        headers = {"Authorization": f"Bearer {server['write_key']}", "X-Matrix-Project": server["project_id"]}
+        rows: list[dict[str, Any]] = []
+        for scenario in scenarios:
+            for level in levels:
+                row = asyncio.run(run_scenario(base, headers, scenario, level, warmup, duration))
+                rows.append(row)
+                print(
+                    f"{scenario:<10} c={level:<4} {row['rps']:>8} req/s  p50 {row['p50_ms']:>8} ms  "
+                    f"p99 {row['p99_ms']:>8} ms  errors {row['errors']}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+    finally:
+        stop_server(proc)
+        work.cleanup()
+
+    meta = {
+        "commit": _git_commit(),
+        "database": server["database"],
+        "span_store": server["span_store"],
+        "cpus": os.cpu_count(),
+        "python": platform.python_version(),
+        "duration_s": duration,
+        "warmup_s": warmup,
+        "otlp_spans": OTLP_SPANS,
+        "provider": "mock (simulated_latency_ms=0)" if CHAT_PROVIDER == "mock" else CHAT_PROVIDER,
+        "model": CHAT_MODEL,
+        "server": "uvicorn, 1 process, 127.0.0.1",
+        "load": "closed loop, httpx.AsyncClient, one connection per client",
+    }
+    print(render_markdown(meta, rows))
+    if args.json:
+        args.json.write_text(json.dumps({"meta": meta, "rows": rows}, indent=2) + "\n")
+    if args.smoke:
+        problems = smoke_failures(rows)
+        for problem in problems:
+            print(f"SMOKE FAIL {problem}", file=sys.stderr)
+        if problems:
+            return 1
+        print("smoke OK", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
