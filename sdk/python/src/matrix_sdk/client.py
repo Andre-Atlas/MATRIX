@@ -41,8 +41,14 @@ class MatrixError(RuntimeError):
 
 
 def _seg(value: Any) -> str:
-    """One URL path segment: `/`, `?`, `#`, `%` and spaces in ids or names stay inside it."""
-    return quote(str(value), safe="")
+    """One URL path segment: `/`, `?`, `#`, `%` and spaces in ids or names stay inside it.
+
+    `.` and `..` survive quoting and httpx resolves them (`experiments.get("..")` → GET /api/v1), so they
+    are refused instead of calling another endpoint (Z1, ciclo 4)."""
+    text = str(value)
+    if text in (".", ".."):
+        raise ValueError(f"invalid path segment: {text!r}")
+    return quote(text, safe="")
 
 
 class MatrixClient:

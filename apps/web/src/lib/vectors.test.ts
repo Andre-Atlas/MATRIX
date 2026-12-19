@@ -326,8 +326,21 @@ describe("Vector Mock API responses", () => {
     );
     expect(projection.reduction_method).toBe("pca");
     expect(projection.gaps[0].missing_topic).toBe("Uncovered topic");
-    expect(projection.gaps[0].suggested_action).toMatch(/Index additional documentation/);
+    // Z1 (ciclo 4): no made-up action, date, query, confidence, health, keywords or windows.
+    expect(projection.gaps[0].suggested_action).toBeNull();
+    expect(projection.gaps[0].last_detected).toBeNull();
+    expect(projection.gaps[0].query_text).toBeNull();
+    expect(projection.clusters[0]).toMatchObject({ confidence_rate: null, health_status: null, keywords: [] });
+    expect(drift.metrics).toMatchObject({ baseline_period: null, target_period: null, last_calculated: null });
     expect(drift.metrics.wasserstein).toBeUndefined();
     expect(drift.top_drifting_clusters).toEqual([]);
+  });
+
+  it("labels the drift windows from the server's metadata", () => {
+    const { drift } = adaptVectorsData(
+      { points: [] },
+      { status: "healthy", metrics: { jsd: 0.02, psi: 0.03 }, metadata: { reference_window_days: 7, production_window_days: 1 } },
+    );
+    expect(drift.metrics).toMatchObject({ baseline_period: "Últimos 7 dias", target_period: "Último dia" });
   });
 });

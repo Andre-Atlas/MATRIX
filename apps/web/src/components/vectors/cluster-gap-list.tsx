@@ -29,7 +29,7 @@ const SEVERITY_STYLE: Record<KnowledgeGap["severity"], { badge: string; dot: str
   },
 };
 
-const CLUSTER_HEALTH_STYLE: Record<VectorCluster["health_status"], { badge: string; text: string }> = {
+const CLUSTER_HEALTH_STYLE: Record<NonNullable<VectorCluster["health_status"]>, { badge: string; text: string }> = {
   healthy: { badge: "border-emerald-800/60 bg-emerald-950/40 text-emerald-300", text: "Healthy" },
   warning: { badge: "border-amber-800/60 bg-amber-950/40 text-amber-300", text: "Warning" },
   critical: { badge: "border-red-800/70 bg-red-950/50 text-red-300", text: "Critical" },
@@ -142,8 +142,9 @@ export function ClusterGapList({
             <tbody className="divide-y divide-zinc-800/60">
               {clusters.map((cluster) => {
                 const isSelected = selectedClusterId === cluster.id;
-                const assertivenessPercent = Math.round(cluster.confidence_rate * 100);
-                const health = CLUSTER_HEALTH_STYLE[cluster.health_status];
+                const assertivenessPercent =
+                  cluster.confidence_rate == null ? null : Math.round(cluster.confidence_rate * 100);
+                const health = cluster.health_status ? CLUSTER_HEALTH_STYLE[cluster.health_status] : undefined;
 
                 return (
                   <tr
@@ -163,6 +164,9 @@ export function ClusterGapList({
 
                     {/* Taxa de Assertividade com barra de progresso */}
                     <td className="px-3 py-3">
+                      {assertivenessPercent == null ? (
+                        <span className="font-mono text-zinc-400" title="O servidor não envia a assertividade do cluster">—</span>
+                      ) : (
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-semibold tabular-nums text-zinc-200">
                           {assertivenessPercent}%
@@ -180,6 +184,7 @@ export function ClusterGapList({
                           />
                         </div>
                       </div>
+                      )}
                     </td>
 
                     <td className="px-3 py-3 font-mono text-zinc-300">
@@ -200,15 +205,20 @@ export function ClusterGapList({
                     </td>
 
                     <td className="px-3 py-3">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${health.badge}`}
-                      >
-                        {health.text}
-                      </span>
+                      {health ? (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${health.badge}`}
+                        >
+                          {health.text}
+                        </span>
+                      ) : (
+                        <span className="font-mono text-zinc-400">—</span>
+                      )}
                     </td>
 
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap gap-1 max-w-xs">
+                        {!cluster.keywords?.length && <span className="font-mono text-zinc-400">—</span>}
                         {cluster.keywords?.slice(0, 3).map((kw) => (
                           <span
                             key={kw}
@@ -255,10 +265,9 @@ export function ClusterGapList({
           ) : (
             filteredGaps.map((gap) => {
               const sev = SEVERITY_STYLE[gap.severity] ?? SEVERITY_STYLE.low;
-              const formattedDate = new Date(gap.last_detected).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              });
+              const formattedDate = gap.last_detected
+                ? new Date(gap.last_detected).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                : "—";
 
               return (
                 <div
@@ -282,13 +291,19 @@ export function ClusterGapList({
 
                     <div className="rounded-md border border-zinc-800 bg-zinc-950/70 p-2 text-xs">
                       <span className="font-mono text-zinc-400">Query frequente: </span>
-                      <span className="italic text-zinc-300">&ldquo;{gap.query_text}&rdquo;</span>
+                      {gap.query_text ? (
+                        <span className="italic text-zinc-300">&ldquo;{gap.query_text}&rdquo;</span>
+                      ) : (
+                        <span className="font-mono text-zinc-400">—</span>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-xs text-amber-300/90 pt-1">
-                      <span className="font-semibold">Ação recomendada:</span>
-                      <span>{gap.suggested_action}</span>
-                    </div>
+                    {gap.suggested_action && (
+                      <div className="flex items-center gap-1.5 text-xs text-amber-300/90 pt-1">
+                        <span className="font-semibold">Ação recomendada:</span>
+                        <span>{gap.suggested_action}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-col items-end justify-between shrink-0 gap-3 text-right">

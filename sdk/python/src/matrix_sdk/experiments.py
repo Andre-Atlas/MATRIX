@@ -40,10 +40,13 @@ SUMMARY_META_KEY = "_meta"
 
 
 def _kind(data: dict[str, Any]) -> str | None:
-    """`judge_kind`, or (before E2) the `judge` of a summary `_meta` / `details.judge` of a cell score."""
-    kind = data.get("judge_kind")
-    if kind is None:
-        kind = data.get("judge")
+    """`judge_kind`, or (before E2) the `judge` of a summary `_meta` / `details.judge` of a cell score.
+
+    From E2 on the server always sends `judge_kind`, null when no judged metric ran; the legacy `judge`
+    label next to it then says "heuristic" for an unjudged run, so it is read only when `judge_kind` is absent."""
+    if "judge_kind" in data:
+        return data["judge_kind"]
+    kind = data.get("judge")
     if kind is None:
         kind = (data.get("details") or {}).get("judge")
     return kind
@@ -222,7 +225,7 @@ class Experiment:
         kind = data.get("judge_kind")
         model = data.get("judge_model")
         simulated = data.get("simulated")
-        if kind is None and meta is not None:  # a server before E2 only stored `_meta.judge`
+        if "judge_kind" not in data and meta is not None:  # a server before E2 only stored `_meta.judge`
             kind, model = meta.judge_kind, meta.judge_model
             simulated = meta.simulated if simulated is None else simulated
         return cls(

@@ -159,12 +159,18 @@ export function filterKnowledgeGaps(
     }
     if (q) {
       const matchTopic = gap.missing_topic.toLowerCase().includes(q);
-      const matchQuery = gap.query_text.toLowerCase().includes(q);
+      const matchQuery = (gap.query_text ?? "").toLowerCase().includes(q);
       const matchCluster = gap.cluster_name.toLowerCase().includes(q);
       if (!matchTopic && !matchQuery && !matchCluster) return false;
     }
     return true;
   });
+}
+
+/** "Últimos N dias" from a drift window the server sent; null (shown as "—") when it sent none. */
+function windowLabel(days: unknown): string | null {
+  if (typeof days !== "number" || !Number.isFinite(days) || days <= 0) return null;
+  return days === 1 ? "Último dia" : `Últimos ${days} dias`;
 }
 
 /** Adapts raw backend API responses to the frontend's VectorProjectionResponse & VectorDriftResponse structures. */
@@ -185,12 +191,13 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
   }));
 
   const clusters = (rawProj?.clusters || []).map((c: any) => {
-    const kws = c.keywords || c.top_keywords || ["query", "document"];
+    // Z1 (ciclo 4): fields the server does not send stay empty and render as "—"; never a made-up default.
+    const kws = c.keywords || c.top_keywords || [];
     return {
       id: String(c.id ?? c.cluster_id ?? 0),
       name: c.name || c.label || `Cluster ${c.cluster_id ?? c.id ?? 0}`,
       description: c.description,
-      confidence_rate: c.confidence_rate ?? 0.88,
+      confidence_rate: typeof c.confidence_rate === "number" ? c.confidence_rate : null,
       point_count:
         c.count ??
         c.point_count ??
@@ -208,7 +215,7 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
         points.filter((p: any) => p.cluster_id === String(c.id ?? c.cluster_id) && p.type === "gap")
           .length,
       centroid: c.centroid || [0, 0, 0],
-      health_status: c.health_status || "healthy",
+      health_status: c.health_status ?? null,
       keywords: kws,
       top_keywords: kws,
     };
@@ -221,20 +228,14 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
 
   const gaps = rawGaps.map((p: any, idx: number) => {
     const freq = p.frequency ?? p.unanswered_query_count ?? 1;
-    const action =
-      p.suggested_action ??
-      p.recommended_action ??
-      "Index additional documentation for this topic";
-    const detected = p.last_detected ?? p.created_at ?? new Date().toISOString();
+    const action = p.suggested_action ?? p.recommended_action ?? null;
+    const detected = p.last_detected ?? p.created_at ?? p.timestamp ?? null;
     return {
       id: String(p.id ?? `gap-${idx}`),
       cluster_id: String(p.cluster_id ?? 0),
       cluster_name: p.cluster_name || `Cluster ${p.cluster_id ?? 0}`,
       missing_topic: p.missing_topic || p.label || "Uncovered topic",
-      query_text:
-        p.query_text ||
-        p.preview ||
-        "User query with low similarity to indexed documents",
+      query_text: p.query_text || p.preview || null,
       severity: p.severity || "warning",
       frequency: freq,
       unanswered_query_count: freq,
@@ -319,9 +320,9 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
 
   const driftMetrics: Record<string, any> = {
     overall_status: rawDrift?.metrics?.overall_status || driftStatus,
-    baseline_period: rawDrift?.metrics?.baseline_period || "Last 7 days",
-    target_period: rawDrift?.metrics?.target_period || "Current session",
-    last_calculated: rawDrift?.metrics?.last_calculated || new Date().toISOString(),
+    baseline_period: rawDrift?.metrics?.baseline_period ?? windowLabel(rawDrift?.metadata?.reference_window_days),
+    target_period: rawDrift?.metrics?.target_period ?? windowLabel(rawDrift?.metadata?.production_window_days),
+    last_calculated: rawDrift?.metrics?.last_calculated ?? null,
     total_queries_analyzed:
       rawDrift?.metrics?.total_queries_analyzed ??
       points.filter((p: any) => p.type === "query").length,

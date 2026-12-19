@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { apiGet, isNotFound } from "@/lib/api";
+import { isDotParam } from "@/lib/path-segment";
 import { formatCost, formatDuration, formatTimestamp, formatTokens } from "@/lib/format";
 import { agentGraph, traceBounds, waterfallRows } from "@/lib/trace-tree";
 import type { TraceDetail } from "@/lib/types";
@@ -144,6 +145,7 @@ export default async function TracePage({
   searchParams: Promise<SP>;
 }) {
   const { traceId } = await params;
+  if (isDotParam(traceId)) notFound(); // `.`/`..` would call another API path (Z1, ciclo 4)
   const sp = await searchParams;
   return (
     <div>

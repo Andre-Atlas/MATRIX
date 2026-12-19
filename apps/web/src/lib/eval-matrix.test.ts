@@ -196,6 +196,10 @@ describe("judge provenance", () => {
     const meta = { cells_total: 1, cells_failed: 0, partial: false, judge: "heuristic" as const };
     expect(experimentProvenance({ summary: { _meta: meta } })).toEqual({ kind: "heuristic", model: null, simulated: true });
     expect(experimentProvenance({ judge_kind: null, judge_model: null, simulated: null })).toBeNull();
+    // Z1 (ciclo 4): a run with no judged metric keeps the legacy `judge: "heuristic"` beside `judge_kind: null`.
+    const unjudged = { cells_total: 1, cells_failed: 0, partial: false, judge: "heuristic" as const, judge_kind: null, judge_model: null, simulated: false };
+    expect(experimentProvenance({ summary: { _meta: unjudged } })).toBeNull();
+    expect(experimentProvenance({ judge_kind: null, judge_model: null, simulated: false, summary: { _meta: unjudged } })).toBeNull();
     expect(experimentProvenance(null, [res("A", "1", llm)])).toEqual({ kind: "llm", model: "qwen2.5:1.5b", simulated: false });
     expect(metricProvenance([res("A", "1", { value: 1, passed: true, reason: null })], "f")).toBeNull();
   });

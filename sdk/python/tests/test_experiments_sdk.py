@@ -63,6 +63,17 @@ def test_experiments_list_carries_judge_and_aggregates():
     c._http.close()
 
 
+def test_experiment_without_judged_metric_is_not_read_as_heuristic():
+    # Z1 (ciclo 4): from E2 on `_meta` keeps the legacy `judge: "heuristic"` beside `judge_kind: None`
+    # when no judged metric ran; that run was judged by nobody, not by the heuristic.
+    meta = {"cells_total": 1, "cells_failed": 0, "partial": False, "judge": "heuristic",
+            "judge_kind": None, "judge_model": None, "simulated": False}
+    exp = Experiment.from_api({"id": "e4", "name": "latency only", "dataset_id": "d", "status": "done",
+                               "judge_kind": None, "judge_model": None, "simulated": False, "summary": {"_meta": meta}})
+    assert (exp.judge_kind, exp.simulated) == (None, False)
+    assert (exp.meta.judge_kind, exp.meta.simulated) == (None, False)
+
+
 def test_experiment_detail_has_not_evaluated_cells_decomposition_and_incomparable():
     missed = {"value": None, "passed": None, "reason": "judge time budget exceeded", **LLM, "not_evaluated": True,
               "details": {"not_evaluated": True, "statements": []}}
@@ -109,3 +120,13 @@ def test_online_evals_carry_stats_and_tolerate_older_servers():
     assert new.stats.not_evaluated_rate == pytest.approx(4 / 42)
     assert old.stats is None
     c._http.close()
+
+
+@pytest.mark.parametrize("bad", [".", ".."])
+def test_dot_path_segments_are_refused(bad):
+    # Z1 (ciclo 4): httpx resolves `.`/`..`, so get("..") would GET /api/v1 instead of an experiment.
+    from matrix_sdk.client import _seg
+
+    with pytest.raises(ValueError):
+        _seg(bad)
+    assert _seg("a/b") == "a%2Fb" and _seg("...") == "..."

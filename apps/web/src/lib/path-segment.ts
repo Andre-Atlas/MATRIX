@@ -6,3 +6,14 @@
 export function isDotSegment(decoded: string): boolean {
   return decoded === "." || decoded === "..";
 }
+
+/** `isDotSegment` of a raw (still percent-encoded) route parameter: `%2E` is a dot too. */
+export function isDotParam(raw: string): boolean {
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    // keep the raw segment
+  }
+  return isDotSegment(decoded);
+}

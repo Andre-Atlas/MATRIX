@@ -38,7 +38,11 @@ export function experimentProvenance(
   results: ExperimentResult[] = [],
 ): JudgeProvenance | null {
   const meta = summaryMeta(exp?.summary);
-  const kind = [exp?.judge_kind, meta?.judge_kind, meta?.judge].find(isKind);
+  // A server from E2 on always sends `judge_kind` (null when no judged metric ran) next to the legacy
+  // `judge` label, which then says "heuristic" for an unjudged run: fall back to `judge` only without it.
+  const hasKind = (o: object | null | undefined) => o != null && Object.prototype.hasOwnProperty.call(o, "judge_kind");
+  const legacy = hasKind(exp) || hasKind(meta) ? undefined : meta?.judge;
+  const kind = [exp?.judge_kind, meta?.judge_kind, legacy].find(isKind);
   if (kind) {
     const top = isKind(exp?.judge_kind) ? exp : meta;
     return { kind, model: top?.judge_model ?? meta?.judge_model ?? null, simulated: top?.simulated ?? kind === "heuristic" };
