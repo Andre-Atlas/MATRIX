@@ -105,3 +105,25 @@ def test_markdown_report_has_every_row_and_the_declared_setup():
     assert "`postgresql`" in md and "`clickhouse`" in md and "15 s per scenario" in md
     assert "| chat-miss | 1 |" in md and "| stream | 16 |" in md and "| otlp | 64 |" in md
     assert "TTFB p50 2.0" in md and "10.0 spans/s" in md
+
+
+def test_smoke_bounds_the_otlp_p50_only_when_asked():
+    rows = [_row("otlp", p50_ms=6.0), _row("chat-miss", cache={"MISS": 10}, cache_hit_rate=0.0, p50_ms=90.0)]
+    assert load.smoke_failures(rows) == []
+    assert load.smoke_failures(rows, max_otlp_p50_ms=20) == []  # only otlp rows are bounded
+    problems = load.smoke_failures(rows, max_otlp_p50_ms=5)
+    assert len(problems) == 1 and problems[0].startswith("otlp@4: p50")
+
+
+def test_markdown_report_names_the_ingestion_mode():
+    meta = {
+        "database": "postgresql",
+        "span_store": "clickhouse",
+        "cpus": 4,
+        "python": "3.13",
+        "duration_s": 15,
+        "warmup_s": 2,
+        "otlp_spans": 10,
+        "otlp_ingest_mode": "queued",
+    }
+    assert "ingestion `queued`" in load.render_markdown(meta, [])

@@ -79,6 +79,19 @@ jobs:
           MATRIX_CLICKHOUSE_URL: http://localhost:8123
           MATRIX_CLICKHOUSE_DATABASE: matrix_load_smoke
         run: uv run python ../scripts/load_gateway_otlp.py --smoke
+      # O1 (ciclo 8): OTLP ingestion in the queued mode, one client, against the same ClickHouse; fails on any
+      # error or on a p50 of 20 ms or more (the sync mode above waits ~200 ms for the server's flush).
+      - name: Load smoke (queued OTLP ingestion, O1)
+        timeout-minutes: 2
+        env:
+          MATRIX_DATABASE_URL: postgresql+psycopg://matrix:matrix@localhost:5432/matrix_test
+          MATRIX_SPAN_STORE: clickhouse
+          MATRIX_CLICKHOUSE_URL: http://localhost:8123
+          MATRIX_CLICKHOUSE_DATABASE: matrix_load_smoke
+          MATRIX_OTLP_INGEST_MODE: queued
+        run: >-
+          uv run python ../scripts/load_gateway_otlp.py --smoke --scenarios otlp --concurrency 1
+          --duration 5 --max-otlp-p50-ms 20
 
   # T2 (ciclo 5): the whole Alembic chain from an empty database, up, down to base and up again, on both engines,
   # with the schema checked against the models at head each time (`alembic check`).

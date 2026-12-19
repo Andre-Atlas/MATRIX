@@ -29,6 +29,17 @@ class Settings(BaseSettings):
     # Bound on the decoded attribute size of one request (resource/scope attributes are copied
     # into each span): max_normalized_factor x max_body_bytes, else 413.
     max_normalized_factor: int = 4
+    # OTLP ingestion mode (O1, ciclo 8; docs/otlp-ingest.md). `sync` (default): `POST /v1/traces` answers after the
+    # span store has the spans (on ClickHouse, after its async-insert flush, ~200 ms). `queued`: it answers once
+    # the batch is decoded and in a bounded in-memory queue that a background thread writes by size or time;
+    # a full queue answers 503. Spans still in the queue are lost if the process dies.
+    otlp_ingest_mode: Literal["sync", "queued"] = "sync"
+    otlp_queue_max_spans: int = Field(default=100_000, ge=1)
+    otlp_queue_flush_spans: int = Field(default=10_000, ge=1)
+    otlp_queue_flush_interval_ms: int = Field(default=1000, ge=10, le=60_000)
+    # On SIGTERM, how long the API keeps writing the queue before dropping what is left. Keep it below the
+    # stop grace period (docker: 10 s unless the service sets `stop_grace_period`).
+    otlp_queue_drain_seconds: float = Field(default=5, ge=0, le=100)
 
     # Training runs (contract G1): caps on accepted metric point writes per run and per key.
     max_points_per_run: int = 50_000_000

@@ -309,6 +309,38 @@ HTTP_IN_FLIGHT = API.register(Gauge(
     "matrix_http_requests_in_flight", "HTTP requests the API is handling right now.",
 ))
 
+# --- OTLP ingestion queue (API, only in MATRIX_OTLP_INGEST_MODE=queued; O1, ciclo 8) ---
+OTLP_QUEUE_SPANS = API.register(Gauge(
+    "matrix_otlp_queue_spans",
+    "Spans accepted by `POST /v1/traces` in queued mode and not yet written to the span store (the flush under "
+    "way included). Lost if the process dies.",
+))
+OTLP_QUEUE_CAPACITY = API.register(Gauge(
+    "matrix_otlp_queue_capacity_spans",
+    "Most spans the OTLP ingestion queue holds (MATRIX_OTLP_QUEUE_MAX_SPANS); a batch that does not fit gets 503.",
+))
+OTLP_QUEUE_REJECTED = API.register(Counter(
+    "matrix_otlp_queue_rejected_spans_total",
+    "Spans refused with 503 because the OTLP ingestion queue was full (the exporter retries them).",
+))
+OTLP_FLUSH_OUTCOMES = frozenset({"ok", "error"})
+OTLP_QUEUE_FLUSHES = API.register(Counter(
+    "matrix_otlp_queue_flushes_total",
+    "Writes of the OTLP ingestion queue to the span store, by outcome: ok or error (retried with backoff).",
+    ("outcome",),
+))
+OTLP_QUEUE_FLUSH_DURATION = API.register(Histogram(
+    "matrix_otlp_queue_flush_duration_seconds",
+    "Duration of one write of the OTLP ingestion queue to the span store.",
+))
+OTLP_DROP_REASONS = frozenset({"store_error", "shutdown"})
+OTLP_QUEUE_DROPPED = API.register(Counter(
+    "matrix_otlp_queue_dropped_spans_total",
+    "Spans the OTLP ingestion queue accepted (200) and never wrote, by reason: store_error (every retry "
+    "failed) or shutdown (still queued when the drain time ran out).",
+    ("reason",),
+))
+
 # --- Gateway (where `GatewayRouter` runs: the API) ---
 GATEWAY_ENDPOINTS = frozenset({"chat", "embeddings"})
 GATEWAY_PROVIDERS = frozenset({"openai", "anthropic", "ollama", "mock", "cache"})
@@ -454,3 +486,19 @@ def judge_provider_kind(provider: object) -> str:
         "AnthropicProvider": "anthropic",
         "FakeProvider": "fake",
     }.get(name, OVERFLOW)
+
+
+@never_raise
+def record_otlp_queue_rejected(spans: int) -> None:
+    OTLP_QUEUE_REJECTED.inc(spans)
+
+
+@never_raise
+def record_otlp_queue_flush(outcome: str, seconds: float) -> None:
+    OTLP_QUEUE_FLUSHES.inc(outcome=bounded(outcome, OTLP_FLUSH_OUTCOMES))
+    OTLP_QUEUE_FLUSH_DURATION.observe(max(seconds, 0.0))
+
+
+@never_raise
+def record_otlp_queue_dropped(spans: int, reason: str) -> None:
+    OTLP_QUEUE_DROPPED.inc(spans, reason=bounded(reason, OTLP_DROP_REASONS))
