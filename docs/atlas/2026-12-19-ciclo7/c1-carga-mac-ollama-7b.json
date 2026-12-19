@@ -1,0 +1,116 @@
+{
+  "meta": {
+    "commit": "e9f4670",
+    "database": "postgresql",
+    "span_store": "clickhouse",
+    "cpus": 15,
+    "python": "3.14.9",
+    "duration_s": 30.0,
+    "warmup_s": 5.0,
+    "otlp_spans": 10,
+    "provider": "ollama",
+    "model": "qwen2.5:7b",
+    "server": "uvicorn, 1 process, 127.0.0.1",
+    "load": "closed loop, httpx.AsyncClient, one connection per client"
+  },
+  "rows": [
+    {
+      "scenario": "chat-miss",
+      "concurrency": 1,
+      "seconds": 31.86,
+      "requests": 15,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 0.5,
+      "p50_ms": 2075.94,
+      "p95_ms": 2377.17,
+      "p99_ms": 2377.17,
+      "max_ms": 2377.17,
+      "cache": {
+        "MISS": 15
+      },
+      "cache_hit_rate": 0.0
+    },
+    {
+      "scenario": "chat-miss",
+      "concurrency": 4,
+      "seconds": 37.55,
+      "requests": 15,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 0.4,
+      "p50_ms": 8138.09,
+      "p95_ms": 9177.45,
+      "p99_ms": 9177.45,
+      "max_ms": 9177.45,
+      "cache": {
+        "MISS": 15
+      },
+      "cache_hit_rate": 0.0
+    },
+    {
+      "scenario": "chat-hit",
+      "concurrency": 1,
+      "seconds": 30.0,
+      "requests": 4531,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 151.0,
+      "p50_ms": 6.71,
+      "p95_ms": 8.4,
+      "p99_ms": 9.43,
+      "max_ms": 12.5,
+      "cache": {
+        "HIT": 4531
+      },
+      "cache_hit_rate": 1.0
+    },
+    {
+      "scenario": "chat-hit",
+      "concurrency": 4,
+      "seconds": 30.0,
+      "requests": 15016,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 500.5,
+      "p50_ms": 7.76,
+      "p95_ms": 9.6,
+      "p99_ms": 13.0,
+      "max_ms": 49.88,
+      "cache": {
+        "HIT": 15016
+      },
+      "cache_hit_rate": 1.0
+    },
+    {
+      "scenario": "stream",
+      "concurrency": 1,
+      "seconds": 30.24,
+      "requests": 13,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 0.4,
+      "p50_ms": 2243.92,
+      "p95_ms": 3247.63,
+      "p99_ms": 3247.63,
+      "max_ms": 3247.63,
+      "ttfb_p50_ms": 113.44,
+      "ttfb_p99_ms": 115.06
+    },
+    {
+      "scenario": "stream",
+      "concurrency": 4,
+      "seconds": 38.0,
+      "requests": 13,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 0.3,
+      "p50_ms": 9259.59,
+      "p95_ms": 10581.13,
+      "p99_ms": 10581.13,
+      "max_ms": 10581.13,
+      "ttfb_p50_ms": 6893.65,
+      "ttfb_p99_ms": 8068.31
+    }
+  ]
+}
