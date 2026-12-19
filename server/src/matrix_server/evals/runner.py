@@ -533,6 +533,23 @@ def cell_errored(r: Any) -> bool:
     return bool(getattr(r, "error", None)) and getattr(r, "output", None) is None
 
 
+def _incomparable_reason(prev: dict[str, Any], now: dict[str, Any]) -> str | None:
+    """Why two judged values of one cell do not compare, or None when they do.
+
+    `simulated`: one side came from the heuristic (or a lexical embedder) and the other from a model.
+    `judge_model`: both from an LLM judge, but from different models (a baseline judged by
+    qwen2.5:1.5b against a run judged by qwen2.5:7b after ADR-020; Z1 do ciclo 6, J-M4). A side
+    without a recorded model (cells written before E2) is not assumed to differ."""
+    if _is_simulated(prev) != _is_simulated(now):
+        return "simulated"
+    p, n = with_provenance({"s": prev})["s"], with_provenance({"s": now})["s"]
+    if p.get("judge_kind") == "llm" and n.get("judge_kind") == "llm":
+        pm, nm = p.get("judge_model"), n.get("judge_model")
+        if pm and nm and pm != nm:
+            return "judge_model"
+    return None
+
+
 def find_regressions(baseline: list[Any], current: list[Any]) -> list[dict[str, Any]]:
     """Cells (same item and variant label) where a metric went passed -> failed, dropped > 0.1, or
     had a baseline result and now errored (`errored: true`; an error is never "no regression")."""
@@ -548,12 +565,15 @@ def find_regressions(baseline: list[Any], current: list[Any]) -> list[dict[str, 
             if prev is None:
                 continue
             pv, cv = prev.get("value"), now.get("value")
-            if not errored and _is_simulated(prev) != _is_simulated(now):
+            reason = None if errored else _incomparable_reason(prev, now)
+            if reason == "simulated":
                 continue  # real vs simulated values do not compare (see `find_incomparable`)
             if not errored and now.get("not_evaluated") and pv is not None:
                 out.append({"item_id": r.item_id, "variant": r.variant, "metric": metric,
                             "baseline": pv, "current": None, "errored": False, "not_evaluated": True})
                 continue
+            if reason == "judge_model":
+                continue  # two judge models: the values do not compare (see `find_incomparable`)
             if errored:
                 if prev.get("passed") is True or pv is not None:
                     out.append({"item_id": r.item_id, "variant": r.variant, "metric": metric,
@@ -568,8 +588,9 @@ def find_regressions(baseline: list[Any], current: list[Any]) -> list[dict[str, 
 
 
 def find_incomparable(baseline: list[Any], current: list[Any]) -> list[dict[str, Any]]:
-    """Cells where one side was judged by the heuristic and the other by a model: no regression is
-    computed for them, and they are listed so that is not read as "no regression"."""
+    """Cells where the two sides were judged differently (heuristic against a model, or two different
+    judge models): no regression is computed for them, and they are listed, with the `reason`, so that
+    is not read as "no regression"."""
     base = {(r.item_id, r.variant): r.scores or {} for r in baseline}
     out = []
     for r in current:
@@ -578,8 +599,11 @@ def find_incomparable(baseline: list[Any], current: list[Any]) -> list[dict[str,
         before = base.get((r.item_id, r.variant)) or {}
         for metric, now in sorted((r.scores or {}).items()):
             prev = before.get(metric)
-            if prev is not None and _is_simulated(prev) != _is_simulated(now):
-                out.append({"item_id": r.item_id, "variant": r.variant, "metric": metric})
+            reason = _incomparable_reason(prev, now) if prev is not None else None
+            if reason == "judge_model" and now.get("not_evaluated"):
+                reason = None  # reported by `find_regressions` as not evaluated, whoever judged before
+            if reason is not None:
+                out.append({"item_id": r.item_id, "variant": r.variant, "metric": metric, "reason": reason})
     return out
 
 

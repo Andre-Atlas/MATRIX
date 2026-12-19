@@ -274,11 +274,13 @@ class Regression:
 
 @dataclass(frozen=True)
 class IncomparableCell:
-    """Baseline and current scores were judged differently (heuristic vs model): no regression was computed."""
+    """Baseline and current scores were judged differently (heuristic vs model, or two judge models):
+    no regression was computed. `reason` is `simulated` or `judge_model` (None from older servers)."""
 
     item_id: str
     variant: str
     metric: str
+    reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -296,7 +298,7 @@ class ExperimentDetail:
             results=[ExperimentResult.from_api(r) for r in data.get("results") or []],
             regressions=[Regression.from_api(r) for r in data.get("regressions") or []],
             regressions_incomparable=[
-                IncomparableCell(c["item_id"], c["variant"], c["metric"])
+                IncomparableCell(c["item_id"], c["variant"], c["metric"], c.get("reason"))
                 for c in data.get("regressions_incomparable") or []
             ],
             raw=data,
