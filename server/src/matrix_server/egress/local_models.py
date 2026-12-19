@@ -239,7 +239,14 @@ def aggregate_success_audit() -> Iterator[SuccessTally]:
         _SUCCESS_TALLY.reset(token)
 
 
-def log_unrecorded_successes(requests: int, *, action: str, project_id: str | None, route: str | None = None) -> None:
+def log_unrecorded_successes(
+    requests: int,
+    *,
+    action: str,
+    project_id: str | None,
+    route: str | None = None,
+    error: BaseException | None = None,
+) -> None:
     """Z1-L2: the summary row for a tally could not be written. Those calls got no `egress.request` row
     either, so they are now in no audit table: say so at ERROR, with how many went unrecorded."""
     logger.error(
@@ -249,7 +256,7 @@ def log_unrecorded_successes(requests: int, *, action: str, project_id: str | No
         requests,
         project_id,
         route,
-        exc_info=True,
+        exc_info=error,
     )
 
 

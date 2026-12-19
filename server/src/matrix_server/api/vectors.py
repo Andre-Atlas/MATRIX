@@ -272,10 +272,12 @@ def _record_embed_summary(request: Request, principal: Principal, route: str, re
             detail={"purpose": "embedding", "local": True, "requests": requests, "route": route},
         )
         session.commit()
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 - logged at ERROR with the traceback by the helper below
         session.rollback()
         # Z1-L2: those calls have no audit row of their own; losing the summary is not a mere warning.
-        log_unrecorded_successes(requests, action="vectors.embed", project_id=principal.project_id, route=route)
+        log_unrecorded_successes(
+            requests, action="vectors.embed", project_id=principal.project_id, route=route, error=exc
+        )
     finally:
         session.close()
 
