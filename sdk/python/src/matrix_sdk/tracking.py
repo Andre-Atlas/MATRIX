@@ -46,6 +46,7 @@ METRIC_KEY = re.compile(r"^[A-Za-z0-9_./:@ -]{1,200}$")
 RUN_STATUSES = ("finished", "failed", "killed")
 ARTIFACT_KINDS = ("file", "model", "plot", "table", "report")
 REPORT_KINDS = ("classification", "regression", "importance", "table", "custom")
+SYSTEM_TELEMETRY_REPORT = "system_telemetry"
 MAX_QUEUE = 100_000
 BATCH_SIZE = 1000
 FLUSH_INTERVAL = 1.0
@@ -359,6 +360,17 @@ class Run:
                 continue
         with self._cv:
             self._enqueue(points)
+
+    def _start_system_monitor(self, interval: float, backends: list[Any] | None = None) -> None:
+        """Starts `sys/*` telemetry and records which backends it uses (report `custom/system_telemetry`)."""
+        from .system import SystemMonitor
+
+        self._monitor = SystemMonitor(self._log_system, interval=interval, backends=backends)
+        self._monitor.start()
+        try:
+            self.log_report("custom", SYSTEM_TELEMETRY_REPORT, self._monitor.describe())
+        except Exception:
+            logger.debug("could not record the telemetry backend", exc_info=True)
 
     def log_params(self, params: Mapping[str, Any]) -> None:
         """Params are immutable server-side; re-sending a different value logs a warning (409) and goes on."""
@@ -782,10 +794,7 @@ def start_run(
         run._sweep_id = trial.sweep_id
         run._sweep_metric_key = sweep_metric_key or trial.metric_key
         if system_metrics:
-            from .system import SystemMonitor
-
-            run._monitor = SystemMonitor(run._log_system, interval=system_interval, backends=system_backends)
-            run._monitor.start()
+            run._start_system_monitor(system_interval, system_backends)
         trial.run = run
         with _current_lock:
             _current = run
@@ -846,10 +855,7 @@ def start_run(
         if resolved_sweep_metric_key is not None:
             run._sweep_metric_key = resolved_sweep_metric_key
     if system_metrics:
-        from .system import SystemMonitor
-
-        run._monitor = SystemMonitor(run._log_system, interval=system_interval, backends=system_backends)
-        run._monitor.start()
+        run._start_system_monitor(system_interval, system_backends)
     with _current_lock:
         _current = run
     return run

@@ -289,10 +289,7 @@ class TrainingRun:
         """Start background CPU/RAM/GPU telemetry via canonical `SystemMonitor`."""
         if self._run._monitor is not None:
             return
-        from .system import SystemMonitor
-
-        self._run._monitor = SystemMonitor(self._run._log_system, interval=max(0.5, float(interval_s)))
-        self._run._monitor.start()
+        self._run._start_system_monitor(max(0.5, float(interval_s)))
 
 
 class MLOpsClient:

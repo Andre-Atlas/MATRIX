@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+	<dict>
+		<key>AGXParameterBufferMaxSize</key>
+		<integer>1610612736</integer>
+		<key>CFBundleIdentifier</key>
+		<string>com.apple.AGXG16X</string>
+		<key>IOClass</key>
+		<string>AGXAcceleratorG16X</string>
+		<key>IOMatchCategory</key>
+		<string>IOAccelerator</string>
+		<key>IOObjectClass</key>
+		<string>AGXAcceleratorG16X</string>
+		<key>IORegistryEntryName</key>
+		<string>AGXAcceleratorG16X</string>
+		<key>PerformanceStatistics</key>
+		<dict>
+			<key>Alloc system memory</key>
+			<integer>6442450944</integer>
+			<key>Allocated PB Size</key>
+			<integer>1966080</integer>
+			<key>Device Utilization %</key>
+			<integer>87</integer>
+			<key>In use system memory</key>
+			<integer>4294967296</integer>
+			<key>In use system memory (driver)</key>
+			<integer>0</integer>
+			<key>Renderer Utilization %</key>
+			<integer>85</integer>
+			<key>SplitSceneCount</key>
+			<integer>0</integer>
+			<key>TiledSceneBytes</key>
+			<integer>1048576</integer>
+			<key>Tiler Utilization %</key>
+			<integer>12</integer>
+			<key>recoveryCount</key>
+			<integer>0</integer>
+		</dict>
+		<key>gpu-core-count</key>
+		<integer>20</integer>
+		<key>model</key>
+		<string>Apple M5 Pro</string>
+	</dict>
+</array>
+</plist>
