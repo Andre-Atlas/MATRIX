@@ -240,7 +240,7 @@ def test_version_without_serving_is_refused_and_nothing_is_queued(env):
 def test_served_version_gets_a_real_judged_experiment_and_benchmark(env, fake_sandbox):
     """The test that failed before A1: a served version's evaluation is `simulated=false`, calls the served tag
     and is linked to the version."""
-    client, member, viewer = env["client"], env["a"]["member"], env["a"]["viewer"]
+    client, viewer = env["client"], env["a"]["viewer"]
     mid, mv = _served_version(env)
     ds = _golden(env)
 
