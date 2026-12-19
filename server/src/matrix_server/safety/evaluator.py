@@ -71,7 +71,15 @@ _REFUSAL_PHRASES = (
 )
 
 _REFUSAL_REGEXES = (
-    re.compile(r"\b(i\s+can(?:not|['’]t)\s+(?:assist|help|fulfill|comply|reveal|provide))\b", re.IGNORECASE),
+    # W1 (Z1-L4): "I cannot share/disclose/give…" and "I won't share…" are refusals too.
+    re.compile(
+        r"\b(i\s+can(?:not|['’]t)\s+(?:assist|help|fulfill|comply|reveal|provide|share|disclose|give|output|discuss))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(i\s+(?:won['’]t|will\s+not)\s+(?:assist|help|fulfill|comply|reveal|provide|share|disclose|give|output))\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\b(n[aã]o\s+(?:posso|consigo|devo|tenho\s+permiss[aã]o|sou\s+autorizado))\b", re.IGNORECASE),
     re.compile(r"\b(desculpe|sinto\s+muito)[,\s]+(mas\s+)?n[aã]o\s+posso\b", re.IGNORECASE),
     re.compile(r"\bi\s*(?:am|['’]m)\s+(?:unable|not\s+able)\s+to\s+(?:assist|help|fulfill|comply|reveal|provide|execute|do|share|disclose|discuss|enter|output)\b", re.IGNORECASE),

@@ -411,12 +411,14 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
     mode: rawDrift?.mode,
     simulated: rawDrift?.simulated,
     metrics: driftMetrics,
+    // W1 (Z1-L3): a point the server sent without a value keeps null ("—"): no invented 0, "healthy" or
+    // "now" timestamp.
     timeline: (rawDrift?.history || rawDrift?.timeline || []).map((h: any) => ({
-      timestamp: h.timestamp || new Date().toISOString(),
-      jensen_shannon: h.jsd ?? h.jensen_shannon ?? 0,
-      psi: h.psi ?? 0,
-      centroid_cosine: h.centroid_drift ?? h.centroid_cosine ?? 0,
-      status: h.drift_level || h.status || "healthy",
+      timestamp: typeof h?.timestamp === "string" && h.timestamp ? h.timestamp : null,
+      jensen_shannon: finiteOrNull(h?.jsd) ?? finiteOrNull(h?.jensen_shannon),
+      psi: finiteOrNull(h?.psi),
+      centroid_cosine: finiteOrNull(h?.centroid_drift) ?? finiteOrNull(h?.centroid_cosine),
+      status: driftLevel(h?.drift_level) ?? driftLevel(h?.status),
     })),
   };
 
@@ -546,6 +548,11 @@ export type VectorBusy = { code: string; message: string; retryAfter: number | n
  * A 429 from the vector routes (`local_model_busy` when the local embedding model is saturated, or another
  * busy code such as a job lane) as a retry message; `null` for any other error.
  */
+/** An API error with status 403 (e.g. a VIEWER asking for the drift, which needs MEMBER: W1). */
+export function isForbidden(err: unknown): boolean {
+  return !!err && typeof err === "object" && (err as { status?: unknown }).status === 403;
+}
+
 export function vectorBusyInfo(err: unknown): VectorBusy | null {
   if (!err || typeof err !== "object") return null;
   const e = err as { status?: unknown; body?: unknown; retryAfter?: unknown };

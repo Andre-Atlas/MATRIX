@@ -303,11 +303,13 @@ def test_postgres_engine_gets_a_connect_timeout(monkeypatch):
 
     seen = []
     monkeypatch.setattr(db_mod, "create_engine", lambda url, **kw: seen.append((url, kw)) or object())
+    monkeypatch.setattr(db_mod, "install_idle_ping", lambda *_a, **_k: None)
     db_mod.make_engine("postgresql://u:p@db:5432/matrix")
     db_mod.make_engine("postgresql+psycopg://u:p@db/matrix", pool_size=4)
     assert seen[0][1]["connect_args"]["connect_timeout"] == db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS
     assert seen[1][1]["connect_args"]["connect_timeout"] == db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS
-    assert seen[1][1]["pool_size"] == 4 and seen[0][1]["pool_pre_ping"] is True
+    # G1: no ping on every checkout; `install_idle_ping` pings only a connection left idle
+    assert seen[1][1]["pool_size"] == 4 and "pool_pre_ping" not in seen[0][1]
     assert 0 < db_mod.POSTGRES_CONNECT_TIMEOUT_SECONDS <= 10
     # a timeout chosen in the URL wins (no connect_timeout override; keepalives still added, Z1 cycle 5)
     db_mod.make_engine("postgresql://u:p@db/matrix?connect_timeout=30")

@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from matrix_server.api.datasets import get_dataset_or_404, iso_utc, parse_body
 from matrix_server.auth import Principal, Role, project_of, require
 from matrix_server.datasets.versioning import CommitItemLimitError, commit_changes
-from matrix_server.evals.calibration import CALIBRATION_METRICS
+from matrix_server.evals.calibration import CALIBRATION_METRICS, parse_case
 from matrix_server.storage import jobs
 from matrix_server.storage.db import get_db
 from matrix_server.storage.locks import CALIBRATION_LOCK_NS, LockTimeout, xact_lock
@@ -238,8 +238,8 @@ def _starter_state(db: Session, project_id: str, commit: DatasetCommit | None) -
 
 @router.post("/calibration-sets/starter", status_code=201)
 def create_starter_set(request: Request, db: DbSession, principal: MemberAuth) -> Any:
-    """The draft starter set (labels written by Claude, not by a person; ADR-019 §5) as a dataset with one
-    commit, every item marked with `STARTER_MARK`. Idempotent by name: when the project already has a
+    """The starter set (labels written by Claude and reviewed by André in version 2; ADR-019 §5) as a dataset
+    with one commit, every item marked with `STARTER_MARK`. Idempotent by name: when the project already has a
     dataset with that name, its current version is returned (200) with `starter` (the mark is there) and
     `draft` computed from its cases."""
     project_id = principal.project_id
@@ -256,6 +256,8 @@ def create_starter_set(request: Request, db: DbSession, principal: MemberAuth) -
                 "case_count": commit.item_count if commit else 0, "draft": draft, "starter": starter,
                 "created": False}
         return JSONResponse(status_code=200, content=body)
+    # `draft` comes from the cases, as for an existing set (`_starter_state`), never from a constant.
+    draft = any((parsed := parse_case(case)) is not None and parsed.draft for case in doc["cases"])
     dataset = Dataset(project_id=project_id, name=STARTER_SET_NAME, description=doc["description"])
     db.add(dataset)
     db.flush()
@@ -273,11 +275,12 @@ def create_starter_set(request: Request, db: DbSession, principal: MemberAuth) -
     try:
         commit = commit_changes(
             session=db, project_id=project_id, dataset_id=dataset.id, branch_name="main",
-            message=f"Conjunto inicial de calibração do juiz v{doc['version']} (rascunho, rótulos do Claude)",
+            message=(f"Conjunto inicial de calibração do juiz v{doc['version']}"
+                     + (" (rascunho, rótulos do Claude)" if draft else " (rótulos revisados)")),
             snapshot_from_working_tree=True, author=principal.actor_id,
             max_items=request.app.state.settings.max_dataset_commit_items,
         )
     except CommitItemLimitError as exc:
         raise _bad(str(exc)) from exc
     return {"dataset_id": dataset.id, "commit_id": commit.id, "case_count": commit.item_count,
-            "draft": True, "starter": True, "created": True}
+            "draft": draft, "starter": True, "created": True}

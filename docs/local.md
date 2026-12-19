@@ -198,6 +198,12 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
   export DYLD_LIBRARY_PATH="$(brew --prefix libomp)/lib:${DYLD_LIBRARY_PATH:-}"
   ```
 
+- **macOS: processo com xgboost, lightgbm e sklearn juntos (resíduo do V3, T3 do ciclo 5)**
+  O conflito entre duas runtimes OpenMP (libomp do Homebrew no xgboost/lightgbm, libomp embutido no sklearn) apareceu só nos testes do SDK e foi contornado com `OMP_NUM_THREADS=1` no `conftest.py` do SDK. Em 2026-12-19 uma sonda no Mac (sklearn `RandomForest` com `n_jobs=4`, xgboost, lightgbm e xgboost de novo, no mesmo processo, 3 execuções) terminou sem falha, com e sem `OMP_NUM_THREADS=1`. O servidor não importa xgboost nem lightgbm; só o SDK os usa. Se um processo seu importar os três e travar, exporte `OMP_NUM_THREADS=1` antes de iniciá-lo.
+
+- **`make verify-local` e o juiz padrão dos testes**
+  O `verify-local` exporta `MATRIX_LOCAL_MODEL_ENDPOINTS` e `MATRIX_LOCAL_LLM_URL` para os testes ao vivo, e com isso o juiz padrão vira o Ollama. Os módulos que testam o juiz heurístico padrão limpam essas variáveis (fixture `_no_ambient_local_model` em `server/tests/conftest.py`); um módulo novo desse tipo entra na lista `_NEEDS_NO_AMBIENT_MODEL`.
+
 - **macOS (OrbStack / Docker Desktop) e sandboxes com `--network none`**
   Em kernels LinuxKit / OrbStack, interfaces virtuais inativas podem aparecer em `/sys/class/net` além de `lo` mesmo com `--network none`. Os testes de isolamento (`server/tests/test_sandboxes_api.py`) filtram interfaces por `operstate != 'down'` para verificar que nenhuma interface de rede ativa existe além de `lo`. Se o daemon Docker não responder no Mac, confirme que o OrbStack ou Docker Desktop está aberto e com pelo menos 6 GB de RAM alocados.
 
@@ -229,7 +235,7 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
 
 - **`/vectors/projection` e `/vectors/drift` demoram a mostrar traces novos**
   O resultado é reaproveitado por projeto e parâmetros por `MATRIX_VECTOR_CACHE_SECONDS` (padrão 30; `0` desliga). Os `limit`, `cluster` e `kind` da projeção só filtram o resultado em cache. A auditoria registra uma linha `vectors.embed` por cálculo (com o número de chamadas ao modelo), não uma `egress.request` por lote; recusas e erros do servidor de modelo continuam como `egress.request`.
-  Risco residual (decisão do R3): as duas rotas seguem legíveis por VIEWER, e o cache só ajuda GETs repetidos. Variando as janelas do drift (`reference_window_days` 1–90 × `production_window_days` 1–30, 2700 chaves; o cache guarda 16 por projeto), um VIEWER consegue manter um cálculo de vetores do projeto rodando sem parar, cada um com uma linha `vectors.embed`. O limite é o portão local: uma rota de vetores por projeto e as vagas globais de `MATRIX_LOCAL_MODEL_*` (429 além delas). A retenção do `audit_log` não foi feita neste ciclo e fica como pendência nomeada (auditoria S-4, retenção do audit log).
+  Desde a W1 do Ciclo 6, `/vectors/drift` exige o papel MEMBER (um VIEWER ou uma chave só de leitura recebe `403`, e a tela de vetores mostra a projeção com um aviso no lugar do drift) e aceita só estas janelas: `reference_window_days` em 7, 14, 30 ou 90 e `production_window_days` em 1 ou 7, menor que a de referência (`422` fora disso). São 7 combinações, que cabem nas 16 entradas por projeto do cache. `/vectors/projection` segue legível por VIEWER. O limite de cálculo continua sendo o portão local (uma rota de vetores por projeto e as vagas de `MATRIX_LOCAL_MODEL_*`). A retenção do `audit_log` segue como pendência nomeada (auditoria S-4).
 
 - **Variável definida em `deploy/.env` não muda nada no compose**
   O ambiente de `api` e `worker` em `deploy/compose.yaml` é uma lista fechada. Veja no README quais variáveis não são repassadas; para usar uma delas, acrescente-a ao `server-env` (com `${VAR:-padrão}`) e ao `deploy/.env.example`. `python3 scripts/check_compose.py` falha quando o código lê uma `MATRIX_*` que não está no compose nem em `NOT_PASSED`.

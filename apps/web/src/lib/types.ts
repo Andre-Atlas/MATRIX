@@ -686,11 +686,13 @@ export type VectorDriftResponse = {
     drift_score: number;
     status: DriftMetricStatus;
   }[];
+  /** Each value is null ("—") when the server did not send it (W1, Z1-L3). */
   timeline: {
-    timestamp: string;
-    jensen_shannon: number;
-    psi: number;
-    centroid_cosine: number;
+    timestamp: string | null;
+    jensen_shannon: number | null;
+    psi: number | null;
+    centroid_cosine: number | null;
+    status?: DriftMetricStatus | null;
   }[];
   engine?: string;
   embedding?: string;

@@ -389,15 +389,43 @@ def _projection_response(result, limit: int, cluster: int | None, kind: str | No
     )
 
 
+# W1 (Z1-L1 of cycle 4, audit S-4): the drift windows come from a small fixed set, so the per-project
+# cache (16 entries) holds every combination and varying the windows cannot keep an embedding job
+# running without end. The production window must be shorter than the reference window (otherwise the
+# reference slice `[now - reference, now - production)` is empty).
+DRIFT_REFERENCE_WINDOWS_DAYS: tuple[int, ...] = (7, 14, 30, 90)
+DRIFT_PRODUCTION_WINDOWS_DAYS: tuple[int, ...] = (1, 7)
+
+
+def _check_drift_windows(reference_window_days: int, production_window_days: int) -> None:
+    if reference_window_days not in DRIFT_REFERENCE_WINDOWS_DAYS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"reference_window_days must be one of {list(DRIFT_REFERENCE_WINDOWS_DAYS)}",
+        )
+    if production_window_days not in DRIFT_PRODUCTION_WINDOWS_DAYS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"production_window_days must be one of {list(DRIFT_PRODUCTION_WINDOWS_DAYS)}",
+        )
+    if production_window_days >= reference_window_days:
+        raise HTTPException(
+            status_code=422, detail="production_window_days must be shorter than reference_window_days"
+        )
+
+
 @router.get("/drift", response_model=DriftReport)
 async def get_vector_drift(
     request: Request,
-    principal: Annotated[Principal, Depends(require(Role.VIEWER))],
-    reference_window_days: int = Query(default=7, ge=1, le=90),
-    production_window_days: int = Query(default=1, ge=1, le=30),
+    # MEMBER, not VIEWER (W1): each new computation embeds the project's traces with the local model.
+    principal: Annotated[Principal, Depends(require(Role.MEMBER))],
+    reference_window_days: int = Query(default=7, description=f"One of {list(DRIFT_REFERENCE_WINDOWS_DAYS)}"),
+    production_window_days: int = Query(default=1, description=f"One of {list(DRIFT_PRODUCTION_WINDOWS_DAYS)}"),
 ) -> DriftReport:
     """Returns statistical (PSI) and semantic (JSD, Centroid Drift) monitoring metrics and temporal history.
-    Cached briefly per project and windows (`MATRIX_VECTOR_CACHE_SECONDS`)."""
+    Cached briefly per project and windows (`MATRIX_VECTOR_CACHE_SECONDS`). Requires MEMBER; the windows
+    come from a fixed set (`DRIFT_REFERENCE_WINDOWS_DAYS`, `DRIFT_PRODUCTION_WINDOWS_DAYS`)."""
+    _check_drift_windows(reference_window_days, production_window_days)
     key = _cache_key(principal.project_id, "drift", reference_window_days, production_window_days)
     cached = _cache(request).get(key, _cache_ttl(request))
     if cached is not None:
