@@ -563,11 +563,16 @@ def test_svg_never_inline_png_inline_sandboxed(env):
     svg = env.upload(b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>",
                      name="x.svg", headers={"Content-Type": "image/svg+xml"}).json()
     resp = env.fetch(svg["id"], inline=1)
-    if resp.status_code == 302:
+    # T-21: the API's own answer (the content, or the redirect to the store) always carries the sandbox
+    # CSP; the old test accepted a missing header.
+    assert resp.headers["content-security-policy"] == "sandbox"
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    if isinstance(env.store, LocalArtifactStore):
+        assert resp.status_code == 200
+    else:  # S3: an SVG is never inline, so it goes to the store's attachment URL
+        assert resp.status_code == 302
         resp = follow(env, resp)
     assert resp.headers["content-disposition"].startswith("attachment;")
-    if "content-security-policy" in resp.headers:
-        assert resp.headers["content-security-policy"] == "sandbox"
 
     png = env.upload(b"\x89PNG\r\n\x1a\nfake", name="p.png", headers={"Content-Type": "image/png"}).json()
     resp = env.fetch(png["id"], inline=1)  # inline is always served by the API, never redirected

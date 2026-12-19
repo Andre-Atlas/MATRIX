@@ -27,7 +27,6 @@ def test_real_experiment_carries_real_provenance(env, monkeypatch):  # noqa: F81
     for row in body["results"]:
         score = row["scores"]["faithfulness"]
         assert score["judge_kind"] == "llm" and score["simulated"] is False
-        if score["value"] is None:
-            assert score["not_evaluated"] is True, score["reason"]
-        else:
-            assert 0.0 <= score["value"] <= 1.0
+        # A real run must measure: `None` would mean the real judge did not work (pré-auditoria, ciclo 4).
+        assert not score.get("not_evaluated"), score["reason"]
+        assert score["value"] is not None and 0.0 <= score["value"] <= 1.0, score

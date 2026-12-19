@@ -24,6 +24,9 @@ is released by whichever task closes the stream.
 The caps are per API process: the gate's primitives belong to an event loop, so there is one gate per
 running loop (a single one in the API process; several API replicas each have their own). Settings are
 read when a loop first uses the gate.
+
+The wait's deadline is injectable (audit T-16): `fail_after` defaults to `anyio.fail_after` (the event
+loop's clock), and tests pass a manual clock so the deadline is tested without real waiting.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ import math
 import threading
 import weakref
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -82,8 +85,14 @@ class GateLease:
 
 
 class LocalModelGate:
-    def __init__(self, settings: LocalModelGateSettings | None = None) -> None:
+    def __init__(
+        self,
+        settings: LocalModelGateSettings | None = None,
+        *,
+        fail_after: Callable[[float], AbstractContextManager[Any]] = anyio.fail_after,
+    ) -> None:
         s = settings or LocalModelGateSettings()
+        self._fail_after = fail_after
         self.capacity = s.concurrency
         # With more than one slot, a project never holds them all (review M1).
         self.per_project = 1 if s.concurrency == 1 else min(s.per_project, s.concurrency - 1)
@@ -160,7 +169,7 @@ class LocalModelGate:
                 self.waiting += 1
                 project.waiting += 1
                 try:
-                    with anyio.fail_after(self.queue_seconds):
+                    with self._fail_after(self.queue_seconds):
                         for limiter in limiters[len(held):]:
                             await limiter.acquire_on_behalf_of(borrower)
                             held.append(limiter)

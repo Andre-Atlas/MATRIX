@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 
 import anyio
@@ -144,6 +145,42 @@ def test_virtual_key_is_rejected_on_every_route_that_is_not_inference(env):
     vk = {"Authorization": f"Bearer {secret}"}
     assert client.post(KEYS, headers=vk, json={"name": "x"}).status_code == 401
     assert client.delete(f"{KEYS}/{created['key']['id']}", headers=vk).status_code == 401
+
+
+# The only routes a virtual key may call: inference (T-17).
+INFERENCE_ROUTES = frozenset({("POST", CHAT), ("POST", EMB)})
+
+
+def test_virtual_key_is_rejected_on_every_method_of_every_route_that_is_not_inference(env):
+    """T-17: walk every operation of the app (every method, path parameters included, not only GET routes
+    without parameters): wherever an anonymous call is refused for lack of a credential, a virtual key is
+    refused too, in both headers. Only the inference routes accept it."""
+    application, client, pid, _oid, heads = env
+    created = _create_key(client, heads)
+    secret = created["secret"]
+    variants = ({"Authorization": f"Bearer {secret}"}, {"X-Matrix-Api-Key": secret},
+                {"Authorization": f"Bearer {secret}", "X-Matrix-Project": pid})
+    checked: set[tuple[str, str]] = set()
+    for template, ops in application.openapi()["paths"].items():
+        if not template.startswith("/api/"):
+            continue
+        path = re.sub(r"\{[^}]+\}", "x0", template)  # any id: authentication runs before the lookup
+        for method in sorted(m.upper() for m in ops if m in ("get", "post", "put", "patch", "delete")):
+            if (method, template) in INFERENCE_ROUTES:
+                continue
+            body = {} if method in ("POST", "PUT", "PATCH") else None
+            if client.request(method, path, json=body).status_code != 401:
+                continue  # public route
+            for headers in variants:
+                resp = client.request(method, path, headers=headers, json=body)
+                assert resp.status_code in (401, 403), (method, template, list(headers), resp.status_code)
+            checked.add((method, template))
+    methods = {m for m, _ in checked}
+    assert {"GET", "POST", "DELETE"} <= methods and len(checked) > 50, sorted(checked)
+    assert any(p.startswith(f"{KEYS}/") for m, p in checked if m == "DELETE")  # revoking a key
+    # The inference routes do accept it (the walk above is not vacuous for them).
+    assert client.post(CHAT, headers=variants[0], json={"model": "m", "provider": "mock", "messages": MSG}
+                       ).status_code == 200
 
 
 def test_revocation_is_immediate_and_other_projects_cannot_touch_the_key(env):

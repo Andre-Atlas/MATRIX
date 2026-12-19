@@ -128,11 +128,30 @@ def test_known_audit_xfails_pass_only_in_their_file_and_with_their_id(monkeypatc
     wrong_file = "XFAIL tests/test_a.py::test_mean - F-7: blends real and simulated"
     wrong_id = "XFAIL tests/test_r5_aggregates.py::test_mean - F-99: something new"
     no_reason = "XFAIL tests/test_r5_aggregates.py::test_mean"
-    assert check_skips.unexpected(f"{wrong_file}\n{wrong_id}\n{no_reason}") == [wrong_file, wrong_id, no_reason]
+    stale = "stale KNOWN_XFAILS entry (no XFAIL line for it; remove it): tests/test_r5_aggregates.py F-7"
+    assert check_skips.unexpected(f"{wrong_file}\n{wrong_id}\n{no_reason}") == [
+        wrong_file, wrong_id, no_reason, stale]
 
 
 def test_xfail_count_and_xpass_are_still_checked(monkeypatch):
     monkeypatch.setattr(check_skips, "KNOWN_XFAILS", frozenset({("tests/test_r5_aggregates.py", "F-7")}))
     ok = "XFAIL tests/test_r5_aggregates.py::test_mean - F-7: blends"
     assert len(check_skips.unexpected(f"{ok}\n2 xfailed in 1.0s")) == 1
-    assert len(check_skips.unexpected("1 passed, 1 xpassed in 1.0s")) == 1
+    xpass = check_skips.unexpected("1 passed, 1 xpassed in 1.0s")
+    assert xpass[0] == "1 passed, 1 xpassed in 1.0s" and xpass[1].startswith("stale KNOWN_XFAILS entry")
+
+
+def test_a_known_xfail_without_its_xfail_line_is_reported_as_stale(monkeypatch):
+    """A fixed bug whose entry stayed in `KNOWN_XFAILS` would let a future xfail with that ID through."""
+    monkeypatch.setattr(check_skips, "KNOWN_XFAILS", frozenset({
+        ("tests/test_r5_aggregates.py", "F-7"), ("tests/test_r2_silent_failures.py", "F-17")}))
+    seen = "XFAIL tests/test_r5_aggregates.py::test_mean - F-7: blends"
+    assert check_skips.unexpected(f"{seen}\n3 passed, 1 xfailed in 1.0s") == [
+        "stale KNOWN_XFAILS entry (no XFAIL line for it; remove it): tests/test_r2_silent_failures.py F-17"]
+    both = f"{seen}\nXFAIL tests/test_r2_silent_failures.py::test_x - F-17: open"
+    assert check_skips.unexpected(f"{both}\n3 passed, 2 xfailed in 1.0s") == []
+
+
+def test_the_shipped_known_xfails_list_is_empty():
+    """Every audit xfail of cycle 4 was fixed (R5): any new entry must come with its own xfail test."""
+    assert check_skips.KNOWN_XFAILS == frozenset()

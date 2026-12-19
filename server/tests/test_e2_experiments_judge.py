@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import threading
-import time
 from types import SimpleNamespace
 
 import pytest
 from fake_ollama import DEFAULT_JUDGE_MODEL, serve_fake_ollama
+from manual_clock import ManualClock
 from sqlalchemy import select
 from test_experiments import (  # noqa: F401  (db_url and env are fixtures)
     _create,
@@ -20,6 +20,7 @@ from test_experiments import (  # noqa: F401  (db_url and env are fixtures)
 )
 
 from matrix_server.evals import runner as eval_runner
+from matrix_server.evals.budget import use_clock
 from matrix_server.storage.models import ExperimentResult
 from matrix_server.workers.context import JobContext, JobLost, current_job
 
@@ -117,16 +118,34 @@ def test_regressions_do_not_compare_real_with_simulated_but_report_not_evaluated
 
 def test_slow_judge_is_cut_by_the_cell_budget(env, fake, monkeypatch):  # noqa: F811
     _good_judge(fake)
-    fake.delay_s = 3.0
+    # A minute late: had the budget not cut the call, the good reply would come back and be scored. So the
+    # outcome alone shows the cut, with no assertion on how long the run took (audit T-16).
+    fake.delay_s = 60.0
     monkeypatch.setenv("MATRIX_JUDGE_CELL_TIMEOUT_S", "0.3")
-    started = time.monotonic()
     body = _run(env, variants=_one_variant(), metrics=FAITH)
-    assert time.monotonic() - started < 2.5
     for row in body["results"]:
         score = row["scores"]["faithfulness"]
         assert score["value"] is None and score["not_evaluated"] is True
         assert "time budget" in score["reason"]
         assert row["scores"]["contains"]["value"] is not None
+    assert body["experiment"]["status"] == "done"
+
+
+def test_the_cell_budget_runs_on_the_budget_clock(env, fake, monkeypatch):  # noqa: F811
+    """No real waiting: each judge call moves an injected clock past the cell budget, so the next call of
+    the same cell is never made and the metric is `not_evaluated` (audit T-16)."""
+    _good_judge(fake)
+    monkeypatch.setenv("MATRIX_EXPERIMENT_CONCURRENCY", "1")
+    monkeypatch.setenv("MATRIX_JUDGE_CELL_TIMEOUT_S", "100")
+    clock = ManualClock()
+    fake.on_chat = lambda: clock.advance(101)
+    with use_clock(clock):
+        body = _run(env, variants=_one_variant(), metrics=FAITH)
+    assert len(fake.chats()) == len(body["results"])  # one call per cell, then the budget was spent
+    for row in body["results"]:
+        score = row["scores"]["faithfulness"]
+        assert score["value"] is None and score["not_evaluated"] is True
+        assert "time budget" in score["reason"]
     assert body["experiment"]["status"] == "done"
 
 
@@ -157,3 +176,35 @@ def test_lost_lease_stops_the_judge(env, fake, monkeypatch):  # noqa: F811
     assert len(fake.chats()) == 1
     with factory() as s:
         assert list(s.scalars(select(ExperimentResult))) == []
+
+
+def test_the_judge_budget_counts_down_on_an_injected_clock():
+    """The budget arithmetic, on a clock that only moves when told (audit T-16)."""
+    from matrix_server.evals import budget
+
+    clock = ManualClock()
+    with use_clock(clock):
+        assert budget.monotonic() == clock.now
+        with budget.judge_budget(0.3):
+            assert budget.call_timeout(10.0) == pytest.approx(0.3)  # shortened to the time left
+            assert budget.call_timeout(0.1) == pytest.approx(0.1)  # never lengthened
+            clock.advance(0.2)
+            assert budget.call_timeout(10.0) == pytest.approx(0.1) and not budget.expired()
+            budget.check_budget()
+            clock.advance(0.1)
+            assert budget.expired()
+            assert budget.call_timeout(10.0) == budget._MIN_CALL_TIMEOUT_S
+            with pytest.raises(budget.JudgeTimeout):
+                budget.check_budget()
+        with budget.judge_budget(5.0, deadline=clock.now + 1.0):  # the job deadline comes first
+            assert budget.call_timeout(10.0) == pytest.approx(1.0)
+        with budget.judge_budget(1.0, deadline=clock.now + 5.0):  # the cell budget comes first
+            assert budget.call_timeout(10.0) == pytest.approx(1.0)
+        cancel = threading.Event()
+        with budget.judge_budget(None, cancel=cancel):
+            assert budget.call_timeout(7.0) == 7.0 and not budget.expired()
+            cancel.set()
+            with pytest.raises(budget.JudgeCancelled):
+                budget.check_budget()
+        assert budget.call_timeout(7.0) == 7.0  # no budget outside the block
+    assert budget.monotonic() != clock.now  # the real clock is back
