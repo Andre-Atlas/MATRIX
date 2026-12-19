@@ -71,7 +71,12 @@ function SummaryTable({ summary, experiment }: { summary: MatrixSummary; experim
   // otherwise one badge per cell.
   const columns = Object.fromEntries(summary.metrics.map((m) => [m, columnProvenance(summary, m)]));
   return (
-    <div className="min-w-0 overflow-x-auto rounded-md border border-zinc-800">
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label="Metrics by variant"
+      className="min-w-0 overflow-x-auto rounded-md border border-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+    >
       <table className="w-full">
         <thead className="border-b border-zinc-800 bg-zinc-900/60">
           <tr>
