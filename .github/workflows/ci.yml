@@ -354,6 +354,86 @@ jobs:
           if app_psql "CREATE TABLE b1_intruder (id int)" 2>/dev/null; then echo "matrix_app created a table" >&2; exit 1; fi
           $dc run --rm migrate 2>&1 | tee "$RUNNER_TEMP/migrate-3.out"   # idempotent on the next up
           grep -q "role 'matrix_app' set to" "$RUNNER_TEMP/migrate-3.out"
+      - uses: astral-sh/setup-uv@v5
+      # H1 (Ciclo 7, AND-93): the real compose stack with data (verify_mvp through matrix_app, a 1 MiB artifact in
+      # artifacts-data, an object in RustFS), `make backup` with api and worker running, `down -v`, the refusals (no
+      # CONFIRM, a schema newer than the code, a corrupted file) on the empty volumes, `make restore CONFIRM=1` on
+      # fresh volumes, row and file counts against the manifest, the same artifact and object, verify_mvp again on
+      # the restored data and api/worker healthy on it.
+      - name: Backup, fresh volumes and restore (H1)
+        run: |
+          set -euo pipefail
+          cp deploy/.env.example deploy/.env
+          sed -i -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-owner-pw/' \
+            -e 's/^POSTGRES_APP_PASSWORD=.*/POSTGRES_APP_PASSWORD=ci-app-pw/' \
+            -e 's/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=ci-ch-pw/' \
+            -e 's/^RUSTFS_ACCESS_KEY=.*/RUSTFS_ACCESS_KEY=ci-rustfs-access/' \
+            -e 's/^RUSTFS_SECRET_KEY=.*/RUSTFS_SECRET_KEY=ci-rustfs-secret/' \
+            -e 's|^MATRIX_WEB_ORIGIN=.*|MATRIX_WEB_ORIGIN=http://localhost:3000|' deploy/.env
+          export COMPOSE="docker compose -p matrix-h1 -f deploy/compose.yaml"
+          dc="$COMPOSE --profile dev"
+          backup_dir="$RUNNER_TEMP/h1-backup"
+          trap '$dc down -v >/dev/null 2>&1 || true; rm -f deploy/.env' EXIT
+          (cd server && uv sync --frozen)
+          (cd sdk/python && uv sync --frozen)
+          $dc up -d --wait postgres clickhouse rustfs
+          $dc run --rm --build migrate
+          export MATRIX_DATABASE_URL=postgresql+psycopg://matrix_app:ci-app-pw@localhost:5432/matrix
+          export MATRIX_CLICKHOUSE_URL=http://default:ci-ch-pw@localhost:8123 MATRIX_CLICKHOUSE_DATABASE=matrix
+          export H1_S3_ENDPOINT=http://localhost:9000 H1_S3_ACCESS=ci-rustfs-access H1_S3_SECRET=ci-rustfs-secret
+          s3_probe() {
+            uv run --project server python - "$1" <<'PY'
+          import hashlib, os, sys
+          import boto3
+          s3 = boto3.client("s3", endpoint_url=os.environ["H1_S3_ENDPOINT"], region_name="us-east-1",
+                            aws_access_key_id=os.environ["H1_S3_ACCESS"], aws_secret_access_key=os.environ["H1_S3_SECRET"])
+          if sys.argv[1] == "put":
+              s3.create_bucket(Bucket="h1-probe")
+              s3.put_object(Bucket="h1-probe", Key="probe/object.bin", Body=os.urandom(65536))
+          body = s3.get_object(Bucket="h1-probe", Key="probe/object.bin")["Body"].read()
+          print(hashlib.sha256(body).hexdigest())
+          PY
+          }
+          artifact_sha() {
+            $dc run --rm --no-deps -T --entrypoint sh api -c "$1" | tail -n1 | cut -d' ' -f1
+          }
+
+          uv run --project server python scripts/verify_mvp.py
+          artifact_before=$(artifact_sha 'mkdir -p /app/artifacts/h1 && head -c 1048576 /dev/urandom > /app/artifacts/h1/probe.bin && sha256sum /app/artifacts/h1/probe.bin')
+          object_before=$(s3_probe put)
+          $dc up -d --wait api worker
+
+          make backup BACKUP="$backup_dir"
+          test "$($dc ps --status running --services | grep -cxE 'api|worker')" = 2   # back up after the backup
+          make backup-verify BACKUP="$backup_dir" LIVE=1
+          ls -la "$backup_dir"
+          test "$(stat -c %a "$backup_dir")" = 700
+
+          $dc down -v
+          test -z "$(docker volume ls -q --filter label=com.docker.compose.project=matrix-h1)"
+          refused() {  # expected exit code, backup folder; nothing may be created on the way
+            set +e; python3 scripts/backup.py restore "$2" ${3:-} 2>&1 | tee "$RUNNER_TEMP/h1-refused.out"; rc=${PIPESTATUS[0]}; set -e
+            test "$rc" = "$1"
+            test -z "$(docker volume ls -q --filter label=com.docker.compose.project=matrix-h1)"
+          }
+          refused 2 "$backup_dir"
+          grep -q "CONFIRM=1" "$RUNNER_TEMP/h1-refused.out"
+          cp -r "$backup_dir" "$RUNNER_TEMP/h1-future"
+          python3 -c 'import json, sys; p = sys.argv[1] + "/manifest.json"; m = json.load(open(p)); m["alembic_revision"] = "9999"; json.dump(m, open(p, "w"))' "$RUNNER_TEMP/h1-future"
+          refused 3 "$RUNNER_TEMP/h1-future" --confirm
+          grep -q "mais novo" "$RUNNER_TEMP/h1-refused.out"
+          cp -r "$backup_dir" "$RUNNER_TEMP/h1-corrupt"
+          printf 'X' | dd of="$RUNNER_TEMP/h1-corrupt/postgres.dump" bs=1 seek=64 conv=notrunc status=none
+          refused 3 "$RUNNER_TEMP/h1-corrupt" --confirm
+          grep -q "sha256" "$RUNNER_TEMP/h1-refused.out"
+
+          make restore BACKUP="$backup_dir" CONFIRM=1
+          make backup-verify BACKUP="$backup_dir" LIVE=1
+          test "$(artifact_sha 'sha256sum /app/artifacts/h1/probe.bin')" = "$artifact_before"
+          $dc up -d --wait rustfs
+          test "$(s3_probe get)" = "$object_before"
+          uv run --project server python scripts/verify_mvp.py
+          $dc up -d --wait api worker
       - name: Build server image (no push)
         run: docker build -t matrix-server:ci server
       - name: Build web image (no push)
