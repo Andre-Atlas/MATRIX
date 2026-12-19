@@ -299,6 +299,8 @@ Em **Operations** (menu da esquerda, só para quem é `admin` ou `owner` do proj
 
 Os dados vêm do `/metrics` da API e do worker ([`docs/metrics.md`](metrics.md)), lidos pelo servidor da web com o mesmo `MATRIX_METRICS_TOKEN` do `deploy/.env`; o token nunca chega ao navegador. Sem o token, a tela mostra só a prontidão da API e explica como ligar o resto. O último backup vem do mesmo arquivo que o `backup-status` serve ao Prometheus (seção 2.9): o `make backup` grava `deploy/observability/textfile/matrix_backup.prom`, e o compose monta essa pasta só para leitura no serviço `web` (`MATRIX_BACKUP_STATUS_DIR`). A tela lê o arquivo com ou sem o perfil `observability`. Fora do compose, `MATRIX_WORKER_METRICS_URL` diz onde está o `/metrics` do worker (padrão `http://localhost:9464/metrics`).
 
+Como os números são do servidor inteiro e a tela confere só o papel no projeto ativo, quem for `admin` ou `owner` de qualquer projeto os vê. Com `MATRIX_ALLOW_PROJECT_CREATION=true` (o padrão), qualquer usuário pode criar um projeto, virar `owner` e abrir a tela. No uso de uma pessoa só isso não muda nada; se outras pessoas tiverem conta, desligue a criação de projetos para que elas não vejam a tela.
+
 ---
 
 ## 3. Tempos esperados em CPU
