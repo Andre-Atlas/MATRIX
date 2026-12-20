@@ -12,7 +12,8 @@ one conditional UPDATE before it runs, so concurrent calls cannot overshoot by m
 in flight when the line is crossed, each bounded by its `max_tokens` (a call without one is capped at
 the gateway's `max_tokens_cap` and reserves that), and the reservation is settled to the real spend
 afterwards) and
-`allowed_models`. `expires_at` and `revoked_at` end the key.
+`allowed_models`. `expires_at` and `revoked_at` end the key. `trace_mode` (X1, ciclo 10) says what the automatic
+trace of the key's calls keeps: `full` (redacted content), `metadata` (no content) or `off` (no span).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from sqlalchemy import case, or_, select, update
 from sqlalchemy.orm import Session
 
 from matrix_server.gateway.models import GatewayVirtualKey
+from matrix_server.gateway.tracing import TRACE_MODES
 from matrix_server.storage.db import as_utc, utcnow
 
 log = logging.getLogger(__name__)
@@ -79,6 +81,7 @@ class VirtualKeyContext:
     spent_usd: float
     spent_tokens: int
     allowed_models: tuple[str, ...] | None
+    trace_mode: str = "full"  # X1, ciclo 10: full, metadata or off (`gateway.tracing`)
 
     @property
     def rate_scope(self) -> str:
@@ -111,6 +114,7 @@ def _context(row: GatewayVirtualKey) -> VirtualKeyContext:
         spent_usd=float(row.spent_usd or 0.0),
         spent_tokens=int(row.spent_tokens or 0),
         allowed_models=tuple(row.allowed_models) if row.allowed_models is not None else None,
+        trace_mode=row.trace_mode or "full",
     )
 
 
@@ -135,7 +139,10 @@ def issue_virtual_key(
     budget_tokens: int | None = None,
     allowed_models: Iterable[str] | None = None,
     expires_at: datetime | None = None,
+    trace_mode: str = "full",
 ) -> tuple[GatewayVirtualKey, str]:
+    if trace_mode not in TRACE_MODES:
+        raise ValueError(f"trace_mode must be one of {', '.join(TRACE_MODES)}")
     prefix, plaintext = generate_virtual_key()
     row = GatewayVirtualKey(
         project_id=project_id,
@@ -152,6 +159,7 @@ def issue_virtual_key(
         request_count=0,
         allowed_models=normalize_models(allowed_models),
         expires_at=expires_at,
+        trace_mode=trace_mode,
     )
     session.add(row)
     session.flush()
@@ -179,6 +187,17 @@ def revoke_virtual_key(session: Session, row: GatewayVirtualKey) -> bool:
     if row.revoked_at is not None:
         return False
     row.revoked_at = utcnow()
+    session.flush()
+    return True
+
+
+def set_trace_mode(session: Session, row: GatewayVirtualKey, trace_mode: str) -> bool:
+    """Change what the automatic trace keeps of the key's calls (X1, ciclo 10); False when unchanged."""
+    if trace_mode not in TRACE_MODES:
+        raise ValueError(f"trace_mode must be one of {', '.join(TRACE_MODES)}")
+    if (row.trace_mode or "full") == trace_mode:
+        return False
+    row.trace_mode = trace_mode
     session.flush()
     return True
 
@@ -356,4 +375,5 @@ def key_out(row: GatewayVirtualKey) -> dict[str, Any]:
             "requests": int(row.request_count or 0),
         },
         "allowed_models": row.allowed_models,
+        "trace_mode": row.trace_mode or "full",
     }

@@ -283,6 +283,8 @@ def test_stream_from_local_server_relays_chunks_then_usage_then_done(env, local_
     assert "".join(deltas) == "Hello from local"
     final = events[-2]
     assert final["choices"] == [] and final["usage"] == {"prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12}
+    trace = final["x_matrix"].pop("trace")  # the call's span (X1, ciclo 10)
+    assert trace == {"trace_id": resp.headers["x-matrix-trace-id"], "span_id": resp.headers["x-matrix-span-id"]}
     assert final["x_matrix"] == {"simulated": False, "provider": "ollama", "cache": "BYPASS", "usage_estimated": False}
     assert "injected" not in resp.text and "retry" not in resp.text  # upstream SSE fields are never relayed
     _m, _p, sent = local_server.requests[-1]

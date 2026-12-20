@@ -130,6 +130,9 @@ services:
       MATRIX_OTLP_QUEUE_FLUSH_SPANS: ${MATRIX_OTLP_QUEUE_FLUSH_SPANS:-10000}
       MATRIX_OTLP_QUEUE_FLUSH_INTERVAL_MS: ${MATRIX_OTLP_QUEUE_FLUSH_INTERVAL_MS:-1000}
       MATRIX_OTLP_QUEUE_DRAIN_SECONDS: ${MATRIX_OTLP_QUEUE_DRAIN_SECONDS:-5}
+      # Automatic trace of gateway chat calls (X1, ciclo 10; docs/gateway-trace.md): one LLM span per call.
+      MATRIX_GATEWAY_TRACE: ${MATRIX_GATEWAY_TRACE:-true}
+      MATRIX_GATEWAY_TRACE_MAX_PENDING: ${MATRIX_GATEWAY_TRACE_MAX_PENDING:-10000}
       # Prometheus /metrics of the API and the worker (M1, ciclo 7; docs/metrics.md). Empty = off.
       MATRIX_METRICS_TOKEN: ${MATRIX_METRICS_TOKEN:-}
       # Sandbox images the API accepts (first = default of the docker backend). The second is the Inspect

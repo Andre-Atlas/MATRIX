@@ -23,7 +23,14 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from migration_helpers import HEAD, PG_URL, alembic_cfg, db_revision, private_pg_schema
+from migration_helpers import (
+    HEAD,
+    PG_URL,
+    alembic_cfg,
+    db_revision,
+    later_column_fragments,
+    private_pg_schema,
+)
 
 from matrix_server.storage import models  # noqa: F401 - register every table on Base.metadata
 from matrix_server.storage.db import Base, make_engine
@@ -232,21 +239,30 @@ def _assert_discard_log(log: _Records, *, l6_columns: int = 2) -> None:
 def test_0010_roundtrip_sqlite(tmp_path):
     rev, rev_0011 = _rev(), _rev_0011()
 
+    later = later_column_fragments()
+
     def to_head() -> None:
         _run(eng, rev.upgrade)
         _run(eng, rev_0011.upgrade)
+        for fragment in later:
+            _run(eng, fragment.upgrade)
+
+    def to_0010() -> None:
+        for fragment in reversed(later):
+            _run(eng, fragment.downgrade)
+        _run(eng, rev_0011.downgrade)
 
     eng = make_engine(f"sqlite:///{tmp_path / 'mig_0010.db'}")
     try:
         Base.metadata.create_all(eng)  # head schema; downgrading 0011 and 0010 gives the exact 0009 SQLite schema
-        _run(eng, rev_0011.downgrade)
+        to_0010()
         _run(eng, rev.downgrade)
         with eng.begin() as conn:
             _seed_0009(conn)
         to_head()
         _assert_upgraded(eng)
         assert _diff(eng) == []
-        _run(eng, rev_0011.downgrade)  # back to 0010, where 0010 code writes its rows
+        to_0010()  # back to 0010, where 0010 code writes its rows
         with eng.begin() as conn:
             _seed_0010(conn)
         with _migration_log() as log:

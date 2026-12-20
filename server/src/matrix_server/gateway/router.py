@@ -63,6 +63,7 @@ from matrix_server.gateway.tokens import (
     estimate_messages_tokens,
     usage_or_estimate,
 )
+from matrix_server.gateway.tracing import CallTrace, GatewayTracer, TraceParent
 from matrix_server.gateway.virtual_keys import VirtualKeyContext
 from matrix_server.mlops.serving import ServedTarget, ServingError
 from matrix_server.pricing import compute_cost, get_price
@@ -931,6 +932,33 @@ class _Windows(tuple):
     settled: bool = False
 
 
+def _trace_error(exc: BaseException) -> tuple[int, str]:
+    """HTTP status and message of a call that ended in an exception, for its span (X1)."""
+    if isinstance(exc, HTTPException):
+        detail = exc.detail
+        if isinstance(detail, dict):
+            code, message = detail.get("code"), detail.get("message")
+            text = ": ".join(str(x) for x in (code, message) if x) or "error"
+        else:
+            text = str(detail)
+        return exc.status_code, _redact_text(text)[:500]
+    if isinstance(exc, asyncio.CancelledError):
+        return 499, "cancelled: the client went away before the answer"
+    return 500, type(exc).__name__
+
+
+def _trace_ids(trace: CallTrace) -> dict[str, str]:
+    return {"trace_id": trace.trace_id, "span_id": trace.span_id}
+
+
+def _tool_calls(response: dict[str, Any]) -> list[dict[str, Any]]:
+    try:
+        calls = ((response.get("choices") or [{}])[0].get("message") or {}).get("tool_calls")
+    except (AttributeError, IndexError, TypeError):
+        return []
+    return [c for c in calls if isinstance(c, dict)] if isinstance(calls, list) else []
+
+
 def _budget_exceeded(kind: str) -> HTTPException:
     return HTTPException(
         status_code=429,
@@ -950,6 +978,8 @@ class GatewayRouter:
     # Default fallback chain contains ONLY real providers; mock runs ONLY when explicitly requested.
     routing_order: list[str] = field(default_factory=lambda: ["openai", "anthropic"])
     session_factory: sessionmaker[Session] | None = None
+    # X1, ciclo 10: automatic trace of every chat call (None = no tracing; `create_app` builds one).
+    tracer: GatewayTracer | None = None
 
     max_tokens_cap: int = 8192
     max_n_cap: int = 4
@@ -1489,12 +1519,15 @@ class GatewayRouter:
         prov: BaseProvider,
         started: float,
         sanitized_error: str,
+        trace: CallTrace | None = None,
     ) -> None:
         """Logs one failed cascade attempt for its provider (`ATTEMPT_ERROR`, M1 review). With an
         explicit `provider` the request's own `ERROR` row already names that provider, so nothing is
-        logged here (it would count the failure twice)."""
+        logged here (it would count the failure twice). The attempt is also an event on the call's span (X1)."""
         if explicit_provider is not None:
             return
+        if trace is not None:
+            trace.attempt(provider_name, upstream_model, sanitized_error)
         await self._record_log_best_effort(
             project_id=project_id,
             route=route,
@@ -1553,14 +1586,82 @@ class GatewayRouter:
         stream: bool = False,
         route: str = "/api/v1/gateway/chat/completions",
         virtual_key: VirtualKeyContext | None = None,
+        trace_parent: TraceParent | None = None,
         **kwargs: Any,
     ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
         """Routes a chat completion request through validation, rate limiter, cache, and providers.
 
         Returns: `(completion_response, cache_status, provider_used)`.
         `completion_response["x_matrix"]` includes `simulated`, `provider`, `cache`, and optional
-        `warnings` / `usage_estimated`. Streaming requests go through `open_chat_stream`.
+        `warnings` / `usage_estimated`, and `trace` (`trace_id`, `span_id`) when the call is traced (X1).
+        Streaming requests go through `open_chat_stream`. `trace_parent` is the caller's span (W3C
+        `traceparent`): the call's span joins that trace.
         """
+        trace = self._begin_trace(
+            project_id, route, model, messages, virtual_key, trace_parent, stream=stream,
+            params={"temperature": temperature, "max_tokens": max_tokens, **kwargs},
+        )
+        try:
+            result, cache_status, provider_used = await self._route_chat_completion(
+                project_id, model, messages, temperature, max_tokens, provider, stream, route, virtual_key, trace,
+                kwargs,
+            )
+        except BaseException as exc:
+            if trace is not None:
+                status, message = _trace_error(exc)
+                trace.finish(error_status=status, error_message=message)
+            raise
+        if trace is not None:
+            trace.cache(cache_status)
+            trace.served((result.get("x_matrix") or {}).get("served"))
+            trace.finish(output_text=completion_text(result), output_tool_calls=_tool_calls(result))
+            result = {**result, "x_matrix": {**(result.get("x_matrix") or {}), "trace": _trace_ids(trace)}}
+        return result, cache_status, provider_used
+
+    def _begin_trace(
+        self,
+        project_id: str,
+        route: str,
+        model: str,
+        messages: list[dict[str, Any]],
+        virtual_key: VirtualKeyContext | None,
+        parent: TraceParent | None,
+        *,
+        stream: bool,
+        params: dict[str, Any],
+    ) -> CallTrace | None:
+        """The span of this call (X1), or None without a tracer or with a key whose trace is `off`. Never raises."""
+        if self.tracer is None:
+            return None
+        try:
+            return self.tracer.begin(
+                project_id=project_id,
+                route=route,
+                model=model,
+                messages=messages,
+                params={**params, "stream": stream},
+                stream=stream,
+                parent=parent,
+                virtual_key=virtual_key,
+            )
+        except Exception:  # noqa: BLE001 - tracing is best effort
+            _log.exception("gateway: could not start the trace of a call")
+            return None
+
+    async def _route_chat_completion(
+        self,
+        project_id: str,
+        model: str,
+        messages: list[dict[str, Any]],
+        temperature: float,
+        max_tokens: int | None,
+        provider: str | None,
+        stream: bool,
+        route: str,
+        virtual_key: VirtualKeyContext | None,
+        trace: CallTrace | None,
+        kwargs: dict[str, Any],
+    ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
         # 0. Streaming & Caps validation
         if stream:
             raise HTTPException(
@@ -1600,6 +1701,7 @@ class GatewayRouter:
                 prompt_est=prompt_est,
                 est_tokens=est_tokens,
                 windows=windows,
+                trace=trace,
             )
         except BaseException:
             # F-13: cancelled (or broken) between admission and the provider's answer
@@ -1627,6 +1729,7 @@ class GatewayRouter:
         prompt_est: int,
         est_tokens: int,
         windows: _Windows,
+        trace: CallTrace | None = None,
     ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
         req_start = time.monotonic()
         if provider:
@@ -1664,27 +1767,22 @@ class GatewayRouter:
             }
 
             # Reconcile tokens to 0 for cache hit (counts against RPM, zero new tokens, no spend), and the log row
-            await self._settle(
-                project_id,
-                windows,
-                est_tokens,
-                0,
-                virtual_key,
-                charge=False,
-                log={
-                    "project_id": project_id,
-                    "route": route,
-                    "model": log_model,
-                    "provider": "cache",
-                    "status": "CACHE_HIT",
-                    "latency_ms": latency_ms,
-                    "prompt_tokens": p_tokens,
-                    "completion_tokens": c_tokens,
-                    "total_tokens": tot_tokens,
-                    "cost_usd": cost,
-                    "simulated": was_simulated,
-                },
-            )
+            hit_log = {
+                "project_id": project_id,
+                "route": route,
+                "model": log_model,
+                "provider": "cache",
+                "status": "CACHE_HIT",
+                "latency_ms": latency_ms,
+                "prompt_tokens": p_tokens,
+                "completion_tokens": c_tokens,
+                "total_tokens": tot_tokens,
+                "cost_usd": cost,
+                "simulated": was_simulated,
+            }
+            if trace is not None:
+                trace.record(hit_log)
+            await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False, log=hit_log)
             return cached, "HIT", "cache"
 
         # 3. Provider Dispatch with Cascading Fallback (or explicit provider)
@@ -1736,7 +1834,7 @@ class GatewayRouter:
                     continue
                 provider_failures += 1
                 await self._record_attempt_error(
-                    project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized
+                    project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized, trace
                 )
                 continue
             except Exception as exc:  # noqa: BLE001 - resilience layer catches provider failure to trigger fallback
@@ -1746,7 +1844,7 @@ class GatewayRouter:
                 attempt += 1
                 provider_failures += 1
                 await self._record_attempt_error(
-                    project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized
+                    project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized, trace
                 )
                 continue
 
@@ -1809,26 +1907,23 @@ class GatewayRouter:
 
             # Reconcile actual tokens in shared rate-limit windows, charge the key, log (off event loop)
             status: Literal["DIRECT", "FALLBACK"] = "DIRECT" if attempt == 0 else "FALLBACK"
+            answer_log = {
+                "project_id": project_id,
+                "route": route,
+                "model": upstream_model,
+                "provider": provider_name,
+                "status": status,
+                "latency_ms": total_latency_ms,
+                "prompt_tokens": p_tokens,
+                "completion_tokens": c_tokens,
+                "total_tokens": tot_tokens,
+                "cost_usd": cost,
+                "simulated": is_simulated,
+            }
+            if trace is not None:
+                trace.record(answer_log)
             await self._settle_best_effort(
-                project_id,
-                windows,
-                est_tokens,
-                tot_tokens,
-                virtual_key,
-                cost_usd=cost,
-                log={
-                    "project_id": project_id,
-                    "route": route,
-                    "model": upstream_model,
-                    "provider": provider_name,
-                    "status": status,
-                    "latency_ms": total_latency_ms,
-                    "prompt_tokens": p_tokens,
-                    "completion_tokens": c_tokens,
-                    "total_tokens": tot_tokens,
-                    "cost_usd": cost,
-                    "simulated": is_simulated,
-                },
+                project_id, windows, est_tokens, tot_tokens, virtual_key, cost_usd=cost, log=answer_log
             )
 
             return response, "MISS", provider_name
@@ -1846,6 +1941,7 @@ class GatewayRouter:
             busy_errors=busy_errors,
             provider_failures=provider_failures,
             release=(windows, est_tokens, virtual_key),
+            trace=trace,
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -1862,6 +1958,7 @@ class GatewayRouter:
         busy_errors: list[ProviderBusyError] | None = None,
         provider_failures: int = 0,
         release: tuple[_Windows, int, VirtualKeyContext | None] | None = None,
+        trace: CallTrace | None = None,
     ) -> None:
         """Log the failure and raise 503 (`provider_not_configured` when nothing is configured), or
         429 with `Retry-After` when every provider that was tried only said it is saturated (R-1).
@@ -1918,6 +2015,8 @@ class GatewayRouter:
             "simulated": False,
             "error_sanitized": error_sanitized,
         }
+        if trace is not None:
+            trace.record(log)
         if release is None:
             await run_in_threadpool(self._record_log, **log)
         else:
@@ -1937,13 +2036,47 @@ class GatewayRouter:
         provider: str | None = None,
         route: str = "/api/v1/gateway/chat/completions",
         virtual_key: VirtualKeyContext | None = None,
+        trace_parent: TraceParent | None = None,
         **kwargs: Any,
     ) -> GatewayStream:
         """Admit the request and open the upstream stream of the first provider that answers 2xx.
 
         Fallback happens only before the first byte. The cache is bypassed (`x-matrix-cache: BYPASS`).
         The returned stream finalizes (rate-limit reconciliation, request log, key spend, circuit
-        breaker) once, after it ends, without holding a DB connection while it is open."""
+        breaker, and the call's span with its TTFT, X1) once, after it ends, without holding a DB
+        connection while it is open."""
+        trace = self._begin_trace(
+            project_id, route, model, messages, virtual_key, trace_parent, stream=True,
+            params={"temperature": temperature, "max_tokens": max_tokens, **kwargs},
+        )
+        try:
+            stream = await self._open_chat_stream(
+                project_id, model, messages, temperature, max_tokens, provider, route, virtual_key, trace, kwargs
+            )
+        except BaseException as exc:
+            if trace is not None:
+                status, message = _trace_error(exc)
+                trace.finish(error_status=status, error_message=message)
+            raise
+        if trace is not None:
+            trace.cache("BYPASS")
+            trace.served(stream.served)
+            stream.trace = _trace_ids(trace)
+        return stream
+
+    async def _open_chat_stream(
+        self,
+        project_id: str,
+        model: str,
+        messages: list[dict[str, Any]],
+        temperature: float,
+        max_tokens: int | None,
+        provider: str | None,
+        route: str,
+        virtual_key: VirtualKeyContext | None,
+        trace: CallTrace | None,
+        kwargs: dict[str, Any],
+    ) -> GatewayStream:
         self._validate_caps(max_tokens, kwargs)
         served = await self._resolve_served(project_id, model, provider)
         candidates = self._check_key_model(virtual_key, model, self._candidates(model, provider, served=served))
@@ -1981,6 +2114,7 @@ class GatewayRouter:
                 prompt_est=prompt_est,
                 est_tokens=est_tokens,
                 windows=windows,
+                trace=trace,
             )
         except BaseException:
             await self._release_unsettled(project_id, windows, est_tokens, virtual_key)  # F-13
@@ -2005,6 +2139,7 @@ class GatewayRouter:
         prompt_est: int,
         est_tokens: int,
         windows: _Windows,
+        trace: CallTrace | None = None,
     ) -> GatewayStream:
         req_start = time.monotonic()
 
@@ -2047,7 +2182,7 @@ class GatewayRouter:
                     continue
                 provider_failures += 1
                 await self._record_attempt_error(
-                    project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized
+                    project_id, route, provider, provider_name, upstream_model, prov, provider_start, sanitized, trace
                 )
                 continue
 
@@ -2065,6 +2200,7 @@ class GatewayRouter:
                 virtual_key=virtual_key,
                 circuit_breaker=cb,
                 provider=prov,
+                trace=trace,
             )
             return GatewayStream(
                 upstream,
@@ -2090,6 +2226,7 @@ class GatewayRouter:
             busy_errors=busy_errors,
             provider_failures=provider_failures,
             release=(windows, est_tokens, virtual_key),
+            trace=trace,
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -2107,6 +2244,7 @@ class GatewayRouter:
         virtual_key: VirtualKeyContext | None,
         circuit_breaker: CircuitBreaker,
         provider: BaseProvider,
+        trace: CallTrace | None = None,
     ):
         async def finalize(out: StreamOutcome) -> None:
             if out.outcome == "ok":
@@ -2123,28 +2261,27 @@ class GatewayRouter:
             cost = compute_cost(
                 billing_model(provider_name, model), input_tokens=out.prompt_tokens, output_tokens=out.completion_tokens
             )
+            stream_log = {
+                "project_id": project_id,
+                "route": route,
+                "model": model,
+                "provider": provider_name,
+                "status": status,
+                "latency_ms": out.latency_ms,
+                "prompt_tokens": out.prompt_tokens,
+                "completion_tokens": out.completion_tokens,
+                "total_tokens": out.total_tokens,
+                "cost_usd": cost,
+                "simulated": simulated,
+                "error_sanitized": (out.error or "")[:500] or None,
+            }
+            if trace is not None:
+                # Queued before the settlement: the span never waits on the database (X1).
+                trace.record(stream_log)
+                trace.finish(output_text=out.output_text, ttft_ms=out.ttft_ms)
             # Tokens produced before an error or a disconnect still count (and are charged).
             await self._settle_best_effort(
-                project_id,
-                windows,
-                est_tokens,
-                out.total_tokens,
-                virtual_key,
-                cost_usd=cost,
-                log={
-                    "project_id": project_id,
-                    "route": route,
-                    "model": model,
-                    "provider": provider_name,
-                    "status": status,
-                    "latency_ms": out.latency_ms,
-                    "prompt_tokens": out.prompt_tokens,
-                    "completion_tokens": out.completion_tokens,
-                    "total_tokens": out.total_tokens,
-                    "cost_usd": cost,
-                    "simulated": simulated,
-                    "error_sanitized": (out.error or "")[:500] or None,
-                },
+                project_id, windows, est_tokens, out.total_tokens, virtual_key, cost_usd=cost, log=stream_log
             )
 
         return finalize

@@ -46,9 +46,15 @@ def _apply(engine: sa.Engine, fn) -> None:
         fn()
 
 
+# Columns later revisions add to these tables: the fragment alone (0010) does not create them.
+LATER_COLUMNS = {("gateway_virtual_keys", "trace_mode")}  # 0019 (X1, ciclo 10)
+
+
 def _diffs(engine: sa.Engine, tables: tuple[str, ...]) -> list:
     def include(obj, name, type_, reflected, compare_to) -> bool:
         table = name if type_ == "table" else getattr(getattr(obj, "table", None), "name", None)
+        if type_ == "column" and (table, name) in LATER_COLUMNS:
+            return False
         return table in tables
 
     with engine.connect() as conn:
