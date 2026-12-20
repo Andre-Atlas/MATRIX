@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     # On SIGTERM, how long the API keeps writing the queue before dropping what is left. Keep it below the
     # stop grace period (docker: 10 s unless the service sets `stop_grace_period`).
     otlp_queue_drain_seconds: float = Field(default=5, ge=0, le=100)
+    # Automatic trace of gateway chat calls (X1, ciclo 10; docs/gateway-trace.md): one LLM span per call in the
+    # caller's project, written by a background thread. A virtual key can turn its own off (`trace_mode`).
+    gateway_trace: bool = True
+    gateway_trace_max_pending: int = Field(default=10_000, ge=1)
 
     # Training runs (contract G1): caps on accepted metric point writes per run and per key.
     max_points_per_run: int = 50_000_000

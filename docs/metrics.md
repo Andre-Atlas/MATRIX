@@ -46,6 +46,7 @@ Nenhum rótulo leva projeto, chave, usuário, e-mail, nome de modelo, caminho cr
 | `matrix_otlp_queue_flushes_total` | counter | `outcome` | API | Gravações da fila no armazenamento de spans por resultado: `ok` ou `error` (tentada de novo com espera crescente). |
 | `matrix_otlp_queue_flush_duration_seconds` | histogram | — | API | Duração de uma gravação da fila. |
 | `matrix_otlp_queue_dropped_spans_total` | counter | `reason` | API | Spans que a fila aceitou (200) e nunca gravou: `store_error` (todas as tentativas falharam, ~1 min) ou `shutdown` (ainda na fila quando acabou o tempo de esvaziar na parada). |
+| `matrix_gateway_trace_spans_total` | counter | `outcome` | API | Spans das chamadas de chat do gateway (X1, ciclo 10; `docs/gateway-trace.md`) por resultado: `written` (gravado no armazenamento de spans) ou `dropped` (fila cheia, armazenamento falhando depois de uma nova tentativa, ou ainda na fila na parada). Um span perdido nunca derruba a chamada. |
 | `matrix_gateway_requests_total` | counter | `endpoint`, `provider`, `outcome` | API e worker | Requisições do gateway por endpoint (`chat`, `embeddings`), provedor que respondeu (`openai`, `anthropic`, `ollama`, `mock`, `cache`; outro vira `other`) e resultado (`direct`, `fallback`, `cache_hit`, `error`, `cancelled`). A taxa de cache é `cache_hit` sobre o total. |
 | `matrix_gateway_attempt_errors_total` | counter | `endpoint`, `provider` | API e worker | Tentativas que falharam dentro de uma cascata de fallback (a requisição ainda pode ter sido atendida). |
 | `matrix_gateway_request_duration_seconds` | histogram | `endpoint`, `outcome` | API e worker | Latência da requisição como o gateway a registra. |
@@ -69,4 +70,5 @@ Os histogramas de requisição e do juiz usam os limites `0.005 … 60` segundos
 - Taxa de cache do gateway: `sum(rate(matrix_gateway_requests_total{outcome="cache_hit"}[15m])) / sum(rate(matrix_gateway_requests_total[15m]))`
 - Taxa de `not_evaluated` do juiz: `sum(rate(matrix_judge_not_evaluated_total[1h]))`
 - Vagas ocupadas: `sum(matrix_worker_slots_busy) / sum(matrix_worker_slots)`
+- Trace do gateway: perda `increase(matrix_gateway_trace_spans_total{outcome="dropped"}[1h]) > 0`
 - Fila de ingestão OTLP (modo `queued`): ocupação `matrix_otlp_queue_spans / matrix_otlp_queue_capacity_spans`; perda `increase(matrix_otlp_queue_dropped_spans_total[1h]) > 0`

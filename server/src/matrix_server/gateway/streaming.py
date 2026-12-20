@@ -197,6 +197,7 @@ class StreamOutcome:
     ttft_ms: float | None
     error: str | None = None
     trips_circuit_breaker: bool = True
+    output_text: str | None = None  # what was relayed (text, tool calls as JSON): the span's output (X1)
 
 
 class GatewayStream:
@@ -223,6 +224,7 @@ class GatewayStream:
         self.warnings = list(warnings or [])
         self.fallback = fallback
         self.served: dict[str, Any] | None = None  # `x_matrix.served` of a registry reference (G1, ciclo 9)
+        self.trace: dict[str, str] | None = None  # `x_matrix.trace` (`trace_id`, `span_id`) of the call's span (X1)
         self._prompt_est = prompt_tokens_estimate
         self._finalize = finalize
         self._sanitize = sanitize
@@ -244,6 +246,8 @@ class GatewayStream:
             out["warnings"] = self.warnings
         if self.served is not None:
             out["served"] = self.served
+        if self.trace is not None:
+            out["trace"] = self.trace
         out.update(extra)
         return out
 
@@ -337,6 +341,7 @@ class GatewayStream:
                     ttft_ms=self._ttft,
                     error=self._error,
                     trips_circuit_breaker=self._trips,
+                    output_text="".join(self._text),
                 )
                 await self._finalize(self.outcome)
 

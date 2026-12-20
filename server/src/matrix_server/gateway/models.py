@@ -1,5 +1,5 @@
 """Relational tables for AI Gateway shared state: rate windows and request audit logs (T8), virtual
-keys `mxv_` (L2)."""
+keys `mxv_` (L2), with the trace mode of each key (X1, ciclo 10)."""
 
 from __future__ import annotations
 
@@ -84,3 +84,7 @@ class GatewayVirtualKey(Base):
     spent_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default=text("0"))
     request_count: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default=text("0"))
     allowed_models: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # X1, ciclo 10: `full` (span with redacted content), `metadata` (span without content) or `off` (no span).
+    trace_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="full", server_default=text("'full'")
+    )

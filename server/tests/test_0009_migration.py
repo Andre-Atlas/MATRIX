@@ -18,6 +18,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from migration_helpers import later_column_fragments
 
 from matrix_server.storage import models  # noqa: F401 - ensure all models registered on Base.metadata
 from matrix_server.storage.db import Base, make_engine, utcnow
@@ -208,10 +209,13 @@ def test_0009_roundtrip_sqlite(tmp_path):
     """0008 -> 0009 -> head -> 0009 -> 0008 -> 0009 -> head on SQLite, including the `sandbox_unavailable`
     downgrade; the schema matches the models at head (0011)."""
     rev_0009, rev_0010, rev_0011 = _load_rev_0009(), _load_rev_0010(), _load_rev_0011()
+    later = later_column_fragments()
     eng = make_engine(f"sqlite:///{tmp_path / 'mig_0009.db'}")
     try:
         # Start from Base.metadata (head) and downgrade 0011, 0010 and 0009 to construct the exact 0008 SQLite schema
         Base.metadata.create_all(eng)
+        for fragment in reversed(later):
+            _run(eng, fragment.downgrade)
         _run(eng, rev_0011.downgrade)
         _run(eng, rev_0010.downgrade)
         _run(eng, rev_0009.downgrade)
@@ -222,12 +226,16 @@ def test_0009_roundtrip_sqlite(tmp_path):
         _run(eng, rev_0009.upgrade)  # 0008 -> 0009
         _assert_0009_data_and_schema(eng)
         _run(eng, rev_0010.upgrade)  # 0009 -> 0010
-        _run(eng, rev_0011.upgrade)  # 0010 -> 0011 (head)
+        _run(eng, rev_0011.upgrade)  # 0010 -> 0011
+        for fragment in later:  # -> head
+            _run(eng, fragment.upgrade)
         _assert_0009_data_and_schema(eng)
         with eng.connect() as conn:
             diff = _models_diff(conn, compare_type=False)
         assert diff == [], diff
 
+        for fragment in reversed(later):
+            _run(eng, fragment.downgrade)
         _run(eng, rev_0011.downgrade)
         _run(eng, rev_0010.downgrade)  # back to 0009
         with eng.begin() as conn:
@@ -255,6 +263,8 @@ def test_0009_roundtrip_sqlite(tmp_path):
         _assert_0009_data_and_schema(eng)
         _run(eng, rev_0010.upgrade)
         _run(eng, rev_0011.upgrade)
+        for fragment in later:
+            _run(eng, fragment.upgrade)
         with eng.connect() as conn:
             diff2 = _models_diff(conn, compare_type=False)
         assert diff2 == [], diff2

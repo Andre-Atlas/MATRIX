@@ -13,7 +13,28 @@ from alembic.config import Config
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
-HEAD = "0018"
+HEAD = "0019"
+
+
+def _load_fragment(name: str):
+    import importlib.util
+
+    path = SERVER_DIR / "migrations" / "fragments" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"matrix_test_fragment_{name}", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Fragments of revisions after 0011 that add columns to tables revisions 0009-0011 drop and recreate: the tests
+# that start from the models (head), downgrade those revisions and upgrade them again run these too, so the
+# schema at "head" matches the models. Downgrade them (reversed) before, upgrade them after.
+LATER_COLUMN_FRAGMENTS = ("x1_gateway_trace",)  # 0019: gateway_virtual_keys.trace_mode
+
+
+def later_column_fragments() -> list:
+    return [_load_fragment(name) for name in LATER_COLUMN_FRAGMENTS]
 
 
 def alembic_cfg(url: str, *, ini: bool = True) -> Config:

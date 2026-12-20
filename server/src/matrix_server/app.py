@@ -39,6 +39,7 @@ from matrix_server.api import (
 )
 from matrix_server.config import Settings, example_secret_warnings, get_settings
 from matrix_server.gateway.router import GatewayRouter
+from matrix_server.gateway.tracing import GatewayTracer
 from matrix_server.hooks import install_api_hooks
 from matrix_server.ingest.queue import SpanQueue
 from matrix_server.limits import BodyLimitMiddleware
@@ -116,6 +117,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     queue = getattr(app.state, "otlp_queue", None)
     if queue is not None:
         await run_in_threadpool(queue.close, app.state.settings.otlp_queue_drain_seconds)
+    # Gateway trace (X1): write the spans still queued, for up to the same drain time.
+    gateway_router = getattr(app.state, "gateway_router", None)
+    tracer = getattr(gateway_router, "tracer", None)
+    if tracer is not None:
+        await run_in_threadpool(tracer.close, app.state.settings.otlp_queue_drain_seconds)
 
 
 def build_otlp_queue(settings: Settings, span_store: Any) -> SpanQueue | None:
@@ -129,6 +135,18 @@ def build_otlp_queue(settings: Settings, span_store: Any) -> SpanQueue | None:
         flush_interval=settings.otlp_queue_flush_interval_ms / 1000.0,
         on_written=ingest.run_hooks,
     ).start()
+
+
+def build_gateway_tracer(settings: Settings, span_store: Any) -> GatewayTracer | None:
+    """The automatic trace of gateway chat calls (X1, ciclo 10); `None` with `MATRIX_GATEWAY_TRACE=false`."""
+    if not settings.gateway_trace:
+        return None
+    return GatewayTracer(
+        span_store,
+        on_written=ingest.run_hooks,
+        max_chars=settings.max_attribute_chars,
+        max_pending=settings.gateway_trace_max_pending,
+    )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -156,7 +174,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.span_store = build_span_store(settings)
     app.state.otlp_queue = build_otlp_queue(settings, app.state.span_store)
     app.state.metric_store = build_metric_store(settings)
-    app.state.gateway_router = GatewayRouter()
+    app.state.gateway_router = GatewayRouter(tracer=build_gateway_tracer(settings, app.state.span_store))
 
     install_api_hooks(
         app.state.session_factory,
