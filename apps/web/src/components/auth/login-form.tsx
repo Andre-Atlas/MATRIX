@@ -4,6 +4,10 @@ import { useState } from "react";
 import { retryText } from "@/lib/validation";
 import { saveNotice } from "@/lib/login-notice";
 
+/** The web only accepts sign-in from the origin in MATRIX_WEB_ORIGIN (Z1 do Ciclo 7: 127.0.0.1 vs localhost). */
+export const WRONG_ORIGIN_TEXT =
+  "This address is not the one MATRIX is configured for. Open MATRIX at the address in MATRIX_WEB_ORIGIN (locally, http://localhost:3000).";
+
 type Failure = { text: string; wait: number | null };
 
 export function LoginForm({ next }: { next: string }) {
@@ -40,7 +44,9 @@ export function LoginForm({ next }: { next: string }) {
             ? "Too many attempts."
             : res.status === 503
               ? "The server is busy."
-              : (body.detail ?? "Sign in failed. Try again shortly.");
+              : res.status === 403 && body.detail === "cross-origin request refused"
+                ? WRONG_ORIGIN_TEXT
+                : (body.detail ?? "Sign in failed. Try again shortly.");
       setFailure({ text, wait });
       setPassword("");
     } catch {

@@ -8,7 +8,7 @@ Guia para subir a plataforma completa sem gasto de deploy nem API paga: PostgreS
 
 - **RAM:** mínimo 8 GB (16 GB recomendado quando rodando a stack completa + Ollama + Docker sandboxes).
 - **Disco:** ~6 GB livres (imagens Docker base ~3,5 GB + 3 modelos Ollama ~2,2 GB).
-- **Portas em `127.0.0.1`:** `3000` (web), `8000` (API), `5432` (PostgreSQL, configurável via `POSTGRES_PORT`), `8123` (ClickHouse), `9000`/`9001` (RustFS, perfil `dev`), `11434` (Ollama, perfil `llm`), `9090` (Prometheus, perfil `observability`).
+- **Portas em `127.0.0.1`** (só a interface local da máquina; no navegador, abra a web por `http://localhost:3000`, a origem de `MATRIX_WEB_ORIGIN`): `3000` (web), `8000` (API), `5432` (PostgreSQL, configurável via `POSTGRES_PORT`), `8123` (ClickHouse), `9000`/`9001` (RustFS, perfil `dev`), `11434` (Ollama, perfil `llm`), `9090` (Prometheus, perfil `observability`).
 
 ### Linux
 
@@ -43,7 +43,7 @@ Edite `deploy/.env` e substitua todos os valores `change-me`:
 
 - `POSTGRES_PASSWORD` e `CLICKHOUSE_PASSWORD`: senhas com caracteres seguros para URL (ex.: `openssl rand -hex 24`).
 - `POSTGRES_APP_PASSWORD`: senha da role `matrix_app`, com que a API e o worker conectam ao PostgreSQL sem superusuário (mesmas regras, e diferente de `POSTGRES_PASSWORD`). Veja "PostgreSQL sem superusuário" abaixo.
-- `MATRIX_WEB_ORIGIN=http://localhost:3000` e `MATRIX_INSECURE_COOKIES=1`: necessários para rodar localmente em HTTP puro (`http://localhost:3000` / `http://127.0.0.1:3000`).
+- `MATRIX_WEB_ORIGIN=http://localhost:3000` e `MATRIX_INSECURE_COOKIES=1`: necessários para rodar localmente em HTTP puro. Abra sempre `http://localhost:3000`: o login só aceita a origem que está em `MATRIX_WEB_ORIGIN` (uma só) e por `http://127.0.0.1:3000` responde 403. Para usar `127.0.0.1`, ponha esse endereço em `MATRIX_WEB_ORIGIN`.
 - `RUSTFS_ACCESS_KEY` e `RUSTFS_SECRET_KEY`: precisam estar preenchidas e diferentes de `change-me` no `deploy/.env` (o `deploy/compose.yaml` valida a presença delas na leitura, mesmo fora do perfil `dev` — ex.: gere com `openssl rand -hex 16`).
 - *(Opcional)* `POSTGRES_PORT=5432` (altere se outro Postgres já estiver usando a porta `5432`).
 
@@ -238,7 +238,7 @@ make restore BACKUP=backups/20261219T140000Z            # só mostra o que faria
 make restore BACKUP=backups/20261219T140000Z CONFIRM=1  # restaura
 ```
 
-Antes de tocar em qualquer coisa, a restauração confere o sha256 e o tamanho de todos os arquivos e **recusa** (código 3) um backup cujo schema é mais novo que o código, isto é, cuja revisão do Alembic o código não conhece: atualize o código (`git pull`) e rode de novo. Um backup de schema mais antigo é aceito e o serviço `migrate` o leva à revisão atual. Com `CONFIRM=1`, ela:
+Antes de tocar em qualquer coisa, a restauração confere o sha256 e o tamanho de todos os arquivos e **recusa** (código 3) um backup cujo schema é mais novo que o código, isto é, cuja revisão do Alembic o código não conhece: atualize o código (`git pull`), reconstrua as imagens (`make up`) e rode de novo. Com `CONFIRM=1`, ela também recusa, ainda sem tocar em nada, quando a imagem do serviço `migrate` não está na mesma revisão do código (um `git pull` sem `make up`), porque é a imagem que roda o `alembic upgrade head`. O banco do ClickHouse é sempre o `matrix` da stack; um `MATRIX_CLICKHOUSE_DATABASE` exportado no shell (como na carga da C1) é ignorado, com aviso. Um backup de schema mais antigo é aceito e o serviço `migrate` o leva à revisão atual. Com `CONFIRM=1`, ela:
 
 1. sobe `postgres` e `clickhouse` se for preciso (serve para um volume novo, depois de `down -v` ou numa máquina nova) e para `web`, `worker` e `api`;
 2. restaura o PostgreSQL num banco novo (`matrix_restore`, `pg_restore --single-transaction`) e só depois troca os nomes; um erro no `pg_restore` deixa o banco atual intacto;
@@ -298,6 +298,8 @@ A prova roda no job `deploy` do CI: `promtool check config`, `check rules` e `te
 Em **Operations** (menu da esquerda, só para quem é `admin` ou `owner` do projeto ativo) a web mostra, para o servidor inteiro: se a API está pronta (`/ready`) e o estado do banco e do ClickHouse; se o worker responde, há quanto tempo cada um está de pé e as vagas ocupadas por faixa; a fila de jobs por tipo e a espera do job mais antigo; o último backup; e os erros contados desde que cada processo subiu (5xx da API, gateway, juiz, jobs que falharam de vez, ingestão OTLP). Valor que o servidor não informou aparece como "—". Os números não trazem projeto, chave nem modelo.
 
 Os dados vêm do `/metrics` da API e do worker ([`docs/metrics.md`](metrics.md)), lidos pelo servidor da web com o mesmo `MATRIX_METRICS_TOKEN` do `deploy/.env`; o token nunca chega ao navegador. Sem o token, a tela mostra só a prontidão da API e explica como ligar o resto. O último backup vem do mesmo arquivo que o `backup-status` serve ao Prometheus (seção 2.9): o `make backup` grava `deploy/observability/textfile/matrix_backup.prom`, e o compose monta essa pasta só para leitura no serviço `web` (`MATRIX_BACKUP_STATUS_DIR`). A tela lê o arquivo com ou sem o perfil `observability`. Fora do compose, `MATRIX_WORKER_METRICS_URL` diz onde está o `/metrics` do worker (padrão `http://localhost:9464/metrics`).
+
+Como os números são do servidor inteiro e a tela confere só o papel no projeto ativo, quem for `admin` ou `owner` de qualquer projeto os vê. Com `MATRIX_ALLOW_PROJECT_CREATION=true` (o padrão), qualquer usuário pode criar um projeto, virar `owner` e abrir a tela. No uso de uma pessoa só isso não muda nada; se outras pessoas tiverem conta, desligue a criação de projetos para que elas não vejam a tela.
 
 ---
 

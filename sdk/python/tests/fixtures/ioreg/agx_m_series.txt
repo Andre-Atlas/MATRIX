@@ -1,0 +1,11 @@
++-o AGXAcceleratorG16X  <class AGXAcceleratorG16X, id 0x1000004f2, registered, matched, active, busy 0 (0 ms), retain 92>
+    {
+      "IOClass" = "AGXAcceleratorG16X"
+      "CFBundleIdentifier" = "com.apple.AGXG16X"
+      "IOMatchCategory" = "IOAccelerator"
+      "model" = "Apple M5 Pro"
+      "gpu-core-count" = 20
+      "PerformanceStatistics" = {"In use system memory"=2147483648,"Device Utilization %"=3,"Renderer Utilization %"=2,"Tiler Utilization %"=1,"Alloc system memory"=3221225472,"recoveryCount"=0}
+      "AGXParameterBufferMaxSize" = 1610612736
+    }
+  

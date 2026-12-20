@@ -50,6 +50,7 @@ from matrix_server.gateway.local_catalog import (
 )
 from matrix_server.gateway.models import GatewayRequest
 from matrix_server.gateway.rate_limiter import GatewayRateLimiter
+from matrix_server.gateway.served import is_served_ref, resolve_served_ref, served_info
 from matrix_server.gateway.streaming import (
     GatewayStream,
     HttpxSSEStream,
@@ -63,6 +64,7 @@ from matrix_server.gateway.tokens import (
     usage_or_estimate,
 )
 from matrix_server.gateway.virtual_keys import VirtualKeyContext
+from matrix_server.mlops.serving import ServedTarget, ServingError
 from matrix_server.pricing import compute_cost, get_price
 from matrix_server.storage.db import as_utc
 
@@ -120,6 +122,14 @@ LogStatus = Literal["CACHE_HIT", "DIRECT", "FALLBACK", "ERROR", "CANCELLED", "AT
 # counters, the request log and `/gateway/providers` counts leave it out (`_REQUEST_ROW`).
 ATTEMPT_ERROR: Literal["ATTEMPT_ERROR"] = "ATTEMPT_ERROR"
 _REQUEST_ROW = GatewayRequest.status != ATTEMPT_ERROR
+
+
+# ServingError code -> (HTTP status, error code) for `matrix/<model>@<alias>` in the gateway (G1, ciclo 9).
+_SERVED_REF_ERRORS: dict[str, tuple[int, str]] = {
+    "invalid": (400, "invalid_model_ref"),
+    "not_found": (404, "model_ref_not_found"),
+    "not_served": (409, "model_version_not_served"),
+}
 
 
 def _status_code(status: str) -> int:
@@ -1057,12 +1067,26 @@ class GatewayRouter:
                 )
 
     def _candidates(
-        self, model: str, provider: str | None, *, kind: Literal["chat", "embedding"] = "chat"
+        self,
+        model: str,
+        provider: str | None,
+        *,
+        kind: Literal["chat", "embedding"] = "chat",
+        served: ServedTarget | None = None,
     ) -> list[tuple[str, str]]:
         """`(provider_name, upstream_model)` in the order to try.
 
-        Explicit `provider` wins. Otherwise a local model (`ollama/<name>`, `local`, or a name the
-        operator allows locally) goes to `ollama` only; anything else follows `routing_order`."""
+        A registry reference (`matrix/<model>@<alias>`, already resolved by `_resolve_served`) goes to
+        its served tag on `ollama` only. Explicit `provider` wins. Otherwise a local model
+        (`ollama/<name>`, `local`, or a name the operator allows locally) goes to `ollama` only; anything
+        else follows `routing_order`."""
+        if served is not None:
+            return [("ollama", served.model)]
+        if is_served_ref(model):  # never routed without its resolution (a paid API must not see it)
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "invalid_model_ref", "message": "Registry references must be resolved first."},
+            )
         if provider is not None:
             if provider not in self.providers:
                 raise HTTPException(
@@ -1075,6 +1099,33 @@ class GatewayRouter:
         if "ollama" in self.providers and is_local_model_request(model):
             return [("ollama", resolve_local_model(model, kind))]
         return [(name, model) for name in self.routing_order]
+
+    async def _resolve_served(self, project_id: str, model: str, provider: str | None) -> ServedTarget | None:
+        """`matrix/<model>@<alias>` (or `@<version>`) -> the version served on the local Ollama (G1, ciclo 9).
+
+        `None` for any other model name. Only the local provider serves a reference; no fallback to
+        another version or provider: 404 when the model, alias or version does not exist in this
+        project, 409 when that version is not served."""
+        if not is_served_ref(model):
+            return None
+        if provider is not None and provider != "ollama":
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "served_ref_local_only",
+                    "message": "A registry reference (matrix/<model>@<alias>) is served only by the local provider.",
+                },
+            )
+        if "ollama" not in self.providers or self.session_factory is None:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "served_ref_unavailable", "message": "Registry references are not available here."},
+            )
+        try:
+            return await run_in_threadpool(resolve_served_ref, self.session_factory, project_id, model)
+        except ServingError as exc:
+            status, code = _SERVED_REF_ERRORS.get(exc.code, (409, "model_version_not_served"))
+            raise HTTPException(status_code=status, detail={"code": code, "message": str(exc)}) from exc
 
     def _check_key_model(
         self, vkey: VirtualKeyContext | None, model: str, candidates: list[tuple[str, str]]
@@ -1520,7 +1571,8 @@ class GatewayRouter:
                 },
             )
         self._validate_caps(max_tokens, kwargs)
-        candidates = self._check_key_model(virtual_key, model, self._candidates(model, provider))
+        served = await self._resolve_served(project_id, model, provider)
+        candidates = self._check_key_model(virtual_key, model, self._candidates(model, provider, served=served))
         self._check_key_pricing(virtual_key, candidates)
         log_model = candidates[0][1] if len(candidates) == 1 else model
         max_tokens = self._budget_max_tokens(virtual_key, max_tokens)
@@ -1533,7 +1585,7 @@ class GatewayRouter:
             project_id, est_tokens, virtual_key, self._reserve_estimate(virtual_key, candidates, prompt_est, completion_reserve)
         )
         try:
-            return await self._chat_admitted(
+            result, cache_status, provider_used = await self._chat_admitted(
                 project_id=project_id,
                 model=model,
                 messages=messages,
@@ -1553,6 +1605,10 @@ class GatewayRouter:
             # F-13: cancelled (or broken) between admission and the provider's answer
             await self._release_unsettled(project_id, windows, est_tokens, virtual_key)
             raise
+        if served is not None:
+            # a copy: the cached answer is shared by every reference that resolves to this tag
+            result = {**result, "x_matrix": {**(result.get("x_matrix") or {}), "served": served_info(model, served)}}
+        return result, cache_status, provider_used
 
     async def _chat_admitted(
         self,
@@ -1889,7 +1945,8 @@ class GatewayRouter:
         The returned stream finalizes (rate-limit reconciliation, request log, key spend, circuit
         breaker) once, after it ends, without holding a DB connection while it is open."""
         self._validate_caps(max_tokens, kwargs)
-        candidates = self._check_key_model(virtual_key, model, self._candidates(model, provider))
+        served = await self._resolve_served(project_id, model, provider)
+        candidates = self._check_key_model(virtual_key, model, self._candidates(model, provider, served=served))
         log_model = candidates[0][1] if len(candidates) == 1 else model
         streamable = [(p, m) for p, m in candidates if p in self.providers and self.providers[p].supports_stream]
         if not streamable:
@@ -1910,7 +1967,7 @@ class GatewayRouter:
             project_id, est_tokens, virtual_key, self._reserve_estimate(virtual_key, streamable, prompt_est, completion_reserve)
         )
         try:
-            return await self._open_stream_admitted(
+            stream = await self._open_stream_admitted(
                 project_id=project_id,
                 messages=messages,
                 temperature=temperature,
@@ -1928,6 +1985,9 @@ class GatewayRouter:
         except BaseException:
             await self._release_unsettled(project_id, windows, est_tokens, virtual_key)  # F-13
             raise
+        if served is not None:
+            stream.served = served_info(model, served)
+        return stream
 
     async def _open_stream_admitted(
         self,
@@ -2109,9 +2169,10 @@ class GatewayRouter:
                 status_code=422,
                 detail={"code": "invalid_input", "message": f"input must have 1 to {MAX_EMBEDDING_INPUTS} items."},
             )
-        if provider is None and not ("ollama" in self.providers and is_local_model_request(model)):
+        served = await self._resolve_served(project_id, model, provider)
+        if served is None and provider is None and not ("ollama" in self.providers and is_local_model_request(model)):
             provider = "openai"
-        candidates = self._candidates(model, provider, kind="embedding")
+        candidates = self._candidates(model, provider, kind="embedding", served=served)
         candidates = self._check_key_model(virtual_key, model, candidates)
         provider_name, upstream_model = candidates[0]
         prov = self.providers[provider_name]
@@ -2129,7 +2190,7 @@ class GatewayRouter:
             project_id, est_tokens, virtual_key, self._reserve_estimate(virtual_key, candidates, est_tokens, 0)
         )
         try:
-            return await self._embed_admitted(
+            result, provider_used = await self._embed_admitted(
                 project_id=project_id,
                 inputs=inputs,
                 route=route,
@@ -2144,6 +2205,9 @@ class GatewayRouter:
         except BaseException:
             await self._release_unsettled(project_id, windows, est_tokens, virtual_key)  # F-13
             raise
+        if served is not None:
+            result["x_matrix"] = {**(result.get("x_matrix") or {}), "served": served_info(model, served)}
+        return result, provider_used
 
     async def _embed_admitted(
         self,

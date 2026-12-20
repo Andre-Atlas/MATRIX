@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
 import { adaptSafetyFindings, adaptSafetyScan, summarizeScan } from "@/lib/safety";
 import { proxy } from "@/lib/proxy-client";
+import { formatTimestamp } from "@/lib/format";
 import type {
   SafetyCategory,
   SafetyFinding,
@@ -313,7 +314,7 @@ export function SafetyDashboard({
             </div>
           )}
           <span className="text-xs text-zinc-400 font-mono">
-            {new Date(activeScan.created_at).toLocaleDateString()}
+            {formatTimestamp(activeScan.created_at).slice(0, 10)} UTC
           </span>
         </div>
 

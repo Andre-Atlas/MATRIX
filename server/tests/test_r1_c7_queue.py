@@ -232,6 +232,25 @@ def test_a_running_job_is_not_cancelled_by_the_queue(factory):
     assert _get(factory, job_id).status == "running"
 
 
+def test_a_job_claimed_after_the_cancel_read_it_stays_running_with_its_lease(factory):
+    """Z1 of ciclo 7 (R1-L1): the cancel endpoint reads the job (`queued`), a worker claims it, then the cancel
+    commits. The loaded object still said `queued`, so the job became `cancelled` while running and kept the
+    worker's lease and holder; the worker's heartbeat then failed."""
+    job_id = _enqueue(factory)
+    api = factory()
+    try:
+        stale = api.get(Job, job_id)
+        assert stale.status == "queued"
+        assert jobs.claim(factory, "w1").id == job_id
+        assert not jobs.cancel_queued(stale)
+        api.commit()
+    finally:
+        api.close()
+    row = _get(factory, job_id)
+    assert row.status == "running" and row.locked_by == "w1" and row.lease_expires_at is not None
+    assert jobs.heartbeat(factory, job_id, "w1", lease_seconds=300)
+
+
 # --- B1: POSTGRES_APP_PASSWORD on `make up` -------------------------------------------------------------------
 
 

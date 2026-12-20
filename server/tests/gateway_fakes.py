@@ -29,6 +29,7 @@ class FakeLocalModelServer:
         self.requests: list[tuple[str, str, dict]] = []  # (method, path, json body)
         self.disconnected = threading.Event()
         self.chunks_sent = 0
+        self.tags: list[dict] = [{"name": "qwen2.5:0.5b"}]  # what `/api/tags` lists (tests add served tags)
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -48,7 +49,7 @@ class FakeLocalModelServer:
             def do_GET(self):
                 outer.requests.append(("GET", self.path, {}))
                 if self.path == "/api/tags":
-                    self._json(200, {"models": [{"name": "qwen2.5:0.5b"}]})
+                    self._json(200, {"models": outer.tags})
                 else:
                     self._json(404, {"error": "not found"})
 
@@ -102,7 +103,7 @@ class FakeLocalModelServer:
                     "created": int(time.time()),
                     "model": model,
                     "choices": [
-                        {"index": 0, "message": {"role": "assistant", "content": "hello from local"}, "finish_reason": "stop"}
+                        {"index": 0, "message": {"role": "assistant", "content": f"hello from {model}" if model.startswith("served-") else "hello from local"}, "finish_reason": "stop"}
                     ],
                 }
                 if model == "empty":

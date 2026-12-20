@@ -312,6 +312,31 @@ def test_system_metrics_flow_into_run(server, make_run):
     assert run.step == 0  # telemetry does not consume the run's step counter
 
 
+def test_run_records_the_telemetry_backend(server, make_run):
+    class FakeApple:
+        name = "apple"
+
+        def __init__(self):
+            self.info = {"model": "Apple M5 Pro", "gpu_cores": 20, "gpus": 1}
+
+        def sample(self):
+            return {"sys/gpu.0.utilization": 40.0}
+
+    run = make_run(system_metrics=True, system_interval=60, system_backends=[FakeApple()])
+    run.finish()
+    reports = [c[3] for c in server.calls("POST", f"{RUN}/reports")]
+    assert reports == [{"kind": "custom", "name": "system_telemetry",
+                        "data": {"gpu_backend": "apple", "backends": ["apple"], "interval_s": 60,
+                                 "gpu": {"model": "Apple M5 Pro", "gpu_cores": 20, "gpus": 1}}}]
+
+
+def test_run_records_no_gpu_backend(server, make_run):
+    run = make_run(system_metrics=True, system_interval=60, system_backends=[])
+    run.finish()
+    data = server.calls("POST", f"{RUN}/reports")[0][3]["data"]
+    assert data == {"gpu_backend": "none", "backends": [], "interval_s": 60}
+
+
 # -- artifacts and reports
 
 

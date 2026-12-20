@@ -102,8 +102,29 @@ No SDK TypeScript: `client.models.evaluate(modelId, 3, { datasetId })` e `client
 
 Migração `0017` (`migrations/fragments/s1_serving.py`): cinco colunas anuláveis em `mlops_model_versions` (`serving_provider`, `serving_model`, `serving_digest`, `serving_bound_at`, `serving_bound_by`). Sem preenchimento retroativo. O downgrade apaga as ligações (as versões ficam) e registra quantas eram.
 
+## Gateway: `matrix/<modelo>@<alias>` (G1, AND-114)
+
+Um app pessoal chama o gateway com o nome do modelo do registry e um alias, e o gateway chama a tag servida daquela versão no Ollama local:
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/gateway/chat/completions \
+  -H "Authorization: Bearer mxv_…" -H "Content-Type: application/json" \
+  -d '{"model": "matrix/minha-lora@champion", "messages": [{"role": "user", "content": "oi"}]}'
+```
+
+Promover outra versão a `@champion` (`PUT /api/v1/models/{id}/aliases/champion`) muda o modelo chamado **na próxima requisição**, sem trocar código no app.
+
+- Vale para chat (com e sem `stream`) e para embeddings. `matrix/<modelo>@3` fixa uma versão.
+- **Só o provedor local:** uma referência nunca vai para um provedor pago; `provider` diferente de `ollama` dá **400** `served_ref_local_only`.
+- **Sem fallback:** modelo, alias ou versão que não existe no projeto dá **404** `model_ref_not_found`; versão que não está servida dá **409** `model_version_not_served`; nome malformado (`matrix/x` sem `@`) dá **400** `invalid_model_ref`. Nada é chamado nesses casos.
+- A ligação da versão é a autorização: a tag servida não precisa estar em `MATRIX_GATEWAY_LOCAL_MODELS`, porque um membro do projeto a ligou depois de o servidor conferir que ela existe no Ollama local. Modelos `*-cloud` continuam recusados.
+- A resposta diz o que foi chamado: `x_matrix.served` (`ref`, `model_name`, `version`, `alias`, `model`, `digest`) e os cabeçalhos `x-matrix-served-version` e `x-matrix-served-model`. O log do gateway guarda a tag que respondeu.
+- O cache de respostas do gateway usa a tag, então a resposta guardada da versão antiga não volta depois da troca.
+- Chave virtual com `allowed_models` pode listar a própria referência (`"matrix/minha-lora@champion"`) ou a tag (`"ollama/<tag>"`).
+- **Cache de resolução:** curto, por projeto (`MATRIX_GATEWAY_SERVED_REF_CACHE_SECONDS`, padrão 2 s, `0` desliga). Qualquer mudança de alias, de ligação ou a remoção de um modelo limpa o cache do projeto na hora e de novo quando a mudança é gravada; uma resolução lida antes da mudança nunca é guardada depois dela. A API roda um processo só, então a troca vale na próxima requisição; com vários processos, o prazo do cache limita o atraso dos outros.
+
 ## O que fica para depois
 
 - A1 (AND-113): avaliação real contra a tag servida.
-- G1 (AND-114): o gateway chama `matrix/<modelo>@<alias>` usando a resolução daqui.
+- V1 (AND-116, no Mac): provar a troca do `@champion` com dois modelos reais no Ollama nativo, pelo gateway.
 - A ADR que deixaria o próprio servidor criar modelos no Ollama (`create` e `blobs`) continua na lista de aprovações do André; esta fase não depende dela.

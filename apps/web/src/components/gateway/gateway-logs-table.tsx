@@ -143,14 +143,14 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
         <table className="w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-zinc-800/80 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              <th className="py-2.5 px-3">Status</th>
-              <th className="py-2.5 px-3">Timestamp</th>
-              <th className="py-2.5 px-3">Rota / Request ID</th>
-              <th className="py-2.5 px-3">Modelo (Solicitado &rarr; Servido)</th>
-              <th className="py-2.5 px-3">Provedor</th>
-              <th className="py-2.5 px-3 text-right">Tokens</th>
-              <th className="py-2.5 px-3 text-right">Latência</th>
-              <th className="py-2.5 px-3 text-right">Custo / Economia</th>
+              <th scope="col" className="py-2.5 px-3">Status</th>
+              <th scope="col" className="py-2.5 px-3">Timestamp (UTC)</th>
+              <th scope="col" className="py-2.5 px-3">Rota / Request ID</th>
+              <th scope="col" className="py-2.5 px-3">Modelo (Solicitado &rarr; Servido)</th>
+              <th scope="col" className="py-2.5 px-3">Provedor</th>
+              <th scope="col" className="py-2.5 px-3 text-right">Tokens</th>
+              <th scope="col" className="py-2.5 px-3 text-right">Latência</th>
+              <th scope="col" className="py-2.5 px-3 text-right">Custo / Economia</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-800/60 font-mono">

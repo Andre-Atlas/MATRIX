@@ -19,6 +19,7 @@ from matrix_server import audit
 from matrix_server.api.artifacts import get_store
 from matrix_server.artifacts.models import Artifact as BlobArtifact
 from matrix_server.auth import Principal, Role, ensure_role, require
+from matrix_server.gateway.served import invalidate_served_refs
 from matrix_server.mlops.evaluation import (
     DEFAULT_EVAL_METRICS,
     DEFAULT_EVAL_PROMPT,
@@ -783,6 +784,7 @@ def delete_model(
                 status_code=409,
                 detail="cannot delete model with production/champion alias or production stage; pass force=true",
             )
+    invalidate_served_refs(db, principal.project_id)
     db.delete(model)
     db.flush()
     return {"deleted": True, "id": model_id}
@@ -1254,6 +1256,7 @@ def _upsert_model_alias(
             "ts": _iso_utc(now),
         },
     )
+    invalidate_served_refs(db, principal.project_id)
     model.updated_at = now
     db.flush()
     return {"model_id": model.id, "alias": alias, "version": version}
@@ -1330,6 +1333,7 @@ def delete_model_alias(
             "ts": _iso_utc(now),
         },
     )
+    invalidate_served_refs(db, principal.project_id)
     model.updated_at = now
     db.flush()
     return {"deleted": True, "model_id": model.id, "alias": cleaned}
@@ -1419,6 +1423,7 @@ def put_model_version_serving(
             "previous_model": previous["model"] if previous else None,
         },
     )
+    invalidate_served_refs(db, principal.project_id)
     model.updated_at = now
     db.flush()
     return _version_out(mv)
@@ -1454,6 +1459,7 @@ def delete_model_version_serving(
         target=f"{model.id}:v{mv.version}",
         detail={"model_id": model.id, "version": mv.version, "previous_model": previous["model"]},
     )
+    invalidate_served_refs(db, principal.project_id)
     model.updated_at = now
     db.flush()
     return _version_out(mv)
