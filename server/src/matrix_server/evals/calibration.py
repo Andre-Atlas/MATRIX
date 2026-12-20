@@ -50,7 +50,12 @@ __all__ = [
 ]
 
 # The judge metrics a calibration can measure (the LLM-as-judge metrics of ADR-005).
-CALIBRATION_METRICS = ("faithfulness", "answer_relevancy", "context_precision", "g_eval")
+CALIBRATION_METRICS = (
+    "faithfulness", "answer_relevancy", "context_precision", "g_eval",
+    # N1 (cycle 10): the judged RAG metrics of `evals.metrics_rag` (default params; noise sensitivity in
+    # `relevant` mode, where lower is better: the agreement statistics do not depend on the direction).
+    "context_recall", "factual_correctness", "noise_sensitivity",
+)
 # Kappa compares bands of the 0..1 scale: [0, .2), [.2, .4), [.4, .6), [.6, .8), [.8, 1].
 BANDS = 5
 DEFAULT_G_EVAL_CRITERIA = (

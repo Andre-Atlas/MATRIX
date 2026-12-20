@@ -36,7 +36,10 @@ __all__ = [
     "StarterSet",
 ]
 
-CALIBRATION_METRICS = ("faithfulness", "answer_relevancy", "context_precision", "g_eval")
+CALIBRATION_METRICS = (
+    "faithfulness", "answer_relevancy", "context_precision", "g_eval",
+    "context_recall", "factual_correctness", "noise_sensitivity",
+)
 SUMMARY_META_KEY = "_meta"
 
 
