@@ -15,6 +15,8 @@ export {
   guessMediaType,
   type DataSet,
   type DataSetDiff,
+  type DataSetDiffChange,
+  type DataSetDiffFile,
   type DataSetFile,
   type DataSetVersion,
   type FileSource,

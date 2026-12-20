@@ -9,11 +9,11 @@
 
 import { createHash } from "node:crypto";
 import { createReadStream, openAsBlob } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { basename, join, relative, sep as pathSep } from "node:path";
 
 import { MatrixApiError, MatrixError } from "./errors.js";
-import { type HttpClient, seg } from "./http.js";
+import { type HttpClient, parseJsonBody, seg } from "./http.js";
 import type { ManifestEntryIn } from "./types.js";
 
 const TRANSFER_TIMEOUT_MS = 600_000;
@@ -53,6 +53,10 @@ export interface DataSet {
   kind: string;
   description: string | null;
   version_count: number;
+  /** A summary of the highest version; null before the first one. */
+  latest_version: { version: number; file_count: number; total_bytes: number; created_at: string | null } | null;
+  created_at: string | null;
+  created_by: string | null;
   [key: string]: unknown;
 }
 
@@ -66,8 +70,11 @@ export interface DataSetVersion {
   file_count: number;
   total_bytes: number;
   message: string | null;
+  /** Where the version came from: `upload` (the SDK) or another importer, with its reference. */
+  source: { type: string; ref: string | null };
   tags: string[];
   created_at: string | null;
+  created_by: string | null;
   [key: string]: unknown;
 }
 
@@ -75,21 +82,44 @@ export interface DataSetFile {
   path: string;
   sha256: string;
   size: number;
+  artifact_id: string | null;
   media_type: string | null;
   [key: string]: unknown;
 }
 
+/** A file added or removed between two versions. */
+export interface DataSetDiffFile {
+  path: string;
+  sha256: string;
+  size: number;
+}
+
+/** A file whose contents changed between two versions. */
+export interface DataSetDiffChange {
+  path: string;
+  from: { sha256: string; size: number };
+  to: { sha256: string; size: number };
+}
+
 export interface DataSetDiff {
-  added: DataSetFile[];
-  removed: DataSetFile[];
-  modified: Record<string, unknown>[];
+  from_version: number;
+  to_version: number;
+  added: DataSetDiffFile[];
+  removed: DataSetDiffFile[];
+  modified: DataSetDiffChange[];
   unchanged_count: number | null;
   counts: Record<string, number> | null;
   next_cursor: string | null;
   [key: string]: unknown;
 }
 
-/** Every file under `directory`, named relative to it with `/` separators, in a stable order. */
+/**
+ * Every file under `directory`, named relative to it with `/` separators, in a stable order.
+ *
+ * A symbolic link to a file is uploaded with the target's bytes under the link's own path (as the
+ * Python SDK does). A link to a directory, or a broken link, raises `MatrixError` instead of being
+ * left out without notice (X1-03): pass the target directory itself, or remove the link.
+ */
 export async function filesFromDirectory(directory: string): Promise<FileSource[]> {
   const out: FileSource[] = [];
   const walk = async (dir: string): Promise<void> => {
@@ -97,8 +127,18 @@ export async function filesFromDirectory(directory: string): Promise<FileSource[
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
       const full = join(dir, entry.name);
+      const name = relative(directory, full).split(pathSep).join("/");
       if (entry.isDirectory()) await walk(full);
-      else if (entry.isFile()) out.push({ path: relative(directory, full).split(pathSep).join("/"), file: full });
+      else if (entry.isFile()) out.push({ path: name, file: full });
+      else if (entry.isSymbolicLink()) {
+        const target = await stat(full).catch(() => null);
+        if (target?.isFile()) out.push({ path: name, file: full });
+        else if (target?.isDirectory()) {
+          throw new MatrixError(`${name} is a symbolic link to a directory, which is not followed; upload its target instead`);
+        } else {
+          throw new MatrixError(`${name} is a broken symbolic link or does not point to a regular file`);
+        }
+      }
     }
   };
   await walk(directory);
@@ -266,14 +306,27 @@ export class DataSetsClient {
       }
       throw new MatrixApiError("POST", path, resp.status, detail);
     }
-    return { ...((await resp.json()) as DataSetVersion), created: resp.status === 201 };
+    const version = parseJsonBody<DataSetVersion | undefined>("POST", path, resp.status, await resp.text());
+    if (!version || typeof version !== "object") {
+      throw new MatrixError(`POST ${path}: HTTP ${resp.status} response has no version`);
+    }
+    return { ...version, created: resp.status === 201 };
   }
 
   /**
    * One file of a version, checked against its sha256. A redirect to the storage host is followed
    * without the MATRIX credential.
+   *
+   * The digest comes from the `x-content-sha256` header, which the MATRIX server always sends. A
+   * response without it raises `MatrixError` (X1-04), since nothing could be checked; pass
+   * `{ allowUnverified: true }` to accept such a file as it came.
    */
-  async download(name: string, version: number | string, path: string): Promise<Uint8Array> {
+  async download(
+    name: string,
+    version: number | string,
+    path: string,
+    options: { allowUnverified?: boolean } = {},
+  ): Promise<Uint8Array> {
     const url = `/api/v1/data-sets/${seg(name)}/versions/${seg(version)}/files/${path.split("/").map(seg).join("/")}`;
     let resp = await this.#http.raw("GET", url, { redirect: "manual", timeoutMs: TRANSFER_TIMEOUT_MS });
     let expected = resp.headers.get("x-content-sha256");
@@ -296,7 +349,13 @@ export class DataSetsClient {
     }
     const bytes = new Uint8Array(await resp.arrayBuffer());
     const got = createHash("sha256").update(bytes).digest("hex");
-    if (expected && got !== expected.toLowerCase()) {
+    if (!expected) {
+      if (options.allowUnverified) return bytes;
+      throw new MatrixError(
+        `could not verify ${path}: the response has no x-content-sha256 header (pass allowUnverified to accept it)`,
+      );
+    }
+    if (got !== expected.toLowerCase()) {
       throw new MatrixError(`sha256 mismatch for ${path}: expected ${expected}, got ${got}`);
     }
     return bytes;

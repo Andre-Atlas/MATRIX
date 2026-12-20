@@ -40,7 +40,8 @@ await mx.shutdown(); // flushes the spans still queued
 | `mx.traces` | `list`, `get`, `waitFor` (ingestion can be asynchronous), `scores`; `mx.score(...)` posts a score. |
 | `mx.prompts` | `get` (stale-while-revalidate cache), `create`, `list`, `versions`, `setLabel`, and `Prompt.compile`. Moving `production` needs an admin key. |
 | `mx.datasets` | Evaluation datasets: `create`, `list`, `get`, `addItem(s)`, `listItems`, `iterItems`, `deleteItem`. |
-| `mx.dataSets` | File data-sets: `uploadVersion` (hashes, uploads only what the server lacks), `download` (sha256 checked; redirects followed without the key), `getVersion`, `listFiles`, `diff`, tags. |
+| `mx.dataSets` | File data-sets: `uploadVersion` (hashes, uploads only what the server lacks), `download` (sha256 checked against `x-content-sha256`, refused without it unless `allowUnverified`; redirects followed without the key), `getVersion`, `listFiles`, `diff`, tags. |
+| `filesFromDirectory` | Every file under a directory for `uploadVersion`. A symbolic link to a file is uploaded with the target's bytes under the link's path; a link to a directory or a broken link raises `MatrixError`. |
 | `mx.experiments` | `create` (queued for the worker), `list`, `get`, `waitFor`. |
 | `mx.blindComparisons` | Blind pairwise comparison of two experiment variants: `create`, `next` (a pair as X/Y, `null` when nothing is left), `vote` (`x`, `y` or `tie`), `get` (result only once done, or `reveal` for an admin session), `list`. |
 
@@ -63,7 +64,7 @@ With `init({ setGlobal: false })` the client's spans go only through its own hel
 ```sh
 npm ci
 npm test                  # unit tests (no server)
-npm run test:integration  # real API + worker from ../../server (needs `uv sync --frozen` there)
+npm run test:integration  # real API + worker from ../../server (needs `uv sync --frozen` there), plus the contract test
 npm run openapi:check     # contract and generated types still match the server (CI)
 npm run openapi:check -- --write   # after changing a route the SDK uses
 npm run build
@@ -72,3 +73,12 @@ npm run build
 `openapi.json` holds only the routes the SDK uses (`scripts/export_openapi.py`), so routes added
 elsewhere in the server do not change it. `src/generated/openapi.ts` is generated from it with
 `openapi-typescript`; do not edit it by hand.
+
+The datasets, data-sets and experiments routes answer with plain dicts, so the OpenAPI contract
+has no schema for them and their types in `src/` are written by hand. `test/integration/contract.test.ts`
+checks every response of those routes against the keys the SDK type declares: when the server adds,
+drops or renames a key, that test fails in CI. Update the type and its `shape` in the test together
+(the compiler refuses a `shape` that misses a key of its type).
+
+Any 2xx body that is not JSON raises `MatrixError` (with the start of the body), never a bare
+`SyntaxError`.

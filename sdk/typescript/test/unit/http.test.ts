@@ -36,6 +36,18 @@ describe("http", () => {
     });
   });
 
+  it("raises MatrixError, not SyntaxError, on a 2xx body that is not JSON (X1-02)", async () => {
+    const f = fakeFetch(() => new Response("<html>proxy login</html>", { status: 200, headers: { "content-type": "text/html" } }));
+    const http = new HttpClient({ apiKey: "k", endpoint: "http://m.test", fetch: f });
+    await assert.rejects(http.request("GET", "/api/v1/prompts"), (err: unknown) => {
+      assert.ok(err instanceof MatrixError, `expected MatrixError, got ${String(err)}`);
+      assert.ok(!(err instanceof MatrixApiError));
+      assert.match(err.message, /GET \/api\/v1\/prompts: HTTP 200 response is not JSON: <html>proxy login<\/html>/);
+      assert.ok(err.cause instanceof SyntaxError);
+      return true;
+    });
+  });
+
   it("accepts listed statuses and empty bodies", async () => {
     const f = fakeFetch(() => new Response(null, { status: 204 }));
     const http = new HttpClient({ apiKey: "k", endpoint: "http://m.test", fetch: f });
