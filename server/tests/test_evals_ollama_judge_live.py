@@ -49,6 +49,27 @@ def test_real_local_judge_measures_an_easy_case(judge_env):
         assert result.value is not None and 0.0 <= result.value <= 1.0, (name, result.value, result.reason)
 
 
+def test_real_local_judge_measures_the_rag_metrics(judge_env):
+    """N1 (cycle 10): the RAG metrics with the real local judge on an easy, fully supported case. A value
+    must come back for each (None here means the real judge did not work); the exact numbers are the V1's
+    business on the Mac, not this test's."""
+    deps = eval_runner.build_eval_deps()
+    case = EvalCase(
+        input={"question": "What is the capital of France?"},
+        output="Paris is the capital of France.",
+        expected="Paris is the capital of France.",
+        contexts=["Paris is the capital and largest city of France.", "Lyon is a city in France."],
+    )
+    types = ("context_recall", "context_entities_recall", "noise_sensitivity", "factual_correctness")
+    results = evaluate_case([build_metric({"type": t}) for t in types], case, deps)
+    for name, result in results.items():
+        assert not result.details.get("error"), (name, result.reason)
+        assert not result.details.get("not_evaluated"), (name, result.reason)
+        assert result.value is not None and 0.0 <= result.value <= 1.0, (name, result.value, result.reason)
+    assert results["context_entities_recall"].value == 1.0  # regex, no model: exact
+    assert eval_runner.judge_provenance(deps, "context_recall")["judge_model"] == judge_env
+
+
 def test_real_local_embedder_shape(judge_env):
     vecs = OllamaEmbedder().embed(["alpha", "beta"])
     assert len(vecs) == 2 and len(vecs[0]) == len(vecs[1]) > 0
