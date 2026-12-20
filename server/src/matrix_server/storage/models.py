@@ -359,6 +359,40 @@ class BlindComparisonVote(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+# --- Side-by-side playground (P1, ciclo 10) ----------------------------------
+
+
+class PlaygroundRun(Base):
+    """One playground run: the same request sent to up to four local models through the gateway (P1, ciclo 10).
+
+    `source_kind`: `span` (the messages of a real span), `prompt` (a prompt version rendered with `variables`),
+    `span_prompt` (a prompt version rendered with the span's variables) or `messages` (given as they are; with
+    a span, edited from it). The span is a plain reference (`source_trace_id`, `source_span_id`): spans live in
+    the span store, not here. `messages` is what every model received; `results` holds one entry per model, in
+    the order asked (output, tokens, latency, TTFT, status and the sanitized error). A run saved as a dataset
+    case keeps the same span reference on the item."""
+
+    __tablename__ = "playground_runs"
+    __table_args__ = (
+        Index("ix_playground_runs_project_created", "project_id", "created_at"),
+        Index("ix_playground_runs_project_span", "project_id", "source_trace_id", "source_span_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    source_trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_span_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    prompt_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    prompt_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    messages: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    variables: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    params: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    results: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    created_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 # --- Annotation, rules, online evaluation -----------------------------------
 
 
