@@ -1,5 +1,6 @@
 /** `MatrixClient` and `init()`: one API key, one endpoint, the modules and tracing. */
 
+import { BlindComparisonsClient } from "./blind-comparisons.js";
 import { DataSetsClient } from "./data-sets.js";
 import { DatasetsClient } from "./datasets.js";
 import { MatrixError } from "./errors.js";
@@ -36,6 +37,7 @@ export class MatrixClient {
   readonly dataSets: DataSetsClient;
   readonly experiments: ExperimentsClient;
   readonly models: ModelsClient;
+  readonly blindComparisons: BlindComparisonsClient;
   readonly traces: TracesClient;
   tracing: Tracing | undefined;
 
@@ -52,6 +54,7 @@ export class MatrixClient {
     this.dataSets = new DataSetsClient(this.http);
     this.experiments = new ExperimentsClient(this.http);
     this.models = new ModelsClient(this.http);
+    this.blindComparisons = new BlindComparisonsClient(this.http);
     this.traces = new TracesClient(this.http);
   }
 

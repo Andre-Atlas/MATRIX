@@ -27,6 +27,7 @@ SDK_PATH_PREFIXES = (
     "/api/v1/datasets",
     "/api/v1/data-sets",
     "/api/v1/experiments",
+    "/api/v1/blind-comparisons",
 )
 # Single routes the SDK uses outside those prefixes (A1, ciclo 9: `models.evaluate` and its benchmark run).
 SDK_EXACT_PATHS = (

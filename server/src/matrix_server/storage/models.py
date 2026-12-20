@@ -278,6 +278,87 @@ class JudgeCalibration(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+# --- Blind pairwise comparison (C1, ciclo 10) --------------------------------
+
+
+class BlindComparison(Base):
+    """A blind pairwise comparison of two experiment variants on the same dataset (contract G9).
+
+    Status: `open` until every pair has `votes_per_item` votes, then `done` (`completed_at`). Plain references to
+    the experiments (no FK): the pairs hold their own copy of each output, so a comparison stays readable as it
+    was voted on. The X/Y mapping lives only in `blind_comparison_pairs.x_side` and leaves the server only once
+    the comparison is done (or for an admin with `?reveal=1`)."""
+
+    __tablename__ = "blind_comparisons"
+    __table_args__ = (Index("ix_blind_comparisons_project_created", "project_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    dataset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    experiment_a_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    variant_a: Mapped[str] = mapped_column(String(100), nullable=False)
+    experiment_b_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    variant_b: Mapped[str] = mapped_column(String(100), nullable=False)
+    votes_per_item: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    pair_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    skipped_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
+    created_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class BlindComparisonPair(Base):
+    """One item of a blind comparison: the two outputs and which of them is shown as X (`x_side`: `a`|`b`).
+
+    `position` is the voting order (shuffled); `input`, `context` and `expected_output` are copied from the
+    dataset item when the comparison is created."""
+
+    __tablename__ = "blind_comparison_pairs"
+    __table_args__ = (
+        UniqueConstraint("comparison_id", "item_id", name="uq_blind_comparison_pairs_item"),
+        UniqueConstraint("comparison_id", "position", name="uq_blind_comparison_pairs_position"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    comparison_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("blind_comparisons.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    x_side: Mapped[str] = mapped_column(String(1), nullable=False)
+    output_a: Mapped[str] = mapped_column(Text, nullable=False)
+    output_b: Mapped[str] = mapped_column(Text, nullable=False)
+    input: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    context: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    expected_output: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class BlindComparisonVote(Base):
+    """One evaluator's vote on one item: `choice` is what they saw (`x`|`y`|`tie`); the side it means is worked
+    out from the pair's `x_side` when the result is read. One vote per (comparison, item, evaluator), the
+    evaluator being `user:<id>` or `api_key:<prefix>`."""
+
+    __tablename__ = "blind_comparison_votes"
+    __table_args__ = (
+        UniqueConstraint("comparison_id", "item_id", "evaluator", name="uq_blind_comparison_votes_evaluator"),
+        Index("ix_blind_comparison_votes_comparison_evaluator", "comparison_id", "evaluator"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    comparison_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("blind_comparisons.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    evaluator: Mapped[str] = mapped_column(String(200), nullable=False)
+    choice: Mapped[str] = mapped_column(String(8), nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 # --- Annotation, rules, online evaluation -----------------------------------
 
 
