@@ -36,6 +36,15 @@ export {
   type Variant,
 } from "./experiments.js";
 export {
+  ModelsClient,
+  type BenchmarkRun,
+  type BenchmarkTaskResult,
+  type EvaluateOptions,
+  type Evaluation,
+  type EvaluationHandle,
+  type ServedModel,
+} from "./models.js";
+export {
   BlindComparisonsClient,
   type BlindChoice,
   type BlindComparison,

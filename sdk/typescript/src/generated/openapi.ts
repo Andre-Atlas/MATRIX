@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/benchmarks/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run
+         * @description Get benchmark run details including per-task results.
+         */
+        get: operations["get_run_api_v1_benchmarks_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/blind-comparisons": {
         parameters: {
             query?: never;
@@ -557,6 +577,30 @@ export interface paths {
          *     provenance names the judge configured now. The source experiment is left as it was.
          */
         post: operations["rejudge_experiment_api_v1_experiments__experiment_id__rejudge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/models/{model_id}/versions/{version}/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate Model Version
+         * @description Evaluate a version against the local model that serves it (A1, ciclo 9).
+         *
+         *     Queues a benchmark on the real engine (own fixtures, `require_real`) and, with `dataset_id`, an
+         *     experiment judged by the local judge; both are linked to the version (`evaluated_by`). A version without
+         *     `serving` gets 409: nothing is simulated in its place. `demo: true` queues the labelled simulation.
+         */
+        post: operations["evaluate_model_version_api_v1_models__model_id__versions__version__evaluate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1159,6 +1203,39 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_run_api_v1_benchmarks_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_blind_comparisons_api_v1_blind_comparisons_get: {
         parameters: {
             query?: {
@@ -2476,6 +2553,46 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluate_model_version_api_v1_models__model_id__versions__version__evaluate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -326,7 +326,11 @@ def _execute_real_engine(
     try:
         preflight()
         base_url = resolve_local_engine(
-            run.target_model, vision=vision, project_id=run.project_id, factory=factory
+            run.target_model,
+            vision=vision,
+            project_id=run.project_id,
+            factory=factory,
+            served_model=None if vision else _served_model(factory, run),
         )
     except EngineUnavailable as exc:
         if cfg.require_real:
@@ -369,6 +373,17 @@ def _execute_real_engine(
             engine.task_details[task.name] = details
         control.update(tasks_done=index + 1, force=True)
     return results
+
+
+def _served_model(factory: Callable[[], Session], run: BenchmarkRun) -> str | None:
+    """The tag that serves the run's registry version when it is the run's `target_model` (A1), read now: a
+    binding cleared or moved since the run was queued is not called."""
+    if not run.model_version_id:
+        return None
+    from matrix_server.mlops.evaluation import served_model_for
+
+    with factory() as db:
+        return served_model_for(db, run.project_id, run.model_version_id, run.target_model)
 
 
 def get_benchmark_engine(backend: str) -> BenchmarkEngine:

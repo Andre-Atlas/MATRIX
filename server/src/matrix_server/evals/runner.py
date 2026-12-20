@@ -346,6 +346,9 @@ class ResolvedVariant:
     provider: str
     model: str
     params: dict[str, Any] = field(default_factory=dict)
+    # A1: the variant calls the tag that serves a registry version (bound in this project, checked again when
+    # the run starts), which the provider then accepts beside the operator-approved models.
+    served: bool = False
 
 
 @dataclass
@@ -458,7 +461,10 @@ def run_cell(
     messages, missing = render_messages(variant.prompt_type, variant.template, item["input"])
     notes = [f"missing variables: {', '.join(missing)}"] if missing else []
     try:
-        provider = get_provider(variant.provider, **_provider_opts(variant.provider))
+        opts = _provider_opts(variant.provider)
+        if variant.served:
+            opts["served_models"] = (variant.model,)
+        provider = get_provider(variant.provider, **opts)
         t0 = time.perf_counter()
         completion = provider.complete(messages, variant.model, dict(variant.params) or None)
         measured = (time.perf_counter() - t0) * 1000
@@ -576,6 +582,9 @@ def resolve_variants(session: Session, exp: Experiment) -> list[ResolvedVariant]
             if pv is None:
                 raise ExperimentConfigError(f"prompt {prompt['name']!r} version {prompt['version']} not found")
             prompt_type, template = pv.type, pv.template
+        served = False
+        if model.get("served_version_id") is not None:
+            served = _served_binding_holds(session, exp.project_id, model)
         out.append(
             ResolvedVariant(
                 label=v["label"],
@@ -584,9 +593,24 @@ def resolve_variants(session: Session, exp: Experiment) -> list[ResolvedVariant]
                 provider=model["provider"],
                 model=model["name"],
                 params=dict(model.get("params") or {}),
+                served=served,
             )
         )
     return out
+
+
+def _served_binding_holds(session: Session, project_id: str, model: dict[str, Any]) -> bool:
+    """A version evaluation's variant (A1): its tag is still what the version serves, else the run stops."""
+    from matrix_server.mlops.evaluation import served_model_for
+
+    if model.get("provider") != "ollama" or served_model_for(
+        session, project_id, str(model["served_version_id"]), str(model.get("name") or "")
+    ) is None:
+        raise ExperimentConfigError(
+            "the model version this evaluation targets is no longer served by that model; bind it again and "
+            "evaluate again"
+        )
+    return True
 
 
 def _is_simulated(score: dict[str, Any]) -> bool:

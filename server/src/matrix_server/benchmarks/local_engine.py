@@ -193,8 +193,12 @@ def resolve_local_engine(
     vision: bool,
     project_id: str | None = None,
     factory: Callable[[], Session] | None = None,
+    served_model: str | None = None,
 ) -> str:
-    """Base URL of the local model server if `model` can be benchmarked, else `EngineUnavailable`."""
+    """Base URL of the local model server if `model` can be benchmarked, else `EngineUnavailable`.
+
+    `served_model` (A1): the tag that serves the run's registry version, checked by the caller against the
+    binding; it is accepted beside the operator-approved models (never a cloud model)."""
     base = resolve_local_model_base_url()
     if base is None:
         raise EngineUnavailable(
@@ -202,6 +206,8 @@ def resolve_local_engine(
         )
     kind = "vision" if vision else "text"
     allowed = allowed_models(vision=vision)
+    if served_model and _MODEL_NAME_RE.match(served_model) and not _is_cloud_model(served_model):
+        allowed = [*allowed, served_model]
     if not _MODEL_NAME_RE.match(model) or _is_cloud_model(model) or _norm_model(model) not in {
         _norm_model(a) for a in allowed
     }:
