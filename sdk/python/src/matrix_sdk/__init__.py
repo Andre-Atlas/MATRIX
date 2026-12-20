@@ -1,5 +1,6 @@
 from . import data_sets
 from .benchmarks import BenchmarksClient
+from .blind import BlindComparison, BlindComparisonsClient, BlindPair
 from .calibration import Calibration, CalibrationsClient
 from .client import MatrixClient, MatrixError, init
 from .data_sets import DataSetsClient
@@ -40,6 +41,9 @@ __version__ = "0.1.0"
 
 __all__ = [
     "BenchmarksClient",
+    "BlindComparison",
+    "BlindComparisonsClient",
+    "BlindPair",
     "Calibration",
     "CalibrationsClient",
     "DataSetsClient",

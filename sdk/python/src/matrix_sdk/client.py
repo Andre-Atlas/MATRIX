@@ -22,6 +22,7 @@ from .prompts import Prompt
 
 if TYPE_CHECKING:
     from .benchmarks import BenchmarksClient
+    from .blind import BlindComparisonsClient
     from .calibration import CalibrationsClient
     from .data_sets import DataSetsClient
     from .datasets import DatasetsClient
@@ -91,6 +92,7 @@ class MatrixClient:
         self._data_sets: DataSetsClient | None = None
         self._experiments: ExperimentsClient | None = None
         self._calibrations: CalibrationsClient | None = None
+        self._blind_comparisons: BlindComparisonsClient | None = None
 
     # -- lifecycle
     def shutdown(self) -> None:
@@ -265,6 +267,17 @@ class MatrixClient:
 
                     self._calibrations = CalibrationsClient(self)
         return self._calibrations
+
+    # -- blind pairwise comparison (ciclo 10, C1)
+    @property
+    def blind_comparisons(self) -> BlindComparisonsClient:
+        if self._blind_comparisons is None:
+            with self._lock:
+                if self._blind_comparisons is None:
+                    from .blind import BlindComparisonsClient
+
+                    self._blind_comparisons = BlindComparisonsClient(self)
+        return self._blind_comparisons
 
     # -- file data-sets (G3 section 2)
     @property
