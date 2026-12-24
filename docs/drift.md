@@ -32,6 +32,10 @@ client.drift.create(drift.traces(now - 2 * week, now - week), drift.traces(now -
 | `GET /api/v1/drift/reports?limit&offset` | viewer | Lista, do mais novo ao mais antigo, com o resumo |
 | `GET /api/v1/drift/reports/{id}` | viewer | Relatório inteiro |
 
+## Na tela
+
+`/drift` lista os relatórios e, para os que comparam as mesmas fontes, a parte de colunas com drift ao longo do tempo. `/drift/new` cria um relatório (member) e `/drift/{id}` mostra o resultado: cada coluna com o teste, o veredito e o histograma dos dois lados, os descritores de texto e a qualidade. `alpha` e os limites dos testes ficam no padrão; para mudá-los, use a API ou o SDK.
+
 ## Fontes
 
 | `type` | `ref` | Colunas |
