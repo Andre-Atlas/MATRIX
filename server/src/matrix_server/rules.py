@@ -326,7 +326,8 @@ def evaluate_on_trace(
     session_factory: sessionmaker[Session], span_store: Any, project_id: str, spans: list[Span]
 ) -> int:
     """Fire latency/status rules for traces whose root span is part of `spans`."""
-    trace_ids = list(dict.fromkeys(s.trace_id for s in spans if s.parent_span_id is None))
+    # Sorted: two batches with the same traces insert in the same order and cannot deadlock on the unique keys.
+    trace_ids = sorted({s.trace_id for s in spans if s.parent_span_id is None})
     if not trace_ids:
         return 0
     session = session_factory()

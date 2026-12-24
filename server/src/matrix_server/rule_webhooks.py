@@ -7,8 +7,9 @@ the registry webhooks: `X-Matrix-Signature: sha256=<hmac(secret, timestamp + "."
 
 - The receiver is local: only the hosts the operator lists (`egress.local_webhooks`). The `slack` and `pagerduty`
   templates only shape the body; they open no way out of the machine.
-- Secrets are names of environment variables of the worker, `MATRIX_RULE_SECRET_*` only, so a rule cannot make the
-  server use (or probe) another secret. The value is read when sending: it is never stored, logged or returned.
+- Secrets are names of environment variables of the worker: `MATRIX_RULE_SECRET_*` signs, and only
+  `MATRIX_RULE_ROUTING_KEY_*` may go into the body (PagerDuty). A rule cannot make the server use, probe or send
+  another secret. The value is read when sending: it is never stored, logged or returned.
 - The payload says which rule fired, on which trace and why, with a link. It carries no trace content.
 """
 
@@ -43,14 +44,15 @@ log = logging.getLogger(__name__)
 
 RULE_WEBHOOK_JOB = "webhooks.rule_deliver"
 RULE_WEBHOOK_MAX_ATTEMPTS = 5
-RULE_WEBHOOK_TIMEOUT_SECONDS = 10.0
+RULE_WEBHOOK_TIMEOUT_SECONDS = 5.0  # a receiver on this machine; a hanging one holds a worker slot this long
 TEMPLATES = ("generic", "slack", "pagerduty")
 SECRET_ENV_RE = re.compile(r"MATRIX_RULE_SECRET_[A-Z0-9_]{1,64}")  # always `fullmatch`
+ROUTING_KEY_ENV_RE = re.compile(r"MATRIX_RULE_ROUTING_KEY_[A-Z0-9_]{1,64}")
 MIN_SECRET_CHARS = 16  # a shorter secret counts as unset, like MATRIX_METRICS_TOKEN
 MAX_REASON_CHARS = 1000
 # Open deliveries a project may have. A rule that matches everything must not fill the queue while the receiver is
 # down: past this, a match is recorded as `skipped` and not sent.
-MAX_OPEN_DELIVERIES_PER_PROJECT = 1000
+MAX_OPEN_DELIVERIES_PER_PROJECT = 200
 _CONFIG_KEYS = frozenset({"url", "secret_ref", "template", "routing_key_ref"})
 _FINAL = ("delivered", "failed", "skipped")
 
@@ -68,11 +70,11 @@ class _LinkSettings(BaseSettings):
 # --- configuration ----------------------------------------------------------------------------------
 
 
-def _env_name(value: Any, field: str) -> str:
-    if not isinstance(value, str) or not SECRET_ENV_RE.fullmatch(value):
+def _env_name(value: Any, field: str, pattern: re.Pattern[str]) -> str:
+    if not isinstance(value, str) or not pattern.fullmatch(value):
         raise RuleWebhookError(
             f"webhook.{field} must be the name of an environment variable of the worker that starts with "
-            "MATRIX_RULE_SECRET_, never the secret itself"
+            f"{pattern.pattern.partition('[')[0]}, never the secret itself"
         )
     return value
 
@@ -95,9 +97,9 @@ def validate_webhook(raw: Any) -> dict[str, Any]:
                 "webhook.url must point to a local receiver listed by the operator in MATRIX_RULE_WEBHOOK_ENDPOINTS"
             ) from None
         raise RuleWebhookError(f"webhook.url is not valid: {exc}") from None
-    config = {"url": url, "secret_ref": _env_name(raw.get("secret_ref"), "secret_ref"), "template": template}
+    config = {"url": url, "secret_ref": _env_name(raw.get("secret_ref"), "secret_ref", SECRET_ENV_RE), "template": template}
     if template == "pagerduty":
-        config["routing_key_ref"] = _env_name(raw.get("routing_key_ref"), "routing_key_ref")
+        config["routing_key_ref"] = _env_name(raw.get("routing_key_ref"), "routing_key_ref", ROUTING_KEY_ENV_RE)
     elif raw.get("routing_key_ref") is not None:
         raise RuleWebhookError("webhook.routing_key_ref is only for the pagerduty template")
     return config
@@ -108,35 +110,43 @@ def validate_webhook(raw: Any) -> dict[str, Any]:
 
 def enqueue_delivery(session: Session, rule: Rule, project_id: str, trace_id: str, reason: str) -> None:
     """Queue the delivery of `rule` for `trace_id` in the caller's transaction. Once per (rule, trace)."""
+    rule_id = rule.id
     known = select(RuleWebhookDelivery.id).where(
-        RuleWebhookDelivery.rule_id == rule.id, RuleWebhookDelivery.trace_id == trace_id
+        RuleWebhookDelivery.rule_id == rule_id, RuleWebhookDelivery.trace_id == trace_id
     )
     if session.scalars(known).first() is not None:
         return
     full = jobs.open_job_count(session, project_id, frozenset({RULE_WEBHOOK_JOB})) >= MAX_OPEN_DELIVERIES_PER_PROJECT
     delivery = RuleWebhookDelivery(
         project_id=project_id,
-        rule_id=rule.id,
+        rule_id=rule_id,
         trace_id=trace_id,
         reason=reason[:MAX_REASON_CHARS],
         status="skipped" if full else "queued",
         last_error="queue_full" if full else None,
     )
     try:
-        with session.begin_nested():  # a concurrent match of the same trace undoes only this insert
+        # A concurrent match of the same trace undoes only these inserts. The delivery and its job stay in one
+        # savepoint: on SQLite, releasing the outermost one commits, and a delivery without a job is never sent.
+        with session.begin_nested():
             session.add(delivery)
             session.flush()
+            if not full:
+                job = jobs.enqueue(
+                    session,
+                    project_id,
+                    RULE_WEBHOOK_JOB,
+                    {"delivery_id": delivery.id},
+                    max_attempts=RULE_WEBHOOK_MAX_ATTEMPTS,
+                )
+                delivery.job_id = job.id
     except IntegrityError:
-        if session.scalars(known).first() is None:
+        rule_exists = session.scalars(select(Rule.id).where(Rule.id == rule_id)).first() is not None
+        if rule_exists and session.scalars(known).first() is None:
             raise
-        return
+        return  # another transaction queued it, or deleted the rule meanwhile
     if full:
         log.warning("rule webhook deliveries of project %s: queue full, delivery %s skipped", project_id, delivery.id)
-        return
-    job = jobs.enqueue(
-        session, project_id, RULE_WEBHOOK_JOB, {"delivery_id": delivery.id}, max_attempts=RULE_WEBHOOK_MAX_ATTEMPTS
-    )
-    delivery.job_id = job.id
 
 
 # --- payload ----------------------------------------------------------------------------------------
@@ -149,8 +159,9 @@ def _iso(value: datetime) -> str:
 
 
 def _mrkdwn(text: str) -> str:
-    """Slack control characters escaped: a rule name cannot mention a channel or forge a link."""
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    """One line with Slack's control characters escaped: a rule name cannot mention a channel or fake a line. The
+    block is sent as `verbatim`, so Slack does not turn a bare URL in it into a link either."""
+    return " ".join(text.split()).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def build_payload(
@@ -183,7 +194,13 @@ def build_payload(
         body = f"*{_mrkdwn(rule_name)}*\n{_mrkdwn(reason)}\n<{link}|Trace {_mrkdwn(trace_id)}>"
         return {
             "text": _mrkdwn(summary),
-            "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": body}}],
+            "blocks": [
+                {"type": "section", "text": {"type": "mrkdwn", "text": body, "verbatim": True}},
+                {
+                    "type": "context",
+                    "elements": [{"type": "plain_text", "text": f"project {project_id}, delivery {delivery_id}"}],
+                },
+            ],
         }
     if template == "pagerduty":  # Events API v2
         return {
@@ -205,8 +222,8 @@ def build_payload(
 # --- delivery ---------------------------------------------------------------------------------------
 
 
-def _read_secret(name: str | None) -> str | None:
-    value = os.environ.get(name, "").strip() if name and SECRET_ENV_RE.fullmatch(name) else ""
+def _read_secret(name: str | None, pattern: re.Pattern[str]) -> str | None:
+    value = os.environ.get(name, "").strip() if name and pattern.fullmatch(name) else ""
     return value if len(value) >= MIN_SECRET_CHARS else None
 
 
@@ -216,7 +233,10 @@ def _record_attempt(
     """Record an attempt in its own transaction, so a rollback of the job does not erase it."""
     with factory() as s, s.begin():
         row = s.get(RuleWebhookDelivery, delivery_id, with_for_update=True)
-        if row is None or row.status == "delivered":  # deleted with its rule, or delivered by another worker
+        if row is None:  # deleted with its rule
+            return
+        # Settled by another worker (this one lost its lease): only a delivery that did arrive changes that.
+        if row.status in _FINAL and (row.status == "delivered" or status != "delivered"):
             return
         now = utcnow()
         # A new list: SQLAlchemy does not see changes inside a JSON value.
@@ -263,8 +283,8 @@ def deliver_rule_webhook(session: Session, job: Job) -> None:
         _record_attempt(factory, fields["delivery_id"], attempt=attempt, status=status, code=code, error=error)
 
     template = config.get("template", "generic")
-    secret = _read_secret(config.get("secret_ref"))
-    routing_key = _read_secret(config.get("routing_key_ref")) if template == "pagerduty" else None
+    secret = _read_secret(config.get("secret_ref"), SECRET_ENV_RE)
+    routing_key = _read_secret(config.get("routing_key_ref"), ROUTING_KEY_ENV_RE) if template == "pagerduty" else None
     if secret is None or (template == "pagerduty" and routing_key is None):
         record("failed", error="secret_unset")  # a retry seconds later would read the same environment
         log.error("rule webhook delivery %s failed: its secret variable is unset or too short", delivery_id)

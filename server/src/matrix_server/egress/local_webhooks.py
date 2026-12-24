@@ -25,6 +25,7 @@ from matrix_server.egress.client import EgressClient
 from matrix_server.egress.local_models import (
     LocalEndpoint,
     LocalModelSettings,
+    _is_loopback,
     _split,
     parse_local_endpoints,
     pin_local_target,
@@ -48,7 +49,16 @@ class LocalWebhookSettings(BaseSettings):
         """The listed receivers, without any that is also a model server (ADR-016 keeps those unreachable)."""
         models = parse_local_endpoints(LocalModelSettings().local_model_endpoints)
         listed = parse_local_endpoints(self.rule_webhook_endpoints, "MATRIX_RULE_WEBHOOK_ENDPOINTS")
-        return tuple(ep for ep in listed if ep not in models)
+        return tuple(ep for ep in listed if not any(_same_server(ep, m) for m in models))
+
+
+def _same_server(a: LocalEndpoint, b: LocalEndpoint) -> bool:
+    """Same port on the same host; every name of this machine's loopback counts as one host."""
+    return a.port == b.port and (a.host == b.host or (_is_loopback_host(a.host) and _is_loopback_host(b.host)))
+
+
+def _is_loopback_host(host: str) -> bool:
+    return host == "localhost" or _is_loopback(host)
 
 
 def validate_local_webhook_url(url: str, endpoints: tuple[LocalEndpoint, ...]) -> None:

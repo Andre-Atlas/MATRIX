@@ -411,7 +411,7 @@ class LocalModelClient(EgressClient):
     def _check(self, url: str) -> EgressTarget:
         return check_local_url(url, endpoints=self._endpoints, purpose=self.purpose)
 
-    def _http_client(self, target: EgressTarget) -> tuple[httpx.Client, bool]:
+    def _http_client(self, target: EgressTarget, deadline: float | None = None) -> tuple[httpx.Client, bool]:
         # Shared and kept open: the TCP connection and the TLS context are reused across calls (R-10).
         # Held until `_release_http_client`, so an endpoint pushed out of the pool meanwhile is closed
         # only once this hop is done.

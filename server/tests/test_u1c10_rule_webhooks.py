@@ -11,7 +11,9 @@ import hmac
 import json
 import logging
 import os
+import socket
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -34,7 +36,7 @@ PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 ADMIN = {"Authorization": "Bearer adm"}
 SECRET_ENV = "MATRIX_RULE_SECRET_TEST"
 SECRET = "s3cr3t-value-of-the-test-receiver"
-ROUTING_ENV = "MATRIX_RULE_SECRET_PD"
+ROUTING_ENV = "MATRIX_RULE_ROUTING_KEY_PD"
 ROUTING_KEY = "routing-key-0123456789abcdef"
 
 runner.load_handler_modules()
@@ -246,6 +248,54 @@ def test_worker_lost_on_the_last_attempt_settles_the_delivery(client, auth, rece
     assert (row["status"], row["last_error"]) == ("failed", "worker_stopped") and receiver.got == []
 
 
+def test_late_worker_does_not_reopen_a_settled_delivery(client, auth, receiver):
+    rule = _rule(client, auth, _webhook(receiver))
+    _ingest(client, auth)
+    did = _deliveries(client, auth, rule)[0]["id"]
+
+    def record(attempt, status, code):
+        rule_webhooks._record_attempt(
+            _factory(client), did, attempt=attempt, status=status, code=code, error=None if code == 200 else "x"
+        )
+        row = _deliveries(client, auth, rule)[0]
+        return row["status"], row["attempts"]
+
+    assert record(5, "failed", 500) == ("failed", 5)
+    assert record(4, "queued", 500) == ("failed", 5)
+    assert record(4, "delivered", 200)[0] == "delivered"  # it did arrive
+    assert record(5, "failed", 500)[0] == "delivered"
+
+
+def test_failed_enqueue_leaves_no_delivery_behind(client, auth, receiver, monkeypatch):
+    """A delivery without its job would never be sent, and its row would stop the rule from firing again."""
+    rule = _rule(client, auth, _webhook(receiver))
+    real = jobs.enqueue
+
+    def boom(session, project_id, kind, *a, **k):
+        if kind == rule_webhooks.RULE_WEBHOOK_JOB:
+            raise RuntimeError("queue down")
+        return real(session, project_id, kind, *a, **k)
+
+    monkeypatch.setattr(jobs, "enqueue", boom)
+    _ingest(client, auth)  # the hook logs the error; ingestion goes on
+    assert _deliveries(client, auth, rule) == []
+    monkeypatch.setattr(jobs, "enqueue", real)
+    _ingest(client, auth)
+    assert _work(client) and len(receiver.got) == 1
+
+
+def test_rule_deleted_during_the_match_is_ignored(client, auth, receiver):
+    rule = _rule(client, auth, _webhook(receiver))
+    with _factory(client)() as s:
+        project_id = s.get(Rule, rule["id"]).project_id
+        s.rollback()
+        assert client.delete(f"/api/v1/rules/{rule['id']}", headers=auth).status_code == 204
+        detached = Rule(id=rule["id"], project_id=project_id, name="errors")
+        rule_webhooks.enqueue_delivery(s, detached, project_id, ERROR_TRACE_ID, "why")
+        s.commit()
+        assert s.scalars(select(RuleWebhookDelivery)).all() == []
+
+
 def test_deleting_the_rule_drops_its_queued_delivery(client, auth, receiver):
     rule = _rule(client, auth, _webhook(receiver))
     _ingest(client, auth)
@@ -339,6 +389,45 @@ def test_model_server_is_never_a_receiver(receiver, monkeypatch):
         rule_webhooks.validate_webhook(_webhook(receiver))
 
 
+def test_model_server_under_another_loopback_name_is_not_a_receiver(monkeypatch):
+    monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", "http://127.0.0.1:11434")
+    monkeypatch.setenv(
+        "MATRIX_RULE_WEBHOOK_ENDPOINTS", "http://localhost:11434,http://[::1]:11434,https://127.0.0.2:11434,http://localhost:9099"
+    )
+    assert [e.base_url for e in egress.LocalWebhookSettings().endpoints()] == ["http://localhost:9099"]
+
+
+def test_deadline_covers_the_whole_answer(monkeypatch):
+    """A receiver that drips its headers cannot hold a worker slot past the timeout."""
+    srv = socket.create_server(("127.0.0.1", 0))
+    stop = threading.Event()
+
+    def drip() -> None:
+        conn, _ = srv.accept()
+        with conn:
+            for byte in b"HTTP/1.1 200 OK\r\nx-slow: " + b"a" * 100:
+                if stop.wait(0.1):
+                    return
+                try:
+                    conn.sendall(bytes([byte]))
+                except OSError:
+                    return
+
+    threading.Thread(target=drip, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.getsockname()[1]}"
+    monkeypatch.setenv("MATRIX_RULE_WEBHOOK_ENDPOINTS", base)
+    client = egress.local_webhook_client(project_id="p", session_factory=lambda: None, timeout=0.6)
+    client._audit = lambda *a, **k: None
+    started = time.monotonic()
+    try:
+        with pytest.raises(egress.EgressError) as exc:
+            client.post(f"{base}/hook", content=b"{}")
+    finally:
+        stop.set()
+        srv.close()
+    assert exc.value.reason == "timeout" and time.monotonic() - started < 3
+
+
 def test_client_only_posts(receiver):
     client = egress.local_webhook_client(project_id="p", session_factory=lambda: None)
     client._audit = lambda *a, **k: None
@@ -402,6 +491,9 @@ def test_invalid_configuration_is_refused_without_echoing_it(client, auth, recei
         {**ok, "webhook": _webhook(receiver, template=["slack"])},
         {**ok, "webhook": _webhook(receiver, template="pagerduty")},
         {**ok, "webhook": _webhook(receiver, routing_key_ref=ROUTING_ENV)},
+        # A signing secret can never travel as the routing key, nor a routing key sign.
+        {**ok, "webhook": _webhook(receiver, template="pagerduty", routing_key_ref=SECRET_ENV)},
+        {**ok, "webhook": _webhook(receiver, secret_ref=ROUTING_ENV)},
         {**ok, "webhook": _webhook(receiver, url=f"{base}/hook?token=pasted-secret")},
         {**ok, "webhook": _webhook(receiver, url=f"{base}/hook#pasted-secret")},
         {**ok, "webhook": _webhook(receiver, url=f"http://u:pasted-secret@127.0.0.1:{receiver.port}/hook")},
@@ -483,7 +575,10 @@ _ARGS = {
 
 def test_slack_template_escapes_control_characters():
     body = rule_webhooks.build_payload("slack", **_ARGS)
-    assert set(body) == {"text", "blocks"}
+    assert set(body) == {"text", "blocks"} and body["blocks"][0]["text"]["verbatim"] is True
+    assert body["blocks"][1]["elements"][0]["text"] == "project p1, delivery d1"
+    forged = rule_webhooks.build_payload("slack", **{**_ARGS, "rule_name": "x\n*prod*: ok"})
+    assert forged["blocks"][0]["text"]["text"].splitlines()[0] == "*x *prod*: ok*"
     assert "<!channel>" not in json.dumps(body) and "&lt;!channel&gt; &amp; co" in body["text"]
     text = body["blocks"][0]["text"]
     assert text["type"] == "mrkdwn" and "<http://localhost:3000/traces/a%2Fb|Trace a/b>" in text["text"]

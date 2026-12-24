@@ -26,9 +26,9 @@ POST /api/v1/rules
 | `url` | Endereço do receptor. Esquema, host e porta precisam estar na lista do operador; o caminho é livre; sem query, fragmento ou credencial |
 | `secret_ref` | Nome da variável do worker com o segredo (`MATRIX_RULE_SECRET_*`, 16 caracteres ou mais). Nunca o segredo: a regra é lida por todos do projeto |
 | `template` | `generic` (padrão), `slack` (`text` e `blocks`) ou `pagerduty` (Events API v2). Os dois últimos só mudam o formato do corpo |
-| `routing_key_ref` | Só no `pagerduty`, obrigatório: nome da variável com a `routing_key` |
+| `routing_key_ref` | Só no `pagerduty`, obrigatório: nome da variável do worker com a `routing_key` (`MATRIX_RULE_ROUTING_KEY_*`). Vai no corpo, por isso não pode ser uma `MATRIX_RULE_SECRET_*` |
 
-Para um segundo segredo, acrescente outra variável `MATRIX_RULE_SECRET_*` ao serviço `worker` do compose.
+Para um segundo segredo ou uma `routing_key`, acrescente a variável ao serviço `worker` do compose.
 
 ## O que chega
 Corpo do `generic`:
@@ -63,9 +63,9 @@ HTTPServer(("127.0.0.1", 9099), Hook).serve_forever()
 ## Entregas
 `GET /api/v1/rules/{id}/deliveries` (papel viewer; `status`, `limit`, `cursor`) lista as entregas, da mais nova para a mais antiga, com cada tentativa em `attempt_log`.
 
-- **Uma por regra e trace.** O mesmo trace não dispara a regra de novo. As tentativas repetem o mesmo corpo e o mesmo `X-Matrix-Delivery`, então o receptor pode descartar repetição.
-- **5 tentativas**, com espera de 2, 4, 8 e 16 segundos. Resposta fora de 2xx, timeout (10 s) e erro de conexão ou DNS são repetidos.
+- **Uma por regra e trace.** O mesmo trace não dispara a regra de novo. As tentativas repetem o mesmo corpo e o mesmo `delivery_id`. Para descartar repetição, use o `delivery_id` do corpo (`dedup_key` no `pagerduty`), que a assinatura cobre; o cabeçalho `X-Matrix-Delivery` ela não cobre.
+- **5 tentativas**, com espera de 2, 4, 8 e 16 segundos. Resposta fora de 2xx, timeout (5 s no total) e erro de conexão ou DNS são repetidos.
 - **Sem nova tentativa:** destino recusado (`egress:…`), redirecionamento e segredo ausente ou curto (`secret_unset`).
-- **`skipped`:** o projeto já tinha 1000 entregas na fila; o disparo fica registrado e não é enviado.
+- **`skipped`:** o projeto já tinha 200 entregas na fila; o disparo fica registrado e não é enviado.
 
 O corpo da resposta do receptor nunca é gravado. Apagar a regra apaga as entregas dela.
