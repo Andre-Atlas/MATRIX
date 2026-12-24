@@ -13,7 +13,7 @@ from alembic.config import Config
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
-HEAD = "0021"
+HEAD = "0022"
 
 
 def _load_fragment(name: str):

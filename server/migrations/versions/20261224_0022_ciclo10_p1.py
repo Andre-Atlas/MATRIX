@@ -1,18 +1,18 @@
 """Ciclo 10 (P1): playground lado a lado
 
-Revision ID: 0021
-Revises: 0020
+Revision ID: 0022
+Revises: 0021
 Create Date: 2026-12-24 08:50:00
 
-P1 (AND-122) took 0021, the next free revision after D1's 0020. It composes:
+P1 (AND-122) took 0022, the next free revision after N2's 0021. It composes:
 - p1_playground (P1): `playground_runs`.
 
 Other phases of the ciclo 10 that need schema ship a fragment in `migrations/fragments/` and take the next free
 revision after rebasing on main. A fragment may define `discarded(conn) -> dict[str, int]`: what its downgrade
 drops, logged with the counts before anything is dropped.
 
-What `downgrade()` (0021 -> 0020) discards:
-- p1_playground: every playground run (dataset items saved from a run stay; the 0020 code has no notion of a
+What `downgrade()` (0022 -> 0021) discards:
+- p1_playground: every playground run (dataset items saved from a run stay; the 0021 code has no notion of a
   playground run).
 """
 
@@ -26,8 +26,8 @@ from types import ModuleType
 
 from alembic import op
 
-revision: str = "0021"
-down_revision: str | Sequence[str] | None = "0020"
+revision: str = "0022"
+down_revision: str | Sequence[str] | None = "0021"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -70,7 +70,7 @@ def downgrade() -> None:
         discarded = {k: v for k, v in discarded_by_downgrade(op.get_bind()).items() if v}
         if discarded:
             log.warning(
-                "downgrade 0021 -> 0020 discards: %s", ", ".join(f"{k}={v}" for k, v in discarded.items())
+                "downgrade 0022 -> 0021 discards: %s", ", ".join(f"{k}={v}" for k, v in discarded.items())
             )
     for fragment in reversed(fragments()):
         fragment.downgrade()

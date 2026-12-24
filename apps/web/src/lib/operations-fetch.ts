@@ -9,8 +9,8 @@ import { apiBase } from "./upstream";
 
 /** Each source gets this long; the screen shows what answered in time. */
 export const OPS_TIMEOUT_MS = 3000;
-/** A `/metrics` body larger than this is not parsed (the platform's is a few dozen KB). */
-const MAX_BODY_CHARS = 2_000_000;
+/** A `/metrics` body larger than this is dropped, and the reading stops there (the platform's is a few dozen KB). */
+export const MAX_BODY_BYTES = 2_000_000;
 const MIN_TOKEN_CHARS = 16; // as the servers: a shorter token keeps /metrics off there too
 
 export function metricsToken(): string | null {
@@ -29,6 +29,25 @@ export function workerMetricsUrl(): string | null {
   }
 }
 
+/** The body as text, read in parts; null (and the connection closed) as soon as it passes `max` bytes. */
+async function readCapped(res: Response, max: number): Promise<string | null> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 async function scrape(url: string | null, token: string | null): Promise<{ state: SourceState; text: string | null }> {
   if (!token || !url) return { state: "off", text: null };
   try {
@@ -41,8 +60,8 @@ async function scrape(url: string | null, token: string | null): Promise<{ state
     if (res.status === 404) return { state: "off", text: null };
     if (res.status === 401 || res.status === 403) return { state: "denied", text: null };
     if (!res.ok) return { state: "unreachable", text: null };
-    const text = await res.text();
-    return text.length > MAX_BODY_CHARS ? { state: "unreachable", text: null } : { state: "ok", text };
+    const text = await readCapped(res, MAX_BODY_BYTES);
+    return text === null ? { state: "unreachable", text: null } : { state: "ok", text };
   } catch {
     return { state: "unreachable", text: null };
   }
@@ -59,17 +78,19 @@ export function backupStatusDir(): string {
   return raw || path.resolve(process.cwd(), "../../deploy/observability/textfile");
 }
 
+// The folder is only known at run time. Without `turbopackIgnore` the build would trace the whole project (src/, e2e/,
+// configs) into .next/standalone and the web image; nothing here needs to be bundled.
 export async function readBackupStatus(dir = backupStatusDir()): Promise<OpsInput["backup"]> {
   try {
-    if (!(await stat(dir)).isDirectory()) return { state: "off", text: null };
+    if (!(await stat(/*turbopackIgnore: true*/ dir)).isDirectory()) return { state: "off", text: null };
   } catch {
     return { state: "off", text: null };
   }
   try {
     const file = path.join(dir, BACKUP_STATUS_FILE);
-    const info = await stat(file);
+    const info = await stat(/*turbopackIgnore: true*/ file);
     if (!info.isFile() || info.size > MAX_STATUS_BYTES) return { state: "unreachable", text: null };
-    return { state: "ok", text: await readFile(file, "utf8") };
+    return { state: "ok", text: await readFile(/*turbopackIgnore: true*/ file, "utf8") };
   } catch (err) {
     // No file yet: no backup has finished since the folder exists.
     if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return { state: "ok", text: null };

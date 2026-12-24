@@ -37,7 +37,7 @@ type Out<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>;
 const DATASET = shape<Dataset>("Dataset")(["id", "name", "description", "item_count", "created_at"]);
 const DATASET_ITEM = shape<DatasetItem>("DatasetItem")(
   ["id", "dataset_id", "input", "expected_output", "context", "metadata", "source_trace_id", "source_span_id", "created_at"],
-  ["media"],
+  ["media", "conversation", "expected_tool_calls"],
 );
 const DATASET_PAGE = shape<Page<DatasetItem>>("Page<DatasetItem>")(["items", "next_cursor"]);
 const DATASET_GET = shape<Out<DatasetsClient["get"]>>("datasets.get")(["dataset", "items", "next_cursor"]);
@@ -128,17 +128,10 @@ const EXPERIMENT_DETAIL = shape<ExperimentDetail>("ExperimentDetail")([
   "regressions",
   "regressions_incomparable",
 ]);
-const EXPERIMENT_RESULT = shape<ExperimentResult>("ExperimentResult")([
-  "item_id",
-  "variant",
-  "output",
-  "latency_ms",
-  "cost_usd",
-  "input_tokens",
-  "output_tokens",
-  "error",
-  "scores",
-]);
+const EXPERIMENT_RESULT = shape<ExperimentResult>("ExperimentResult")(
+  ["item_id", "variant", "output", "latency_ms", "cost_usd", "input_tokens", "output_tokens", "error", "scores"],
+  ["tool_calls"],
+);
 
 describe("contract checker", () => {
   it("reports a missing and an undeclared key", () => {

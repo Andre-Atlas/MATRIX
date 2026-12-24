@@ -1,8 +1,8 @@
-"""Tests for Alembic revision 0021 (`20261224_0021_ciclo10_p1.py`, P1): the playground runs table.
+"""Tests for Alembic revision 0021 (`20261224_0021_ciclo10_n2.py`, N2): conversations and tool calls.
 
-`0020 -> 0021 -> 0020 -> 0021` with a dataset item from 0020 and a run: the table and its indexes, the count the
-downgrade logs, the dataset item kept, and the schema against the models at head, on SQLite and on PostgreSQL
-(real Alembic chain, when `MATRIX_TEST_DATABASE_URL` is set), and the offline SQL.
+`0020 -> 0021 -> 0020 -> 0021` with rows created before the columns: existing rows get NULL, the counts the
+downgrade logs (rows with a value), the rows kept, and the schema against the models at head, on SQLite and on
+PostgreSQL (real Alembic chain, when `MATRIX_TEST_DATABASE_URL` is set), and the offline SQL.
 """
 
 from __future__ import annotations
@@ -21,8 +21,26 @@ from migration_helpers import HEAD, PG_URL, alembic_cfg, db_revision, private_pg
 from matrix_server.storage import models  # noqa: F401 - register every table on Base.metadata
 from matrix_server.storage.db import Base, make_engine
 
-TABLE = "playground_runs"
-INDEXES = {"ix_playground_runs_project_created", "ix_playground_runs_project_span"}
+COLUMNS = {
+    "dataset_items": ("conversation", "expected_tool_calls"),
+    "dataset_commit_items": ("conversation", "expected_tool_calls"),
+    "experiment_results": ("tool_calls",),
+}
+SEED = (
+    "INSERT INTO projects (id, name, created_at) VALUES ('p1', 'p', CURRENT_TIMESTAMP)",
+    "INSERT INTO datasets (id, project_id, name, created_at) VALUES ('d1', 'p1', 'd', CURRENT_TIMESTAMP)",
+    ("INSERT INTO dataset_items (id, dataset_id, project_id, input, context, media, metadata, created_at) "
+    "VALUES ('{i}', 'd1', 'p1', '{{}}', '[]', '[]', '{{}}', CURRENT_TIMESTAMP)"),
+    ("INSERT INTO dataset_commits (id, project_id, dataset_id, tree_hash, message, item_count, stats, created_at) "
+    "VALUES ('c1', 'p1', 'd1', 'h', 'm', 2, '{{}}', CURRENT_TIMESTAMP)"),
+    ("INSERT INTO dataset_commit_items (id, project_id, commit_id, item_key, content_hash, input, context, media, "
+    "metadata, artifact_refs, created_at) "
+    "VALUES ('{i}', 'p1', 'c1', '{i}', 'h', '{{}}', '[]', '[]', '{{}}', '[]', CURRENT_TIMESTAMP)"),
+    ("INSERT INTO experiments (id, project_id, name, dataset_id, variants, metrics, status, created_at) "
+    "VALUES ('e1', 'p1', 'e', 'd1', '[]', '[]', 'done', CURRENT_TIMESTAMP)"),
+    ("INSERT INTO experiment_results (id, experiment_id, project_id, item_id, variant, scores, created_at) "
+    "VALUES ('{i}', 'e1', 'p1', '{i}', 'v', '{{}}', CURRENT_TIMESTAMP)"),
+)
 
 
 def _diff(eng: sa.Engine) -> list:
@@ -31,59 +49,50 @@ def _diff(eng: sa.Engine) -> list:
 
 
 def _seed_0020(conn: sa.Connection) -> None:
-    conn.execute(sa.text("INSERT INTO projects (id, name, created_at) VALUES ('p1', 'p', CURRENT_TIMESTAMP)"))
-    conn.execute(sa.text("INSERT INTO datasets (id, project_id, name, created_at) VALUES ('d1', 'p1', 'g', "
-                         "CURRENT_TIMESTAMP)"))
-    conn.execute(sa.text(
-        "INSERT INTO dataset_items (id, dataset_id, project_id, input, context, media, metadata, source_span_id, "
-        "created_at) VALUES ('i1', 'd1', 'p1', '{}', '[]', '[]', '{\"playground_run_id\": \"r1\"}', 's1', "
-        "CURRENT_TIMESTAMP)"
-    ))
+    for sql in SEED:
+        for i in ("r1", "r2") if "{i}" in sql else ("",):
+            conn.exec_driver_sql(sql.format(i=i))
 
 
-def _seed_0021(conn: sa.Connection) -> None:
-    conn.execute(sa.text(
-        "INSERT INTO playground_runs (id, project_id, source_kind, source_trace_id, source_span_id, messages, "
-        "variables, params, results, created_at) VALUES ('r1', 'p1', 'span', 't1', 's1', '[]', '{}', '{}', '[]', "
-        "CURRENT_TIMESTAMP)"
-    ))
+def _new_columns(eng: sa.Engine) -> set[tuple[str, str]]:
+    found = {(t, c["name"]) for t in COLUMNS for c in sa.inspect(eng).get_columns(t)}
+    return found & {(t, c) for t, columns in COLUMNS.items() for c in columns}
 
 
-def _has_table(eng: sa.Engine) -> bool:
-    return TABLE in sa.inspect(eng).get_table_names()
-
-
-def _assert_upgraded(eng: sa.Engine) -> None:
-    assert db_revision(eng) >= "0021"
-    assert _has_table(eng)
-    assert {ix["name"] for ix in sa.inspect(eng).get_indexes(TABLE)} >= INDEXES
-    if db_revision(eng) == HEAD:
-        assert _diff(eng) == []
+def _given(eng: sa.Engine) -> dict[str, int]:
+    """Rows of each table, and how many have a value in a new column."""
+    with eng.connect() as conn:
+        return {t: conn.execute(sa.text(
+            f"SELECT count(*) FROM {t} WHERE {' OR '.join(f'{c} IS NOT NULL' for c in columns)}")).scalar_one()
+            for t, columns in COLUMNS.items()}
 
 
 def _round_trip(url: str, caplog) -> None:
     cfg = alembic_cfg(url, ini=False)
     eng = make_engine(url)
+    everything = {(t, c) for t, columns in COLUMNS.items() for c in columns}
     try:
         command.upgrade(cfg, "0020")
         with eng.begin() as conn:
             _seed_0020(conn)
         command.upgrade(cfg, "head")
-        _assert_upgraded(eng)
-        command.downgrade(cfg, "0021")
+        assert db_revision(eng) == HEAD
+        assert _new_columns(eng) == everything and set(_given(eng).values()) == {0}
+        assert _diff(eng) == []
         with eng.begin() as conn:
-            _seed_0021(conn)
+            for table, columns in COLUMNS.items():
+                conn.exec_driver_sql(f"UPDATE {table} SET {columns[-1]} = '[]' WHERE id = 'r2'")
         with caplog.at_level(logging.WARNING, logger="alembic.runtime.migration"):
             command.downgrade(cfg, "0020")
-        assert "playground_runs=1" in caplog.text
-        assert db_revision(eng) == "0020"
-        assert not _has_table(eng)
+        for table, columns in COLUMNS.items():
+            assert f"{table} ({', '.join(columns)})=1" in caplog.text
+        assert db_revision(eng) == "0020" and _new_columns(eng) == set()
         with eng.connect() as conn:
-            assert conn.execute(sa.text("SELECT id FROM dataset_items")).scalars().all() == ["i1"]
+            for table in COLUMNS:
+                assert conn.execute(sa.text(f"SELECT count(*) FROM {table}")).scalar_one() == 2
         command.upgrade(cfg, "head")
-        _assert_upgraded(eng)
-        with eng.connect() as conn:
-            assert conn.execute(sa.text("SELECT count(*) FROM playground_runs")).scalar_one() == 0
+        assert _new_columns(eng) == everything and set(_given(eng).values()) == {0}
+        assert _diff(eng) == []
     finally:
         eng.dispose()
 
@@ -106,10 +115,9 @@ def test_offline_sql_for_postgres_renders_every_statement():
         command.upgrade(cfg, "0020:0021", sql=True)
         command.downgrade(cfg, "0021:0020", sql=True)
     sql = out.getvalue()
-    assert f"CREATE TABLE {TABLE}" in sql
-    assert f"DROP TABLE {TABLE}" in sql
-    assert "CREATE INDEX ix_playground_runs_project_created ON playground_runs (project_id, created_at)" in sql
-    assert ("CREATE INDEX ix_playground_runs_project_span ON playground_runs "
-            "(project_id, source_trace_id, source_span_id)") in sql
+    for table, columns in COLUMNS.items():
+        for column in columns:
+            assert f"ALTER TABLE {table} ADD COLUMN {column} JSON;" in sql
+            assert f"ALTER TABLE {table} DROP COLUMN {column}" in sql
     assert "UPDATE alembic_version SET version_num='0021'" in sql
     assert "UPDATE alembic_version SET version_num='0020'" in sql

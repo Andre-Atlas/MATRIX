@@ -1,6 +1,6 @@
 """P1 migration fragment (ciclo 10, AND-122): side-by-side playground runs.
 
-Assembled into revision 0021 (`versions/20261224_0021_ciclo10_p1.py`). Requires revision 0020.
+Assembled into revision 0022 (`versions/20261224_0022_ciclo10_p1.py`). Requires revision 0021.
 
 Purely additive, one new table:
 - `playground_runs`: one run of the same request on up to four local models (the messages sent, the variables,

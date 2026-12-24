@@ -17,6 +17,18 @@ describe("datasets", () => {
     assert.deepEqual(f.calls[1]?.body, { input: { question: "2+2?" }, expected_output: "4", context: ["math"] });
   });
 
+  it("sends the conversation and the expected tool calls of an item", async () => {
+    const f = fakeFetch((req) => json({ id: "i1", ...(req.body as object) }, 201));
+    const item = {
+      input: { question: "And tomorrow?" },
+      conversation: [{ role: "user" as const, content: "Weather in Recife?" }],
+      expected_tool_calls: [{ name: "weather", arguments: { city: "Recife" } }],
+    };
+    const stored = await client(f).datasets.addItem("d1", item);
+    assert.deepEqual(f.calls[0]?.body, item);
+    assert.deepEqual(stored.expected_tool_calls, item.expected_tool_calls);
+  });
+
   it("iterates every item across pages", async () => {
     const pages: Record<string, unknown> = {
       "": { items: [{ id: "a" }, { id: "b" }], next_cursor: "c1" },

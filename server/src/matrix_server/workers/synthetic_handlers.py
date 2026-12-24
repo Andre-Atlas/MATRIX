@@ -124,6 +124,8 @@ def _write_output(session: Session, job: SyntheticJob, samples: list[Sample], ma
             p = by_key.pop(key)
             item.input, item.expected_output, item.context, item.metadata_ = (
                 p["input"], p["expected_output"], p["context"], p["metadata"])
+            # Fields the generator does not write stay, in the working tree and in the commit (N2).
+            p.update({k: v for k in ("conversation", "expected_tool_calls") if (v := getattr(item, k)) is not None})
     for p in by_key.values():
         session.add(DatasetItem(dataset_id=dataset.id, project_id=job.project_id, input=p["input"],
                                 expected_output=p["expected_output"], context=p["context"],
