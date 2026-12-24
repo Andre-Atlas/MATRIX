@@ -1,8 +1,9 @@
-"""Tests for Alembic revision 0022 (`20261224_0022_ciclo10_p1.py`, P1): the playground runs table.
+"""Tests for Alembic revision 0022 (`20261224_0022_ciclo11_g1.py`, G1): `gateway_routes` and the route columns of
+`gateway_requests`.
 
-`0021 -> 0022 -> 0021 -> 0022` with a dataset item from 0021 and a run: the table and its indexes, the count the
-downgrade logs, the dataset item kept, and the schema against the models at head, on SQLite and on PostgreSQL
-(real Alembic chain, when `MATRIX_TEST_DATABASE_URL` is set), and the offline SQL.
+`0021 -> 0022 -> 0021 -> 0022` with a log row written before the columns: the row survives both ways, the downgrade
+logs what it drops, and the schema matches the models at head, on SQLite and on PostgreSQL (real Alembic chain, when
+`MATRIX_TEST_DATABASE_URL` is set), and the offline SQL.
 """
 
 from __future__ import annotations
@@ -21,8 +22,8 @@ from migration_helpers import HEAD, PG_URL, alembic_cfg, db_revision, private_pg
 from matrix_server.storage import models  # noqa: F401 - register every table on Base.metadata
 from matrix_server.storage.db import Base, make_engine
 
-TABLE = "playground_runs"
-INDEXES = {"ix_playground_runs_project_created", "ix_playground_runs_project_span"}
+NEW_COLUMNS = {"ttft_ms", "route_name", "route_arm", "trace_id"}
+INDEX = "ix_gateway_requests_project_route_ts"
 
 
 def _diff(eng: sa.Engine) -> list:
@@ -30,35 +31,26 @@ def _diff(eng: sa.Engine) -> list:
         return compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
 
 
-def _seed_0021(conn: sa.Connection) -> None:
-    conn.execute(sa.text("INSERT INTO projects (id, name, created_at) VALUES ('p1', 'p', CURRENT_TIMESTAMP)"))
-    conn.execute(sa.text("INSERT INTO datasets (id, project_id, name, created_at) VALUES ('d1', 'p1', 'g', "
-                         "CURRENT_TIMESTAMP)"))
-    conn.execute(sa.text(
-        "INSERT INTO dataset_items (id, dataset_id, project_id, input, context, media, metadata, source_span_id, "
-        "created_at) VALUES ('i1', 'd1', 'p1', '{}', '[]', '[]', '{\"playground_run_id\": \"r1\"}', 's1', "
-        "CURRENT_TIMESTAMP)"
-    ))
+def _exec(eng: sa.Engine, *statements: str) -> None:
+    with eng.begin() as conn:
+        for statement in statements:
+            conn.execute(sa.text(statement))
 
 
-def _seed_0022(conn: sa.Connection) -> None:
-    conn.execute(sa.text(
-        "INSERT INTO playground_runs (id, project_id, source_kind, source_trace_id, source_span_id, messages, "
-        "variables, params, results, created_at) VALUES ('r1', 'p1', 'span', 't1', 's1', '[]', '{}', '{}', '[]', "
-        "CURRENT_TIMESTAMP)"
-    ))
+def _request(rid: str, extra_columns: str = "", extra_values: str = "") -> str:
+    return (
+        "INSERT INTO gateway_requests (id, project_id, ts, route, model, provider, status, latency_ms, input_tokens, "
+        f"output_tokens, cost_usd, cache_hit, simulated{extra_columns}) VALUES ('{rid}', 'p1', CURRENT_TIMESTAMP, '/r', "
+        f"'m', 'ollama', 'DIRECT', 1.5, 1, 1, 0, false, false{extra_values})"
+    )
 
 
-def _has_table(eng: sa.Engine) -> bool:
-    return TABLE in sa.inspect(eng).get_table_names()
+def _columns(eng: sa.Engine) -> set[str]:
+    return {c["name"] for c in sa.inspect(eng).get_columns("gateway_requests")}
 
 
-def _assert_upgraded(eng: sa.Engine) -> None:
-    assert db_revision(eng) >= "0022"
-    assert _has_table(eng)
-    assert {ix["name"] for ix in sa.inspect(eng).get_indexes(TABLE)} >= INDEXES
-    if db_revision(eng) == HEAD:
-        assert _diff(eng) == []
+def _indexes(eng: sa.Engine) -> set[str | None]:
+    return {i["name"] for i in sa.inspect(eng).get_indexes("gateway_requests")}
 
 
 def _round_trip(url: str, caplog) -> None:
@@ -66,24 +58,26 @@ def _round_trip(url: str, caplog) -> None:
     eng = make_engine(url)
     try:
         command.upgrade(cfg, "0021")
-        with eng.begin() as conn:
-            _seed_0021(conn)
-        command.upgrade(cfg, "head")
-        _assert_upgraded(eng)
-        command.downgrade(cfg, "0022")
-        with eng.begin() as conn:
-            _seed_0022(conn)
+        before = (_columns(eng), _indexes(eng))
+        _exec(eng, "INSERT INTO projects (id, name, created_at) VALUES ('p1', 'p', CURRENT_TIMESTAMP)", _request("old"))
+        command.upgrade(cfg, "0022")
+        assert _columns(eng) - before[0] == NEW_COLUMNS and INDEX in _indexes(eng)
+        _exec(
+            eng,
+            _request("new", ", route_name, route_arm, trace_id, ttft_ms", ", 'chat', 'a', 't1', 3.5"),
+            "INSERT INTO gateway_routes (id, project_id, name, arms, created_at, updated_at) "
+            "VALUES ('r1', 'p1', 'chat', '[]', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+        )
         with caplog.at_level(logging.WARNING, logger="alembic.runtime.migration"):
             command.downgrade(cfg, "0021")
-        assert "playground_runs=1" in caplog.text
-        assert db_revision(eng) == "0021"
-        assert not _has_table(eng)
-        with eng.connect() as conn:
-            assert conn.execute(sa.text("SELECT id FROM dataset_items")).scalars().all() == ["i1"]
+        assert "gateway_routes=1" in caplog.text and "gateway_requests (route_name)=1" in caplog.text
+        assert db_revision(eng) == "0021" and "gateway_routes" not in sa.inspect(eng).get_table_names()
+        assert (_columns(eng), _indexes(eng)) == before
         command.upgrade(cfg, "head")
-        _assert_upgraded(eng)
+        assert db_revision(eng) == HEAD and _diff(eng) == []
         with eng.connect() as conn:
-            assert conn.execute(sa.text("SELECT count(*) FROM playground_runs")).scalar_one() == 0
+            rows = conn.execute(sa.text("SELECT id, latency_ms, route_name FROM gateway_requests ORDER BY id")).all()
+        assert [tuple(r) for r in rows] == [("new", 1.5, None), ("old", 1.5, None)]
     finally:
         eng.dispose()
 
@@ -106,10 +100,8 @@ def test_offline_sql_for_postgres_renders_every_statement():
         command.upgrade(cfg, "0021:0022", sql=True)
         command.downgrade(cfg, "0022:0021", sql=True)
     sql = out.getvalue()
-    assert f"CREATE TABLE {TABLE}" in sql
-    assert f"DROP TABLE {TABLE}" in sql
-    assert "CREATE INDEX ix_playground_runs_project_created ON playground_runs (project_id, created_at)" in sql
-    assert ("CREATE INDEX ix_playground_runs_project_span ON playground_runs "
-            "(project_id, source_trace_id, source_span_id)") in sql
-    assert "UPDATE alembic_version SET version_num='0022'" in sql
-    assert "UPDATE alembic_version SET version_num='0021'" in sql
+    assert "CREATE TABLE gateway_routes" in sql and "DROP TABLE gateway_routes" in sql
+    for column in NEW_COLUMNS:
+        assert f"ALTER TABLE gateway_requests ADD COLUMN {column} " in sql
+        assert f"ALTER TABLE gateway_requests DROP COLUMN {column}" in sql
+    assert f"CREATE INDEX {INDEX} ON gateway_requests (project_id, route_name, ts) WHERE route_name IS NOT NULL" in sql

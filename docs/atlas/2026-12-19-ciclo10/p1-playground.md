@@ -11,7 +11,7 @@
 - `temperature` e `max_tokens`: o pedido, senão o `config` do prompt, senão os parâmetros do span.
 - `GET /api/v1/playground/runs` (filtros `trace_id`, `span_id`) e `GET /api/v1/playground/runs/{id}` (viewer).
 - `POST /api/v1/playground/runs/{id}/cases` (member): salva a rodada como item de dataset ligado ao span de origem (`source_trace_id`, `source_span_id`), com `result_index` (a resposta daquele modelo vira o esperado) ou `expected_output` à mão. O contexto recuperado do trace entra como no "adicionar do span".
-- Tabela `playground_runs` (migração 0022, fragmento `p1_playground`).
+- Tabela `playground_runs` (migração 0023, fragmento `p1_playground`).
 
 ## Regras
 - **Só modelos locais.** Aceita uma tag do Ollama liberada pelo operador, `ollama/<nome>`, `local` ou `matrix/<modelo>@<alias>`, e provedores marcados como simulados (`mock` e os falsos dos testes, que voltam com `simulated: true`). `openai`, `anthropic` ou um nome que cairia neles dá 422 antes de qualquer chamada.
@@ -21,7 +21,7 @@
 
 ## Testes
 - `tests/test_p1_playground.py`: dois modelos falsos pelo gateway, span de origem, prompt com as variáveis do span, mensagens editadas, falha e queda no meio do stream de um modelo sem derrubar os outros, tempo esgotado, fila de um por vez e paralelo pelo operador, recusa de provedor pago antes de chamar, salvar como caso ligado ao span, isolamento por projeto e papéis, limpeza ao apagar o projeto, e o caminho local (tag do Ollama e `matrix/demo@champion`) contra um servidor local falso.
-- `tests/test_0022_migration.py`: 0021 → 0022 → 0021 → 0022 em SQLite e PostgreSQL, SQL offline.
+- `tests/test_0023_migration.py`: 0022 → 0023 → 0022 → 0023 em SQLite e PostgreSQL, SQL offline.
 - `tests/test_p1_playground_live.py` (`engines`): dois modelos locais reais lado a lado; pula sem Ollama.
 
 ## Fica para o Mac (V1, AND-128)

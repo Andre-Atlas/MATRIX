@@ -250,6 +250,9 @@ services:
       # Seconds before a job of a killed worker is taken by another one (audit P-8); renewed every third.
       MATRIX_WORKER_LEASE_SECONDS: ${MATRIX_WORKER_LEASE_SECONDS:-300}
       # Port of the worker's /metrics inside the compose network (not published; only with MATRIX_METRICS_TOKEN).
+      # All interfaces of the container, so Prometheus and the web reach it by name; outside the compose the
+      # default is 127.0.0.1 (R2 of ciclo 8, M1-L1).
+      MATRIX_WORKER_METRICS_HOST: 0.0.0.0
       MATRIX_WORKER_METRICS_PORT: ${MATRIX_WORKER_METRICS_PORT:-9464}
     depends_on:
       api:
