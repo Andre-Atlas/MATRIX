@@ -1,4 +1,4 @@
-# Prometheus of the local stack (Ciclo 8 P1, AND-103): `docker compose --profile observability up -d`.
+# Prometheus of the local stack (Ciclo 8 P1, AND-103): `make observability-up`.
 # Guide: docs/local.md, "Observabilidade: Prometheus e alertas". Metrics: docs/metrics.md.
 #
 # The bearer token of /metrics is read from a file (the compose secret `matrix_metrics_token`, filled from

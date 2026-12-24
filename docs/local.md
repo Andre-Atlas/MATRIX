@@ -265,11 +265,12 @@ O `/metrics` da API e do worker ([`docs/metrics.md`](metrics.md)) fica desligado
    ```
 2. Suba a stack com o perfil (recria `api` e `worker` se o token mudou):
    ```bash
-   docker compose -f deploy/compose.yaml --profile observability up -d
+   make observability-up
    ```
+   Use o `make`, não o `docker compose` direto: no Mac ele soma o `deploy/compose.ollama-native.yaml`. Sem esse arquivo, o comando recria `api` e `worker` apontando para o Ollama em contêiner, que não está no ar, e o juiz e os modelos locais param de responder até o próximo `make up`.
 3. Abra <http://127.0.0.1:9090/targets>: `matrix-api` (`api:8000`), `matrix-worker` (`worker:9464`) e `matrix-backup` precisam estar `UP`. Os alertas ficam em <http://127.0.0.1:9090/alerts>.
 
-**Onde o token fica.** A `api` e o `worker` recebem `MATRIX_METRICS_TOKEN` pelo ambiente, como desde a M1. O Prometheus recebe só um arquivo, `/run/secrets/matrix_metrics_token`, que o compose monta a partir da mesma variável (o `secret` `matrix_metrics_token` do `compose.yaml`). O token não está no ambiente do contêiner do Prometheus, nem em `deploy/observability/prometheus.yml`, nem em imagem nenhuma, e o Prometheus não o escreve no log nem o mostra em `/config` (lá aparece só o caminho do arquivo). Para trocar o token: mude o `deploy/.env` e rode o `up -d` do passo 2 (recria os três).
+**Onde o token fica.** A `api` e o `worker` recebem `MATRIX_METRICS_TOKEN` pelo ambiente, como desde a M1. O Prometheus recebe só um arquivo, `/run/secrets/matrix_metrics_token`, que o compose monta a partir da mesma variável (o `secret` `matrix_metrics_token` do `compose.yaml`). O token não está no ambiente do contêiner do Prometheus, nem em `deploy/observability/prometheus.yml`, nem em imagem nenhuma, e o Prometheus não o escreve no log nem o mostra em `/config` (lá aparece só o caminho do arquivo). Para trocar o token: mude o `deploy/.env` e rode o `make observability-up` do passo 2 (recria os três).
 
 **O que sobe.** `prometheus` (porta `9090` só em `127.0.0.1`, sem login: não a publique fora da máquina; guarda 15 dias ou 2 GB no volume `prometheus-data`, que o `make backup` não copia) e `backup-status`, um node-exporter com todos os coletores desligados exceto o de arquivo de texto, sem porta no host. Ele serve só a hora do último `make backup` que terminou, que o [`scripts/backup.py`](../scripts/backup.py) grava em `deploy/observability/textfile/matrix_backup.prom` (ignorado pelo git). Não há Alertmanager: o alerta aparece na página de alertas, não chega por e-mail nem chat. A porta `9090` não tem login: qualquer processo desta máquina lê as métricas por ali (rotas, tipos de job e contagens; nenhum projeto, chave ou usuário, como diz o `docs/metrics.md`), e os outros contêineres da rede do compose alcançam `prometheus:9090` e `backup-status:9100`.
 

@@ -14,12 +14,14 @@ import {
   mockVectorDrift,
   mockVectorProjection,
 } from "./mock-data";
+import { blindGet, blindSend } from "./mock-blind-comparisons";
 import { calibrationGet, calibrationSend } from "./mock-calibration";
 import { evalExportJsonl, evalGet, evalSend } from "./mock-evals";
 import { createMockGatewayKey, listMockGatewayKeys, revokeMockGatewayKey } from "./mock-gateway";
 import { dataSetFileDownload, dataSetsGet, dataSetsSend } from "./mock-data-sets";
 import { mlopsGet, mlopsSend } from "./mock-mlops";
 import { dpoExportJsonl, opsGet, opsSend } from "./mock-ops";
+import { playgroundGet, playgroundSend } from "./mock-playground";
 import { runArtifactDownload, runsGet, runsSend } from "./mock-runs";
 import type { ListResponse, OverviewStats, Score, SessionDetail, TraceDetail, TraceSummary } from "./types";
 import { sotaGet, sotaSend } from "./sota-mocks";
@@ -235,6 +237,12 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
   const calibrationResult = calibrationGet(p, params);
   if (calibrationResult !== undefined) return calibrationResult as T;
 
+  const blindResult = blindGet(p);
+  if (blindResult !== undefined) return blindResult as T;
+
+  const playgroundResult = playgroundGet(p, params);
+  if (playgroundResult !== undefined) return playgroundResult as T;
+
   const evalResult = evalGet(p);
   if (evalResult !== undefined) return evalResult as T;
 
@@ -269,6 +277,8 @@ export async function mockSend<T>(
   }
   const out =
     calibrationSend(m, p, body) ??
+    blindSend(m, p, body) ??
+    playgroundSend(m, p, body) ??
     evalSend(m, p, body) ??
     opsSend(m, p, body) ??
     runsSend(m, p, body) ??
@@ -301,7 +311,8 @@ export async function mockFetch(
           },
         });
       }
-      return Response.json(await mockGet(path, params, ctx));
+      const got = await mockGet(path, params, ctx);
+      return got === NO_CONTENT ? new Response(null, { status: 204 }) : Response.json(got);
     }
     let body: unknown;
     try {

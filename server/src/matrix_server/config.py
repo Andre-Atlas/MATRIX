@@ -37,8 +37,9 @@ class Settings(BaseSettings):
     otlp_queue_max_spans: int = Field(default=100_000, ge=1)
     otlp_queue_flush_spans: int = Field(default=10_000, ge=1)
     otlp_queue_flush_interval_ms: int = Field(default=1000, ge=10, le=60_000)
-    # On SIGTERM, how long the API keeps writing the queue before dropping what is left. Keep it below the
-    # stop grace period (docker: 10 s unless the service sets `stop_grace_period`).
+    # On SIGTERM, how long the API keeps writing the queue before dropping what is left. The gateway trace then
+    # gets as long again, after up to 10 s for the requests still running (`cli.API_REQUEST_GRACE_SECONDS`):
+    # 10 s + twice this must stay below the compose `stop_grace_period` of the api (30 s), or SIGKILL comes first.
     otlp_queue_drain_seconds: float = Field(default=5, ge=0, le=100)
     # Automatic trace of gateway chat calls (X1, ciclo 10; docs/gateway-trace.md): one LLM span per call in the
     # caller's project, written by a background thread. A virtual key can turn its own off (`trace_mode`).

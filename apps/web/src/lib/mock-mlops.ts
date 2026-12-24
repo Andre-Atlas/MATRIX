@@ -1604,6 +1604,17 @@ export function mlopsGet(path: string, params: Params = {}): unknown {
     return { items: s.models.map((mod) => ({ ...mod })) };
   }
 
+  // `<model name>@<alias>` -> the version that alias serves; 409 when that version is not served (S1, ciclo 9).
+  if (path === "/api/v1/serving/resolve") {
+    const [name, alias = ""] = String(params.ref ?? "").split("@");
+    const mod = s.models.find((x) => x.name === name);
+    const version = mod && s.aliasesByModel[mod.id]?.[alias];
+    if (!mod || !version) throw new ApiError(404, `'${params.ref}' not found`);
+    const serving = s.versionsByModel[mod.id]?.find((v) => v.version === version)?.serving;
+    if (!serving) throw new ApiError(409, `version ${version} of '${name}' is not served`);
+    return { model_id: mod.id, model_name: name, version, alias, provider: serving.provider, model: serving.model, digest: serving.digest };
+  }
+
   if ((m = /^\/api\/v1\/mlops\/models\/([^/]+)\/lineage$/.exec(path))) {
     const modelId = m[1];
     const mod = s.models.find((x) => x.id === modelId);

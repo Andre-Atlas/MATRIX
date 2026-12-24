@@ -18,7 +18,8 @@ Scenarios:
 A request counts in the scenario's window when it ends inside it (R2 of ciclo 8, C1-02): requests that started
 during the warm-up and end after it count, those still running when the window closes do not, and requests/s is
 the count over the window's length. Counting by start time used to drop the first ones and stretch the window to
-the last answer, which undercounted when a request takes longer than the warm-up (a local model).
+the last answer, which undercounted when a request takes longer than the warm-up (a local model). A failed request
+is an error of the scenario whenever it ends after the window opens, also past its end.
 
 Report: requests/s, n (requests measured), p50/p95/p99 and errors per scenario and concurrency, as Markdown on
 stdout and,
@@ -101,6 +102,12 @@ class Samples:
     def counts(self, ended_at: float) -> bool:
         """Whether a request that ended at `ended_at` is measured: inside the window, never before it opens."""
         return self.window_start is not None and self.window_start <= ended_at <= self.window_end
+
+    def counts_error(self, ended_at: float) -> bool:
+        """Whether a request that failed at `ended_at` is an error of the scenario: any failure after the window opens,
+        also past its end. A request that hangs until the client's timeout ends after the window; leaving it out let
+        `--smoke` pass with part of the clients stuck (Z1 of ciclo 8, R2-01)."""
+        return self.window_start is not None and ended_at >= self.window_start
 
 
 def summarize(scenario: str, concurrency: int, seconds: float, samples: Samples) -> dict[str, Any]:
@@ -365,7 +372,7 @@ async def one_request(client, scenario: str, headers: dict[str, str], samples: S
                     if line.strip() == "data: [DONE]":
                         done = True
             if ok and not done:
-                if samples is not None and samples.counts(time.perf_counter()):
+                if samples is not None and samples.counts_error(time.perf_counter()):
                     samples.error("stream-without-done")
                 return
             if ok and first is not None:
@@ -382,15 +389,18 @@ async def one_request(client, scenario: str, headers: dict[str, str], samples: S
             if ok:
                 cache_status = resp.headers.get("x-matrix-cache", "?")
     except Exception as exc:  # noqa: BLE001 - counted, the run goes on
-        if samples is not None and samples.counts(time.perf_counter()):
+        if samples is not None and samples.counts_error(time.perf_counter()):
             samples.error(type(exc).__name__)
         return
     ended = time.perf_counter()
     elapsed_ms = (ended - started) * 1000.0
-    if samples is None or not samples.counts(ended):  # counted by the time it ended (C1-02)
+    if samples is None:
         return
     if not ok:
-        samples.error(f"http-{resp.status_code}")
+        if samples.counts_error(ended):
+            samples.error(f"http-{resp.status_code}")
+        return
+    if not samples.counts(ended):  # counted by the time it ended (C1-02)
         return
     samples.latencies_ms.append(elapsed_ms)
     if first_byte_ms is not None:

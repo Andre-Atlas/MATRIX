@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import os
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -132,6 +133,23 @@ def test_makefile_defaults_to_native_on_macos_only():
     makefile = (ROOT / "Makefile").read_text()
     assert "MATRIX_OLLAMA ?= $(if $(filter Darwin,$(UNAME_S)),native,container)" in makefile
     assert "-f deploy/compose.ollama-native.yaml" in makefile
+
+
+@pytest.mark.parametrize("mode, native_file", [("native", True), ("container", False)])
+def test_observability_up_keeps_the_ollama_of_make_up(tmp_path, mode, native_file):
+    """Z1 of ciclo 8, P1-01: the guide called the compose without the native file, so turning Prometheus on recreated
+    api and worker pointing at the container's Ollama, which does not run on the Mac."""
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / ".env").write_text("")
+    result = subprocess.run(
+        ["make", "-n", "-C", str(tmp_path), "-f", str(ROOT / "Makefile"), "observability-up", f"MATRIX_OLLAMA={mode}"],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    up = [line for line in result.stdout.splitlines() if line.startswith("docker compose") and line.endswith("up -d")]
+    assert len(up) == 1 and "--profile observability" in up[0]
+    assert ("-f deploy/compose.ollama-native.yaml" in up[0]) is native_file
+    assert "docker compose -f deploy/compose.yaml --profile observability" not in (ROOT / "docs" / "local.md").read_text()
 
 
 # --- egress with the native default (ADR-016) --------------------------------------------------------

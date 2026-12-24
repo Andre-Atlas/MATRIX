@@ -105,6 +105,9 @@ services:
     build: ../server
     restart: unless-stopped
     command: ["matrix-api"]
+    # SIGTERM: up to 10 s for the requests still running, then the queued spans are written (OTLP queue and gateway
+    # trace, MATRIX_OTLP_QUEUE_DRAIN_SECONDS each). Docker's default of 10 s killed the API before that.
+    stop_grace_period: 30s
     environment: &server-env
       # The application role `matrix_app` (with POSTGRES_APP_PASSWORD), else `matrix`; see the `migrate` service.
       MATRIX_DATABASE_URL: *app-database-url
@@ -146,6 +149,8 @@ services:
       MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS: ${MATRIX_GATEWAY_LOCAL_TIMEOUT_SECONDS:-300}
       MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS: ${MATRIX_GATEWAY_LOCAL_STREAM_IDLE_SECONDS:-120}
       MATRIX_GATEWAY_SERVED_REF_CACHE_SECONDS: ${MATRIX_GATEWAY_SERVED_REF_CACHE_SECONDS:-2}
+      MATRIX_PLAYGROUND_MAX_PARALLEL: ${MATRIX_PLAYGROUND_MAX_PARALLEL:-1}
+      MATRIX_PLAYGROUND_TIMEOUT_SECONDS: ${MATRIX_PLAYGROUND_TIMEOUT_SECONDS:-120}
       MATRIX_LOCAL_BENCHMARK_MODELS: ${MATRIX_LOCAL_BENCHMARK_MODELS:-}
       MATRIX_DATA_SET_MAX_FILES: ${MATRIX_DATA_SET_MAX_FILES:-100000}
       MATRIX_DATA_SET_MAX_PROJECT_FILES: ${MATRIX_DATA_SET_MAX_PROJECT_FILES:-500000}
@@ -281,7 +286,7 @@ services:
         condition: service_healthy
 
   # Optional Prometheus (Ciclo 8 P1, AND-103; docs/local.md, "Observabilidade: Prometheus e alertas"):
-  # `docker compose --profile observability up -d`. Scrapes the /metrics of api and worker (docs/metrics.md) with
+  # `make observability-up`. Scrapes the /metrics of api and worker (docs/metrics.md) with
   # MATRIX_METRICS_TOKEN, which reaches it only as the file /run/secrets/matrix_metrics_token (the secret below):
   # not in its environment, not in deploy/observability/, not in an image. Alert rules in
   # deploy/observability/rules/; firing alerts at http://127.0.0.1:9090/alerts (no Alertmanager).
