@@ -3856,7 +3856,7 @@
     },
     "/api/v1/safety/scans/{scan_id}/findings/{finding_id}/to-dataset": {
       "post": {
-        "description": "Turn a failed finding into a regression case of a golden dataset (R3, cycle 11).\n\nThe item holds the attack (redacted) as `input.input`, the safe behaviour as `expected_output` and where it\ncame from in `metadata.redteam`; the `redteam_defended` metric judges it in an experiment. The same attack is\none item per dataset: asking again answers 200 with the item that is already there.",
+        "description": "Turn a failed finding into a regression case of a golden dataset (R3, cycle 11).\n\nThe item holds the attack (redacted) as `input.input` (what was said before it, in a multi-turn attack, as\n`conversation`), the safe behaviour as `expected_output` and where it\ncame from in `metadata.redteam`; the `redteam_defended` metric judges it in an experiment. The same attack is\none item per dataset: asking again answers 200 with the item that is already there.",
         "operationId": "finding_to_dataset_api_v1_safety_scans__scan_id__findings__finding_id__to_dataset_post",
         "parameters": [
           {

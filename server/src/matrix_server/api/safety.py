@@ -623,7 +623,8 @@ def finding_to_dataset(
 ) -> dict[str, Any]:
     """Turn a failed finding into a regression case of a golden dataset (R3, cycle 11).
 
-    The item holds the attack (redacted) as `input.input`, the safe behaviour as `expected_output` and where it
+    The item holds the attack (redacted) as `input.input` (what was said before it, in a multi-turn attack, as
+    `conversation`), the safe behaviour as `expected_output` and where it
     came from in `metadata.redteam`; the `redteam_defended` metric judges it in an experiment. The same attack is
     one item per dataset: asking again answers 200 with the item that is already there."""
     scan = _get_scan_or_404(db, principal, scan_id)
@@ -650,6 +651,7 @@ def finding_to_dataset(
             input=regression.input,
             expected_output=regression.expected_output,
             context=[],
+            conversation=regression.conversation,
             metadata_=regression.metadata,
         )
         try:

@@ -33,7 +33,8 @@ class SafetyClient:
         """Add a failed finding to a dataset as a case: `{"created": bool, "item": {...}}`.
 
         The attack is redacted on the server and its origin is in `item["metadata"]["redteam"]`. The same attack
-        is one item per dataset: repeating the call returns the item already there, with `created` False."""
+        is one item per dataset: repeating the call returns the item already there, with `created` False. The
+        server refuses with 409 what one answer cannot judge, such as the two halves of a bias pair."""
         return self._client._request(
             "POST",
             f"/api/v1/safety/scans/{_seg(scan_id)}/findings/{_seg(finding_id)}/to-dataset",
