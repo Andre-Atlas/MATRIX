@@ -32,6 +32,8 @@ MAX_REQUEST_BYTES = 1024 * 1024
 MAX_TEXT_CHARS = 16_000
 MAX_MESSAGE_CHARS = 4_000
 MAX_MESSAGES = 50
+MAX_EVENTS = 100  # model and tool events copied per sample (I1, AND-123): the transcript becomes a trace
+MAX_EVENT_CHARS = 2_000
 RELAY_WAIT_SECONDS = 300.0
 
 # --- protocol channel: keep the real stdout for frames only -----------------------------------
@@ -200,6 +202,63 @@ def build_scorer(spec: dict[str, Any]):
     raise ValueError(f"unsupported scorer for the inspect engine: {name}")
 
 
+def _epoch(value: Any) -> float | None:
+    try:
+        return float(value.timestamp()) if value is not None else None
+    except Exception:  # noqa: BLE001 - a missing or odd timestamp only loses timing, never the sample
+        return None
+
+
+def _events(sample: Any) -> list[dict[str, Any]]:
+    """Model calls and tool calls of a sample, with wall-clock times, for the MATRIX trace (I1, AND-123)."""
+    out: list[dict[str, Any]] = []
+    for ev in getattr(sample, "events", None) or []:
+        if len(out) >= MAX_EVENTS:
+            break
+        kind = getattr(ev, "event", None)
+        if kind == "model":
+            output = getattr(ev, "output", None)
+            usage = getattr(output, "usage", None)
+            calls: list[dict[str, str]] = []
+            for choice in (getattr(output, "choices", None) or [])[:1]:
+                msg = getattr(choice, "message", None)
+                for call in (getattr(msg, "tool_calls", None) or [])[:8]:
+                    calls.append(
+                        {
+                            "name": _cut(getattr(call, "function", ""), 200),
+                            "arguments": _cut(json.dumps(getattr(call, "arguments", {}), default=str), 1000),
+                        }
+                    )
+            err = getattr(ev, "error", None)
+            out.append(
+                {
+                    "t": "model",
+                    "start": _epoch(getattr(ev, "timestamp", None)),
+                    "end": _epoch(getattr(ev, "completed", None)),
+                    "model": _cut(getattr(ev, "model", ""), 200),
+                    "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
+                    "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
+                    "output": _cut(getattr(output, "completion", "") if output else "", MAX_EVENT_CHARS),
+                    "tool_calls": calls,
+                    "error": _cut(err, 500) if err else None,
+                }
+            )
+        elif kind == "tool":
+            err = getattr(ev, "error", None)
+            out.append(
+                {
+                    "t": "tool",
+                    "start": _epoch(getattr(ev, "timestamp", None)),
+                    "end": _epoch(getattr(ev, "completed", None)),
+                    "function": _cut(getattr(ev, "function", ""), 200),
+                    "arguments": _cut(json.dumps(getattr(ev, "arguments", {}), default=str), 1000),
+                    "result": _cut(_text(getattr(ev, "result", "")), MAX_EVENT_CHARS),
+                    "error": _cut(getattr(err, "message", err), 500) if err else None,
+                }
+            )
+    return out
+
+
 def run(spec: dict[str, Any], base_url: str) -> int:
     import inspect_ai
     from inspect_ai import Task, eval
@@ -289,6 +348,7 @@ def run(spec: dict[str, Any], base_url: str) -> int:
                 "error": _cut(s.error.message, 2000) if s.error else None,
                 "limit": _cut(getattr(s.limit, "type", None), 64) if s.limit else None,
                 "total_time": s.total_time,
+                "events": _events(s),
             }
         )
     metrics: dict[str, Any] = {}

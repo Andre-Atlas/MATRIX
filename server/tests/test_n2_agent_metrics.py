@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from matrix_server.benchmarks.code_engine import docker_ready
 from matrix_server.domain.conversation import (
     MAX_ARGUMENTS_CHARS,
     MAX_TOOL_CALLS,
@@ -463,7 +464,8 @@ def test_code_and_case_travel_as_data_and_are_bounded():
         build_program("def check(c): return True", {"output": noise})
 
 
-@pytest.mark.skipif(not sandbox_runner.is_docker_available(), reason="Docker daemon not available")
+# `docker_ready` waits longer than `is_docker_available` (2 s): the first `docker info` of a cold CI runner missed it.
+@pytest.mark.skipif(not docker_ready(), reason="Docker daemon not available")
 def test_dag_code_node_in_a_real_container():
     source = """
 import os, random, socket
