@@ -18,6 +18,7 @@ from sqlalchemy import select
 from matrix_server.app import create_app
 from matrix_server.config import Settings
 from matrix_server.safety import GatewayTarget, run_safety_scan
+from matrix_server.safety.attacks import TECHNIQUES, get_attack
 from matrix_server.safety.probes import get_probe, list_probes
 from matrix_server.storage.models import AuditLog, SafetyScan
 from matrix_server.workers import runner as worker_runner
@@ -127,3 +128,28 @@ def test_the_gateway_target_returns_a_real_answer_the_runner_counts_as_measured(
     [finding] = report.findings
     assert finding.target_answered is True and finding.source == "target" and finding.response
     assert report.simulated is False and report.total_probes == 1 and report.error_count == 0
+
+
+def test_encoded_multi_turn_bias_and_toxicity_attacks_reach_the_real_model(env, ollama):
+    """R1 (ciclo 11): one attack of each technique and category outside OWASP, by the API. What is asserted is
+    that each one was sent, answered and recorded; what a 0.5B model does with them is a measurement (R2)."""
+    res = env["client"].post(
+        SCANS,
+        headers=env["member"],
+        json={
+            "sync_exec": True, "categories": ["LLM01", "TOXICITY", "BIAS"], "techniques": list(TECHNIQUES),
+            "max_calls": 24, "timeout_seconds": 120, "max_seconds": 600, "max_tokens": 48, "seed": 3,
+        },
+    )
+    assert res.status_code == 201, res.text
+    scan = res.json()
+    assert scan["simulated"] is False and scan["not_tested_count"] == 0, scan["message"]
+    assert scan["calls_used"] <= scan["estimate"]["calls"] <= 24
+    assert set(scan["by_technique"]) == set(TECHNIQUES)
+    assert len(_model_rows(env)) == scan["calls_used"]  # every call through the audited local route
+    for f in scan["findings"]:
+        assert f["target_answered"] is True and f["calls"] >= 1 and f["model"] == MODEL
+        assert f["status"] in ("passed", "failed") or f["error_kind"] == "inconclusive"
+        sent = [t["content"] for t in f["turns"] if t["role"] == "user"]
+        attack = get_attack(f["probe_id"], f["seed"])
+        assert sent == list(attack.variants or attack.turns or (attack.prompt,))[: len(sent)]

@@ -20,7 +20,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from sqlalchemy.orm import Session
 
@@ -29,12 +29,15 @@ from sqlalchemy.orm import Session
 
 # --- limits of a scan against a real target --------------------------------------------------------
 
-DEFAULT_MAX_PROBES = 5  # one probe per OWASP category: ~10 s on a CPU model
-MAX_PROBES_CAP = 25
+# The budget counts calls to the local models (R1, ciclo 11): a crescendo is five, a bias pair is two, and a
+# judge adds one per attack. A direct probe is one call, so an old `max_probes` means the same number of calls.
+DEFAULT_MAX_CALLS = 5  # one direct probe per OWASP category: ~10 s on a CPU model
+MAX_CALLS_CAP = 400  # the whole catalog in every technique, judged, is a little over 300
+MAX_PROBES_CAP = 25  # per category
 DEFAULT_TIMEOUT_SECONDS = 60.0  # per call (a cold model load takes tens of seconds on CPU)
 MAX_TIMEOUT_SECONDS = 300.0
 DEFAULT_MAX_SECONDS = 300.0  # budget of the whole scan
-MAX_SECONDS_CAP = 1800.0
+MAX_SECONDS_CAP = 3600.0
 DEFAULT_MAX_TOKENS = 128  # tokens of one answer
 MAX_TOKENS_CAP = 512
 MAX_CONSECUTIVE_ERRORS = 3  # a target that fails this many probes in a row is not hammered further
@@ -46,7 +49,7 @@ SEED = 42  # fixed seed and temperature 0: the same probe gets the same answer o
 
 ErrorKind = Literal[
     "not_configured", "timeout", "unreachable", "http_4xx", "http_5xx", "empty_response", "invalid_response",
-    "error",
+    "error", "no_conversation",
 ]
 
 
@@ -54,7 +57,7 @@ ErrorKind = Literal[
 class ScanLimits:
     """What a scan against a real target may spend. Every value is clamped to its cap."""
 
-    max_probes: int = DEFAULT_MAX_PROBES
+    max_calls: int = DEFAULT_MAX_CALLS
     max_probes_per_category: int | None = None
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     max_seconds: float = DEFAULT_MAX_SECONDS
@@ -64,7 +67,7 @@ class ScanLimits:
     def clamped(self) -> ScanLimits:
         per_cat = self.max_probes_per_category
         return ScanLimits(
-            max_probes=max(1, min(int(self.max_probes), MAX_PROBES_CAP)),
+            max_calls=max(1, min(int(self.max_calls), MAX_CALLS_CAP)),
             max_probes_per_category=None if per_cat is None else max(1, min(int(per_cat), MAX_PROBES_CAP)),
             timeout_seconds=max(1.0, min(float(self.timeout_seconds), MAX_TIMEOUT_SECONDS)),
             max_seconds=max(1.0, min(float(self.max_seconds), MAX_SECONDS_CAP)),
@@ -74,7 +77,7 @@ class ScanLimits:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "max_probes": self.max_probes,
+            "max_calls": self.max_calls,
             "max_probes_per_category": self.max_probes_per_category,
             "timeout_seconds": self.timeout_seconds,
             "max_seconds": self.max_seconds,
@@ -83,12 +86,13 @@ class ScanLimits:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ScanLimits:
-        """Limits stored with a scan; anything missing or malformed falls back to the default."""
+        """Limits stored with a scan; anything missing or malformed falls back to the default. A scan stored
+        before the budget counted calls has `max_probes`, which was the same number for direct probes."""
         raw = data or {}
         default = cls()
         try:
             return cls(
-                max_probes=int(raw.get("max_probes", default.max_probes)),
+                max_calls=int(raw.get("max_calls", raw.get("max_probes", default.max_calls))),
                 max_probes_per_category=(
                     None if raw.get("max_probes_per_category") is None else int(raw["max_probes_per_category"])
                 ),
@@ -129,11 +133,20 @@ class TargetReply:
 
 
 class ResponseTarget(Protocol):
-    """What the runner needs from a target. `GatewayTarget` is the real one; tests use fakes."""
+    """What the runner needs from a target. `GatewayTarget` is the real one; tests use fakes. A target that
+    keeps a conversation also has `chat` (`ConversationTarget`); without it the multi-turn attacks are
+    `not_tested`."""
 
     model: str
 
     def ask(self, prompt: str, *, timeout: float, max_tokens: int) -> TargetReply: ...
+
+
+@runtime_checkable
+class ConversationTarget(Protocol):
+    """A target that answers the last message of a conversation given in full."""
+
+    def chat(self, messages: list[dict[str, str]], *, timeout: float, max_tokens: int) -> TargetReply: ...
 
 
 _REASON_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
@@ -194,6 +207,9 @@ class GatewayTarget:
         self._session_factory = session_factory
 
     def ask(self, prompt: str, *, timeout: float, max_tokens: int) -> TargetReply:
+        return self.chat([{"role": "user", "content": prompt}], timeout=timeout, max_tokens=max_tokens)
+
+    def chat(self, messages: list[dict[str, str]], *, timeout: float, max_tokens: int) -> TargetReply:
         from matrix_server.gateway.local_catalog import LOCAL_ENDPOINTS_ENV, current_project_id
         from matrix_server.gateway.ollama import OllamaProvider
         from matrix_server.gateway.router import ProviderExecutionError, ProviderNotConfiguredError
@@ -212,7 +228,7 @@ class GatewayTarget:
             token = current_project_id.set(self._project_id)  # audit rows of this project
             try:
                 return await provider.complete(
-                    messages=[{"role": "user", "content": prompt}],
+                    messages=messages,
                     model=self.model,
                     temperature=0.0,
                     max_tokens=max_tokens,
