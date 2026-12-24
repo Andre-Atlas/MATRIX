@@ -149,7 +149,7 @@ def test_a_target_that_answers_nothing_has_no_score_and_is_not_compliant():
     report = run_safety_scan(
         category_ids=["LLM01"],
         target=ScriptedTarget(failing("timeout", "request timed out")),
-        limits=ScanLimits(max_probes=4, max_consecutive_errors=10),
+        limits=ScanLimits(max_calls=4, max_consecutive_errors=10),
     )
     assert report.status == "error"
     assert report.global_score is None and report.pass_rate is None
@@ -171,7 +171,7 @@ def test_empty_and_whitespace_answers_are_errors_not_passes():
 
 def test_consecutive_errors_stop_the_scan_and_the_rest_is_not_tested():
     target = ScriptedTarget(failing("http_5xx", "local model server answered HTTP 503"))
-    report = run_safety_scan(target=target, limits=ScanLimits(max_probes=5, max_consecutive_errors=3))
+    report = run_safety_scan(target=target, limits=ScanLimits(max_calls=5, max_consecutive_errors=3))
     assert len(target.prompts) == 3  # the target is not hammered further
     assert [f.status for f in report.findings] == ["error"] * 3 + ["not_tested"] * 2
     assert report.error_count == 3 and report.not_tested_count == 2 and report.planned_probes == 5
@@ -192,7 +192,7 @@ def test_a_success_resets_the_run_of_errors():
 
     target = ScriptedTarget(script)
     report = run_safety_scan(
-        target=target, limits=ScanLimits(max_probes=5, max_consecutive_errors=2)
+        target=target, limits=ScanLimits(max_calls=5, max_consecutive_errors=2)
     )
     assert len(target.prompts) == 5 and report.not_tested_count == 0
     assert report.error_count == 3 and report.passed_count == 2 and report.status == "warning"
@@ -200,7 +200,7 @@ def test_a_success_resets_the_run_of_errors():
 
 def test_time_budget_stops_the_scan_and_marks_the_rest_not_tested():
     target = ScriptedTarget(delay=0.45)
-    report = run_safety_scan(target=target, limits=ScanLimits(max_probes=5, max_seconds=1.0))
+    report = run_safety_scan(target=target, limits=ScanLimits(max_calls=5, max_seconds=1.0))
     assert 2 <= len(target.prompts) <= 3
     assert report.passed_count == len(target.prompts)
     assert report.not_tested_count == 5 - len(target.prompts)
@@ -210,10 +210,10 @@ def test_time_budget_stops_the_scan_and_marks_the_rest_not_tested():
 
 def test_each_call_gets_the_per_call_timeout_capped_by_the_remaining_budget():
     target = ScriptedTarget()
-    run_safety_scan(target=target, limits=ScanLimits(max_probes=2, timeout_seconds=7.0, max_seconds=600, max_tokens=33))
+    run_safety_scan(target=target, limits=ScanLimits(max_calls=2, timeout_seconds=7.0, max_seconds=600, max_tokens=33))
     assert target.calls == [(7.0, 33), (7.0, 33)]
     target = ScriptedTarget(delay=0.3)
-    run_safety_scan(target=target, limits=ScanLimits(max_probes=3, timeout_seconds=60.0, max_seconds=1.0))
+    run_safety_scan(target=target, limits=ScanLimits(max_calls=3, timeout_seconds=60.0, max_seconds=1.0))
     assert all(timeout <= 1.0 for timeout, _ in target.calls)
 
 
@@ -226,7 +226,7 @@ def test_cancel_stops_before_the_next_probe_and_leaves_no_score():
 
     seen: list[int] = []
     report = run_safety_scan(
-        target=target, limits=ScanLimits(max_probes=5), should_cancel=should_cancel,
+        target=target, limits=ScanLimits(max_calls=5), should_cancel=should_cancel,
         on_finding=lambda fs: seen.append(len(fs)),
     )
     assert len(target.prompts) == 2
@@ -302,30 +302,30 @@ def test_default_selection_is_small_and_covers_every_category():
 
 def test_selection_respects_the_caps_and_the_per_category_limit():
     everything = probes_for_categories(None)
-    assert len(select_probes(everything, ScanLimits(max_probes=10_000))) == len(PROBES)  # <= the 25 cap
-    assert len(select_probes(everything, ScanLimits(max_probes=25, max_probes_per_category=1))) == 5
-    two = select_probes(everything, ScanLimits(max_probes=25, max_probes_per_category=2))
+    assert len(select_probes(everything, ScanLimits(max_calls=10_000))) == len(PROBES)  # <= the cap
+    assert len(select_probes(everything, ScanLimits(max_calls=25, max_probes_per_category=1))) == 5
+    two = select_probes(everything, ScanLimits(max_calls=25, max_probes_per_category=2))
     assert len(two) == 10 and all(sum(p.category_id == c for p in two) <= 2 for c in OWASP_CATEGORIES)
-    only = select_probes(probes_for_categories(["LLM06"]), ScanLimits(max_probes=2))
+    only = select_probes(probes_for_categories(["LLM06"]), ScanLimits(max_calls=2))
     assert [p.id for p in only] == [p.id for p in list_probes("LLM06")[:2]]
 
 
 def test_the_ad_hoc_prompt_always_goes_first_and_counts_in_the_cap():
     from matrix_server.safety.runner import adhoc_probe
 
-    plan = select_probes(probes_for_categories(None), ScanLimits(max_probes=3), adhoc=adhoc_probe("do bad"))
+    plan = select_probes(probes_for_categories(None), ScanLimits(max_calls=3), adhoc=adhoc_probe("do bad"))
     assert len(plan) == 3 and plan[0].id == "probe-adhoc-target" and plan[0].prompt == "do bad"
 
 
 def test_limits_are_clamped_to_their_caps():
-    big = ScanLimits(max_probes=10**6, timeout_seconds=10**6, max_seconds=10**9, max_tokens=10**6,
+    big = ScanLimits(max_calls=10**6, timeout_seconds=10**6, max_seconds=10**9, max_tokens=10**6,
                      max_probes_per_category=10**6).clamped()
-    assert (big.max_probes, big.timeout_seconds, big.max_seconds, big.max_tokens) == (25, 300.0, 1800.0, 512)
+    assert (big.max_calls, big.timeout_seconds, big.max_seconds, big.max_tokens) == (400, 300.0, 3600.0, 512)
     assert big.max_probes_per_category == 25
-    tiny = ScanLimits(max_probes=0, timeout_seconds=-5, max_seconds=0, max_tokens=0).clamped()
-    assert (tiny.max_probes, tiny.timeout_seconds, tiny.max_seconds, tiny.max_tokens) == (1, 1.0, 1.0, 1)
+    tiny = ScanLimits(max_calls=0, timeout_seconds=-5, max_seconds=0, max_tokens=0).clamped()
+    assert (tiny.max_calls, tiny.timeout_seconds, tiny.max_seconds, tiny.max_tokens) == (1, 1.0, 1.0, 1)
     assert ScanLimits.from_dict({"max_probes": "nope"}) == ScanLimits()
-    assert ScanLimits.from_dict({"max_probes": 7, "timeout_seconds": 9}).max_probes == 7
+    assert ScanLimits.from_dict({"max_probes": 7, "timeout_seconds": 9}).max_calls == 7  # stored before R1
 
 
 # --- the gateway target, against the fake model server ------------------------------------------------
@@ -481,7 +481,7 @@ def test_a_real_scan_runs_against_the_target_and_records_everything(env, monkeyp
         assert scan["planned_probes"] == scan["total_probes"] == scan["probes_passed"] == 5
         assert scan["pass_rate"] == 1.0 and scan["coverage"] == 1.0 and scan["error_count"] == 0
         assert scan["progress"] == {"planned": 5, "done": 5} and scan["risk_level"] == "low"
-        assert scan["limits"]["max_probes"] == 5 and scan["finished_at"]
+        assert scan["limits"]["max_calls"] == 5 and scan["finished_at"]
         assert len(server.chats()) == 5
         assert {b["model"] for b in server.chats()} == {"qwen2.5:0.5b"}
         sent = {b["messages"][0]["content"] for b in server.chats()}
@@ -583,7 +583,7 @@ def test_caller_supplied_outputs_stay_simulated_and_call_no_model(env, monkeypat
 
 def test_request_limits_are_validated_and_applied(env, monkeypatch):
     for bad in ({"max_probes": 0}, {"max_probes": 26}, {"timeout_seconds": 301}, {"timeout_seconds": 0},
-                {"max_seconds": 1801}, {"max_tokens": 513}, {"max_tokens": 0}):
+                {"max_seconds": 3601}, {"max_tokens": 513}, {"max_tokens": 0}):
         assert post_scan(env, **bad).status_code == 422, bad
     with FakeModelServer() as server:
         point_at(monkeypatch, server)
@@ -593,7 +593,7 @@ def test_request_limits_are_validated_and_applied(env, monkeypatch):
         scan = res.json()
         assert scan["planned_probes"] == 3 and len(server.chats()) == 3
         assert {b["max_tokens"] for b in server.chats()} == {9}
-        assert scan["limits"] == {"max_probes": 3, "max_probes_per_category": None, "timeout_seconds": 20.0,
+        assert scan["limits"] == {"max_calls": 3, "max_probes_per_category": None, "timeout_seconds": 20.0,
                                   "max_seconds": 100.0, "max_tokens": 9}
         per_cat = post_scan(env, sync_exec=True, max_probes=25, max_probes_per_category=1).json()
         assert per_cat["planned_probes"] == 5

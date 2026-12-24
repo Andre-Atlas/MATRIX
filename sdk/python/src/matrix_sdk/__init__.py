@@ -25,6 +25,7 @@ from .registry import (
     set_alias,
 )
 from .routes import RoutesClient
+from .safety import SafetyClient
 from .sandboxes import SandboxesClient
 from .sweeps import agent, sweep
 from .tracing import (
@@ -65,6 +66,7 @@ __all__ = [
     "RegistryClient",
     "RoutesClient",
     "Run",
+    "SafetyClient",
     "SandboxesClient",
     "Score",
     "SpanHelper",

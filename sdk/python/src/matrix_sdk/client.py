@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from .mlops import MLOpsClient
     from .registry import RegistryClient
     from .routes import RoutesClient
+    from .safety import SafetyClient
     from .sandboxes import SandboxesClient
 
 DEFAULT_ENDPOINT = "http://localhost:8000"
@@ -97,6 +98,7 @@ class MatrixClient:
         self._calibrations: CalibrationsClient | None = None
         self._blind_comparisons: BlindComparisonsClient | None = None
         self._drift: DriftClient | None = None
+        self._safety: SafetyClient | None = None
 
     # -- lifecycle
     def shutdown(self) -> None:
@@ -299,6 +301,17 @@ class MatrixClient:
 
                     self._drift = DriftClient(self)
         return self._drift
+
+    # -- red-team scans (ciclo 11, R3)
+    @property
+    def safety(self) -> SafetyClient:
+        if self._safety is None:
+            with self._lock:
+                if self._safety is None:
+                    from .safety import SafetyClient
+
+                    self._safety = SafetyClient(self)
+        return self._safety
 
     # -- file data-sets (G3 section 2)
     @property

@@ -8,6 +8,7 @@ import { ExperimentsClient } from "./experiments.js";
 import { type FetchLike, HttpClient } from "./http.js";
 import { ModelsClient } from "./models.js";
 import { PromptsClient } from "./prompts.js";
+import { SafetyClient } from "./safety.js";
 import { TracesClient, type NewScore } from "./traces.js";
 import { setupTracing, type Tracing, type TracingOptions } from "./tracing.js";
 import type { ScoreOut } from "./types.js";
@@ -38,6 +39,7 @@ export class MatrixClient {
   readonly experiments: ExperimentsClient;
   readonly models: ModelsClient;
   readonly blindComparisons: BlindComparisonsClient;
+  readonly safety: SafetyClient;
   readonly traces: TracesClient;
   tracing: Tracing | undefined;
 
@@ -55,6 +57,7 @@ export class MatrixClient {
     this.experiments = new ExperimentsClient(this.http);
     this.models = new ModelsClient(this.http);
     this.blindComparisons = new BlindComparisonsClient(this.http);
+    this.safety = new SafetyClient(this.http);
     this.traces = new TracesClient(this.http);
   }
 
