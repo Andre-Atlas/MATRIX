@@ -205,6 +205,8 @@ class MatrixClient:
         context: list[str] | None = None,
         media: list[dict[str, Any]] | None = None,
         metadata: dict | None = None,
+        conversation: list[dict[str, Any]] | None = None,
+        expected_tool_calls: list[dict[str, Any]] | None = None,
     ) -> dict:
         body: dict[str, Any] = {"input": input}
         if expected_output is not None:
@@ -215,6 +217,10 @@ class MatrixClient:
             body["media"] = media
         if metadata is not None:
             body["metadata"] = metadata
+        if conversation is not None:
+            body["conversation"] = conversation
+        if expected_tool_calls is not None:
+            body["expected_tool_calls"] = expected_tool_calls
         return self._request("POST", f"/api/v1/datasets/{_seg(dataset_id)}/items", json=body)
 
     # -- training runs & sweeps

@@ -1,5 +1,6 @@
 /** Experiments: a prompt x model matrix run over a dataset by the worker, with metrics per cell. */
 
+import type { ToolCall } from "./datasets.js";
 import { MatrixError } from "./errors.js";
 import { type HttpClient, seg } from "./http.js";
 
@@ -63,6 +64,8 @@ export interface ExperimentResult {
   cost_usd: number | null;
   input_tokens: number | null;
   output_tokens: number | null;
+  /** The tools the variant asked to call; absent when it called none. */
+  tool_calls?: ToolCall[];
   error: string | null;
   scores: Record<string, Record<string, unknown>>;
 }

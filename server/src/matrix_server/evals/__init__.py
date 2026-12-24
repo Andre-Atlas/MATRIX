@@ -1,6 +1,8 @@
 """Evaluation engine (ADR-005): providers, judges and metrics. Pure library, no DB."""
 
-# Registers the RAG metrics of the G9 contract (N1, cycle 10) in METRIC_TYPES.
+# Registers the RAG (N1, cycle 10) and the agent, conversation and `dag` metrics (N2) of the G9 contract in
+# METRIC_TYPES.
+from matrix_server.evals import metrics_agent as metrics_agent
 from matrix_server.evals import metrics_rag as metrics_rag
 from matrix_server.evals.judge import (
     HeuristicJudge,

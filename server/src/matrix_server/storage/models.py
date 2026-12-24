@@ -171,6 +171,10 @@ class DatasetItem(Base):
     media: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     # `metadata` is reserved on declarative classes; the column keeps the contract name.
     metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, nullable=False, default=dict)
+    # N2 (ciclo 10), shapes of `domain.conversation`: what was said before the answer, and the tool calls the
+    # answer should make. NULL is "not given"; `expected_tool_calls = []` states that no tool should be called.
+    conversation: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    expected_tool_calls: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     source_trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     source_span_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -232,6 +236,9 @@ class ExperimentResult(Base):
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # N2 (ciclo 10): the tools the variant asked to call (`[]` none, NULL not known), kept so a rejudge scores
+    # the same answer.
+    tool_calls: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     scores: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -1024,6 +1031,9 @@ class DatasetCommitItem(Base):
     media: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, nullable=False, default=dict)
     artifact_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    # N2 (ciclo 10): same as in `DatasetItem`; part of `content_hash` only when given.
+    conversation: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    expected_tool_calls: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     commit: Mapped[DatasetCommit] = relationship(back_populates="items")
