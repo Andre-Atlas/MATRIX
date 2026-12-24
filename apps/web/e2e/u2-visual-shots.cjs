@@ -50,7 +50,7 @@ const SCREENS = [
   ["/blind-comparisons", "26-blind-comparisons", null],
   ["/blind-comparisons/bc_done", "27-blind-result", null],
   ["/blind-comparisons/bc_open/vote", "28-blind-vote", "X is better"],
-  ["/playground?prompt=rag-answer&version=2", "29-playground", "Playground"],
+  ["/playground?prompt=support-answer&version=2", "29-playground", "Playground"],
 ];
 
 // [lista, prefixo do link do primeiro item, nome do arquivo]: a tela de detalhe do primeiro item.

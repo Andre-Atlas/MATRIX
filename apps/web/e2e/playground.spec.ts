@@ -26,7 +26,7 @@ test.describe("playground (W1)", () => {
   });
 
   test("from a prompt version: run on three models, one of them down, and save an answer as a case", async ({ page }) => {
-    await page.goto("/prompts/rag-answer?v=2");
+    await page.goto("/prompts/support-answer?v=2");
     await page.getByRole("link", { name: "Run v2 in playground" }).click();
     await expect(page.getByRole("heading", { name: "Playground", level: 1 })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: /matrix\/support-copilot-lora@champion/ })).toBeChecked();
@@ -59,11 +59,8 @@ test.describe("playground (W1)", () => {
     await page.goto("/traces");
     await page.locator('#main a[href^="/traces/"]').first().click();
     await page.waitForURL(/\/traces\/[^/]+/);
-    const open = page.getByRole("link", { name: "Open in playground" });
-    if (!(await open.isVisible().catch(() => false))) {
-      await page.locator('#main a[href*="span="]').filter({ hasText: /LLM/ }).first().click();
-    }
-    await open.click();
+    await page.locator('#main a[href*="span="]').filter({ hasText: /^LLM/ }).first().click();
+    await page.getByRole("link", { name: "Open in playground" }).click();
     await page.waitForURL(/\/playground\?trace=/);
     await expect(page.getByText("Replaying the span")).toBeVisible();
     await expect(page.getByLabel("Message 1", { exact: true })).not.toHaveValue("");
