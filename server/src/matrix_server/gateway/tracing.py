@@ -6,7 +6,7 @@ gateway did not show up in the inspector. Now each chat completion (plain or str
 
 - model asked and model that answered (a registry reference `matrix/<model>@<alias>` resolved by the G1 of ciclo 9
   keeps both, plus the version), provider, tokens, TTFT when streaming, latency, cost (zero for a local or simulated
-  model), status and the sanitized error;
+  model), status and the sanitized error; a call to an A/B route (G1, ciclo 11) also keeps the route and its arm;
 - the caller's trace is respected: with a valid W3C `traceparent` header the span joins that trace as a child of the
   caller's span; without one (or with an invalid one) it starts a new trace;
 - message content goes through the redaction already used for stored model text (`safety.evaluator.redact_sensitive`:
@@ -139,6 +139,7 @@ class CallTrace:
     _t0: float = 0.0
     _log: dict[str, Any] | None = None
     _served: dict[str, Any] | None = None
+    _ab: tuple[str, str] | None = None
     _attempts: list[tuple[int, str, str, str]] = field(default_factory=list)
     _cache: str | None = None
     _finished: bool = False
@@ -166,6 +167,10 @@ class CallTrace:
     def served(self, info: dict[str, Any] | None) -> None:
         """`x_matrix.served` of a registry reference (G1, ciclo 9)."""
         self._served = dict(info) if info else None
+
+    def ab(self, route_name: str, arm: str) -> None:
+        """The A/B route and the arm that took the call (G1, ciclo 11)."""
+        self._ab = (route_name, arm)
 
     def cache(self, status: str) -> None:
         self._cache = status
@@ -231,6 +236,8 @@ class CallTrace:
             for key in ("ref", "model_name", "version", "alias", "model"):
                 if self._served.get(key) is not None:
                     attrs[f"matrix.gateway.served.{key}"] = self._served[key]
+        if self._ab is not None:  # not `matrix.gateway.route`, which is the HTTP path
+            attrs["matrix.gateway.route_name"], attrs["matrix.gateway.route_arm"] = self._ab
         if ttft_ms is not None:
             attrs["llm.ttft_ms"] = round(float(ttft_ms), 3)
         content = self.mode == "full"

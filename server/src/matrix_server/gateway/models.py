@@ -1,11 +1,24 @@
 """Relational tables for AI Gateway shared state: rate windows and request audit logs (T8), virtual
-keys `mxv_` (L2), with the trace mode of each key (X1, ciclo 10)."""
+keys `mxv_` (L2), with the trace mode of each key (X1, ciclo 10), and A/B routes (G1, ciclo 11)."""
 
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, text
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from matrix_server.storage.db import Base, new_id, utcnow
@@ -33,6 +46,15 @@ class GatewayRequest(Base):
     __table_args__ = (
         Index("ix_gateway_requests_project_ts", "project_id", "ts"),
         Index("ix_gateway_requests_ts", "ts"),
+        # G1, ciclo 11: the results of an A/B route. Partial: a call without a route is not in it.
+        Index(
+            "ix_gateway_requests_project_route_ts",
+            "project_id",
+            "route_name",
+            "ts",
+            postgresql_where=text("route_name IS NOT NULL"),
+            sqlite_where=text("route_name IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
@@ -49,6 +71,33 @@ class GatewayRequest(Base):
     cache_hit: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     error_sanitized: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    ttft_ms: Mapped[float | None] = mapped_column(Float, nullable=True)  # streams only
+    # G1, ciclo 11: the A/B route and the arm that took the call, and the trace it belongs to (its scores). NULL for
+    # a call without a route. Not `route`, which is the HTTP path.
+    route_name: Mapped[str | None] = mapped_column(String(63), nullable=True)
+    route_arm: Mapped[str | None] = mapped_column(String(63), nullable=True)
+    trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class GatewayRoute(Base):
+    """A/B route of a project (G1, ciclo 11): the app calls `route/<name>` and each session is sent to one arm.
+    `arms` is a list of `{name, model, weight, added_at}`; an arm is a local model or `matrix/<model>@<alias>`."""
+
+    __tablename__ = "gateway_routes"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_gateway_routes_project_name"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(63), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    arms: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class GatewayVirtualKey(Base):
