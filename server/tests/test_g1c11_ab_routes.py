@@ -539,3 +539,21 @@ def test_an_arm_that_changes_model_starts_counting_again(env):
     got = _results(env)["arms"]
     assert (got["a"]["requests"], got["b"]["requests"]) == (1, 0)
     assert got["a"]["since"] < got["b"]["since"]
+
+
+def test_results_list_the_newest_traces_of_each_arm(env):
+    _route(env, _arm("a", A), _arm("b", B), _arm("quiet", BASE))
+    _backdate(env, 60)
+    for i in range(7):
+        _log(env, "a", ago=10 + i, trace=f"a{i}")
+    _log(env, "a", ago=1, trace="a6")  # a new call in the oldest trace: it is the newest one now
+    _log(env, "a", ago=2)  # not traced (`trace_mode: off`)
+    _log(env, "b", ago=3, trace="b0", status="ERROR")
+    _log(env, "b", ago=3, trace="x", project=env["other"])
+    _log(env, "b", ago=3, trace="y", route="another")
+    arms = _results(env)["arms"]
+    assert [t["trace_id"] for t in arms["a"]["recent_traces"]] == ["a6", "a0", "a1", "a2", "a3"]
+    assert [t["trace_id"] for t in arms["b"]["recent_traces"]] == ["b0"]
+    assert arms["quiet"]["recent_traces"] == []
+    newest = datetime.fromisoformat(arms["a"]["recent_traces"][0]["ts"])
+    assert newest.tzinfo is not None and datetime.now(UTC) - newest < timedelta(minutes=5)
