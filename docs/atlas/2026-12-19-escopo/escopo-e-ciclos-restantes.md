@@ -10,7 +10,7 @@ Documento no Linear: [Escopo do MATRIX e ciclos restantes](https://linear.app/an
 
 **Regra do André, 2026-12-19, 14h12:** "O projeto novamente deve rodar completamente local, no meu PC pessoal(macbook pro m5 pro) sem custos". O alvo de todos os ciclos é o MacBook Pro M5 Pro: Apple Silicon, Metal e MLX onde fizer sentido, sem GPU NVIDIA, serviço pago ou nuvem no caminho de uso.
 
-O Ciclo 9 está planejado em [`../2026-12-19-ciclo9/plan.md`](../2026-12-19-ciclo9/plan.md) (Linear P-AND-10). O Ciclo 10 está planejado em [`../2026-12-19-ciclo10/plan.md`](../2026-12-19-ciclo10/plan.md) (Linear P-AND-11).
+O Ciclo 9 está planejado em [`../2026-12-19-ciclo9/plan.md`](../2026-12-19-ciclo9/plan.md) (Linear P-AND-10). O Ciclo 10 está planejado em [`../2026-12-19-ciclo10/plan.md`](../2026-12-19-ciclo10/plan.md) (Linear P-AND-11). O Ciclo 11 está planejado em [`../2026-12-24-ciclo11/plan.md`](../2026-12-24-ciclo11/plan.md) (Linear P-AND-12).
 
 ## Resposta curta
 
