@@ -17,7 +17,7 @@ export default async function ModelsPage({
 }: {
   searchParams?: Promise<{
     model?: string;
-    tab?: "versions" | "history" | "webhooks" | "lineage" | "card";
+    tab?: "versions" | "leaderboard" | "history" | "webhooks" | "lineage" | "card";
   }>;
 }) {
   const sp = searchParams ? await searchParams : {};

@@ -171,6 +171,7 @@ que falha quando o código passa a ler uma variável `MATRIX_*` que não está e
 | `MATRIX_EXPERIMENT_CONCURRENCY` | `4` | Chamadas simultâneas por experimento (1 a 32) |
 | `MATRIX_MAX_EXPERIMENT_CELLS` | `5000` | Máximo de itens × variantes por experimento |
 | `MATRIX_JUDGE_CELL_TIMEOUT_S`, `MATRIX_JUDGE_JOB_TIMEOUT_S` | `300`, `7200` | Tempo do juiz por célula (ou avaliação online) e por execução de experimento |
+| `MATRIX_SYNTHETIC_MODEL`, `MATRIX_SYNTHETIC_JOB_TIMEOUT_S` | vazio (`qwen2.5:7b`), `14400` | Modelo local que gera o dataset sintético (precisa ser um modelo local aprovado) e tempo máximo de um job, depois do qual ele guarda os pares que já tem |
 | `MATRIX_PRICES_FILE` | tabela embutida | JSON com preços por 1M tokens para o cálculo de custo |
 | `MATRIX_BENCHMARK_ALLOWED_ENV_VARS` | vazio | Nomes de variáveis de ambiente que um benchmark pode repassar ao alvo (separados por vírgula) |
 | `MATRIX_API_DOCS` | `false` (`make dev-api` liga) | Serve `/docs`, `/redoc` e `/openapi.json`. Desligado, as três respondem 404 (o esquema lista todas as rotas e não exige sessão). No compose, `MATRIX_API_DOCS=true` em `deploy/.env` liga; só atrás do seu controle de acesso |

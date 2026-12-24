@@ -21,11 +21,13 @@ import type {
   RegisteredModelDetail,
 } from "@/lib/types";
 import { InlineErrorAlert } from "@/components/ui";
+import { LeaderboardTab } from "./leaderboard-tab";
 import { LineageDagTab } from "./lineage-dag-tab";
 import { ModelCardTab } from "./model-card-tab";
 import { PromoteModal } from "./promote-modal";
 import { StageHistoryTab } from "./stage-history-tab";
 import { VersionDiffDrawer } from "./version-diff-drawer";
+import { VersionEvaluationPanel } from "./version-evaluation-panel";
 import { VersionsTab } from "./versions-tab";
 import { WebhooksTab } from "./webhooks-tab";
 
@@ -42,10 +44,11 @@ export interface ModelsRegistryClientProps {
   initialTab?: DetailTabId;
 }
 
-type DetailTabId = "versions" | "history" | "webhooks" | "lineage" | "card";
+export type DetailTabId = "versions" | "leaderboard" | "history" | "webhooks" | "lineage" | "card";
 
 const DETAIL_TABS: { id: DetailTabId; label: string }[] = [
   { id: "versions", label: "Versions & Promotion" },
+  { id: "leaderboard", label: "Leaderboard" },
   { id: "history", label: "Stage History" },
   { id: "webhooks", label: "CI/CD Webhooks" },
   { id: "lineage", label: "Lineage DAG" },
@@ -102,6 +105,7 @@ export function ModelsRegistryClient({
   );
   const tabRefs = useRef<Record<DetailTabId, HTMLButtonElement | null>>({
     versions: null,
+    leaderboard: null,
     history: null,
     webhooks: null,
     lineage: null,
@@ -116,6 +120,7 @@ export function ModelsRegistryClient({
     mode: "stage" | "alias";
     version: ModelVersion | null;
   }>({ open: false, mode: "stage", version: null });
+  const [evaluationVersion, setEvaluationVersion] = useState<number | null>(null);
   const [diffState, setDiffState] = useState<{
     open: boolean;
     vA: ModelVersion | null;
@@ -253,6 +258,7 @@ export function ModelsRegistryClient({
 
   const handleSelectModel = (modelId: string) => {
     setSelectedId(modelId);
+    setEvaluationVersion(null);
     void loadModelDetail(modelId);
   };
 
@@ -872,8 +878,27 @@ export function ModelsRegistryClient({
                       setVerError(null);
                       setRegisterVersionOpen(true);
                     }}
+                    onShowEvaluation={(ver) =>
+                      setEvaluationVersion((cur) => (cur === ver.version ? null : ver.version))
+                    }
+                    evaluationVersion={evaluationVersion}
                   />
                 )}
+                {activeTab === "versions" &&
+                  (() => {
+                    const ev = detail.versions?.find((v) => v.version === evaluationVersion);
+                    return ev ? (
+                      <div className="mt-4">
+                        <VersionEvaluationPanel
+                          key={`${detail.id}:${ev.id}`}
+                          model={detail}
+                          version={ev}
+                          onClose={() => setEvaluationVersion(null)}
+                        />
+                      </div>
+                    ) : null;
+                  })()}
+                {activeTab === "leaderboard" && <LeaderboardTab key={detail.id} model={detail} />}
                 {activeTab === "history" && (
                   <StageHistoryTab history={history} loading={detailLoading} />
                 )}
