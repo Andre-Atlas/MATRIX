@@ -139,7 +139,7 @@ export function AbRouteForm({
               </label>
               <label className="col-span-2 row-start-2 block space-y-1 text-xs text-zinc-300 sm:col-span-1 sm:row-start-auto">
                 <span>
-                  Modelo<span className="sr-only"> do braço {i + 1}</span>
+                  Modelo <span className="sr-only">do braço {i + 1}</span>
                 </span>
                 <input
                   value={arm.model}
@@ -154,7 +154,7 @@ export function AbRouteForm({
               </label>
               <label className="block space-y-1 text-xs text-zinc-300">
                 <span>
-                  Peso<span className="sr-only"> do braço {i + 1}</span>
+                  Peso <span className="sr-only">do braço {i + 1}</span>
                 </span>
                 <input
                   value={arm.weight}
