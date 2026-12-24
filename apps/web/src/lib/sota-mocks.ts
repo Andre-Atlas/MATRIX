@@ -1,4 +1,5 @@
 import { ApiError } from "./api-error";
+import { mockLeaderboardRun, mockLeaderboardRuns } from "./mock-leaderboard";
 import type {
   BenchmarkCatalogResponse,
   BenchmarkCatalogTask,
@@ -692,11 +693,14 @@ export function getMockBenchmarkRuns(params: Params = {}): ListResponse<Benchmar
   if (params.suite) list = list.filter((r) => r.suite === params.suite);
   if (params.target_model) list = list.filter((r) => r.target_model.includes(String(params.target_model)));
   if (params.status) list = list.filter((r) => r.status === params.status);
+  if (params.model_version_id) list = list.filter((r) => r.model_version_id === String(params.model_version_id));
+  // L1: the registry's evaluation runs (base model, v2 and v3) show up when a version or a status is asked for.
+  list = [...mockLeaderboardRuns(params), ...list];
   return page(list, params);
 }
 
 export function getMockBenchmarkRun(id: string): BenchmarkRun | undefined {
-  return benchmarkRunsState.find((r) => r.id === id);
+  return benchmarkRunsState.find((r) => r.id === id) ?? mockLeaderboardRun(id);
 }
 
 export function createMockBenchmarkRun(req: CreateBenchmarkRunRequest): BenchmarkRun {
