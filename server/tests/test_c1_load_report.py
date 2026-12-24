@@ -127,3 +127,50 @@ def test_markdown_report_names_the_ingestion_mode():
         "otlp_ingest_mode": "queued",
     }
     assert "ingestion `queued`" in load.render_markdown(meta, [])
+
+
+# --- R2 of ciclo 8 (AND-130): n beside the percentiles (C1-01) and throughput by end time (C1-02) ---------------
+
+_META = {"database": "sqlite", "span_store": "memory", "cpus": 2, "python": "3.13", "duration_s": 20,
+         "warmup_s": 2, "otlp_spans": 10}
+
+
+def test_markdown_report_shows_n_and_warns_when_the_tail_has_few_samples():
+    """C1-01: p95 and p99 of Ollama came from 13 to 15 samples, and the table did not show it."""
+    few = load.summarize("chat-miss", 1, 20.0, _samples([float(v) for v in range(15)], cache={"MISS": 15}))
+    many = load.summarize("otlp", 4, 1.0, _samples([1.0] * 200, spans=2000))
+    assert few["tail_low_n"] is True and many["tail_low_n"] is False
+    md = load.render_markdown(_META, [few, many])
+    assert "| Req/s | n |" in md
+    assert "| chat-miss | 1 | 0.8 | 15 |" in md and "| otlp | 4 | 200.0 | 200 |" in md
+    assert md.count("p95/p99 de n < 100") == 1  # only the row with few samples
+    assert "Aviso: nas linhas com n < 100" in md
+    assert "Aviso" not in load.render_markdown(_META, [many])
+
+
+def test_a_request_counts_by_the_time_it_ended():
+    s = load.Samples(window_end=10.0)
+    assert not s.counts(5.0)  # the window has not opened (warm-up)
+    s.window_start = 2.0
+    assert s.counts(2.0) and s.counts(7.5) and s.counts(10.0)
+    assert not s.counts(1.9) and not s.counts(10.1)
+
+
+def test_throughput_counts_requests_by_end_time_when_latency_outlasts_the_warm_up():
+    """C1-02: with each request taking 0.25 s and 0.4 s of warm-up, one client ends a request at 0.5, 0.75, 1.0 and
+    1.25 s inside the 1 s window (0.4 to 1.4 s): 4 req/s. Counting by start time dropped the request that started
+    in the warm-up and stretched the window to the last answer (1.5 s): 4 requests over 1.1 s, 3.6 req/s."""
+    import asyncio
+
+    import httpx
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.25)
+        return httpx.Response(200, json={}, headers={"x-matrix-cache": "MISS"})
+
+    row = asyncio.run(
+        load.run_scenario("http://load.test", {}, "chat-miss", 1, 0.4, 1.0, transport=httpx.MockTransport(slow))
+    )
+    assert row["requests"] == 4
+    assert row["rps"] == 4.0
+    assert row["cache"] == {"MISS": 4}

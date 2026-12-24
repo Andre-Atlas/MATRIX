@@ -73,7 +73,7 @@ e `judge` (`heuristic` ou `llm`). Se **todas** as células falharem, o experimen
 com `error` = `all N cells failed: <primeiro motivo>` (o job termina com sucesso, sem novas
 tentativas). Nas regressões, uma célula com erro cuja baseline tinha resultado vira regressão com
 `errored: true`. Métricas de juiz (`faithfulness`, `answer_relevancy`, `context_precision`,
-`g_eval`, `context_recall`, `noise_sensitivity`, `factual_correctness`) gravam `details.judge` e a
+`g_eval`, `context_recall`, `noise_sensitivity`, `factual_correctness` e as de conversa, abaixo) gravam `details.judge` e a
 proveniência do juiz em cada célula; nas avaliações online, o score do juiz heurístico
 sai com `label: "heuristic"` e o comentário prefixado com `[heuristic judge]`.
 
@@ -91,6 +91,53 @@ Métricas de RAG do contrato G9 (N1, Ciclo 10; `evals/metrics_rag.py`). Sem `exp
 `precision`, `recall` conforme a métrica) e, em `context_entities_recall`, as entidades com `found`.
 Cada métrica verifica no máximo 30 afirmações por caso (`details.truncated` e `statements_total` quando
 o juiz extrai mais), porque o juiz local faz cerca de 0,4 chamada por segundo no Mac.
+
+Métricas de agente e conversa do contrato G9 (N2, Ciclo 10; `evals/metrics_agent.py`). Leem três campos do caso, no
+formato de `domain/conversation.py`: `conversation` (turnos `{role, content, tool_calls?}`, com a resposta avaliada no
+fim), `expected_tool_calls` e `actual_tool_calls` (`{name, arguments}`). Campo ausente dá "não avaliado", nunca nota:
+
+| type | O que mede | Precisa de | Params |
+|---|---|---|---|
+| `tool_call_accuracy` | F1 entre as chamadas feitas e as esperadas (`details.precision`, `recall` e um par por linha em `calls`); lista esperada vazia diz que nenhuma ferramenta deve ser chamada | `expected_tool_calls` | `mode: strict` (ordem importa, padrão) ou `flexible`; `arg_match: exact` (padrão), `subset` (argumentos a mais são aceitos) ou `semantic` (o juiz compara os que não são iguais) |
+| `agent_goal_accuracy` | 1 se o estado final da conversa atinge o objetivo, senão 0 (juiz) | conversa | `with_reference`: `true` usa `expected`, `false` infere o objetivo; sem o param, usa `expected` quando existe (`details.goal_source`) |
+| `knowledge_retention` | fatos ditos pelo usuário que os turnos seguintes do assistente mantêm / fatos ditos (juiz) | conversa com 2 ou mais turnos do usuário | — |
+| `role_adherence` | turnos do assistente que seguem o papel / turnos do assistente com texto (juiz) | conversa | `persona` (obrigatório) |
+| `conversation_completeness` | pedidos do usuário atendidos até o fim / pedidos (juiz) | conversa | — |
+| `dag` | nota da folha a que o caso chega num grafo de decisão; `details.path` traz o caminho | — | `nodes` (abaixo) |
+
+De onde vêm os campos:
+
+- **Dataset:** o item aceita `conversation` (o que foi dito antes da resposta) e `expected_tool_calls`, opcionais, na
+  API, nos commits e nos SDKs. `items/from-span`, as regras e as anotações preenchem os dois a partir do trace.
+- **Experimento:** o histórico do item vai para a variante junto com o prompt, que ocupa o lugar do último turno do
+  usuário (ou é o próximo turno, se a conversa termina no assistente). `actual_tool_calls` são as chamadas que o
+  modelo pediu: para oferecer ferramentas, use `params.tools` da variante (formato OpenAI; o Ollama também aceita).
+  Elas ficam em `experiment_results.tool_calls`, então o rejulgamento usa as mesmas.
+- **Avaliação online:** a conversa vem das mensagens do span (`llm.input_messages.*` e `llm.output_messages.*` do
+  OpenInference, ou `gen_ai.*`) ou, num span de agente, da chamada de LLM com mais turnos abaixo dele. As chamadas vêm
+  de `message.tool_calls.*` das respostas ou, sem elas, dos spans `TOOL`. `expected_tool_calls` só existe em dataset.
+
+Um nó da `dag` é `{id, type, on_true, on_false}`; cada aresta leva a outro nó (pelo `id`) ou a uma nota entre 0 e 1, e a
+avaliação começa no primeiro nó. Ciclo, nó inalcançável ou aresta solta são recusados na criação (422).
+
+```json
+{"type": "dag", "params": {"nodes": [
+  {"id": "json", "type": "json_schema", "schema": {"required": ["total"]}, "on_true": "soma", "on_false": 0},
+  {"id": "soma", "type": "code", "code": "import json\ndef check(case):\n    return json.loads(case['output'])['total'] == 42",
+   "on_true": 1, "on_false": 0.3}
+]}}
+```
+
+Tipos: `regex` (`pattern`), `contains` (`value`, `case_sensitive`), `json_schema` (`schema`), `judge` (`statement`, que o
+juiz confere no texto) e `code` (`code` com `check(case) -> bool`). `source` escolhe o texto lido: `output` (padrão),
+`input`, `expected`, `conversation` ou `tool_calls`. O mesmo caso percorre sempre o mesmo caminho: um nó que não consegue
+decidir deixa a métrica "não avaliada", com o motivo. O nó `code` roda só no sandbox Docker (`evals/code_sandbox.py`: um
+contêiner por veredito, sem rede, 10 s), nunca no processo do servidor; sem Docker no worker o motivo diz isso, e
+`make worker-host` sobe um worker que tem o Docker.
+
+O juiz avalia no máximo 20 fatos ou pedidos e 30 turnos por caso, e uma conversa longa chega cortada a ele; os dois casos
+aparecem em `details.truncated`.
+
 Resultados são gravados com upsert por (experimento, item, variante), então um job repetido é
 idempotente; um experimento `done` é ignorado. Erros sistêmicos ficam no experimento (mensagem
 sanitizada) e o job é reagendado; na última tentativa o status vira `failed`. As regressões contra a

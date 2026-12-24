@@ -7,10 +7,12 @@ holds the answer that was judged and the human label of each judge metric:
                      "labels": {"faithfulness": 0.5, "answer_relevancy": 1.0,
                                 "context_precision": 1.0, "g_eval": 0.75},
                      "criteria": "<optional G-Eval criteria for this case>",
+                     "persona": "<the role of role_adherence, needed by its label>",
                      "draft": false}}
 
 The question is the item's `input`, the reference its `expected_output` and the retrieved contexts its
-`context`. Labels are on the metric scale (0..1). `calibrate` runs the judge metric on every labeled
+`context`. The conversation metrics (N2, cycle 10) also read the item's `conversation`, to which the judged answer is
+added as the last turn. Labels are on the metric scale (0..1). `calibrate` runs the judge metric on every labeled
 (case, metric) and `summarize_metric` turns the pairs into Spearman, weighted kappa over bands, mean
 absolute error, the `not_evaluated` rate and the time per case. Nothing here invents a number: a pair
 without a judge value is counted (not evaluated, error or not applicable), never imputed.
@@ -27,9 +29,10 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 
+from matrix_server.domain.conversation import answered_conversation
 from matrix_server.evals import judge as judge_module
 from matrix_server.evals.budget import JudgeCancelled
-from matrix_server.evals.metrics import EvalCase, EvalDeps, Metric, build_metric, evaluate_case
+from matrix_server.evals.metrics import EvalCase, EvalDeps, Metric, build_metric, case_question, evaluate_case
 
 __all__ = [
     "BANDS",
@@ -55,7 +58,10 @@ CALIBRATION_METRICS = (
     # N1 (cycle 10): the judged RAG metrics of `evals.metrics_rag` (default params; noise sensitivity in
     # `relevant` mode, where lower is better: the agreement statistics do not depend on the direction).
     "context_recall", "factual_correctness", "noise_sensitivity",
+    # N2 (cycle 10): the conversation metrics of `evals.metrics_agent` (the goal is the reference).
+    "agent_goal_accuracy", "knowledge_retention", "role_adherence", "conversation_completeness",
 )
+CONVERSATION_METRICS = frozenset(CALIBRATION_METRICS[-4:])
 # Kappa compares bands of the 0..1 scale: [0, .2), [.2, .4), [.4, .6), [.6, .8), [.8, 1].
 BANDS = 5
 DEFAULT_G_EVAL_CRITERIA = (
@@ -83,6 +89,8 @@ class CalibrationCase:
     contexts: list[str]
     labels: dict[str, float]
     criteria: str | None = None
+    persona: str | None = None
+    conversation: Any = None  # the item's recorded turns, without the judged answer
     draft: bool = False
     invalid_labels: list[str] = field(default_factory=list)
 
@@ -123,6 +131,10 @@ def parse_case(item: dict[str, Any]) -> CalibrationCase | None:
         criteria = None
     else:
         criteria = criteria.strip()[:MAX_CRITERIA_CHARS]
+    persona = block.get("persona")
+    persona = persona.strip()[:MAX_CRITERIA_CHARS] if isinstance(persona, str) and persona.strip() else None
+    if persona is None and labels.pop("role_adherence", None) is not None:
+        invalid.append("role_adherence")  # nothing to adhere to
     raw_input = item.get("input")
     contexts = item.get("context")
     return CalibrationCase(
@@ -133,6 +145,8 @@ def parse_case(item: dict[str, Any]) -> CalibrationCase | None:
         contexts=[c for c in contexts if isinstance(c, str)] if isinstance(contexts, list) else [],
         labels=labels,
         criteria=criteria,
+        persona=persona,
+        conversation=item.get("conversation"),
         draft=block.get("draft") is True,
         invalid_labels=sorted(invalid),
     )
@@ -264,13 +278,17 @@ def judge_prompt_hash(judge: Any, embedder: Any = None, metric_types: Iterable[s
     """SHA-256 of what the judge is asked (system message, step prompts, request parameters, retries)
     plus the default G-Eval criteria; for the heuristic, of its thresholds. When `metric_types` holds a
     metric that also depends on the embedder (`answer_relevancy`), the embedder's identity is part of it
-    too (`embedder_identity`): the same prompts with another embedding model give other numbers. The
+    too (`embedder_identity`): the same prompts with another embedding model give other numbers. The prompts of
+    the conversation metrics are part of it only when one of them is measured, so older hashes still compare. The
     judge's model name is not part of it (`judge_model` is stored next to it). None without a judge."""
     if judge is None:
         return None
     material: dict[str, Any] = {"judge": _prompt_material(judge), "default_g_eval_criteria": DEFAULT_G_EVAL_CRITERIA}
     if EMBEDDER_METRICS.intersection(metric_types):
         material["embedder"] = embedder_identity(embedder)
+    if CONVERSATION_METRICS.intersection(metric_types):
+        material["conversation"] = [judge_module.CONVERSATION_POINTS, judge_module.CONVERSATION_CHECKS,
+                                    judge_module._POINTS_PROMPT, judge_module._CONVERSATION_PROMPT]
     blob = json.dumps(material, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()
 
@@ -320,6 +338,8 @@ class CaseRow:
 def _metric_for(metric_type: str, case: CalibrationCase) -> Metric:
     if metric_type == "g_eval":
         return build_metric({"type": "g_eval", "params": {"criteria": case.criteria or DEFAULT_G_EVAL_CRITERIA}})
+    if metric_type == "role_adherence":
+        return build_metric({"type": metric_type, "params": {"persona": case.persona}})
     return build_metric({"type": metric_type})
 
 
@@ -358,6 +378,9 @@ def calibrate(
             metric = _metric_for(metric_type, case)
             eval_case = EvalCase(input=case.input, output=case.output, expected=case.expected,
                                  contexts=list(case.contexts))
+            eval_case.conversation = answered_conversation(
+                case.conversation, case_question(eval_case) or "", case.output
+            )
             started = clock()
             with budget() if budget is not None else nullcontext():
                 result = evaluate_case([metric], eval_case, deps)[metric.name]

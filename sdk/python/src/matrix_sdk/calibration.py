@@ -39,6 +39,7 @@ __all__ = [
 CALIBRATION_METRICS = (
     "faithfulness", "answer_relevancy", "context_precision", "g_eval",
     "context_recall", "factual_correctness", "noise_sensitivity",
+    "agent_goal_accuracy", "knowledge_retention", "role_adherence", "conversation_completeness",
 )
 SUMMARY_META_KEY = "_meta"
 

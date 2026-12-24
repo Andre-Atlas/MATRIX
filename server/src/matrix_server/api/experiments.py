@@ -210,7 +210,7 @@ def _experiment_out(exp: Experiment) -> dict[str, Any]:
 
 
 def _result_out(r: ExperimentResult) -> dict[str, Any]:
-    return {
+    out = {
         "item_id": r.item_id,
         "variant": r.variant,
         "output": r.output,
@@ -221,6 +221,9 @@ def _result_out(r: ExperimentResult) -> dict[str, Any]:
         "error": r.error,
         "scores": with_provenance(r.scores),
     }
+    if r.tool_calls:  # only when the variant asked to call a tool (N2)
+        out["tool_calls"] = r.tool_calls
+    return out
 
 
 def _results(db: Session, experiment_id: str) -> list[ExperimentResult]:

@@ -393,5 +393,6 @@ def ensure_reaper_scheduled(
     if session.scalar(query):
         return False
     # One attempt: the successor enqueued by each run is the retry.
-    jobs.enqueue(session, SYSTEM_PROJECT_ID, REAPER_KIND, {}, run_after=utcnow() + delay, max_attempts=1)
+    # `delay` from now by the database's clock, the one claims compare `run_after` with (R1-L2, R2 of ciclo 8).
+    jobs.enqueue(session, SYSTEM_PROJECT_ID, REAPER_KIND, {}, delay=delay, max_attempts=1)
     return True

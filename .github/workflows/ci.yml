@@ -563,6 +563,27 @@ jobs:
           test "$(s3_probe get)" = "$object_before"
           uv run --project server python scripts/verify_mvp.py
           $dc up -d --wait api worker
+
+          # R2 (Ciclo 8, AND-130, H1-06): a backup of an older schema, end to end. One revision down (api and worker
+          # stopped), a backup that records it, fresh volumes, then the restore: the PostgreSQL row counts are checked
+          # against the manifest right after pg_restore, before the migrate brings the schema to the head.
+          pg_rev() { $dc exec -T postgres psql -U matrix -d matrix -Atc "SELECT version_num FROM alembic_version"; }
+          head=$(pg_rev)
+          $dc stop api worker
+          $dc run --rm migrate alembic downgrade -1
+          older=$(pg_rev)
+          test -n "$older" && test "$older" != "$head"
+          older_dir="$RUNNER_TEMP/h1-older"
+          make backup BACKUP="$older_dir"
+          python3 -c 'import json, sys; m = json.load(open(sys.argv[1] + "/manifest.json")); assert m["alembic_revision"] == sys.argv[2], m["alembic_revision"]' "$older_dir" "$older"
+          $dc down -v
+          make restore BACKUP="$older_dir" CONFIRM=1 2>&1 | tee "$RUNNER_TEMP/h1-older.out"
+          grep -q "batem com o manifesto logo depois do pg_restore" "$RUNNER_TEMP/h1-older.out"
+          grep -q "conferido antes do migrate" "$RUNNER_TEMP/h1-older.out"
+          test "$(pg_rev)" = "$head"
+          $dc up -d --wait rustfs
+          uv run --project server python scripts/verify_mvp.py
+          $dc up -d --wait api worker
       # P1 (Ciclo 8, AND-103): Prometheus in the `observability` profile. promtool on the config and on the alert
       # rules (with their unit tests), then the real stack: api, worker and backup-status scraped, the rules loaded,
       # the time of a backup written by scripts/backup.py reaching Prometheus, and the /metrics token in none of the

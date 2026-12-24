@@ -12,6 +12,7 @@ Each test failed on the code before R1.
 from __future__ import annotations
 
 import os
+import threading
 import time
 import uuid
 
@@ -31,6 +32,13 @@ from matrix_server.storage.db import Base, make_engine
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 CHAT = "/api/v1/gateway/chat/completions"
 MSG = [{"role": "user", "content": "hello"}]
+
+
+def _from_trace_writer() -> bool:
+    """The gateway's trace writer (X1 of ciclo 10) writes spans and runs the ingestion hooks from its own thread,
+    up to `flush_interval` after a call ends. Its transactions are not the call's: counting them made the round-trip
+    counts fail whenever a slow runner let the previous call's span land inside the measured window (R2 of ciclo 8)."""
+    return threading.current_thread().name == "gateway-trace-writer"
 
 
 class Env:
@@ -54,12 +62,16 @@ class Env:
 
         @event.listens_for(self.engine, "begin")
         def _begin(conn) -> None:
+            if _from_trace_writer():
+                return
             self._tx += 1
             if conn.get_execution_options().get("isolation_level") != "AUTOCOMMIT":
                 self.real_transactions += 1
 
         @event.listens_for(self.engine, "before_cursor_execute")
         def _stmt(conn, _cursor, statement, parameters, _context, _many) -> None:
+            if _from_trace_writer():
+                return
             self.log.append((self._tx, statement, str(parameters), conn.get_execution_options().get("isolation_level")))
 
     def key(self, **limits) -> tuple[str, str]:
