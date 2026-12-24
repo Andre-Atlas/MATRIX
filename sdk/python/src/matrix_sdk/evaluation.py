@@ -19,6 +19,7 @@ spacing along the curve's arc length, always keeping both endpoints.
 from __future__ import annotations
 
 import math
+import sys
 import warnings
 from collections.abc import Sequence
 from typing import Any
@@ -385,6 +386,15 @@ def _is_tree_model(model: Any) -> bool:
     return False
 
 
+def _check_lightgbm(model: Any) -> None:
+    """Refuses a crafted LightGBM model (CVE-2026-92786) before anything here runs it."""
+    lgb = sys.modules.get("lightgbm")  # a LightGBM model in hand means its library is loaded
+    if lgb is not None and isinstance(model, (lgb.Booster, lgb.LGBMModel)):
+        from .integrations.lightgbm import check_model
+
+        check_model(model)
+
+
 def _rows(X: Any, idx: Any) -> Any:
     return X.iloc[idx] if hasattr(X, "iloc") else X[idx]
 
@@ -444,6 +454,7 @@ def feature_importance_data(model: Any, X: Any, y: Any = None, feature_names: Se
         raise ValueError(f"{len(names)} feature names for {n_features} features")
     if y is not None and len(y) != shape[0]:
         raise ValueError(f"y has {len(y)} rows, X has {shape[0]}")
+    _check_lightgbm(model)  # outside the SHAP fallback below: a refused model must not reach `predict` either
 
     used = None
     imp = std = None
@@ -512,6 +523,7 @@ def evaluate_and_log(run: Run | None, model: Any, X_test: Any, y_test: Any, task
     r = _need_run(run)
     if task not in ("auto", "classification", "regression"):
         raise ValueError("task must be auto, classification or regression")
+    _check_lightgbm(model)
     if task == "auto":
         from sklearn.base import is_classifier
 
