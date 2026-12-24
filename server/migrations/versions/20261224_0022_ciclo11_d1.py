@@ -1,13 +1,13 @@
 """Ciclo 11 (D1): relatórios de drift
 
-Revision ID: 0021
-Revises: 0020
+Revision ID: 0022
+Revises: 0021
 Create Date: 2026-12-24 09:00:00
 
-D1 of the ciclo 11 (AND-133) takes 0021, the next free revision after 0020. It composes:
+D1 of the ciclo 11 (AND-133) takes 0022, the next free revision after 0021. It composes:
 - d1c11_drift_reports (D1): the `drift_reports` table.
 
-What `downgrade()` (0021 -> 0020) discards:
+What `downgrade()` (0022 -> 0021) discards:
 - d1c11_drift_reports: every drift report (their sources are not touched).
 """
 
@@ -21,8 +21,8 @@ from types import ModuleType
 
 from alembic import op
 
-revision: str = "0021"
-down_revision: str | Sequence[str] | None = "0020"
+revision: str = "0022"
+down_revision: str | Sequence[str] | None = "0021"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -65,7 +65,7 @@ def downgrade() -> None:
         discarded = {k: v for k, v in discarded_by_downgrade(op.get_bind()).items() if v}
         if discarded:
             log.warning(
-                "downgrade 0021 -> 0020 discards: %s", ", ".join(f"{k}={v}" for k, v in discarded.items())
+                "downgrade 0022 -> 0021 discards: %s", ", ".join(f"{k}={v}" for k, v in discarded.items())
             )
     for fragment in reversed(fragments()):
         fragment.downgrade()
