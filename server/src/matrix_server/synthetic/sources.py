@@ -127,7 +127,7 @@ def check_generator(requested: dict[str, Any] | None) -> tuple[str, str | None]:
     if provider == "fake":
         return "fake", None
     model = str((requested or {}).get("name") or "") or default_model()
-    OllamaProvider._check_model(model)
+    OllamaProvider()._check_model(model)
     return provider, model
 
 
