@@ -31,11 +31,12 @@ describe("OperationsView", () => {
     expect(within(backup).getByText("2026-12-19 10:48")).toBeTruthy();
     expect(within(backup).getByText("5 h 12 min")).toBeTruthy();
     expect(within(backup).getByText("48.2 MB")).toBeTruthy();
-    expect(screen.getByText("A online_eval.score job has waited 6 min to run.")).toBeTruthy();
+    expect(screen.getByText("The oldest online_eval.score job has waited 6 min to run.")).toBeTruthy();
     const kinds = screen.getByRole("table", { name: "Open jobs by kind" });
     expect(within(kinds).getByRole("rowheader", { name: "online_eval.score" })).toBeTruthy();
     const slots = screen.getByRole("table", { name: "Worker slots by lane" });
-    expect(within(slots).getByText("1 of 4 busy")).toBeTruthy();
+    const lane = within(slots).getByRole("row", { name: /1 of 4 busy/ });
+    expect(within(lane).getByRole("rowheader")).toBeTruthy();
     const errors = screen.getByRole("table", { name: "Error counts since the processes started" });
     const gatewayRow = within(errors).getByRole("rowheader", { name: "Requests that failed" }).closest("tr") as HTMLElement;
     expect(within(gatewayRow).getByText("2")).toBeTruthy();

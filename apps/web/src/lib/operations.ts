@@ -324,7 +324,7 @@ export function attention(s: OpsSummary): { tone: "warn" | "error"; text: string
   if (s.worker.metrics === "unreachable") out.push({ tone: "warn", text: "The worker's metrics did not answer: it may be down." });
   const qt = queueTone(s.queue.oldestAgeSeconds);
   if (qt === "warn" || qt === "error") {
-    out.push({ tone: qt, text: `A ${s.queue.oldestKind ?? "queued"} job has waited ${formatAge(s.queue.oldestAgeSeconds)} to run.` });
+    out.push({ tone: qt, text: `The oldest ${s.queue.oldestKind ?? "queued"} job has waited ${formatAge(s.queue.oldestAgeSeconds)} to run.` });
   }
   const bt = backupTone(s);
   if (bt === "warn" || bt === "error") {
