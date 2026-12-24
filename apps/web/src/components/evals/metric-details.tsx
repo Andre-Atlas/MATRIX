@@ -35,9 +35,8 @@ function Row({ tone, verdict, turn, children, note }: { tone: Tone; verdict: str
         <span aria-hidden className="mr-1 font-mono">
           {MARK[tone]}
         </span>
-        {verdict}
-        {turn != null && <span className="ml-1 font-mono font-normal">turn {turn}</span>}
-        <span className="sr-only">: </span>
+        {turn == null ? `${verdict}:` : verdict}
+        {turn != null && <span className="ml-1 font-mono font-normal">turn {turn}:</span>}
       </span>
       <span className="whitespace-pre-wrap wrap-break-word">{children}</span>
       {note && <div className="mt-0.5 text-[11px] text-zinc-300">{note}</div>}
