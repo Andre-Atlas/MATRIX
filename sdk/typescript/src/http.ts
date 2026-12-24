@@ -51,6 +51,20 @@ async function readDetail(resp: Response): Promise<unknown> {
   }
 }
 
+/**
+ * The body of a successful response, parsed as JSON (`undefined` when empty). A body that is not
+ * JSON (a proxy's HTML page, a truncated reply) raises `MatrixError`, not a bare `SyntaxError` (X1-02).
+ */
+export function parseJsonBody<T = unknown>(method: string, path: string, status: number, text: string): T {
+  if (!text) return undefined as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch (err) {
+    const start = text.slice(0, 200).replace(/\s+/g, " ").trim();
+    throw new MatrixError(`${method} ${path}: HTTP ${status} response is not JSON: ${start}`, { cause: err });
+  }
+}
+
 export class HttpClient {
   readonly endpoint: string;
   readonly timeoutMs: number;
@@ -106,7 +120,6 @@ export class HttpClient {
     if (!resp.ok && !(options.accept ?? []).includes(resp.status)) {
       throw new MatrixApiError(method, path, resp.status, await readDetail(resp));
     }
-    const text = await resp.text();
-    return (text ? JSON.parse(text) : undefined) as T;
+    return parseJsonBody<T>(method, path, resp.status, await resp.text());
   }
 }
