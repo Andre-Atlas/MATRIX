@@ -314,7 +314,7 @@ jobs:
             if curl -s -o /dev/null http://127.0.0.1:3105/login; then break; fi
             sleep 0.5
           done
-          E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/a3-flows.spec.ts e2e/judge-calibration.spec.ts e2e/judge-provenance.spec.ts e2e/operations.spec.ts --trace off
+          E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/a3-flows.spec.ts e2e/judge-calibration.spec.ts e2e/judge-provenance.spec.ts e2e/operations.spec.ts e2e/models-leaderboard.spec.ts --trace off
           node e2e/a3-a11y-shots.cjs http://127.0.0.1:3105 /tmp/a3-shots-ci
 
   # U2 (Ciclo 6): on pull requests, full-page screenshots of the main screens built from the base and
@@ -567,6 +567,8 @@ jobs:
       # rules (with their unit tests), then the real stack: api, worker and backup-status scraped, the rules loaded,
       # the time of a backup written by scripts/backup.py reaching Prometheus, and the /metrics token in none of the
       # service logs, the prometheus and backup-status containers, Prometheus' /config or the image layers.
+      # W2 (Ciclo 8, AND-132): the web too. An owner signs in and opens /operations, which must show the API and the
+      # worker reporting (so the web used the real token) with the token in no HTML, RSC payload, header or script.
       - name: Prometheus profile, alert rules and the metrics token (P1)
         run: |
           set -euo pipefail
@@ -590,12 +592,13 @@ jobs:
             -e 's/^POSTGRES_APP_PASSWORD=.*/POSTGRES_APP_PASSWORD=ci-app-pw/' \
             -e 's/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=ci-ch-pw/' \
             -e 's|^MATRIX_WEB_ORIGIN=.*|MATRIX_WEB_ORIGIN=http://localhost:3000|' \
+            -e 's/^MATRIX_INSECURE_COOKIES=.*/MATRIX_INSECURE_COOKIES=1/' \
             -e "s/^MATRIX_METRICS_TOKEN=.*/MATRIX_METRICS_TOKEN=$token/" deploy/.env
           dc="docker compose -p matrix-p1 -f deploy/compose.yaml --profile observability"
           status_file=deploy/observability/textfile/matrix_backup.prom
           trap '$dc down -v >/dev/null 2>&1 || true; rm -f deploy/.env "$status_file"' EXIT
           rm -f "$status_file"
-          $dc up -d --build --wait api worker prometheus backup-status
+          $dc up -d --build --wait api worker web prometheus backup-status
 
           prom() { curl -fsS --get "http://127.0.0.1:9090/api/v1/$1" ${2:+--data-urlencode "$2"}; }
           scalar() { prom query "query=$1" | python3 -c 'import json, sys; r = json.load(sys.stdin)["data"]["result"]; print(int(float(r[0]["value"][1])) if r else 0)'; }
@@ -634,6 +637,30 @@ jobs:
           test "$(scalar '(time() - max(matrix_backup_last_success_timestamp_seconds)) < bool 300')" = 1
 
           test "$($dc exec -T prometheus cat /run/secrets/matrix_metrics_token)" = "$token"   # the secret is the token
+
+          web=http://localhost:3000
+          ops="$RUNNER_TEMP/w2-operations"; mkdir -p "$ops"
+          web_password=$(openssl rand -hex 16)
+          echo "::add-mask::$web_password"
+          printf '%s\n' "$web_password" | $dc exec -T api matrix-admin create-user w2@matrix.local --name W2 >/dev/null
+          $dc exec -T api matrix-admin create-project w2 --owner-email w2@matrix.local >/dev/null
+          for i in $(seq 1 30); do curl -fsS -o /dev/null "$web/login" 2>/dev/null && break; sleep 2; done
+          printf '{"email":"w2@matrix.local","password":"%s"}' "$web_password" |
+            curl -fsS -c "$ops/jar" -o /dev/null -H "Origin: $web" -H 'Content-Type: application/json' -d @- "$web/api/auth/login"
+          curl -fsS -b "$ops/jar" -D "$ops/headers.txt" -o "$ops/page.html" "$web/operations"
+          curl -fsS -b "$ops/jar" -H 'RSC: 1' -o "$ops/page.rsc" -L "$web/operations"
+          python3 - "$ops/page.html" <<'PY'
+          import re, sys
+          html = open(sys.argv[1], encoding="utf-8").read()
+          text = re.sub(r"<[^>]+>", " ", re.sub(r"<script\b.*?</script>", " ", html, flags=re.S))
+          assert text.count("Reporting") == 2, "the API and the worker should both be reporting on /operations"
+          for bad in ("Metrics off", "Token refused", "Not answering"):
+              assert bad not in text, bad
+          PY
+          grep -oE '/_next/static/[A-Za-z0-9_./~-]+\.js' "$ops/page.html" | sort -u > "$ops/scripts.txt"
+          test -s "$ops/scripts.txt"
+          while read -r js; do curl -fsS "$web$js"; done < "$ops/scripts.txt" > "$ops/scripts.js"
+
           leaked=0
           found() { if grep -F -- "$token" "$1" >/dev/null; then echo "token in $2" >&2; leaked=1; fi; }
           $dc logs --no-color > "$RUNNER_TEMP/p1-logs.txt" 2>&1
@@ -642,6 +669,10 @@ jobs:
             cid=$($dc ps -q "$svc"); test -n "$cid"
             docker inspect "$cid" > "$RUNNER_TEMP/p1-$svc.json"
             found "$RUNNER_TEMP/p1-$svc.json" "the $svc container"
+          done
+          for f in page.html page.rsc headers.txt scripts.js; do
+            test -s "$ops/$f"
+            found "$ops/$f" "/operations ($f)"
           done
           prom status/config > "$RUNNER_TEMP/p1-config.json"
           found "$RUNNER_TEMP/p1-config.json" "Prometheus /config"
@@ -655,4 +686,7 @@ jobs:
       - name: Build server image (no push)
         run: docker build -t matrix-server:ci server
       - name: Build web image (no push)
-        run: docker build -t matrix-web:ci apps/web
+        run: |
+          docker build -t matrix-web:ci apps/web
+          # W2 (AND-132): only the standalone server in the image, not the sources, the e2e or the build configs.
+          docker run --rm --entrypoint sh matrix-web:ci -c 'ls -A /app; for f in src e2e next.config.ts Dockerfile; do test ! -e "/app/$f" || { echo "$f is in the web image" >&2; exit 1; }; done'

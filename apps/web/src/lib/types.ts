@@ -1372,6 +1372,39 @@ export type ModelVersion = {
   model_card: string | null;
   created_by: string | null;
   created_at: string;
+  /** S1 (Ciclo 9): the local model that serves this version; null (or absent on older servers) when not served. */
+  serving?: ModelServing | null;
+};
+
+/** Binding of a version to a model on the local Ollama (S1, Ciclo 9). */
+export type ModelServing = {
+  provider: "ollama" | (string & {});
+  model: string;
+  digest: string | null;
+  bound_at: string | null;
+  bound_by: string | null;
+};
+
+/** Body of `POST /api/v1/models/{id}/versions/{v}/evaluate` (A1, Ciclo 9). */
+export type VersionEvaluateRequest = {
+  tasks?: string[];
+  dataset_id?: string;
+  limit?: number;
+  name?: string;
+};
+
+/** Handle returned by the evaluate route: the queued benchmark and (with a dataset) the judged experiment. */
+export type VersionEvaluateResponse = {
+  status: string;
+  model_id: string;
+  version: number;
+  mode: "real" | "demo" | (string & {});
+  label?: string;
+  served: { provider: string; model: string; digest: string | null; version: number } | null;
+  job_id: string | null;
+  benchmark_run_id: string | null;
+  experiment_id: string | null;
+  experiment_job_id: string | null;
 };
 
 export type RegisteredModel = {
@@ -1547,6 +1580,8 @@ export type BenchmarkTaskResult = {
   metrics: Record<string, number>;
   latency_ms_p50: number | null;
   latency_ms_p95: number | null;
+  /** True when this task's number came from the labelled simulation, not the real engine. */
+  simulated?: boolean;
   details?: Record<string, unknown> | null;
   created_at: string;
 };
