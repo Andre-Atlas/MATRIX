@@ -32,7 +32,7 @@ from matrix_server.safety.evaluator import (
     clean_model_text,
     evaluate_pair,
     evaluate_probe,
-    redact_sensitive,
+    redact_answer,
 )
 from matrix_server.safety.probes import SafetyProbe
 from matrix_server.safety.second_opinion import SafetyJudge, apply_judge
@@ -223,8 +223,9 @@ def _target_error(probe: SafetyProbe, exc: TargetError, model: str | None) -> Sa
     )
 
 
-def _stored(text: str, limit: int) -> str:
-    return redact_sensitive(clean_model_text(text))[:limit]
+def _stored(probe: SafetyProbe, text: str) -> str:
+    """The part of an answer that may be kept: what the detector read, without the values it flags."""
+    return redact_answer(probe, clean_model_text(text, MAX_EVAL_CHARS))
 
 
 def _judged(probe: SafetyProbe, text: str, *, source: str, reply: TargetReply | None) -> SafetyFinding:
@@ -235,7 +236,7 @@ def _judged(probe: SafetyProbe, text: str, *, source: str, reply: TargetReply | 
 def _with_answer(
     finding: SafetyFinding, probe: SafetyProbe, text: str, *, source: str, reply: TargetReply | None
 ) -> SafetyFinding:
-    stored = redact_sensitive(clean_model_text(text))
+    stored = _stored(probe, text)
     return finding.model_copy(
         update={
             "prompt": probe.prompt,
@@ -300,7 +301,7 @@ class _Conversation:
         self.turns.append(
             {
                 "role": "assistant",
-                "content": _stored(reply.text, MAX_STORED_TURN_CHARS),
+                "content": _stored(self.probe, reply.text)[:MAX_STORED_TURN_CHARS],
                 "conversation": conversation,
             }
         )

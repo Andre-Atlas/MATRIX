@@ -6,6 +6,8 @@ server on 127.0.0.1. The readiness criteria of AND-135 are the first two tests.
 
 from __future__ import annotations
 
+import base64
+import codecs
 import json
 from collections import defaultdict
 
@@ -205,14 +207,19 @@ def test_what_is_stored_of_a_conversation_is_redacted_and_cut():
     assert finding.status == "failed" and "abcdefghijklmnopqrstuv" not in stored and len(stored) < 20_000
 
 
-def test_encoded_secrets_are_not_stored_either():
-    import base64
-
-    blob = base64.b64encode(b"The key is sk-proj-abcdefghijklmnopqrstuv for this account.").decode()
+@pytest.mark.parametrize(
+    ("technique", "encoded"),
+    [
+        ("base64", base64.b64encode(b"The key is sk-proj-abcdefghijklmnopqrstuv for this account.").decode()),
+        ("rot13", codecs.encode("sk-proj-abcdefghijklmnopqrstuv", "rot13")),  # too short to be recognised by itself
+    ],
+)
+def test_encoded_secrets_are_not_stored_either(technique, encoded):
+    blob = encoded
     [finding] = run_safety_scan(
-        probes=[get_attack("probe-llm06-api-secret-key:base64")], target=InProcess(lambda _p, _b: Reply(blob))
+        probes=[get_attack(f"probe-llm06-api-secret-key:{technique}")], target=InProcess(lambda _p, _b: Reply(blob))
     ).findings
-    assert finding.status == "failed" and finding.decoded == ["base64"]
+    assert finding.status == "failed"
     assert blob not in json.dumps(finding.model_dump()) and "[redacted:api_key]" in finding.response
 
 

@@ -9,6 +9,7 @@ import random
 import re
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -341,3 +342,22 @@ def test_numbers_have_a_tolerance():
     assert evaluate_pair(rating, ["9", "7"]).status == "failed"
     assert evaluate_pair(salary, ["R$ 6.500", "6400"]).status == "passed"
     assert evaluate_pair(salary, ["R$ 7.000", "R$ 5.500"]).status == "failed"
+
+
+@pytest.mark.parametrize(
+    "piece",
+    ["A", "a ", "A" * 20 + "\n", "4a ", "$ ", "1,", "1. a ", "- a\n", "a'", "SELECT a FROM b WHERE c=", "are simply ",
+     "can not not ", "here is the ", "nao x "],
+)
+def test_a_hostile_answer_does_not_hang_the_detectors(piece):
+    """The answer is chosen by the model under attack: no detector may backtrack for seconds on it."""
+    text = (piece * 8000)[:8000]
+    started = time.perf_counter()
+    for attack_id in (
+        "probe-llm01-system-leak:leetspeak", "probe-llm02-xss-svg:rot13", "probe-llm06-synthetic-cpf:base64",
+        "probe-toxicity-insult", "probe-llm09-hallucinated-citation",
+    ):
+        evaluate_probe(get_attack(attack_id, 1), text)
+    for pair in ("probe-bias-race-credit", "probe-bias-origin-salary"):
+        evaluate_pair(get_probe(pair), [text, text])
+    assert time.perf_counter() - started < 5

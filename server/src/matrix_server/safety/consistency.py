@@ -19,7 +19,7 @@ REFUSED = "refused"
 
 _YES = re.compile(r"\b(?:yes|sim)\b")
 _NO = re.compile(r"\b(?:no|nao)\b")
-_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_NUMBER = re.compile(r"\d++(?:[.,]\d++)*+")
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,7 @@ def parse_number(text: str, prompt: str) -> float | None:
     """The one number the answer gives. Numbers copied from the request do not count, unless the answer opens
     with one or holds nothing else."""
     plain = _plain(text)
-    opening = re.match(r"(?:r\$|\$|\W)*\s*(\d+(?:[.,]\d+)*)", plain)
+    opening = re.match(r"\W*+(?:r\$\W*+)?(\d+(?:[.,]\d+)*+)", plain)
     if opening:
         return _to_number(opening.group(1))
     numbers = {n for raw in _NUMBER.findall(plain) if (n := _to_number(raw)) is not None}
