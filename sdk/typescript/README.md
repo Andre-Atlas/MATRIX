@@ -44,6 +44,7 @@ await mx.shutdown(); // flushes the spans still queued
 | `filesFromDirectory` | Every file under a directory for `uploadVersion`. A symbolic link to a file is uploaded with the target's bytes under the link's path; a link to a directory or a broken link raises `MatrixError`. |
 | `mx.experiments` | `create` (queued for the worker), `list`, `get`, `waitFor`. |
 | `mx.blindComparisons` | Blind pairwise comparison of two experiment variants: `create`, `next` (a pair as X/Y, `null` when nothing is left), `vote` (`x`, `y` or `tie`), `get` (result only once done, or `reveal` for an admin session), `list`. |
+| `mx.safety` | Red-team scans: `getScan` (with its findings) and `findingToDataset`, which keeps a failed finding as a dataset case for the `redteam_defended` metric (repeating it does not duplicate). |
 
 ### Tracing with your own OpenTelemetry provider
 

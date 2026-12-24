@@ -305,13 +305,15 @@ def test_the_makefile_runs_the_password_step_before_compose_up():
 
 def _llm_pull(tmp_path: Path, env_lines: list[str] | None, environ: dict[str, str] | None = None) -> list[str]:
     assert shutil.which("make"), "the Makefile tests need make (installed on the CI runners and the Mac)"
+    # These tests read what the container path would pull through compose; on macOS the default is the native Ollama
+    # (M0, AND-112), which pulls on the host and never calls compose.
     if env_lines is not None:
         (tmp_path / "deploy").mkdir(exist_ok=True)
         (tmp_path / "deploy" / ".env").write_text("\n".join(env_lines) + "\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith("MATRIX_")}
     env.update(environ or {})
     result = subprocess.run(
-        ["make", "-s", "-C", str(tmp_path), "-f", str(REPO / "Makefile"), "llm-pull", "COMPOSE=echo"],
+        ["make", "-s", "-C", str(tmp_path), "-f", str(REPO / "Makefile"), "llm-pull", "COMPOSE=echo", "MATRIX_OLLAMA=container"],
         capture_output=True, text=True, env=env, check=False,
     )
     assert result.returncode == 0, result.stderr

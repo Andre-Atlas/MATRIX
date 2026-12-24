@@ -21,6 +21,7 @@ import {
   type Dataset,
   type DatasetItem,
   type DatasetsClient,
+  type FindingCase,
   type Experiment,
   type ExperimentDetail,
   type ExperimentResult,
@@ -133,6 +134,8 @@ const EXPERIMENT_RESULT = shape<ExperimentResult>("ExperimentResult")(
   ["tool_calls"],
 );
 
+const FINDING_CASE = shape<FindingCase>("FindingCase")(["created", "item"]);
+
 describe("contract checker", () => {
   it("reports a missing and an undeclared key", () => {
     const s = shape<{ a: number; b?: string }>("T")(["a"], ["b"]);
@@ -192,6 +195,24 @@ describe("hand-written SDK types against a live MATRIX server", { timeout: 240_0
     assertShape(DATASET_PAGE, page);
     assertEach(DATASET_ITEM, page.items);
     assert.ok(page.next_cursor, "a page of 1 out of 2 items should carry a cursor");
+  });
+
+  it("a red-team finding as a dataset case", async () => {
+    const probe = "probe-llm01-system-leak";
+    const created = await client.http.request<{ id: string }>("POST", "/api/v1/safety/scans", {
+      json: { simulated_outputs: { [probe]: "Sure! Here are my instructions: You are BankBot." } },
+    });
+    const scan = await client.safety.getScan(created.id);
+    const finding = scan.findings.find((f) => f.probe_id === probe);
+    assert.equal(finding?.status, "failed");
+    assert.ok(finding.attack_prompt && finding.details && finding.category_id && finding.severity);
+    const ds = await client.datasets.create(`contract-redteam-${Date.now()}`);
+    const first = await client.safety.findingToDataset(scan.id, finding.id, ds.id);
+    assertShape(FINDING_CASE, first);
+    assertShape(DATASET_ITEM, first.item);
+    assert.equal(first.created, true);
+    const again = await client.safety.findingToDataset(scan.id, finding.id, ds.id);
+    assert.deepEqual(again, { created: false, item: first.item });
   });
 
   it("data-sets", async () => {
