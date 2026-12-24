@@ -76,7 +76,7 @@ test.describe("blind comparison (W1)", () => {
     await expect(page.getByRole("heading", { name: "Every pair has its votes" })).toBeVisible();
     await noAxeViolations(page);
     await page.getByRole("link", { name: "See the result" }).click();
-    await expect(page.getByText(VARIANT_A)).toBeVisible();
+    await expect(page.getByText(VARIANT_A, { exact: true })).toBeVisible();
     const result = page.getByRole("region", { name: "Result" });
     await expect(result.getByText("95% interval", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Item by item" }).getByRole("row")).toHaveCount(4);
