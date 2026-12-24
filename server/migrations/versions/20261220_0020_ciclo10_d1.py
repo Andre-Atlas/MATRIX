@@ -1,20 +1,19 @@
-"""Ciclo 10 (N2): conversas e chamadas de ferramenta nos itens de dataset e nos resultados de experimento
+"""Ciclo 10 (D1): dataset sintético gerado pelo modelo local
 
 Revision ID: 0020
 Revises: 0019
-Create Date: 2026-12-24 05:00:00
+Create Date: 2026-12-20 02:00:00
 
-N2 (AND-119) takes 0020, the next free revision after the X1 of the ciclo 10 (0019). It composes:
-- n2_agent_metrics (N2): `conversation` and `expected_tool_calls` on `dataset_items` and `dataset_commit_items`, and
-  `experiment_results.tool_calls`.
+D1 (AND-120) takes 0020, the next free revision after C1's 0018 and X1's 0019. It composes:
+- d1_synthetic (D1): `synthetic_jobs`, the synthetic golden dataset jobs.
 
 Other phases of the ciclo 10 that need schema ship a fragment in `migrations/fragments/` and take the next free
-revision after rebasing on main. The fragments are independent of each other; `downgrade()` runs them in reverse
-order. A fragment may define `discarded(conn) -> dict[str, int]`: what its downgrade drops, logged with the counts
-before anything is dropped.
+revision after rebasing on main. A fragment may define `discarded(conn) -> dict[str, int]`: what its downgrade drops,
+logged with the counts before anything is dropped.
 
 What `downgrade()` (0020 -> 0019) discards:
-- n2_agent_metrics: the recorded conversations, expected tool calls and tool calls made (the items and results stay).
+- d1_synthetic: every synthetic job record (the datasets and commits the jobs wrote stay; the 0019 code has no notion
+  of a synthetic job).
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ down_revision: str | Sequence[str] | None = "0019"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_FRAGMENTS = ("n2_agent_metrics",)
+_FRAGMENTS = ("d1_synthetic",)
 
 log = logging.getLogger("alembic.runtime.migration")
 

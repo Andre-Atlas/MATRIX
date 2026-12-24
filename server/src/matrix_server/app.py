@@ -35,6 +35,7 @@ from matrix_server.api import (
     safety,
     sandboxes,
     sweeps,
+    synthetic,
     vectors,
 )
 from matrix_server.config import Settings, example_secret_warnings, get_settings
@@ -247,6 +248,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         online_evals,
         judge_calibrations,
         blind_comparisons,
+        synthetic,
         egress,
         artifacts,
         data_sets,

@@ -1,6 +1,6 @@
 """N2 migration fragment (ciclo 10, AND-119): conversations and tool calls for the agent metrics.
 
-Assembled into revision 0020 (`versions/20261224_0020_ciclo10_n2.py`). Independent of the other fragments.
+Assembled into revision 0021 (`versions/20261224_0021_ciclo10_n2.py`). Independent of the other fragments.
 
 Five nullable JSON columns, no default and no backfill (NULL is "not given", as before):
 - `dataset_items` and `dataset_commit_items`: `conversation` (what was said before the answer) and
