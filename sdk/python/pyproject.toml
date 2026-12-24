@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-hf = ["transformers"]
+hf = ["transformers>=5.25.0"]  # CVE-2026-145808 is fixed there
 torch = ["torch"]
 sklearn = ["scikit-learn"]
 xgboost = ["xgboost"]
@@ -39,7 +39,7 @@ dev = [
     "scikit-learn>=1.9.1",
     "shap>=0.54.1",
     "torch>=2.15.0",
-    "transformers>=5.22.2",
+    "transformers>=5.25.0",
     "xgboost>=3.4.1",
 ]
 
