@@ -26,8 +26,12 @@ A restauração:
 - confere o sha256 e o tamanho de todos os arquivos e recusa um backup cuja revisão do Alembic o código não conhece
   (schema mais novo que o código), antes de tocar em qualquer coisa;
 - sem `--confirm` (`CONFIRM=1` no make) só diz o que faria e sai com código 2;
+- recusa um Docker que não seja o desta máquina (`DOCKER_HOST` ou contexto `tcp://`/`ssh://` para outra máquina)
+  sem `--allow-remote-docker` (`ALLOW_REMOTE_DOCKER=1` no make; R2 do Ciclo 8, H1-07);
 - para `web`, `worker` e `api`; restaura o PostgreSQL num banco novo (`matrix_restore`, `pg_restore
-  --single-transaction`) e só então troca os nomes; roda o serviço `migrate` (leva um backup mais antigo à cabeça e
+  --single-transaction`), confere as contagens de linhas dele com o manifesto logo depois do `pg_restore`, antes
+  de qualquer migrate (R2 do Ciclo 8, H1-06: vale também para um backup de schema mais antigo), e só então troca
+  os nomes; roda o serviço `migrate` (leva um backup mais antigo à cabeça e
   refaz as permissões da `matrix_app`, B1); restaura o ClickHouse num banco novo e troca os nomes; extrai os volumes
   numa pasta de preparo dentro do próprio volume e só então troca o conteúdo; confere as contagens com o manifesto;
   apaga os bancos antigos e volta a subir o que estava rodando.
@@ -159,6 +163,52 @@ _HEAD_RE = re.compile(r"^(\S+) \(head\)", re.MULTILINE)
 
 def parse_alembic_heads(output: str) -> set[str]:
     return set(_HEAD_RE.findall(output))
+
+
+_LOCAL_TCP_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+
+
+def docker_endpoint(environ: dict[str, str] | None = None) -> str:
+    """O endereço do Docker que o `docker compose` vai usar: `DOCKER_HOST`, senão o do contexto (`DOCKER_CONTEXT` ou
+    o atual). Vazio quando o cliente não diz (sem `docker` no PATH, por exemplo)."""
+    env = os.environ if environ is None else environ
+    if env.get("DOCKER_HOST"):
+        return env["DOCKER_HOST"].strip()
+    command = ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]
+    if env.get("DOCKER_CONTEXT"):
+        command.insert(3, env["DOCKER_CONTEXT"])
+    try:
+        out = subprocess.run(command, capture_output=True, text=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def is_local_docker(endpoint: str) -> bool:
+    """Socket desta máquina (`unix://`, `npipe://`) ou `tcp://` para ela mesma. Vazio conta como local: é o socket
+    padrão do cliente."""
+    if not endpoint or endpoint.startswith(("unix://", "npipe://")):
+        return True
+    if endpoint.startswith("tcp://"):
+        host = endpoint[len("tcp://"):].split("/", 1)[0]
+        host = host.rsplit(":", 1)[0] if host.count(":") == 1 or host.startswith("[") else host
+        return host in _LOCAL_TCP_HOSTS
+    return False  # ssh:// e qualquer outro esquema falam com outra máquina
+
+
+def check_local_docker(allow_remote: bool, environ: dict[str, str] | None = None) -> None:
+    """R2 do Ciclo 8 (H1-07): a restauração apaga os bancos e volumes do Docker que o cliente usar. Um `DOCKER_HOST`
+    ou contexto apontando para outra máquina apagaria a stack de lá: só com `--allow-remote-docker`."""
+    endpoint = docker_endpoint(environ)
+    if is_local_docker(endpoint):
+        return
+    if allow_remote:
+        log(f"AVISO: restaurando no Docker de {endpoint} (--allow-remote-docker)")
+        return
+    raise Refused(
+        f"o Docker em uso é {endpoint}, não o desta máquina (DOCKER_HOST ou contexto do docker). A restauração apagaria "
+        "os dados de lá. Use o Docker local, ou repita com ALLOW_REMOTE_DOCKER=1 (--allow-remote-docker) se for isso mesmo."
+    )
 
 
 def check_image_head(compose: Compose, head: str) -> None:
@@ -406,8 +456,12 @@ def pg_dump(compose: Compose, dest: Path) -> None:
     compose.stream_out(command, dest, compress=False)
 
 
-def pg_restore(compose: Compose, source: Path, old_name: str) -> None:
-    """Restaura num banco novo e troca os nomes; o banco anterior fica como `old_name` até o fim."""
+def pg_restore(compose: Compose, source: Path, old_name: str, expected: dict[str, int] | None = None) -> None:
+    """Restaura num banco novo e troca os nomes; o banco anterior fica como `old_name` até o fim.
+
+    Com `expected` (as contagens do manifesto), conta as linhas do banco restaurado logo depois do `pg_restore`,
+    ainda com o schema do backup, e recusa a troca se não baterem (R2 do Ciclo 8, H1-06): um backup de schema
+    mais antigo passa pelo migrate depois, e as contagens de depois do migrate não servem para conferir."""
     restore_db, old_db, live_db = quote_pg(PG_RESTORE_DATABASE), quote_pg(old_name), quote_pg(PG_DATABASE)
     _psql(compose, f"DROP DATABASE IF EXISTS {restore_db} WITH (FORCE)", "postgres")
     _psql(compose, f"CREATE DATABASE {restore_db} OWNER {quote_pg(PG_OWNER)} TEMPLATE template0", "postgres")
@@ -417,6 +471,14 @@ def pg_restore(compose: Compose, source: Path, old_name: str) -> None:
         "--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction", "--no-password",
     )
     compose.stream_in(command, source, compressed=False)
+    if expected is not None:
+        problems = compare_counts(expected, pg_counts(compose, PG_RESTORE_DATABASE), "PostgreSQL")
+        if problems:
+            raise BackupError(
+                f"as contagens de {PG_RESTORE_DATABASE} não batem com o manifesto (o banco {PG_DATABASE} ficou como "
+                "estava):\n  " + "\n  ".join(problems)
+            )
+        log(f"PostgreSQL: {len(expected)} tabelas batem com o manifesto logo depois do pg_restore")
     if pg_database_exists(compose, PG_DATABASE):
         _psql(
             compose,
@@ -761,7 +823,7 @@ def cmd_verify(compose: Compose, directory: Path, live: bool) -> None:
         log("contagens da stack batem com o manifesto")
 
 
-def cmd_restore(compose: Compose, directory: Path, confirm: bool) -> None:
+def cmd_restore(compose: Compose, directory: Path, confirm: bool, allow_remote_docker: bool = False) -> None:
     directory = directory.resolve()
     manifest = load_manifest(directory)
     problems = verify_files(directory, manifest)
@@ -787,6 +849,7 @@ def cmd_restore(compose: Compose, directory: Path, confirm: bool) -> None:
         print("Nada foi feito. Para seguir: make restore BACKUP=<pasta> CONFIRM=1")
         raise SystemExit(2)
 
+    check_local_docker(allow_remote_docker)
     check_image_head(compose, head)
     log("subindo postgres e clickhouse (se ainda não estiverem)")
     compose.run("up", "-d", "--wait", "postgres", "clickhouse")
@@ -799,7 +862,8 @@ def cmd_restore(compose: Compose, directory: Path, confirm: bool) -> None:
     stamp = _utcnow().strftime("%Y%m%dt%H%M%S")
     pg_old, ch_old = f"{PG_DATABASE}{OLD_SUFFIX}_{stamp}", f"{ch_target}{OLD_SUFFIX}_{stamp}"
     try:
-        pg_restore(compose, directory / PG_FILE, pg_old)  # falha no pg_restore = banco atual intacto
+        # Falha no pg_restore ou nas contagens = banco atual intacto (a troca de nomes vem depois).
+        pg_restore(compose, directory / PG_FILE, pg_old, expected=manifest["postgres"]["tables"])
     except Exception as exc:
         raise BackupError(
             f"a restauração do PostgreSQL falhou: {exc}\nSe o banco {PG_DATABASE} sumiu, os dados de antes estão em "
@@ -823,7 +887,7 @@ def cmd_restore(compose: Compose, directory: Path, confirm: bool) -> None:
         problems = live_problems(compose, manifest, postgres=rev == head)
         if problems:
             raise BackupError("as contagens não batem com o manifesto:\n  " + "\n  ".join(problems))
-        log("contagens batem com o manifesto" + ("" if rev == head else f" (PostgreSQL fora: o migrate levou {rev} a {head})"))
+        log("contagens batem com o manifesto" + ("" if rev == head else f" (PostgreSQL conferido antes do migrate, que levou {rev} a {head})"))
     except Exception as exc:
         raise BackupError(
             f"a restauração parou no meio: {exc}\nO PostgreSQL já é o do backup. Os dados de antes continuam em "
@@ -858,6 +922,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_restore = sub.add_parser("restore", help="restaura um backup (apaga os dados atuais)")
     p_restore.add_argument("directory", type=Path)
     p_restore.add_argument("--confirm", action="store_true", help="sem isto, só mostra o que faria")
+    p_restore.add_argument("--allow-remote-docker", action="store_true",
+                           help="aceita restaurar num Docker de outra máquina (DOCKER_HOST/contexto remoto)")
     p_verify = sub.add_parser("verify", help="confere os arquivos de um backup com o manifesto")
     p_verify.add_argument("directory", type=Path)
     p_verify.add_argument("--live", action="store_true", help="também compara as contagens com a stack rodando")
@@ -874,7 +940,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "verify":
             cmd_verify(compose, args.directory, args.live)
         else:
-            cmd_restore(compose, args.directory, args.confirm)
+            cmd_restore(compose, args.directory, args.confirm, args.allow_remote_docker)
     except Refused as exc:
         print(f"[backup] RECUSADO: {exc}", file=sys.stderr)
         return 3
