@@ -15,7 +15,8 @@ from test_experiments import _create, _drain, _get, db_url, env  # noqa: F401  (
 from test_n2_agent_metrics import FakeJudge, agent_trace, call, span, turn
 
 from matrix_server.datasets.versioning import compute_item_content_hash
-from matrix_server.domain.spans import SpanKind
+from matrix_server.domain.conversation import item_fields_from_span, validate_conversation
+from matrix_server.domain.spans import Message, SpanKind, ToolCall
 from matrix_server.evals import providers
 from matrix_server.evals import runner as eval_runner
 from matrix_server.evals.metrics import EvalDeps, build_metric
@@ -91,6 +92,10 @@ def test_committed_changes_carry_the_fields_through_merge_and_revert(env):  # no
     assert dev["stats"]["modified"] == 1  # only the expected calls changed, and the version sees it
     merged = post("merge", 200, source_branch="dev")
     assert stored(merged["id"]) == (HISTORY, [])
+    # A hash sent back with an edited item does not hide the edit.
+    (row,) = client.get(f"/api/v1/datasets/{ds}/commits/{first['id']}/items", headers=auth).json()["items"]
+    again = post("commits", branch="dev", message="b2", changes={"upsert": [{**row, "conversation": HISTORY[:2]}]})
+    assert again["stats"]["modified"] == 1 and stored(again["id"])[0] == HISTORY[:2]
     back = post("revert", branch="main", target_commit_id=first["id"])
     assert stored(back["id"]) == (HISTORY, ITEM["expected_tool_calls"])
     bad = post("commits", 422, message="c", changes={"upsert": [{"item_key": "k", "input": {}, "conversation": "x"}]})
@@ -120,6 +125,17 @@ def test_an_item_from_a_trace_brings_its_tool_calls(env):  # noqa: F811
     assert item["expected_tool_calls"] == [call("lookup_order", order_id=42)]
 
 
+@pytest.mark.parametrize("raw", ["[1]", "not json", '{"a": 1e999}', '{"a": "' + "x" * 30_000 + '"}'])
+def test_an_item_from_a_trace_can_be_exported_and_imported(raw):
+    bad = Message(role="assistant", content="", tool_calls=[ToolCall(name="f", arguments=raw)])
+    llm = span("llm", SpanKind.LLM, input_messages=[Message(role="user", content="a"), bad,
+                                                    Message(role="user", content="b")], output_messages=[bad])
+    fields = item_fields_from_span(llm, [llm])
+    assert "expected_tool_calls" not in fields  # an expectation of something else would be made up
+    assert validate_conversation(fields["conversation"]) == fields["conversation"]
+    assert "raw" in fields["conversation"][1]["tool_calls"][0]["arguments"]
+
+
 class Agent:
     """A provider that records what it gets and calls the weather tool."""
 
@@ -129,6 +145,18 @@ class Agent:
     def complete(self, messages, model, params=None):
         self.seen.append(messages)
         return Completion("ok", 1, 1, 5.0, 0.0, model, tool_calls=self.calls)
+
+
+def test_a_strange_tool_call_does_not_sink_the_run(env, monkeypatch):  # noqa: F811
+    strange = [{"name": "weather\ud800", "arguments": {"city": float("inf")}}]
+    monkeypatch.setitem(providers._PROVIDERS, "agent", lambda **_: Agent(strange))
+    ds = _dataset(env, ITEM)
+    resp = _create(env, dataset_id=ds, metrics=[{"type": "tool_call_accuracy"}], variants=[
+        {"label": "v", "prompt": {"template": "{{question}}", "type": "text"}, "model": {"provider": "agent", "name": "m"}}])
+    _drain(env)
+    body = _get(env, resp.json()["id"])
+    assert body["experiment"]["status"] == "done", body["experiment"]["error"]
+    assert body["results"][0]["tool_calls"] == [{"name": "weather?", "arguments": '{"city": Infinity}'}]
 
 
 METRICS = [{"type": "tool_call_accuracy"},

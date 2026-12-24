@@ -18,6 +18,7 @@ conversation (`None`): the metrics then say "not evaluated", nothing is guessed 
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Iterable
 from typing import Any, Literal
 
@@ -32,6 +33,7 @@ from pydantic import (
 )
 
 from matrix_server.domain.spans import Message, Span, SpanKind
+from matrix_server.storage.text import storable_text
 
 __all__ = [
     "MAX_TOOL_CALLS",
@@ -59,6 +61,8 @@ MAX_TURN_CHARS = 50_000
 MAX_TOOL_CALLS = 100
 MAX_TOOL_NAME_CHARS = 200
 MAX_ARGUMENTS_CHARS = 20_000
+MAX_ARGUMENTS_DEPTH = 32  # a deeper value cannot be written back as an API response
+MAX_RAW_CHARS = 3_000  # of `{"raw": ...}`: under MAX_ARGUMENTS_CHARS even when every character is escaped
 # What a judge is shown: a long turn is cut, and a long conversation loses its middle turns (both visible).
 TRANSCRIPT_TURN_CHARS = 4_000
 TRANSCRIPT_CHARS = 24_000
@@ -71,23 +75,55 @@ _ROLES = {
 }
 
 
+def _checked(value: Any, depth: int = MAX_ARGUMENTS_DEPTH) -> Any:
+    """`value` when every database and response can hold it: finite numbers, plain JSON types, bounded depth.
+    Text loses NUL and lone surrogates. `ValueError` says what does not fit."""
+    if isinstance(value, str):
+        return storable_text(value)
+    if value is None or isinstance(value, (bool, int)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("a number is not finite")
+        return value
+    if not isinstance(value, (dict, list)):
+        raise ValueError("not a JSON value")  # noqa: TRY004
+    if depth <= 0:
+        raise ValueError(f"nested more than {MAX_ARGUMENTS_DEPTH} levels")
+    if isinstance(value, dict):
+        return {storable_text(str(k)): _checked(v, depth - 1) for k, v in value.items()}
+    return [_checked(v, depth - 1) for v in value]
+
+
+def _size(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False))
+
+
 def _refuse_constant(name: str) -> Any:
     raise ValueError(f"{name} is not JSON")
 
 
+def _parsed(raw: Any) -> Any:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return {}
+    return json.loads(raw, parse_constant=_refuse_constant) if isinstance(raw, str) else raw
+
+
 def parse_arguments(raw: Any) -> Any:
-    """Tool arguments as a JSON value: a JSON string is parsed (NaN/Infinity refused), an empty one is `{}`,
-    and text that is not JSON stays as it is (it never equals an expected object)."""
-    if raw is None:
-        return {}
-    if not isinstance(raw, str):
-        return raw
-    if not raw.strip():
-        return {}
+    """Tool arguments as a storable JSON value: a JSON string is parsed, an empty one is `{}`. What is not JSON
+    (NaN and infinite numbers included), nests too deep or is too large stays as text, cut to
+    `MAX_ARGUMENTS_CHARS` (it never equals an expected object)."""
     try:
-        return json.loads(raw, parse_constant=_refuse_constant)
+        value = _checked(_parsed(raw))
+        if _size(value) <= MAX_ARGUMENTS_CHARS:
+            return value
     except (ValueError, RecursionError):
-        return raw[:MAX_ARGUMENTS_CHARS]
+        pass
+    try:
+        text = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False, default=str)
+    except (TypeError, ValueError, RecursionError):
+        text = "(arguments that are not JSON)"
+    return storable_text(text[:MAX_ARGUMENTS_CHARS])
 
 
 # --------------------------------------------------------------------------- strict (API input)
@@ -102,12 +138,17 @@ class ToolCallSpec(BaseModel):
     @field_validator("arguments", mode="before")
     @classmethod
     def _parse(cls, value: Any) -> Any:
-        return parse_arguments(value)  # a JSON string (the OpenAI form) is accepted; anything else must be an object
+        # A JSON string (the OpenAI form) is accepted; the value must be an object.
+        try:
+            parsed = _parsed(value)
+        except (ValueError, RecursionError):
+            raise ValueError("arguments must be a JSON object") from None
+        return _checked(parsed) if isinstance(parsed, dict) else parsed
 
     @field_validator("arguments")
     @classmethod
-    def _size(cls, value: dict[str, Any]) -> dict[str, Any]:
-        if len(json.dumps(value, ensure_ascii=False, default=str)) > MAX_ARGUMENTS_CHARS:
+    def _bounded(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if _size(value) > MAX_ARGUMENTS_CHARS:
             raise ValueError(f"arguments longer than {MAX_ARGUMENTS_CHARS} characters")
         return value
 
@@ -157,6 +198,10 @@ def validate_tool_calls(value: Any) -> list[dict[str, Any]] | None:
 # --------------------------------------------------------------------------- lenient (stored / model data)
 
 
+def _call(name: str, arguments: Any) -> dict[str, Any]:
+    return {"name": storable_text(name.strip()[:MAX_TOOL_NAME_CHARS]), "arguments": parse_arguments(arguments)}
+
+
 def clean_tool_calls(raw: Any) -> list[dict[str, Any]] | None:
     """Tool calls from stored or model data (also the OpenAI `{"function": {...}}` form); None when `raw` is
     not a list."""
@@ -169,7 +214,7 @@ def clean_tool_calls(raw: Any) -> list[dict[str, Any]] | None:
         fn = entry.get("function") if isinstance(entry.get("function"), dict) else entry
         name = fn.get("name")
         if isinstance(name, str) and name.strip():
-            out.append({"name": name.strip()[:MAX_TOOL_NAME_CHARS], "arguments": parse_arguments(fn.get("arguments"))})
+            out.append(_call(name, fn.get("arguments")))
     return out
 
 
@@ -177,11 +222,11 @@ def _turn(role: Any, content: Any, calls: list[dict[str, Any]] | None) -> Turn |
     known = _ROLES.get(str(role or "").strip().lower())
     if known is None:
         return None
-    text = content if isinstance(content, str) else ""
+    text = storable_text(content[:MAX_TURN_CHARS]) if isinstance(content, str) else ""
     calls = calls if known == "assistant" else None
     if not text.strip() and not calls:
         return None
-    turn: Turn = {"role": known, "content": text[:MAX_TURN_CHARS]}
+    turn: Turn = {"role": known, "content": text}
     if calls:
         turn["tool_calls"] = calls
     return turn
@@ -214,8 +259,7 @@ def answered_conversation(recorded: Any, question: str, output: str,
 
 
 def _calls_of(messages: Iterable[Message]) -> list[dict[str, Any]]:
-    return [{"name": tc.name.strip()[:MAX_TOOL_NAME_CHARS], "arguments": parse_arguments(tc.arguments)}
-            for m in messages for tc in m.tool_calls if tc.name.strip()]
+    return [_call(tc.name, tc.arguments) for m in messages for tc in m.tool_calls if tc.name.strip()]
 
 
 def _turns_of(messages: Iterable[Message]) -> list[Turn]:
@@ -282,8 +326,7 @@ def tool_calls_of_span(span: Span, spans: list[Span]) -> list[dict[str, Any]] | 
         sources = [s for s in sources if s is not span]  # the agent span repeats the final answer of its LLM calls
     calls = [c for s in sources if not inside_llm(s) for c in _calls_of(s.output_messages)]
     if not calls:
-        calls = [{"name": ((s.tool.name if s.tool else "") or s.name).strip()[:MAX_TOOL_NAME_CHARS],
-                  "arguments": parse_arguments(s.input)}
+        calls = [_call((s.tool.name if s.tool else "") or s.name, s.input)
                  for s in subtree if s.kind == SpanKind.TOOL and ((s.tool and s.tool.name) or s.name).strip()]
     if calls:
         return calls[:MAX_TOOL_CALLS]
@@ -304,15 +347,25 @@ def conversation_before(span: Span, spans: list[Span]) -> list[Turn] | None:
     return turns[-MAX_TURNS:] or None
 
 
+def _with_object_arguments(turn: Turn) -> Turn:
+    """A turn the item API accepts: arguments that are not an object are kept as `{"raw": text}`."""
+    calls = [c if isinstance(c["arguments"], dict) else
+             {**c, "arguments": {"raw": json.dumps(c["arguments"], ensure_ascii=False)[:MAX_RAW_CHARS]}}
+             for c in (turn.get("tool_calls") or [])[:MAX_TOOL_CALLS]]
+    return {**turn, "tool_calls": calls} if calls else turn
+
+
 def item_fields_from_span(span: Span, spans: list[Span]) -> dict[str, Any]:
-    """The optional dataset item fields a span gives: `conversation`, only when there is more than the user
-    turn the item's `input` already holds, and `expected_tool_calls`, only when a tool was called."""
+    """The optional dataset item fields a span gives, in the form the item API accepts (so an export can be
+    imported): `conversation`, only when there is more than the user turn the item's `input` already holds, and
+    `expected_tool_calls`, only when a tool was called and every call has an object as arguments (a partial list
+    would state an expectation that nobody made)."""
     out: dict[str, Any] = {}
     turns = conversation_before(span, spans)
     if turns and sum(t["role"] != "system" for t in turns) > 1:
-        out["conversation"] = turns
+        out["conversation"] = [_with_object_arguments(t) for t in turns]
     calls = tool_calls_of_span(span, spans)
-    if calls:
+    if calls and all(isinstance(c["arguments"], dict) for c in calls):
         out["expected_tool_calls"] = calls
     return out
 

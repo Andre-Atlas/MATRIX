@@ -367,7 +367,8 @@ def commit_changes(
                 )
             except ValueError as exc:
                 raise InvalidItemError(f"item {key[:200]!r}: {exc}") from None
-            content_hash = up.get("content_hash") or compute_item_content_hash({**item_payload, **optional})
+            # Always ours: a hash sent back with an edited item would hide the edit and lose it in a merge.
+            content_hash = compute_item_content_hash({**item_payload, **optional})
             new_items[key] = {
                 "item_key": key,
                 "content_hash": content_hash,

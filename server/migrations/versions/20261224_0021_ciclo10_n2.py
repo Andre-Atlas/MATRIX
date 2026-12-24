@@ -15,6 +15,7 @@ before anything is dropped.
 
 What `downgrade()` (0021 -> 0020) discards:
 - n2_agent_metrics: the recorded conversations, expected tool calls and tool calls made (the items and results stay).
+  Commits keep their `content_hash`, so after a new upgrade the next commit shows those items as modified.
 """
 
 from __future__ import annotations

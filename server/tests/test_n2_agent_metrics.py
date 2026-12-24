@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from matrix_server.domain.conversation import (
+    MAX_ARGUMENTS_CHARS,
     MAX_TOOL_CALLS,
     answered_conversation,
     clean_conversation,
@@ -500,9 +501,24 @@ def test_strict_validation_names_the_problem_and_never_echoes_the_content():
             validate_conversation(bad)
         assert "secret" not in str(exc.value) or "secret: Extra" in str(exc.value)
     for bad in ([{"name": ""}], [{"name": "f", "arguments": "[1]"}], [{"name": "f", "arguments": "nope"}],
-                [{"name": "f", "arguments": {"a": "x" * 30_000}}], [{"name": "f"}] * (MAX_TOOL_CALLS + 1)):
+                [{"name": "f", "arguments": {"a": "x" * 30_000}}], [{"name": "f"}] * (MAX_TOOL_CALLS + 1),
+                [{"name": "f", "arguments": '{"a": 1e999}'}], [{"name": "f", "arguments": {"a": float("nan")}}],
+                [{"name": "f", "arguments": '{"a":' * 40 + "1" + "}" * 40}]):
         with pytest.raises(ValueError, match="expected_tool_calls"):
             validate_tool_calls(bad)
+
+
+@pytest.mark.parametrize("raw", [
+    '{"x": 1e999}', {"x": float("inf")}, {"x": [float("nan")]}, {"x\ud800": "a\x00\ud800"}, '{"x": "\\ud800"}',
+    '{"a":' * 900 + "1" + "}" * 900, json.loads("[" * 500 + "]" * 500), {"x": "y" * 30_000},
+])
+def test_arguments_from_a_model_are_always_storable(raw):
+    value = parse_arguments(raw)
+    text = json.dumps(value, ensure_ascii=False, allow_nan=False)  # finite, and not too deep
+    text.encode("utf-8")  # no lone surrogate
+    assert len(value if isinstance(value, str) else text) <= MAX_ARGUMENTS_CHARS and "\\u0000" not in text
+    assert parse_arguments(value) == value
+    assert "\ud800" not in clean_tool_calls([{"name": "f\ud800"}])[0]["name"]
 
 
 def test_lenient_reading_drops_what_is_malformed():

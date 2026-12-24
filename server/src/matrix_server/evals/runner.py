@@ -530,7 +530,7 @@ def run_cell(
         cell.scores = _na_scores(metrics, "skipped: provider error")
         cell.failed = True
         return cell
-    cell.output = completion.text
+    cell.output = storable_text(completion.text)
     cell.latency_ms = _clean_number(float(completion.latency_ms or measured))
     cell.cost_usd = _clean_number(float(completion.cost_usd or 0.0))
     cell.input_tokens = int(completion.input_tokens or 0)
