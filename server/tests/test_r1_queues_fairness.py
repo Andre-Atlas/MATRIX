@@ -370,10 +370,11 @@ def test_system_and_follow_up_jobs_do_not_count_against_the_quota(factory):
 def test_the_counted_kinds_are_the_routes_job_kinds():
     from matrix_server.safety.service import JOB_KIND as SCAN_KIND
     from matrix_server.workers.calibration_handlers import CALIBRATE_JOB
+    from matrix_server.workers.drift_handlers import DRIFT_JOB
     from matrix_server.workers.synthetic_handlers import SYNTHETIC_JOB
 
     assert {"benchmark.run", "mlops.evaluate", "sandbox.run", "experiment.run", SCAN_KIND,
-            CALIBRATE_JOB, SYNTHETIC_JOB} == set(jobs.QUOTA_KINDS)
+            CALIBRATE_JOB, SYNTHETIC_JOB, DRIFT_JOB} == set(jobs.QUOTA_KINDS)
 
 
 def test_routes_answer_429_past_the_open_jobs_quota(tmp_path):
@@ -407,9 +408,10 @@ def test_routes_answer_429_past_the_open_jobs_quota(tmp_path):
 def test_system_jobs_kinds_match_the_job_constants():
     from matrix_server.artifacts.service import GC_JOB_KIND
     from matrix_server.mlops.webhooks import WEBHOOK_DELIVER_JOB
+    from matrix_server.rule_webhooks import RULE_WEBHOOK_JOB
     from matrix_server.runs.service import REAPER_KIND
 
-    assert set(runner.SYSTEM_JOB_KINDS) == {REAPER_KIND, GC_JOB_KIND, WEBHOOK_DELIVER_JOB}
+    assert set(runner.SYSTEM_JOB_KINDS) == {REAPER_KIND, GC_JOB_KIND, WEBHOOK_DELIVER_JOB, RULE_WEBHOOK_JOB}
 
 
 def _run_worker(factory, stop: threading.Event, **kw) -> threading.Thread:

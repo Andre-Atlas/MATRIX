@@ -32,7 +32,7 @@ VALID_WEBHOOK_EVENTS = frozenset({"version.created", "stage.changed", "alias.mov
 # Only transient transport/DNS errors from egress_client should be retried; all policy rejections
 # (host_not_allowed, ip_literal_not_allowed, private/link_local/loopback IPs, too_many_redirects, etc.)
 # fail the delivery cleanly on the first attempt.
-_RETRYABLE_EGRESS_REASONS = frozenset({"timeout", "connection_error", "dns_failure"})
+RETRYABLE_EGRESS_REASONS = frozenset({"timeout", "connection_error", "dns_failure"})
 
 
 class SecretKeyMissingError(RuntimeError):
@@ -305,7 +305,7 @@ def deliver_webhook_job(
         resp = client.post(url, content=body_bytes, headers=headers)
     except EgressError as exc:
         reason = f"egress:{exc.reason}"
-        if exc.reason not in _RETRYABLE_EGRESS_REASONS:
+        if exc.reason not in RETRYABLE_EGRESS_REASONS:
             _update_delivery_state(
                 factory,
                 deliv_id,

@@ -1,4 +1,4 @@
-"""Worker handlers for CI/CD registry webhooks (`webhooks.deliver`)."""
+"""Worker handlers for CI/CD registry webhooks (`webhooks.deliver`) and rule webhooks (`webhooks.rule_deliver`)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from matrix_server.mlops.webhooks import (
     deliver_webhook_job,
     mark_delivery_permanently_failed,
 )
+from matrix_server.rule_webhooks import RULE_WEBHOOK_JOB, deliver_rule_webhook, settle_failed_delivery
 from matrix_server.storage.models import Job
 from matrix_server.workers.runner import on_final_failure, register
 
@@ -29,3 +30,7 @@ def handle_webhook_deliver(session: Session, job: Job) -> None:
 @on_final_failure(WEBHOOK_DELIVER_JOB)
 def settle_webhook_delivery(session_factory: sessionmaker[Session], job: Job) -> None:
     mark_delivery_permanently_failed(session_factory, job)
+
+
+register(RULE_WEBHOOK_JOB)(deliver_rule_webhook)
+on_final_failure(RULE_WEBHOOK_JOB)(settle_failed_delivery)
