@@ -224,6 +224,7 @@ class GatewayStream:
         self.warnings = list(warnings or [])
         self.fallback = fallback
         self.served: dict[str, Any] | None = None  # `x_matrix.served` of a registry reference (G1, ciclo 9)
+        self.route: dict[str, str] | None = None  # `x_matrix.route` (`name`, `arm`) of an A/B route (G1, ciclo 11)
         self.trace: dict[str, str] | None = None  # `x_matrix.trace` (`trace_id`, `span_id`) of the call's span (X1)
         self._prompt_est = prompt_tokens_estimate
         self._finalize = finalize
@@ -246,6 +247,8 @@ class GatewayStream:
             out["warnings"] = self.warnings
         if self.served is not None:
             out["served"] = self.served
+        if self.route is not None:
+            out["route"] = self.route
         if self.trace is not None:
             out["trace"] = self.trace
         out.update(extra)

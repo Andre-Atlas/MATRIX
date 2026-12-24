@@ -24,6 +24,7 @@ from .registry import (
     register,
     set_alias,
 )
+from .routes import RoutesClient
 from .sandboxes import SandboxesClient
 from .sweeps import agent, sweep
 from .tracing import (
@@ -62,6 +63,7 @@ __all__ = [
     "OnlineEval",
     "Prompt",
     "RegistryClient",
+    "RoutesClient",
     "Run",
     "SandboxesClient",
     "Score",
