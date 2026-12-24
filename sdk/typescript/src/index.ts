@@ -15,6 +15,8 @@ export {
   guessMediaType,
   type DataSet,
   type DataSetDiff,
+  type DataSetDiffChange,
+  type DataSetDiffFile,
   type DataSetFile,
   type DataSetVersion,
   type FileSource,
@@ -35,6 +37,15 @@ export {
   type RejudgeOptions,
   type Variant,
 } from "./experiments.js";
+export {
+  ModelsClient,
+  type BenchmarkRun,
+  type BenchmarkTaskResult,
+  type EvaluateOptions,
+  type Evaluation,
+  type EvaluationHandle,
+  type ServedModel,
+} from "./models.js";
 export {
   BlindComparisonsClient,
   type BlindChoice,

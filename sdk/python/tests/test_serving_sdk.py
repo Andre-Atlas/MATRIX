@@ -219,3 +219,46 @@ def test_main_reports_errors(monkeypatch, capsys) -> None:
     })
     assert serving.main(["mod_1", "1", "--tag", "t:v1", "--adapter"]) == 0
     assert "served: mod_1 v1 -> t:v1" in capsys.readouterr().out
+
+
+def test_registry_evaluate_and_evaluation_requests() -> None:
+    """A1 (ciclo 9): the real evaluation of a served version and the read of its results."""
+    calls: list[tuple[str, str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        path = request.url.raw_path.decode()
+        calls.append((request.method, path, body))
+        if path.endswith("/evaluate"):
+            return httpx.Response(202, json={
+                "status": "queued", "mode": "real", "model_id": "m1", "version": 2,
+                "served": {"provider": "ollama", "model": "matrix-demo:v2", "digest": DIGEST, "version": 2},
+                "benchmark_run_id": "b1", "experiment_id": "e1", "job_id": "j1", "experiment_job_id": "j2",
+            })
+        if path.startswith("/api/v1/benchmarks/"):
+            return httpx.Response(200, json={"id": "b1", "status": "completed", "simulated": False})
+        return httpx.Response(200, json={"experiment": {"id": "e1", "status": "running"}, "results": []})
+
+    c = _client(handler)
+    handle = c.registry.evaluate("m1", 2, dataset_id="ds1", tasks=["gsm8k"], limit=5)
+    state = c.registry.evaluation(handle)
+    assert calls[0] == ("POST", "/api/v1/models/m1/versions/2/evaluate",
+                        {"dataset_id": "ds1", "tasks": ["gsm8k"], "limit": 5})
+    assert [call[1] for call in calls[1:]] == ["/api/v1/benchmarks/runs/b1", "/api/v1/experiments/e1"]
+    assert state["served"]["model"] == "matrix-demo:v2" and state["benchmark"]["simulated"] is False
+    assert state["done"] is False  # the experiment still runs
+
+    calls.clear()
+    c.registry.evaluate("m1", 2, demo=True)
+    assert calls == [("POST", "/api/v1/models/m1/versions/2/evaluate", {"demo": True})]
+    with pytest.raises(ValueError):
+        c.registry.evaluate("m1", 2, metrics=[{"type": "latency", "threshold": float("nan")}])
+
+
+def test_registry_evaluate_of_an_unserved_version_raises() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={"detail": "version 1 of 'm' is not served"})
+
+    with pytest.raises(httpx.HTTPStatusError) as err:
+        _client(handler).registry.evaluate("m1", 1)
+    assert err.value.response.status_code == 409 and "not served" in err.value.response.json()["detail"]

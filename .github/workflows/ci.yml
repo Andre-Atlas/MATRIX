@@ -387,6 +387,7 @@ jobs:
           set -o pipefail
           uv run --no-sync pytest -q -rxXs \
             tests/test_b1_own_fixtures.py \
+            tests/test_a1_version_evaluation.py \
             tests/test_benchmarks_real_engines.py \
             tests/test_lm_eval_engine_numbers.py | tee "$RUNNER_TEMP/pytest-b1.out"
           python3 ../scripts/check_skips.py --strict-local "$RUNNER_TEMP/pytest-b1.out"

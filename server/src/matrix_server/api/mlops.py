@@ -20,6 +20,16 @@ from matrix_server.api.artifacts import get_store
 from matrix_server.artifacts.models import Artifact as BlobArtifact
 from matrix_server.auth import Principal, Role, ensure_role, require
 from matrix_server.gateway.served import invalidate_served_refs
+from matrix_server.mlops.evaluation import (
+    DEFAULT_EVAL_METRICS,
+    DEFAULT_EVAL_PROMPT,
+    DEFAULT_EVAL_TASKS,
+    DEMO_LABEL,
+    EVAL_BACKEND,
+    EVAL_SUITE,
+    MAX_EVAL_LIMIT,
+    validate_eval_tasks,
+)
 from matrix_server.mlops.lineage import (
     DEFAULT_LINEAGE_DEPTH,
     MAX_LINEAGE_DEPTH,
@@ -55,6 +65,7 @@ from matrix_server.storage.models import (
     ArtifactLineage,
     BenchmarkRun,
     Dataset,
+    DatasetItem,
     Experiment,
     ModelAlias,
     ModelVersion,
@@ -465,11 +476,22 @@ class WebhookCreate(BaseModel):
 
 
 class ModelEvaluateIn(BaseModel):
-    model_config = ConfigDict(allow_inf_nan=False, extra="ignore")
+    """Body of `POST .../versions/{v}/evaluate` (A1, ciclo 9).
+
+    `dataset_id`: golden dataset for the judged experiment (omitted: no experiment). `tasks`: benchmark tasks
+    on the own fixtures (omitted: `DEFAULT_EVAL_TASKS`; `[]`: no benchmark). `metrics` and `prompt`: the
+    experiment's metric specs and prompt (defaults: a `g_eval` correctness rubric, a short instruction).
+    `limit`: samples per benchmark task. `demo`: the labelled simulation, without calling any model."""
+
+    model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
 
     dataset_id: str | None = Field(default=None, max_length=32)
     name: str | None = Field(default=None, max_length=200)
-    metrics: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    tasks: list[str] | None = Field(default=None, max_length=20)
+    metrics: list[dict[str, Any]] | None = Field(default=None, max_length=20)
+    prompt: dict[str, Any] | None = None
+    limit: int | None = Field(default=None, ge=1, le=MAX_EVAL_LIMIT)
+    demo: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -1613,6 +1635,7 @@ def get_model_lineage(
 
 
 @router.post("/models/{model_id}/versions/{version}/evaluate", status_code=202)
+@canonical_router.post("/models/{model_id}/versions/{version}/evaluate", status_code=202)
 def evaluate_model_version(
     request: Request,
     model_id: str,
@@ -1621,21 +1644,201 @@ def evaluate_model_version(
     principal: MemberAuth,
     payload: Annotated[dict[str, Any] | None, Body()] = None,
 ) -> dict[str, Any]:
+    """Evaluate a version against the local model that serves it (A1, ciclo 9).
+
+    Queues a benchmark on the real engine (own fixtures, `require_real`) and, with `dataset_id`, an
+    experiment judged by the local judge; both are linked to the version (`evaluated_by`). A version without
+    `serving` gets 409: nothing is simulated in its place. `demo: true` queues the labelled simulation."""
     model = _get_model_or_404(db, principal.project_id, model_id)
     mv = _get_model_version_or_404(db, principal.project_id, model.id, version)
     body: ModelEvaluateIn = _parse_body(ModelEvaluateIn, payload or {})
-
-    if body.dataset_id is not None:
-        _get_dataset_or_404(db, principal.project_id, body.dataset_id)
-
     eval_name = (body.name or f"{model.name}-v{mv.version}-eval")[:200]
-    benchmark_run = BenchmarkRun(
+    quota = request.app.state.settings.max_open_jobs_per_project
+
+    dataset: Dataset | None = None
+    if body.dataset_id is not None:
+        dataset = _get_dataset_or_404(db, principal.project_id, body.dataset_id)
+
+    if body.demo:
+        return _queue_demo_evaluation(db, principal, model, mv, eval_name, body, quota)
+
+    serving = version_serving(mv)
+    if serving is None or serving["provider"] != "ollama":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"version {mv.version} of '{model.name}' is not served: bind it to a model on the local Ollama "
+                f"first (PUT /api/v1/models/{model.id}/versions/{mv.version}/serving, or `serve-version` in "
+                "the SDK); nothing is simulated in its place (use demo: true for the labelled simulation)"
+            ),
+        )
+    tag = str(serving["model"])
+
+    try:
+        tasks = validate_eval_tasks(list(DEFAULT_EVAL_TASKS) if body.tasks is None else body.tasks)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not tasks and dataset is None:
+        raise HTTPException(status_code=422, detail="nothing to evaluate: give benchmark tasks or a dataset_id")
+    if dataset is None and (body.metrics is not None or body.prompt is not None):
+        raise HTTPException(status_code=422, detail="metrics and prompt need a dataset_id (the judged experiment)")
+
+    served = {"provider": "ollama", "model": tag, "digest": serving["digest"], "version": mv.version}
+    out: dict[str, Any] = {
+        "status": "queued",
+        "model_id": model.id,
+        "version": mv.version,
+        "mode": "real",
+        "served": served,
+        "job_id": None,
+        "benchmark_run_id": None,
+        "experiment_id": None,
+        "experiment_job_id": None,
+    }
+
+    if dataset is not None:
+        exp, exp_job = _queue_version_experiment(db, principal, model, mv, dataset, tag, eval_name, body, quota)
+        out["experiment_id"] = exp.id
+        out["experiment_job_id"] = exp_job.id
+
+    if tasks:
+        runner_config: dict[str, Any] = {"require_real": True, "served": served}
+        if body.limit is not None:
+            runner_config["limit"] = body.limit
+        benchmark_run = BenchmarkRun(
+            project_id=principal.project_id,
+            name=eval_name,
+            suite=EVAL_SUITE,
+            tasks=tasks,
+            runner_backend=EVAL_BACKEND,
+            runner_config=runner_config,
+            eval_mode="generate_until",
+            num_fewshot=0,
+            target_model=tag[:200],
+            model_version_id=mv.id,
+            dataset_id=dataset.id if dataset is not None else None,
+            status="queued",
+            # Pessimistic until real numbers exist (the run is real per task, or fails: `require_real`).
+            simulated=True,
+            summary_metrics={},
+        )
+        db.add(benchmark_run)
+        db.flush()
+        job = enqueue(
+            db,
+            principal.project_id,
+            "mlops.evaluate",
+            {
+                "benchmark_run_id": benchmark_run.id,
+                "model_id": model.id,
+                "model_name": model.name,
+                "version": mv.version,
+                "model_version_id": mv.id,
+                "name": eval_name,
+            },
+            quota=quota,
+        )
+        benchmark_run.job_id = job.id
+        out["job_id"] = job.id
+        out["benchmark_run_id"] = benchmark_run.id
+
+    audit.record(
+        db,
+        action="model.evaluate",
+        project_id=principal.project_id,
+        actor_kind=principal.actor_kind,
+        actor_id=principal.actor_id,
+        target=f"{model.id}:v{mv.version}",
+        detail={
+            "model_id": model.id,
+            "version": mv.version,
+            "served_model": tag,
+            "digest": serving["digest"],
+            "tasks": tasks,
+            "dataset_id": dataset.id if dataset is not None else None,
+            "benchmark_run_id": out["benchmark_run_id"],
+            "experiment_id": out["experiment_id"],
+        },
+    )
+    db.flush()
+    return out
+
+
+def _queue_version_experiment(
+    db: Session,
+    principal: Principal,
+    model: RegisteredModel,
+    mv: ModelVersion,
+    dataset: Dataset,
+    tag: str,
+    eval_name: str,
+    body: ModelEvaluateIn,
+    quota: int,
+) -> tuple[Experiment, Any]:
+    """One-variant experiment over the golden dataset: the served tag on `ollama`, scored by the local judge."""
+    # Imported here: the experiments API module pulls in the evals stack, which the registry does not need.
+    from matrix_server.api.experiments import validate_experiment_metrics, validate_experiment_prompt
+    from matrix_server.evals.runner import max_cells
+
+    items = db.scalar(select(func.count(DatasetItem.id)).where(DatasetItem.dataset_id == dataset.id)) or 0
+    if not items:
+        raise HTTPException(status_code=422, detail="dataset has no items")
+    if items > max_cells():
+        raise HTTPException(
+            status_code=422,
+            detail=f"dataset too large: {items} items exceeds {max_cells()} cells (MATRIX_MAX_EXPERIMENT_CELLS)",
+        )
+    prompt = validate_experiment_prompt(db, principal.project_id, body.prompt or dict(DEFAULT_EVAL_PROMPT))
+    metrics = validate_experiment_metrics(body.metrics or [dict(m) for m in DEFAULT_EVAL_METRICS])
+    exp = Experiment(
         project_id=principal.project_id,
         name=eval_name,
-        suite="lm_eval",
+        dataset_id=dataset.id,
+        variants=[
+            {
+                "label": f"{model.name}@v{mv.version}"[:100],
+                "prompt": prompt,
+                # `served_version_id` is set only here (the experiments API refuses unknown model keys): it lets
+                # the run call the served tag, after checking the binding again (`resolve_variants`).
+                "model": {"provider": "ollama", "name": tag, "params": {}, "served_version_id": mv.id},
+            }
+        ],
+        metrics=metrics,
+        status="queued",
+    )
+    db.add(exp)
+    db.flush()
+    job = enqueue(db, principal.project_id, "experiment.run", {"experiment_id": exp.id}, quota=quota)
+    _add_lineage_edge(
+        db,
+        principal.project_id,
+        "model_version",
+        mv.id,
+        "experiment",
+        exp.id,
+        "evaluated_by",
+        {"served_model": tag, "digest": mv.serving_digest},
+    )
+    return exp, job
+
+
+def _queue_demo_evaluation(
+    db: Session,
+    principal: Principal,
+    model: RegisteredModel,
+    mv: ModelVersion,
+    eval_name: str,
+    body: ModelEvaluateIn,
+    quota: int,
+) -> dict[str, Any]:
+    """The labelled simulation (`demo: true`): deterministic numbers, no model called, `simulated=True`."""
+    benchmark_run = BenchmarkRun(
+        project_id=principal.project_id,
+        name=f"[demo] {eval_name}"[:200],
+        suite=EVAL_SUITE,
         tasks=["gsm8k"],
         runner_backend="local_sim",
-        runner_config={"metrics": body.metrics} if body.metrics else {},
+        runner_config={"mode": "demo", "label": DEMO_LABEL},
         eval_mode="generate_until",
         num_fewshot=0,
         target_model=(f"{model.name}:v{mv.version}")[:200],
@@ -1647,7 +1850,6 @@ def evaluate_model_version(
     )
     db.add(benchmark_run)
     db.flush()
-
     job = enqueue(
         db,
         principal.project_id,
@@ -1658,18 +1860,22 @@ def evaluate_model_version(
             "model_name": model.name,
             "version": mv.version,
             "model_version_id": mv.id,
-            "dataset_id": body.dataset_id,
             "name": eval_name,
-            "metrics": body.metrics,
+            "demo": True,
         },
-        quota=request.app.state.settings.max_open_jobs_per_project,
+        quota=quota,
     )
     benchmark_run.job_id = job.id
     db.flush()
     return {
         "status": "queued",
-        "job_id": job.id,
-        "benchmark_run_id": benchmark_run.id,
         "model_id": model.id,
         "version": mv.version,
+        "mode": "demo",
+        "label": DEMO_LABEL,
+        "served": None,
+        "job_id": job.id,
+        "benchmark_run_id": benchmark_run.id,
+        "experiment_id": None,
+        "experiment_job_id": None,
     }

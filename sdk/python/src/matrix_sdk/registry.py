@@ -411,6 +411,79 @@ class RegistryClient:
         """`<model name>@<alias>` (or `@<version>`) -> the local model that serves it."""
         return dict(self._client._request("GET", "/api/v1/serving/resolve", params={"ref": ref}))
 
+    # -- real evaluation of a served version (A1, ciclo 9)
+
+    def evaluate(
+        self,
+        model_id: str,
+        version: int,
+        *,
+        dataset_id: str | None = None,
+        tasks: list[str] | None = None,
+        metrics: list[dict[str, Any]] | None = None,
+        prompt: dict[str, Any] | None = None,
+        limit: int | None = None,
+        name: str | None = None,
+        demo: bool = False,
+    ) -> dict[str, Any]:
+        """Evaluate a version against the local model that serves it (bind it with `serve` first).
+
+        Queues a benchmark on the real engine over the own fixtures (`tasks`; default gsm8k, ifeval, mmlu_pro
+        and bbh; `[]` for none) and, with `dataset_id`, an experiment over that golden dataset judged by the
+        local judge (`metrics` and `prompt` default to a correctness rubric and a short instruction). Returns
+        `benchmark_run_id`, `experiment_id` and the `served` tag and digest; `evaluation()` reads the results.
+        A version without serving fails with HTTP 409 (`httpx.HTTPStatusError`): nothing is simulated in
+        its place. `demo=True`
+        is the labelled simulation, which calls no model.
+        """
+        body: dict[str, Any] = {}
+        for key, value in (
+            ("dataset_id", dataset_id),
+            ("tasks", tasks),
+            ("metrics", metrics),
+            ("prompt", prompt),
+            ("limit", limit),
+            ("name", name),
+        ):
+            if value is not None:
+                body[key] = value
+        if demo:
+            body["demo"] = True
+        _validate_finite(body, label="evaluate")
+        return dict(
+            self._client._request(
+                "POST",
+                f"/api/v1/models/{_seg(model_id)}/versions/{int(version)}/evaluate",
+                json=body,
+            )
+        )
+
+    def evaluation(self, handle: dict[str, Any]) -> dict[str, Any]:
+        """The current state of an evaluation started by `evaluate` (pass its result).
+
+        `benchmark`: the benchmark run with its task results (`simulated`, own-fixture label), or None.
+        `experiment`: the judged experiment with its results and the judge's provenance, or None.
+        `done`: both have finished (completed, done or failed)."""
+        benchmark = None
+        experiment = None
+        if handle.get("benchmark_run_id"):
+            benchmark = self._client._request("GET", f"/api/v1/benchmarks/runs/{_seg(handle['benchmark_run_id'])}")
+        if handle.get("experiment_id"):
+            experiment = self._client._request("GET", f"/api/v1/experiments/{_seg(handle['experiment_id'])}")
+        finished = (
+            (benchmark is None or benchmark.get("status") in ("completed", "failed", "cancelled"))
+            and (experiment is None or (experiment.get("experiment") or {}).get("status") in ("done", "failed"))
+        )
+        return {
+            "model_id": handle.get("model_id"),
+            "version": handle.get("version"),
+            "mode": handle.get("mode"),
+            "served": handle.get("served"),
+            "benchmark": benchmark,
+            "experiment": experiment,
+            "done": finished,
+        }
+
     def history(
         self,
         model_id: str,

@@ -51,6 +51,8 @@ ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
         ("tests/test_benchmarks_real_engines.py", "lm-eval is not installed (uv sync --extra engines)"),
         # B1: the harness tasks on the own fixtures (the `engines-fixtures` job runs them with the extra).
         ("tests/test_b1_own_fixtures.py", "lm-eval is not installed (uv sync --extra engines)"),
+        # A1: the default evaluation of a served version runs the harness tasks (same job, with the extra).
+        ("tests/test_a1_version_evaluation.py", "lm-eval is not installed (uv sync --extra engines)"),
         ("tests/test_benchmarks_real_ollama.py", "lm-eval is not installed (uv sync --extra engines)"),
         ("tests/test_benchmarks_real_ollama.py", "Ollama model not available"),
         ("tests/test_gateway_ollama_live.py", "Ollama not available"),

@@ -491,22 +491,29 @@ class OllamaProvider:
 
     provider_name = "ollama"
 
-    def __init__(self, timeout: float = 120.0, max_response_bytes: int = 5_000_000) -> None:
+    def __init__(
+        self,
+        timeout: float = 120.0,
+        max_response_bytes: int = 5_000_000,
+        served_models: tuple[str, ...] = (),
+    ) -> None:
         self.timeout = float(timeout)
         self.max_response_bytes = int(max_response_bytes)
+        # A1: tags that serve a registry version of the calling experiment's project (checked by the caller
+        # against the binding), accepted beside the operator-approved models. Cloud models stay refused.
+        self.served_models = tuple(m.removesuffix(":latest") for m in served_models if isinstance(m, str))
 
     def __repr__(self) -> str:
         return f"OllamaProvider(timeout={self.timeout!r})"
 
-    @staticmethod
-    def _check_model(model: str) -> None:
+    def _check_model(self, model: str) -> None:
         from matrix_server.gateway.local_catalog import is_cloud_model
 
         if not isinstance(model, str) or not _OLLAMA_MODEL_RE.match(model):
             raise ProviderError(None, "ollama", "invalid model name")
         if is_cloud_model(model):
             raise ProviderError(None, "ollama", "Ollama cloud models are refused (prompts would leave the machine)")
-        allowed = {m.removesuffix(":latest") for m in allowed_local_judge_models()}
+        allowed = {m.removesuffix(":latest") for m in allowed_local_judge_models()} | set(self.served_models)
         if model.removesuffix(":latest") not in allowed:
             # Generic to the caller (the text lands in experiment cells); details stay in the log.
             logger.warning("ollama judge model %r refused; operator-approved: %s", model, sorted(allowed))
@@ -675,7 +682,7 @@ class OllamaEmbedder:
         from matrix_server.vectors.projection import EngineUnavailable
 
         model = self.resolved_model()
-        OllamaProvider._check_model(model)  # operator-approved, never `*-cloud` (J3, E1 LOW 6)
+        OllamaProvider()._check_model(model)  # operator-approved, never `*-cloud` (J3, E1 LOW 6)
         try:
             return embed_texts_ollama(list(texts), model=model, timeout=call_timeout(self.timeout))
         except EngineUnavailable as exc:

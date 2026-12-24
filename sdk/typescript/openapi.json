@@ -1290,6 +1290,51 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/benchmarks/runs/{run_id}": {
+      "get": {
+        "description": "Get benchmark run details including per-task results.",
+        "operationId": "get_run_api_v1_benchmarks_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Run Api V1 Benchmarks Runs  Run Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run",
+        "tags": [
+          "benchmarks"
+        ]
+      }
+    },
     "/api/v1/blind-comparisons": {
       "get": {
         "operationId": "list_blind_comparisons_api_v1_blind_comparisons_get",
@@ -3444,6 +3489,78 @@
         "summary": "Rejudge Experiment",
         "tags": [
           "experiments"
+        ]
+      }
+    },
+    "/api/v1/models/{model_id}/versions/{version}/evaluate": {
+      "post": {
+        "description": "Evaluate a version against the local model that serves it (A1, ciclo 9).\n\nQueues a benchmark on the real engine (own fixtures, `require_real`) and, with `dataset_id`, an\nexperiment judged by the local judge; both are linked to the version (`evaluated_by`). A version without\n`serving` gets 409: nothing is simulated in its place. `demo: true` queues the labelled simulation.",
+        "operationId": "evaluate_model_version_api_v1_models__model_id__versions__version__evaluate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Evaluate Model Version Api V1 Models  Model Id  Versions  Version  Evaluate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evaluate Model Version",
+        "tags": [
+          "mlops"
         ]
       }
     },

@@ -80,6 +80,24 @@ client.registry.resolve("minha-lora@champion")                    # -> {"model":
 client.registry.unserve(model_id, 3)
 ```
 
+## Avaliação real de uma versão (A1)
+
+`POST /api/v1/models/{id}/versions/{v}/evaluate` (member; também sob `/api/v1/mlops/`) avalia a versão contra a tag que a serve. Antes do A1 essa rota criava um benchmark `local_sim` fixo em `gsm8k`, com `simulated=True`: o modelo nunca era chamado.
+
+- **Benchmark real:** motor `lm_eval` sobre as fixtures próprias do B1, com `require_real` (tarefa que não roda de verdade falha a execução, em vez de virar simulação) e `target_model` = a tag servida. Padrão: `gsm8k`, `ifeval`, `mmlu_pro` e `bbh`; `humaneval` (sandbox Docker) só quando pedido; `tasks: []` desliga o benchmark. `limit` fixa as amostras por tarefa (1 a 100). Todo resultado leva o rótulo "fixture própria, não comparável com números publicados".
+- **Experimento com o juiz local:** com `dataset_id` (golden dataset), uma variante com a tag servida no provedor `ollama`, julgada pelo juiz local (`qwen2.5:7b` por padrão). `metrics` e `prompt` são opcionais (padrão: rubrica `g_eval` de correção e uma instrução curta). A proveniência do juiz sai como em todo experimento.
+- Os dois ficam ligados à versão na linhagem (`evaluated_by`), com a tag e o digest servidos (`served` na resposta, `runner_config.served` no benchmark). A chamada fica no log de auditoria (`model.evaluate`).
+- **409** se a versão não está servida: nada é simulado no lugar. `demo: true` é a simulação rotulada (benchmark `local_sim` com nome `[demo] …`, nenhum modelo chamado).
+
+A tag servida não está na lista de modelos aprovados do operador (`MATRIX_LOCAL_BENCHMARK_MODELS`, lista do juiz). Ela é aceita só nessas execuções, porque a versão está ligada a ela no projeto e a ligação foi conferida no Ollama local. O benchmark e o experimento conferem a ligação de novo quando rodam: se ela foi desfeita ou trocada no meio, a tag não é chamada. Um benchmark ou experimento comum que cite a tag continua recusado.
+
+```python
+handle = client.registry.evaluate(model_id, 3, dataset_id=golden_id, limit=20)
+state = client.registry.evaluation(handle)   # benchmark, experiment, done
+```
+
+No SDK TypeScript: `client.models.evaluate(modelId, 3, { datasetId })` e `client.models.evaluation(handle)`.
+
 ## Banco
 
 Migração `0017` (`migrations/fragments/s1_serving.py`): cinco colunas anuláveis em `mlops_model_versions` (`serving_provider`, `serving_model`, `serving_digest`, `serving_bound_at`, `serving_bound_by`). Sem preenchimento retroativo. O downgrade apaga as ligações (as versões ficam) e registra quantas eram.
