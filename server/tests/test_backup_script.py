@@ -212,6 +212,7 @@ def test_restore_refuses_when_the_migrate_image_is_behind_the_code(tmp_path, mon
     """Z1 do Ciclo 7 (H1-01): the backup revision is checked against the checkout, but the image migrates. After a
     git pull without a rebuild, the old image's `alembic upgrade head` failed with PostgreSQL already swapped."""
     directory, _ = _backup_dir(tmp_path)
+    monkeypatch.setattr(backup, "docker_endpoint", lambda environ=None: "unix:///var/run/docker.sock")
     monkeypatch.setattr(backup, "code_revisions", lambda: {"0001": None, "0002": "0001"})
     calls: list[tuple[str, ...]] = []
 
@@ -299,3 +300,143 @@ def test_ch_restore_skips_the_insert_of_an_empty_table(tmp_path, monkeypatch):
     monkeypatch.setattr(backup, "ch_count", lambda compose, db, table, engine: 1)
     backup.ch_restore(FakeCompose(), tmp_path, section, "matrix", "matrix_before")
     assert len(sent) == 1
+
+
+# --- Ciclo 8 R2 (AND-130): the PostgreSQL counts right after pg_restore (H1-06) and the local Docker (H1-07) ---
+
+
+@pytest.mark.parametrize(
+    "endpoint, local",
+    [
+        ("", True),
+        ("unix:///var/run/docker.sock", True),
+        ("unix:///Users/andre/.colima/default/docker.sock", True),
+        ("npipe:////./pipe/docker_engine", True),
+        ("tcp://127.0.0.1:2375", True),
+        ("tcp://localhost:2376", True),
+        ("tcp://[::1]:2375", True),
+        ("tcp://192.168.0.10:2375", False),
+        ("tcp://docker.example.com:2376", False),
+        ("ssh://user@build-box", False),
+    ],
+)
+def test_is_local_docker(endpoint, local):
+    assert backup.is_local_docker(endpoint) is local
+
+
+def test_docker_endpoint_prefers_docker_host_over_the_context():
+    assert backup.docker_endpoint({"DOCKER_HOST": "ssh://user@other"}) == "ssh://user@other"
+
+
+def test_restore_refuses_a_remote_docker_unless_allowed(tmp_path, monkeypatch, capsys):
+    """H1-07: the restore followed DOCKER_HOST (or the docker context) wherever it pointed and would wipe another
+    machine's stack. It now refuses before any compose command, unless --allow-remote-docker."""
+    directory, _ = _backup_dir(tmp_path)
+    monkeypatch.setattr(backup, "code_revisions", lambda: {"0001": None})
+    monkeypatch.setenv("DOCKER_HOST", "ssh://user@build-box")
+
+    class NoDocker:
+        def __getattr__(self, name):
+            raise AssertionError(f"docker compose used before the Docker check: {name}")
+
+    with pytest.raises(backup.Refused, match="ALLOW_REMOTE_DOCKER=1"):
+        backup.cmd_restore(NoDocker(), directory, confirm=True)
+
+    class StopAtImageCheck:
+        def run(self, *args, **kwargs):
+            raise RuntimeError("past the Docker check")
+
+    with pytest.raises(RuntimeError, match="past the Docker check"):
+        backup.cmd_restore(StopAtImageCheck(), directory, confirm=True, allow_remote_docker=True)
+    assert "ssh://user@build-box" in capsys.readouterr().out
+
+
+def test_main_passes_allow_remote_docker(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(backup.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(
+        backup, "cmd_restore", lambda compose, directory, confirm, allow: seen.update(confirm=confirm, allow=allow)
+    )
+    assert backup.main(["restore", str(tmp_path), "--confirm", "--allow-remote-docker"]) == 0
+    assert seen == {"confirm": True, "allow": True}
+
+
+def test_makefile_restore_passes_allow_remote_docker():
+    makefile = (ROOT / "Makefile").read_text()
+    assert "$(if $(filter 1,$(ALLOW_REMOTE_DOCKER)),--allow-remote-docker)" in makefile
+
+
+class _FakeRestoreStack:
+    """Records the SQL and the stream of a pg_restore; the restored database holds `restored` rows per table."""
+
+    def __init__(self, restored: dict[str, int]) -> None:
+        self.restored = restored
+        self.sql: list[str] = []
+        self.streamed: list[str] = []
+
+    def cmd(self, *args, **kwargs):
+        return list(args)
+
+    def stream_in(self, command, source, compressed):
+        self.streamed.append(command[3])
+
+
+def _patch_pg(monkeypatch, stack: _FakeRestoreStack) -> list[str]:
+    counted: list[str] = []
+    monkeypatch.setattr(backup, "_psql", lambda compose, sql, database=backup.PG_DATABASE: stack.sql.append(sql) or "")
+    monkeypatch.setattr(backup, "pg_database_exists", lambda compose, name: True)
+
+    def counts(compose, database=backup.PG_DATABASE):
+        counted.append(database)
+        return dict(stack.restored)
+
+    monkeypatch.setattr(backup, "pg_counts", counts)
+    return counted
+
+
+def test_pg_restore_checks_the_counts_before_swapping_the_databases(tmp_path, monkeypatch):
+    """H1-06: a backup of an older schema is migrated after the swap, so the counts after the restore were never
+    compared for PostgreSQL. They are now compared on `matrix_restore`, right after pg_restore, and a mismatch
+    leaves the live database where it was."""
+    stack = _FakeRestoreStack({"users": 2, "runs": 5})
+    counted = _patch_pg(monkeypatch, stack)
+    with pytest.raises(backup.BackupError, match="não batem") as exc:
+        backup.pg_restore(stack, tmp_path / "postgres.dump", "matrix_old", expected={"users": 2, "runs": 6})
+    assert "PostgreSQL runs: backup 6, agora 5" in str(exc.value)
+    assert counted == [backup.PG_RESTORE_DATABASE]
+    assert not [q for q in stack.sql if q.startswith("ALTER DATABASE")]  # the live database was not touched
+
+    stack.sql.clear()
+    backup.pg_restore(stack, tmp_path / "postgres.dump", "matrix_old", expected={"users": 2, "runs": 5})
+    renames = [q for q in stack.sql if q.startswith("ALTER DATABASE")]
+    assert renames == ['ALTER DATABASE "matrix" RENAME TO "matrix_old"', 'ALTER DATABASE "matrix_restore" RENAME TO "matrix"']
+
+
+def test_restore_compares_the_postgres_counts_of_an_older_schema_before_the_migrate(tmp_path, monkeypatch):
+    """H1-06, through cmd_restore: with a backup one revision behind the code, the manifest's PostgreSQL counts reach
+    pg_restore, which compares them before the migrate runs."""
+    directory, manifest = _backup_dir(tmp_path)
+    manifest["postgres"] = {"database": "matrix", "file": "postgres.dump", "tables": {"users": 3}}
+    (directory / "manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(backup, "code_revisions", lambda: {"0001": None, "0002": "0001"})
+    monkeypatch.setattr(backup, "docker_endpoint", lambda environ=None: "")
+    monkeypatch.setattr(backup, "check_image_head", lambda compose, head: None)
+    order: list[str] = []
+
+    class Stack:
+        def run(self, *args, **kwargs):
+            order.append(" ".join(args))
+            if args[:2] == ("run", "--rm") and "migrate" in args:
+                raise RuntimeError("stop at the migrate")
+            return ""
+
+        def running(self):
+            return set()
+
+    def fake_pg_restore(compose, source, old_name, expected=None):
+        order.append(f"pg_restore {expected}")
+
+    monkeypatch.setattr(backup, "pg_restore", fake_pg_restore)
+    with pytest.raises(backup.BackupError, match="stop at the migrate"):
+        backup.cmd_restore(Stack(), directory, confirm=True)
+    assert order.index("pg_restore {'users': 3}") < order.index("run --rm migrate")

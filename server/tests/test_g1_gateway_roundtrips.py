@@ -71,13 +71,19 @@ class Env:
             return row
 
     def windows(self) -> dict[str, tuple[int, int]]:
+        """Requests and tokens per scope, summed over the scope's minute windows: a run that crosses a minute
+        boundary writes two rows for one scope (R2 of ciclo 8, the flaky concurrent test found in K1)."""
         with self.factory() as db:
             rows = db.execute(
                 select(GatewayRateWindow.scope, GatewayRateWindow.request_count, GatewayRateWindow.token_count).where(
                     GatewayRateWindow.project_id == self.pid
                 )
             ).all()
-        return {scope: (int(r), int(t)) for scope, r, t in rows}
+        totals: dict[str, tuple[int, int]] = {}
+        for scope, r, t in rows:
+            requests, tokens = totals.get(scope, (0, 0))
+            totals[scope] = (requests + int(r), tokens + int(t))
+        return totals
 
     def log_rows(self) -> list[GatewayRequest]:
         with self.factory() as db:
@@ -209,6 +215,37 @@ async def test_concurrent_requests_of_one_key_neither_deadlock_nor_lose_counts(e
     windows = env.windows()
     assert windows[vk.rate_scope] == (n, used) and windows["default"] == (n, used)
     assert len(env.log_rows()) == n
+
+
+@pytest.mark.asyncio
+async def test_concurrent_requests_across_a_minute_boundary_are_all_counted(env):
+    """R2 of ciclo 8 (found in K1): when the requests fall in two minutes, each scope has two window rows. The
+    test helper used to keep only the last row of a scope, so the test above failed on the CI now and then."""
+    import asyncio
+
+    vk = env.key(rpm_limit=10_000, tpm_limit=10**9, budget_usd=1_000.0)
+    n = 24
+    calls = {"n": 0}
+
+    def clock() -> float:  # the first half of the admissions in one minute, the rest in the next
+        calls["n"] += 1
+        return 1_800_000_030.0 if calls["n"] <= n // 2 else 1_800_000_090.0
+
+    env.gw.rate_limiter.clock = clock
+
+    async def one(i: int):
+        prompt = [{"role": "user", "content": f"boundary {i}"}]
+        return await env.gw.route_chat_completion(env.pid, "gpt-4o-mini", prompt, provider="mock", virtual_key=vk)
+
+    results = await asyncio.gather(*(one(i) for i in range(n)))
+    used = sum(r[0]["usage"]["total_tokens"] for r in results)
+    with env.factory() as db:
+        starts = set(
+            db.scalars(select(GatewayRateWindow.window_start).where(GatewayRateWindow.project_id == env.pid))
+        )
+    assert len(starts) == 2  # the run really crossed the boundary
+    windows = env.windows()
+    assert windows[vk.rate_scope] == (n, used) and windows["default"] == (n, used)
 
 
 def test_record_usage_settles_a_given_back_reservation_in_one_statement(env):
