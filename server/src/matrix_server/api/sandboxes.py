@@ -18,6 +18,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from matrix_server.api.artifacts import get_store
+from matrix_server.api.ingest import run_hooks as run_ingest_hooks
 from matrix_server.auth import Principal, Role, require
 from matrix_server.sandboxes.inspect_engine import resolve_inspect_policy, validate_inspect_config
 from matrix_server.sandboxes.runner import (
@@ -117,6 +118,13 @@ def _run_out(run: SandboxRun) -> dict[str, Any]:
     }
 
 
+def _trace_id_of(t: SandboxTaskTranscript) -> str | None:
+    """The trace of this sample in the inspector (I1, AND-123); None when it was not recorded."""
+    details = t.scorer_details if isinstance(t.scorer_details, dict) else {}
+    trace_id = details.get("trace_id")
+    return trace_id if isinstance(trace_id, str) else None
+
+
 def _transcript_summary_out(t: SandboxTaskTranscript) -> dict[str, Any]:
     return {
         "id": t.id,
@@ -125,6 +133,7 @@ def _transcript_summary_out(t: SandboxTaskTranscript) -> dict[str, Any]:
         "status": t.status,
         "simulated": bool(t.simulated),
         "score": t.score,
+        "trace_id": _trace_id_of(t),
         "duration_ms": t.duration_ms,
         "input_tokens": t.input_tokens,
         "output_tokens": t.output_tokens,
@@ -143,6 +152,7 @@ def _transcript_detail_out(t: SandboxTaskTranscript) -> dict[str, Any]:
         "simulated": bool(t.simulated),
         "score": t.score,
         "scorer_details": t.scorer_details,
+        "trace_id": _trace_id_of(t),
         "steps": t.steps,
         "verified_artifacts": t.verified_artifacts,
         "duration_ms": t.duration_ms,
@@ -339,6 +349,9 @@ def create_sandbox_run(
             request.app.state.session_factory,
             run.id,
             get_store(request.app),
+            span_store=getattr(request.app.state, "span_store", None),
+            on_spans_written=run_ingest_hooks,
+            max_attribute_chars=request.app.state.settings.max_attribute_chars,
         )
         db.refresh(run)
 

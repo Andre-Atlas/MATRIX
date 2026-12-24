@@ -1004,6 +1004,18 @@ def test_live_inspect_eval_with_ollama(env, inspect_image_built):
         local = [a for a in audits if (a.detail or {}).get("local") is True and a.detail.get("purpose") == "model"]
         assert len(local) == 2 and all(a.detail.get("status") == 200 for a in local)
     assert _no_containers_for(run["id"])
+    # I1 (AND-123): the real transcript is also a trace: root agent, one LLM span per model call, the scorer.
+    trace_id = detail["trace_id"]
+    assert trace_id and trace_id == detail["scorer_details"]["trace_id"]
+    _summary, spans = env["app"].state.span_store.get_trace(env["project"], trace_id)
+    root = next(s for s in spans if s.parent_span_id is None)
+    llm = [s for s in spans if s.kind == "LLM"]
+    assert root.kind == "AGENT" and root.attributes["matrix.sandbox.run_id"] == run["id"]
+    assert root.input and root.output and not root.attributes.get("matrix.simulated")
+    assert len(llm) == 1 and llm[0].model == "qwen2.5:0.5b" and llm[0].provider == "ollama"
+    assert llm[0].input_tokens > 0 and llm[0].output_tokens > 0 and llm[0].duration_ms > 0
+    assert llm[0].start_time >= root.start_time and llm[0].end_time <= root.end_time
+    assert [s for s in spans if s.kind == "EVALUATOR"]
 
 
 @pytest.mark.docker

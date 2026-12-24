@@ -194,7 +194,20 @@ def run_sandbox_worker_handler(session: Session, job: Job) -> None:
         log.warning("job %s: missing sandbox_run_id in payload", job.id)
         return
     factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-    run_sandbox_job(factory, sandbox_run_id)
+    from matrix_server.config import get_settings
+    from matrix_server.workers.online_handlers import get_span_store
+
+    span_store = None
+    try:
+        span_store = get_span_store()  # the run's trace (I1): without a span store the run still completes
+    except Exception as exc:  # noqa: BLE001
+        log.error("sandbox run %s: no span store, the run will not be traced: %s", sandbox_run_id, type(exc).__name__)
+    run_sandbox_job(
+        factory,
+        sandbox_run_id,
+        span_store=span_store,
+        max_attribute_chars=get_settings().max_attribute_chars,
+    )
 
 
 @on_final_failure("sandbox.run")

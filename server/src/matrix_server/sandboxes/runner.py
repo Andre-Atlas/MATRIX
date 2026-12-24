@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from matrix_server.artifacts import ArtifactStore
 from matrix_server.artifacts.service import Limits, store_bytes
 from matrix_server.config import get_settings
+from matrix_server.sandboxes.tracing import record_sample_trace
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import (
     DatasetCommitItem,
@@ -1234,8 +1235,14 @@ def run_sandbox_job(
     session_factory: sessionmaker[Session],
     sandbox_run_id: str,
     artifact_store: ArtifactStore | None = None,
+    span_store: Any = None,
+    on_spans_written: Callable[[str, list[Any]], None] | None = None,
+    max_attribute_chars: int = 100_000,
 ) -> None:
-    """Execute a complete SandboxRun job against the database."""
+    """Execute a complete SandboxRun job against the database.
+
+    With a `span_store`, each sample is also recorded as a trace of the run's project (I1, AND-123); without one the
+    run only stores transcripts, as before."""
     artifact_store_error: str | None = None
     if artifact_store is None:
         try:
@@ -1370,6 +1377,9 @@ def run_sandbox_job(
                 solver_config=solver_config,
                 scorer_config=scorer_config,
                 sandbox_policy=sandbox_policy,
+                span_store=span_store,
+                on_spans_written=on_spans_written,
+                max_attribute_chars=max_attribute_chars,
             )
         except JobLost:
             raise
@@ -1445,6 +1455,29 @@ def run_sandbox_job(
                 task_out_tokens = sum(s["output_tokens"] for s in steps)
                 total_tokens_accum += task_in_tokens + task_out_tokens
                 total_cost_usd_accum += (task_in_tokens + task_out_tokens) * COST_PER_TOKEN_USD
+
+                trace_id = record_sample_trace(
+                    span_store,
+                    on_spans_written,
+                    project_id=project_id,
+                    run_id=sandbox_run_id,
+                    backend=runner_backend,
+                    task_key=task.task_key,
+                    status=t_status,
+                    simulated=sandbox.simulated,
+                    score=score,
+                    scorer_details=scorer_details,
+                    steps=steps,
+                    events=None,
+                    duration_ms=round(duration_ms, 2),
+                    input_tokens=task_in_tokens,
+                    output_tokens=task_out_tokens,
+                    error=task_err,
+                    model=None,
+                    max_chars=max_attribute_chars,
+                )
+                if trace_id:
+                    scorer_details = {**scorer_details, "trace_id": trace_id}
 
                 transcript = SandboxTaskTranscript(
                     project_id=project_id,
