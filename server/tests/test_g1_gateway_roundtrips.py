@@ -136,8 +136,7 @@ async def test_a_key_with_limits_and_budget_costs_two_transactions_per_request(e
 async def test_the_trace_writer_is_not_counted_as_the_calls_transactions(env):
     """R2 of ciclo 8: the previous call's span, written by the trace thread during the measured call, used to add
     transactions to the count. Here the writer is made to land inside the window on purpose."""
-    if env.gw.tracer is None:
-        pytest.skip("gateway tracing is off in this app")
+    assert env.gw.tracer is not None  # create_app always builds the tracer (X1)
     vk = env.key(rpm_limit=1_000, budget_usd=100.0)
     await env.gw.route_chat_completion(env.pid, "gpt-4o-mini", MSG, provider="mock", virtual_key=vk)  # warm-up
     before_tx, before_st = env.transactions, env.statements
