@@ -1256,6 +1256,7 @@ class GatewayRouter:
         except HTTPException as exc:
             await self._log_unresolved_arm(project_id, route, vkey, pick, exc, messages, trace)
             raise
+        self._check_key_arm(vkey, pick, pick.arm.model, candidates)  # an alias may have moved since the first check
         return _Target(pick.arm.model, "ollama", served, candidates, pick)
 
     def _draw(self, project_id: str, model: str, key: str) -> RoutePick:
@@ -1278,20 +1279,28 @@ class GatewayRouter:
         if vkey is None or vkey.allowed_models is None:
             return
         for arm in pick.arms:
+            if vkey.allows_model(arm.model):  # by its own name: nothing to resolve
+                continue
             try:
                 _, candidates = await self._resolve_arm(project_id, arm.model)
             except HTTPException:
-                candidates = [("ollama", arm.model)]  # not callable now: only its own name can allow it
-            try:
-                self._check_key_model(vkey, arm.model, candidates)
-            except HTTPException as exc:
-                raise HTTPException(
-                    status_code=403,
-                    detail={
-                        "code": "model_not_allowed_for_key",
-                        "message": f"Route '{pick.route}' has an arm this key may not use.",
-                    },
-                ) from exc
+                candidates = []  # not callable now: only its own name could allow it
+            self._check_key_arm(vkey, pick, arm.model, candidates)
+
+    def _check_key_arm(
+        self, vkey: VirtualKeyContext | None, pick: RoutePick, model: str, candidates: list[tuple[str, str]]
+    ) -> None:
+        """`_check_key_model` for an arm, without naming its model to a key that may not use it."""
+        try:
+            self._check_key_model(vkey, model, candidates)
+        except HTTPException as exc:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "model_not_allowed_for_key",
+                    "message": f"Route '{pick.route}' has an arm this key may not use.",
+                },
+            ) from exc
 
     async def _log_unresolved_arm(
         self,

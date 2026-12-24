@@ -8,6 +8,7 @@ enters one; the results per arm come from the log and the scores of the traces.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import random
 from collections import Counter
@@ -325,6 +326,21 @@ def test_a_key_is_checked_by_the_reference_even_when_it_does_not_resolve(env):
     assert _chat(env, b, headers=limited).status_code == 403
 
 
+def test_an_alias_that_moves_during_the_call_does_not_open_a_model_to_a_limited_key(env, monkeypatch):
+    mid = _served(env)
+    _route(env, _arm("champion", "matrix/demo@champion"))
+    gateway = env["app"].state.gateway_router
+    check = gateway._check_key_route
+
+    async def promote_after(*args):
+        await check(*args)
+        await asyncio.to_thread(_alias, env, mid, 2)
+
+    monkeypatch.setattr(gateway, "_check_key_route", promote_after)
+    assert _chat(env, "s", headers=_key(env, A)).status_code == 403
+    assert not [1 for _m, p, _b in env["srv"].requests if p == "/v1/chat/completions"]
+
+
 def test_a_rate_limited_key_cannot_fill_the_log_with_a_dead_arm(env):
     mid = _served(env)
     _route(env, _arm("champion", "matrix/demo@champion"))
@@ -350,7 +366,7 @@ def test_a_route_only_takes_local_chat_calls_of_its_project(env):
     assert resp.status_code == 400 and resp.json()["detail"]["code"] == "route_chat_only"
 
 
-@pytest.mark.parametrize("name", ["route", "project_id", "sticky_key", "trace_parent", "virtual_key"])
+@pytest.mark.parametrize("name", ["route", "self", "project_id", "sticky_key", "trace_parent", "virtual_key"])
 def test_a_body_cannot_set_the_arguments_of_the_router(env, name):
     """`route` used to overwrite the path in the request log; the others ended in a 500."""
     resp = _chat(env, model=A, **{name: "x"})

@@ -69,7 +69,8 @@ rota poderia trocar os braços.
 | `scores` | média e número de amostras de cada nota dos traces, separada por juiz (ADR-021) |
 | `simulated_scores` | notas da heurística offline: contadas, fora da média |
 
-Sem dado o campo é `null`, nunca zero. Um braço conta desde `since`: quando entrou na rota ou trocou de modelo. Um trace
+Sem dado o campo é `null`, nunca zero. Um braço conta desde `since`: quando entrou na rota ou trocou de modelo (uma chamada que
+estava em curso na troca conta para o modelo novo, e aparece em `models` com o nome do antigo). Um trace
 que passou por mais de um braço não entra em nenhuma média e aparece em `mixed_traces`. Chave com `trace_mode: off` não
 gera trace, então as chamadas dela não têm notas.
 

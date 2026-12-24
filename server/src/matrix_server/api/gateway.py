@@ -72,7 +72,7 @@ DbSession = Annotated[Session, Depends(get_db)]
 SESSION_HEADER = "x-matrix-session-id"
 # Arguments of the router that a body may not set through its extra fields: `route` would overwrite the path written
 # in the request log, the others ended in a 500 (the same argument twice).
-_ROUTER_ARGS = frozenset({"project_id", "route", "virtual_key", "trace_parent", "sticky_key"})
+_ROUTER_ARGS = frozenset({"self", "project_id", "route", "virtual_key", "trace_parent", "sticky_key"})
 
 
 @dataclass(frozen=True)
