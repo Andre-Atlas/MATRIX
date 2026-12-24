@@ -131,8 +131,8 @@ def _split(url: str) -> tuple[str, str, int, Any]:
     return scheme, host, port if port is not None else _DEFAULT_PORTS[scheme], parts
 
 
-def parse_local_endpoints(raw: str) -> tuple[LocalEndpoint, ...]:
-    """Parse `MATRIX_LOCAL_MODEL_ENDPOINTS`. Invalid entries are skipped with a warning (fail closed)."""
+def parse_local_endpoints(raw: str, variable: str = "MATRIX_LOCAL_MODEL_ENDPOINTS") -> tuple[LocalEndpoint, ...]:
+    """Parse an endpoint list (`variable`, for the log). Invalid entries are skipped with a warning (fail closed)."""
     out: list[LocalEndpoint] = []
     for entry in (raw or "").split(","):
         entry = entry.strip()
@@ -141,7 +141,7 @@ def parse_local_endpoints(raw: str) -> tuple[LocalEndpoint, ...]:
         try:
             scheme, host, port, _ = _split(entry)
         except EgressError as exc:
-            logger.warning("ignoring invalid MATRIX_LOCAL_MODEL_ENDPOINTS entry (%s)", exc.reason)
+            logger.warning("ignoring invalid %s entry (%s)", variable, exc.reason)
             continue
         ep = LocalEndpoint(scheme, host, port)
         if ep not in out:
@@ -175,13 +175,16 @@ def _loopback_only(ips: list[str], host: str) -> list[str]:
     return sorted(loop, key=lambda ip: ":" in ip)  # stable: keeps the resolver's order within a family
 
 
-def check_local_url(url: str, *, endpoints: tuple[LocalEndpoint, ...], purpose: str) -> EgressTarget:
-    """Validate `url` against the operator's local endpoints and pin it to one resolved IP."""
-    if purpose not in LOCAL_MODEL_PURPOSES:
-        raise EgressError("purpose_not_allowed", "local model endpoints serve only model/embedding")
+def pin_local_target(
+    url: str, *, endpoints: tuple[LocalEndpoint, ...], what: str = "a local model endpoint"
+) -> tuple[EgressTarget, httpx.URL]:
+    """`url` pinned to one resolved private/loopback IP, and the URL as httpx puts it on the wire.
+
+    Shared by the clients of operator-listed local servers (models here, rule webhooks in `local_webhooks`):
+    the endpoint must be listed (`what` names the list in the refusal) and every resolved address must be local."""
     scheme, host, port, parts = _split(url)
     if LocalEndpoint(scheme, host, port) not in endpoints:
-        raise EgressError("local_endpoint_not_allowed", f"host {host} is not a local model endpoint", host=host)
+        raise EgressError("local_endpoint_not_allowed", f"host {host} is not {what}", host=host)
     try:
         ips = [str(ipaddress.ip_address(host))]
     except ValueError:
@@ -208,12 +211,20 @@ def check_local_url(url: str, *, endpoints: tuple[LocalEndpoint, ...], purpose: 
         raise EgressError("invalid_url", "ambiguous URL", host=host)
     if parsed.userinfo:
         raise EgressError("userinfo_not_allowed", "credentials in the URL are not allowed", host=host)
+    return EgressTarget(url=normalized, host=host, ip=ips[0], port=port), parsed
+
+
+def check_local_url(url: str, *, endpoints: tuple[LocalEndpoint, ...], purpose: str) -> EgressTarget:
+    """Validate `url` against the operator's local endpoints and pin it to one resolved IP."""
+    if purpose not in LOCAL_MODEL_PURPOSES:
+        raise EgressError("purpose_not_allowed", "local model endpoints serve only model/embedding")
+    target, parsed = pin_local_target(url, endpoints=endpoints)
     # httpx has removed dot segments: this is the path on the wire. Percent-encoding is refused
     # because the server decodes it before routing (`/api/%70ull` is `/api/pull`).
     wire_path = parsed.raw_path.split(b"?", 1)[0].decode("ascii")
     if "%" in wire_path or not (wire_path in LOCAL_MODEL_PATHS or _MODEL_INFO_PATH_RE.match(wire_path)):
-        raise EgressError("local_path_not_allowed", "path is not a model inference endpoint", host=host)
-    return EgressTarget(url=normalized, host=host, ip=ips[0], port=port)
+        raise EgressError("local_path_not_allowed", "path is not a model inference endpoint", host=target.host)
+    return target
 
 
 @dataclass
@@ -400,7 +411,7 @@ class LocalModelClient(EgressClient):
     def _check(self, url: str) -> EgressTarget:
         return check_local_url(url, endpoints=self._endpoints, purpose=self.purpose)
 
-    def _http_client(self, target: EgressTarget) -> tuple[httpx.Client, bool]:
+    def _http_client(self, target: EgressTarget, deadline: float | None = None) -> tuple[httpx.Client, bool]:
         # Shared and kept open: the TCP connection and the TLS context are reused across calls (R-10).
         # Held until `_release_http_client`, so an endpoint pushed out of the pool meanwhile is closed
         # only once this hop is done.
@@ -490,5 +501,6 @@ __all__ = [
     "local_llm_available",
     "local_model_client",
     "parse_local_endpoints",
+    "pin_local_target",
     "resolve_local_model_base_url",
 ]

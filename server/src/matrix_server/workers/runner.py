@@ -248,7 +248,7 @@ def run_once(
 
 # Short housekeeping jobs the system slot takes, so a long benchmark or sandbox never holds them
 # back (audit P-7): the stale-run reaper, the artifact GC and webhook deliveries.
-SYSTEM_JOB_KINDS: tuple[str, ...] = ("runs.reaper", "artifacts.gc", "webhooks.deliver")
+SYSTEM_JOB_KINDS: tuple[str, ...] = ("runs.reaper", "artifacts.gc", "webhooks.deliver", "webhooks.rule_deliver")
 
 
 def _slot_loop(
