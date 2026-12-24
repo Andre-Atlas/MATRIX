@@ -534,12 +534,17 @@ def _score_cell(
         output=cell.output or "",
         expected=item["expected_output"],
         contexts=list(item["context"] or []),
+        metadata=item.get("metadata") or {},
         latency_ms=cell.latency_ms,
         cost_usd=cell.cost_usd,
     )
     with budget() if budget is not None else nullcontext():
         results = evaluate_case(metrics, case, deps)
     cell.scores = {name: _score_dict(r) for name, r in results.items()}
+    redteam = [m.name for m in metrics if m.type == "redteam_defended"]
+    for name in redteam:  # no judge, but an answer nobody could judge must show up against a baseline that passed
+        if name in results and (results[name].details or {}).get("not_evaluated"):
+            cell.scores[name]["not_evaluated"] = True
     for m in metrics:
         if m.name not in cell.scores:
             continue
@@ -791,7 +796,8 @@ def run_experiment(session: Session, exp: Experiment, on_deps: Callable[[EvalDep
     except ValueError as exc:
         raise ExperimentConfigError(f"invalid metric: {exc}") from exc
     snapshots = [
-        {"id": i.id, "input": i.input or {}, "expected_output": i.expected_output, "context": i.context or []}
+        {"id": i.id, "input": i.input or {}, "expected_output": i.expected_output, "context": i.context or [],
+         "metadata": i.metadata_ or {}}
         for i in items
     ]
     tasks: list[tuple[dict[str, Any], Any]]

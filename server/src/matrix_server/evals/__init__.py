@@ -2,6 +2,9 @@
 
 # Registers the RAG metrics of the G9 contract (N1, cycle 10) in METRIC_TYPES.
 from matrix_server.evals import metrics_rag as metrics_rag
+
+# Registers `redteam_defended` (R3, cycle 11).
+from matrix_server.evals import metrics_safety as metrics_safety
 from matrix_server.evals.judge import (
     HeuristicJudge,
     Judge,

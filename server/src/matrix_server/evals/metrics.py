@@ -64,6 +64,7 @@ class EvalCase:
     output: str
     expected: str | None = None
     contexts: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)  # of the dataset item (R3: `metadata.redteam`)
     latency_ms: float | None = None
     cost_usd: float | None = None
 
