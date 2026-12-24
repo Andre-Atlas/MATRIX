@@ -32,6 +32,8 @@ DOCKER_SKIPS = frozenset(
         ("tests/test_sandboxes_inspect.py", "Docker daemon not available"),
         # B1: the code benchmark runs its tests in the Docker sandbox.
         ("tests/test_b1_own_fixtures.py", "Docker daemon not available"),
+        # N2: the `code` node of the decision graph runs its check in the Docker sandbox.
+        ("tests/test_n2_agent_metrics.py", "Docker daemon not available"),
         ("tests/test_benchmarks_real_ollama.py", "Docker daemon not available"),
     }
 )
@@ -71,6 +73,9 @@ ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
         # D1 of ciclo 10: the synthetic dataset from the real `qwen2.5:7b` (measured on the Mac in V1).
         ("tests/test_d1c10_synthetic_live.py", "Ollama not available"),
         ("tests/test_d1c10_synthetic_live.py", "Ollama model not available"),
+        # P1 (ciclo 10): the playground against the real local model.
+        ("tests/test_p1_playground_live.py", "Ollama not available"),
+        ("tests/test_p1_playground_live.py", "Ollama model not available"),
         # `tests/ollama_helpers.py::require_ollama` reports its skip at the calling test (Z1 do ciclo 5):
         # no entry for the helper itself, so only the files listed above may skip by lack of Ollama.
     }

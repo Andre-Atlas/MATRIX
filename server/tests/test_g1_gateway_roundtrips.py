@@ -95,7 +95,10 @@ def env(request, tmp_path):
         eng = make_engine(url)
         Base.metadata.drop_all(eng)
         eng.dispose()
-    application = create_app(Settings(database_url=url, span_store="memory"))
+    # These tests count the request path's own transactions and statements. The gateway trace (X1, ciclo 10) is
+    # written by a background thread that runs the ingestion hooks in sessions of its own, at a time the test does
+    # not control, so it is off here; `test_x1_gateway_trace.py` covers it.
+    application = create_app(Settings(database_url=url, span_store="memory", gateway_trace=False))
     yield Env(application)
     if request.param == "postgres":
         Base.metadata.drop_all(application.state.db_engine)

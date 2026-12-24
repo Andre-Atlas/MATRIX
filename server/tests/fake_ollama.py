@@ -33,6 +33,7 @@ class FakeOllama:
         self.fail_status: int | None = None
         self.on_chat: Callable[[], None] | None = None
         self.served_model: str | None = None  # the model name the chat answers carry (default: the one asked)
+        self.tool_calls: list[dict[str, Any]] | None = None  # native tool calls the chat answers carry (N2)
         self.url = ""
 
     def chats(self) -> list[dict[str, Any]]:
@@ -79,9 +80,12 @@ def _handler(fake: FakeOllama):
                     self._reply(fake.fail_status, {"error": "model server failure"})
                     return
                 content = fake.replies.pop(0) if fake.replies else fake.default_reply
+                message = {"role": "assistant", "content": content}
+                if fake.tool_calls is not None:
+                    message["tool_calls"] = fake.tool_calls
                 self._reply(200, {
                     "model": fake.served_model or body.get("model"),
-                    "message": {"role": "assistant", "content": content},
+                    "message": message,
                     "done": True,
                     "prompt_eval_count": 11,
                     "eval_count": 7,

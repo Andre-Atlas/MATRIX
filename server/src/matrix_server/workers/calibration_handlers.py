@@ -70,6 +70,7 @@ def load_cases(session: Session, project_id: str, commit_id: str) -> list[Calibr
             "expected_output": it.expected_output,
             "context": it.context,
             "metadata": it.metadata_,
+            "conversation": it.conversation,
         })
         if case is not None and case.labels:
             cases.append(case)

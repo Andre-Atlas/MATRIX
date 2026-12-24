@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from matrix_server.domain.conversation import item_fields_from_span
 from matrix_server.domain.spans import Span, SpanKind
 from matrix_server.storage.annotations import open_annotation
 from matrix_server.storage.models import Alert, Annotation, Dataset, DatasetItem, Rule, Score
@@ -184,6 +185,7 @@ def item_from_trace(span_store: Any, project_id: str, trace_id: str) -> dict[str
         "metadata_": {"model": root.model, "kind": str(root.kind)},
         "source_trace_id": root.trace_id,
         "source_span_id": root.span_id,
+        **item_fields_from_span(root, spans),
     }
 
 

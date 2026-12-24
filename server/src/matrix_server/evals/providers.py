@@ -21,6 +21,7 @@ from typing import Any, Protocol, runtime_checkable
 
 import httpx
 
+from matrix_server.domain.conversation import clean_tool_calls
 from matrix_server.egress.local_models import local_model_client, resolve_local_model_base_url
 from matrix_server.egress.policy import EgressError
 from matrix_server.evals.budget import call_timeout
@@ -70,6 +71,9 @@ class Completion:
     cost_usd: float
     model: str
     raw: dict | None = None
+    # The tools the model asked to call (`domain.conversation` shape): `[]` when the answer has none, None when
+    # the provider cannot tell (N2, cycle 10).
+    tool_calls: list[dict] | None = None
 
 
 class ProviderError(RuntimeError):
@@ -269,6 +273,7 @@ class OpenAICompatibleProvider(_HTTPBase):
         try:
             choice = data["choices"][0]
             text = _content_text(choice["message"].get("content"))
+            tool_calls = clean_tool_calls(choice["message"].get("tool_calls")) or []
         except (KeyError, IndexError, TypeError, AttributeError):
             raise ProviderError(200, self.provider_name, "unexpected response shape") from None
         usage = data.get("usage") or {}
@@ -284,6 +289,7 @@ class OpenAICompatibleProvider(_HTTPBase):
             cost_usd=compute_cost(resolved, inp, out, cached),
             model=resolved,
             raw=data,
+            tool_calls=tool_calls,
         )
 
 
@@ -355,6 +361,8 @@ class AnthropicProvider(_HTTPBase):
             cost_usd=compute_cost(resolved, base_in + cr + cw, out, cr, cw),
             model=resolved,
             raw=data,
+            tool_calls=clean_tool_calls([{"name": b.get("name"), "arguments": b.get("input")} for b in blocks
+                                         if isinstance(b, dict) and b.get("type") == "tool_use"]),
         )
 
 
@@ -402,6 +410,7 @@ class FakeProvider:
             cost_usd=compute_cost(model, inp, out),
             model=model,
             raw=None,
+            tool_calls=[],
         )
 
 
@@ -424,6 +433,7 @@ _OLLAMA_OPTIONS = {
 OLLAMA_MAX_PREDICT = 2048
 _OLLAMA_MAX_STOP = 4
 _OLLAMA_MAX_STOP_LEN = 64
+_OLLAMA_MAX_TOOLS = 32
 
 
 def _ollama_option(name: str, value: Any) -> Any:
@@ -453,6 +463,17 @@ def _ollama_option(name: str, value: Any) -> Any:
     except (TypeError, ValueError, OverflowError):
         raise ProviderError(None, "ollama", f"invalid generation option {name!r}") from None
     raise ProviderError(None, "ollama", f"unsupported generation option {name!r}")
+
+
+def _ollama_tools(tools: Any) -> list[dict]:
+    """The caller's `tools`, checked for shape: a list of `{"type": "function", "function": {"name", ...}}`."""
+    ok = isinstance(tools, list) and len(tools) <= _OLLAMA_MAX_TOOLS and all(
+        isinstance(t, dict) and t.get("type") == "function" and isinstance(t.get("function"), dict)
+        and isinstance(t["function"].get("name"), str) and t["function"]["name"].strip() for t in tools
+    )
+    if not ok:
+        raise ProviderError(None, "ollama", "invalid generation option 'tools'")
+    return tools
 
 
 def _not_configured() -> ProviderError:
@@ -485,7 +506,8 @@ class OllamaProvider:
     `egress.local_model_client(purpose="model")` (listed host, inference paths only, every
     redirect hop checked, private addresses only). Model names must be operator-approved
     (`allowed_local_judge_models`) and Ollama `*-cloud` models are refused, so prompts and datasets
-    never leave the machine. `format: "json"` is the only accepted format (the judge asks for it).
+    never leave the machine. `format: "json"` is the only accepted format (the judge asks for it). `tools`
+    (function definitions, the OpenAI form) are offered to the model as they are; nothing here runs them.
     Local inference has no price: `cost_usd` is 0.
     """
 
@@ -541,6 +563,8 @@ class OllamaProvider:
         }
         if p.get("format") == "json":
             payload["format"] = "json"
+        if p.get("tools"):
+            payload["tools"] = _ollama_tools(p["tools"])
         if options:
             payload["options"] = options
         client = local_model_client(
@@ -564,6 +588,7 @@ class OllamaProvider:
         try:
             data = resp.json()
             text = _content_text(data["message"].get("content"))
+            tool_calls = clean_tool_calls(data["message"].get("tool_calls")) or []
         except (ValueError, KeyError, TypeError, AttributeError):
             raise ProviderError(resp.status_code, self.provider_name, "unexpected response shape") from None
         inp = int(data.get("prompt_eval_count") or 0)
@@ -576,6 +601,7 @@ class OllamaProvider:
             cost_usd=0.0,
             model=str(data.get("model") or model),
             raw=data,
+            tool_calls=tool_calls,
         )
 
 
