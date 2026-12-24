@@ -337,9 +337,11 @@ def test_stream_falls_back_only_before_the_first_byte(env):
 def test_no_db_connection_is_checked_out_while_the_stream_is_open(env):
     application, client, pid, _oid, heads = env
     engine = application.state.db_engine
-    out = {"n": 0}
-    event.listen(engine, "checkout", lambda *a: out.__setitem__("n", out["n"] + 1))
-    event.listen(engine, "checkin", lambda *a: out.__setitem__("n", out["n"] - 1))
+    # The connections checked out since here, by record, not a counter: the fixture's last request may give its session
+    # back only now (after its response), and that check-in took a counter to -1.
+    held: set[int] = set()
+    event.listen(engine, "checkout", lambda _dbapi, record, _proxy: held.add(id(record)))
+    event.listen(engine, "checkin", lambda _dbapi, record: held.discard(id(record)))
     samples: list[int] = []
 
     class SamplingMock(MockProvider):
@@ -350,7 +352,7 @@ def test_no_db_connection_is_checked_out_while_the_stream_is_open(env):
             async def chunks():
                 async for chunk in inner():
                     await asyncio.sleep(0.01)
-                    samples.append(out["n"])
+                    samples.append(len(held))
                     yield chunk
 
             upstream.chunks = chunks

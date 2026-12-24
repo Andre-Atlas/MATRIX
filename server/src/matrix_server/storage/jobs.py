@@ -12,8 +12,11 @@ used all its attempts it is marked `failed` instead. A job claimed before revisi
 renews it. Delivery is at-least-once: handlers must be idempotent.
 
 Clock (R1 of ciclo 7, F1-L2): on PostgreSQL every lease time (`locked_at`, `lease_expires_at`, the `now` a
-claim compares them with, the retry's `run_after`) comes from the database's clock (`db_now`), so workers on
-hosts whose clocks disagree still agree on when a lease ends. SQLite is one file on one host: its own clock.
+claim compares them with, the retry's `run_after`, a new job's `run_after`, with or without a `delay`) comes from
+the database's clock, so workers on hosts whose clocks disagree still agree on when a lease ends. Since R2 of
+ciclo 8 (R1-L3) it is `statement_timestamp()` written into the statements themselves (`_now`), not a separate
+`SELECT` before each `enqueue`, `claim`, `heartbeat` and `fail_status`. SQLite is one file on one host: its own
+clock.
 
 Fairness (audit S-2): a claim does not take the oldest job of the whole queue. Among the projects that
 have runnable work it picks the one with the fewest `running` jobs, then the one served least recently
@@ -30,8 +33,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, text, update
+from sqlalchemy import DateTime, and_, func, or_, select, text, update
 from sqlalchemy.orm import Session, object_session, sessionmaker
+from sqlalchemy.sql.elements import ColumnElement
 
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import Job
@@ -72,6 +76,17 @@ def db_now(session: Session) -> datetime:
     return utcnow()
 
 
+Now = datetime | ColumnElement[datetime]
+
+
+def _now(session: Session) -> Now:
+    """The database's clock inside the statement on PostgreSQL (`statement_timestamp()`, no query of its own),
+    this host's on SQLite (R2 of ciclo 8, R1-L3). Use it in SQL expressions and values, never in Python."""
+    if session.get_bind().dialect.name == "postgresql":
+        return func.statement_timestamp(type_=DateTime(timezone=True))
+    return utcnow()
+
+
 def cancel_queued(job: Job | None) -> bool:
     """Cancel a job that has not started (`queued`): `cancelled`, with no lease or holder left on it (F1 of
     ciclo 6, R1 of ciclo 7). A running job is left alone: its handler sees the cancellation and ends it.
@@ -106,8 +121,12 @@ def enqueue(
     run_after: datetime | None = None,
     max_attempts: int = 3,
     quota: int | None = None,
+    delay: timedelta | None = None,
 ) -> Job:
     """Add a job in the caller's transaction (it becomes visible to workers on commit).
+
+    It is runnable at `run_after` when given, else `delay` from now by the database's clock (the clock claims
+    compare it with; the reaper and the artifact GC schedule their successors this way, R1-L2), else now.
 
     With `quota`, raise `JobQuotaExceeded` when the project already has that many open jobs of the
     `QUOTA_KINDS` (`open_job_count`). On
@@ -129,11 +148,16 @@ def enqueue(
         status="queued",
         attempts=0,
         max_attempts=max_attempts,
-        run_after=run_after or db_now(session),  # the clock claims compare it with (F1-L2)
+        run_after=run_after if run_after is not None else _due(session, delay),  # the claims' clock (F1-L2)
     )
     session.add(job)
     session.flush()
     return job
+
+
+def _due(session: Session, delay: timedelta | None) -> Now:
+    now = _now(session)
+    return now + delay if delay else now
 
 
 def open_job_count(session: Session, project_id: str, kinds: frozenset[str] = QUOTA_KINDS) -> int:
@@ -148,7 +172,7 @@ def open_job_count(session: Session, project_id: str, kinds: frozenset[str] = QU
     )
 
 
-def _lease_expired(now: datetime, lease_seconds: float):
+def _lease_expired(now: Now, lease_seconds: float):
     """The lease of a `running` job has ended: `lease_expires_at` passed, written by its holder.
 
     The current code always writes `lease_expires_at` after `locked_at` (claim and heartbeat set both). A lease
@@ -164,7 +188,7 @@ def _lease_expired(now: datetime, lease_seconds: float):
     )
 
 
-def _claimable_branches(now: datetime, lease_seconds: float, kinds: list[str] | None):
+def _claimable_branches(now: Now, lease_seconds: float, kinds: list[str] | None):
     """The two kinds of claimable job: queued and due, or running with an expired lease and attempts left."""
     branches = (
         and_(Job.status == "queued", Job.run_after <= now),
@@ -175,14 +199,14 @@ def _claimable_branches(now: datetime, lease_seconds: float, kinds: list[str] | 
     return branches
 
 
-def _claimable(now: datetime, lease_seconds: float, kinds: list[str] | None):
+def _claimable(now: Now, lease_seconds: float, kinds: list[str] | None):
     return or_(*_claimable_branches(now, lease_seconds, kinds))
 
 
 LEASE_EXPIRED_ERROR = "lease expired after last attempt"
 
 
-def _expire_exhausted(session: Session, now: datetime, lease_seconds: float) -> list[Job]:
+def _expire_exhausted(session: Session, now: Now, lease_seconds: float) -> list[Job]:
     """Fail `running` jobs whose lease expired after their last attempt; returns those this call
     failed (each one is flipped by a conditional UPDATE, so concurrent workers never both report it)."""
     exhausted = and_(
@@ -219,7 +243,7 @@ def claim(
     lease expired after the last attempt."""
     with session_factory() as session:
         with session.begin():
-            now = db_now(session)
+            now = _now(session)  # on PostgreSQL each statement reads the database's clock itself (R1-L3)
             expired = _expire_exhausted(session, now, lease_seconds)
         for job in expired:
             if on_expired is not None:
@@ -235,7 +259,7 @@ def heartbeat(session_factory: sessionmaker[Session], job_id: str, worker_id: st
     case the caller must stop working on it. `locked_at` moves to now too, as before revision 0015, so a
     worker still on the 0014 code (which reads only `locked_at`) sees the job as healthy during a deploy."""
     with session_factory() as session, session.begin():
-        now = db_now(session)
+        now = _now(session)
         result = session.execute(
             update(Job)
             .where(Job.id == job_id, Job.status == "running", Job.locked_by == worker_id)
@@ -245,7 +269,7 @@ def heartbeat(session_factory: sessionmaker[Session], job_id: str, worker_id: st
         return result.rowcount == 1
 
 
-def _fair_projects(session: Session, now: datetime, lease_seconds: float, kinds: list[str] | None) -> list[str]:
+def _fair_projects(session: Session, now: Now, lease_seconds: float, kinds: list[str] | None) -> list[str]:
     """Projects with runnable work, fairest first: fewest `running` jobs, then least recently served
     (`max(locked_at)`; never served first), then oldest runnable job (S-2). Read-only, no locks."""
     heads = (
@@ -271,7 +295,7 @@ def _fair_projects(session: Session, now: datetime, lease_seconds: float, kinds:
 
 
 def _claim_postgres(
-    session: Session, worker_id: str, now: datetime, lease_seconds: float, kinds: list[str] | None
+    session: Session, worker_id: str, now: Now, lease_seconds: float, kinds: list[str] | None
 ) -> Job | None:
     with session.begin():
         projects = _fair_projects(session, now, lease_seconds, kinds)
@@ -293,18 +317,28 @@ def _claim_postgres(
             found = [c for c in candidates if c is not None]
             if not found:
                 continue
-            job = min(found, key=lambda c: (c.created_at, c.id))
-            job.status = "running"
-            job.locked_by = worker_id
-            job.locked_at = now
-            job.lease_expires_at = now + timedelta(seconds=lease_seconds)
-            job.attempts += 1
+            chosen = min(found, key=lambda c: (c.created_at, c.id))
+            # One UPDATE ... RETURNING: the lease times come from the database's clock and are read back with the
+            # row, so the returned job holds them without another query (R1-L3).
+            job = session.scalars(
+                update(Job)
+                .where(Job.id == chosen.id)
+                .values(
+                    status="running",
+                    locked_by=worker_id,
+                    locked_at=now,
+                    lease_expires_at=now + timedelta(seconds=lease_seconds),
+                    attempts=Job.attempts + 1,
+                )
+                .returning(Job),
+                execution_options={"populate_existing": True},
+            ).one()
         return job
     return None
 
 
 def _claim_conditional(
-    session: Session, worker_id: str, now: datetime, lease_seconds: float, kinds: list[str] | None
+    session: Session, worker_id: str, now: Now, lease_seconds: float, kinds: list[str] | None
 ) -> Job | None:
     projects = _fair_projects(session, now, lease_seconds, kinds)
     session.rollback()
@@ -344,7 +378,7 @@ def mark_done(session: Session, job_id: str, worker_id: str | None = None) -> bo
     result = session.execute(
         update(Job)
         .where(*cond)
-        .values(status="done", finished_at=utcnow(), error=None, lease_expires_at=None)
+        .values(status="done", finished_at=_now(session), error=None, lease_expires_at=None)
         .execution_options(synchronize_session=False)
     )
     return result.rowcount == 1
@@ -383,7 +417,7 @@ def fail_status(
             return None
         if worker_id is not None and job.locked_by != worker_id:
             return None
-        now = db_now(session)
+        now = _now(session)
         job.error = _truncate(error)
         if retry and job.attempts < job.max_attempts:
             job.status = "queued"

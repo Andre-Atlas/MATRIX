@@ -40,6 +40,7 @@ OPERATOR_VARS = (
     "MATRIX_EGRESS_MODE",
     "MATRIX_EGRESS_ALLOW_PRIVATE",
     "MATRIX_EGRESS_ALLOWED_PORTS",
+    "MATRIX_RULE_WEBHOOK_ENDPOINTS",
     "MATRIX_MAX_EXPERIMENT_CELLS",
     "MATRIX_EXPERIMENT_CONCURRENCY",
     "MATRIX_JUDGE_BASE_URL",
@@ -68,7 +69,6 @@ NOT_PASSED: dict[str, str] = {
     "MATRIX_BENCHMARK_DATA_DIR": "desligado (B1, ADR-017): dados de benchmark do operador, só à mão e com o OK do dono",
     "MATRIX_CLICKHOUSE_DATABASE": "banco do ClickHouse da própria pilha",
     "MATRIX_WORKER_HEALTH_FILE": "arquivo de vida do worker, lido pelo healthcheck da imagem",
-    "MATRIX_WORKER_METRICS_HOST": "bind do /metrics do worker no contêiner (0.0.0.0, só a rede do compose; M1)",
     "MATRIX_WORKER_HEALTH_MAX_AGE": "idade máxima do arquivo de vida, casada com o healthcheck",
     "MATRIX_WORKER_SHUTDOWN_SECONDS": "precisa ficar abaixo de stop_grace_period do worker; mude os dois juntos",
     "MATRIX_S3_ACCESS_KEY": "S3 fora do compose (não validado)",
@@ -177,8 +177,12 @@ def check(doc: dict, env_example: str | None = None, code_vars: set[str] | None 
     ):
         if key not in api:
             errors.append(f"api: falta {key}")
+    # R2 do Ciclo 8 (M1-L1): fora do compose o /metrics do worker escuta só em 127.0.0.1; no compose ele precisa
+    # de todas as interfaces do contêiner para o Prometheus e a web o alcançarem pela rede interna.
+    if "worker" in services and worker.get("MATRIX_WORKER_METRICS_HOST") != "0.0.0.0":
+        errors.append("worker: MATRIX_WORKER_METRICS_HOST deve ser 0.0.0.0 (o padrão do código é 127.0.0.1)")
     for svc_name, env_map in (("api", api), ("worker", worker)):
-        for secret_key in ("MATRIX_ADMIN_TOKEN", "MATRIX_SECRET_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        for secret_key in ("MATRIX_ADMIN_TOKEN", "MATRIX_SECRET_KEY", "MATRIX_RULE_SECRET_DEFAULT", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
             val = env_map.get(secret_key, "")
             if val and not re.fullmatch(r"\$\{[A-Z0-9_]+(?::-|:\?[^}]+)?\}", val):
                 errors.append(f"{svc_name}: {secret_key} não pode conter valor literal")
