@@ -70,6 +70,30 @@ def test_real_local_judge_measures_the_rag_metrics(judge_env):
     assert eval_runner.judge_provenance(deps, "context_recall")["judge_model"] == judge_env
 
 
+def test_real_local_judge_measures_the_conversation_metrics(judge_env):
+    """N2 (cycle 10): the conversation metrics with the real local judge, on a short and complete conversation.
+    As above, a value must come back for each; how good it is is the calibration's business."""
+    deps = eval_runner.build_eval_deps()
+    case = EvalCase(
+        input={"question": "The large one, please."},
+        output="Done, Ana: your order 42 now has the large shirt.",
+        expected="Order 42 now has the large shirt.",
+        conversation=[
+            {"role": "user", "content": "Hi, I am Ana. The shirt of my order 42 is too small."},
+            {"role": "assistant", "content": "Hi Ana! I can exchange the shirt of order 42. Which size do you want?"},
+            {"role": "user", "content": "The large one, please."},
+            {"role": "assistant", "content": "Done, Ana: your order 42 now has the large shirt."},
+        ],
+    )
+    persona = {"persona": "A kind clerk of an online shop who talks only about orders."}
+    types = ("agent_goal_accuracy", "knowledge_retention", "role_adherence", "conversation_completeness")
+    specs = [{"type": t, "params": persona if t == "role_adherence" else {}} for t in types]
+    for name, result in evaluate_case([build_metric(s) for s in specs], case, deps).items():
+        assert not result.details.get("error"), (name, result.reason)
+        assert not result.details.get("not_evaluated"), (name, result.reason)
+        assert result.value is not None and 0.0 <= result.value <= 1.0, (name, result.value, result.reason)
+
+
 def test_real_local_embedder_shape(judge_env):
     vecs = OllamaEmbedder().embed(["alpha", "beta"])
     assert len(vecs) == 2 and len(vecs[0]) == len(vecs[1]) > 0

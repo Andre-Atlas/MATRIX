@@ -42,8 +42,13 @@ class DatasetsClient:
         context: list[str] | None = None,
         media: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
+        conversation: list[dict[str, Any]] | None = None,
+        expected_tool_calls: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Add a working item (with optional multimodal media) to a dataset."""
+        """Add a working item (with optional multimodal media) to a dataset.
+
+        `conversation`: the turns before the answer (`{"role", "content", "tool_calls"?}`).
+        `expected_tool_calls`: the calls the answer should make (`{"name", "arguments"}`; `[]` for none)."""
         body: dict[str, Any] = {"input": input}
         if expected_output is not None:
             body["expected_output"] = expected_output
@@ -53,6 +58,10 @@ class DatasetsClient:
             body["media"] = media
         if metadata is not None:
             body["metadata"] = metadata
+        if conversation is not None:
+            body["conversation"] = conversation
+        if expected_tool_calls is not None:
+            body["expected_tool_calls"] = expected_tool_calls
         return self._client._request("POST", f"/api/v1/datasets/{_seg(dataset_id)}/items", json=body)
 
     def list_items(

@@ -23,9 +23,17 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from matrix_server.domain.conversation import (
+    Turn,
+    answered_conversation,
+    clean_conversation,
+    clean_tool_calls,
+)
 from matrix_server.egress.local_models import resolve_local_model_base_url
+from matrix_server.evals.agent_details import agent_details
 from matrix_server.evals.budget import JudgeCancelled, judge_budget
 from matrix_server.evals.budget import monotonic as budget_clock
+from matrix_server.evals.code_sandbox import run_check
 from matrix_server.evals.judge import HeuristicJudge, LLMJudge
 from matrix_server.evals.judge_audit import record_judge_calls
 from matrix_server.evals.metrics import EvalCase, EvalDeps, Metric, build_metric, evaluate_case
@@ -60,10 +68,18 @@ JUDGE_METRIC_TYPES = frozenset({
     "faithfulness", "answer_relevancy", "context_precision", "g_eval",
     # N1 (cycle 10): the judged RAG metrics of `evals.metrics_rag`.
     "context_recall", "noise_sensitivity", "factual_correctness",
+    # N2 (cycle 10): the conversation metrics of `evals.metrics_agent`. `tool_call_accuracy` and `dag` use the
+    # judge only with some params (`Metric.uses_judge`): ask `is_judged`, not this set.
+    "agent_goal_accuracy", "knowledge_retention", "role_adherence", "conversation_completeness",
 })
 # Deterministic metrics whose structured `details` are still stored for the web (no judge provenance).
 DETAIL_METRIC_TYPES = frozenset({"context_entities_recall"})
 MAX_STORED_ENTITIES = 100
+# Metrics whose `details` also have the N2 shapes (`evals.agent_details`), judged or not.
+AGENT_METRIC_TYPES = frozenset({
+    "tool_call_accuracy", "dag",
+    "agent_goal_accuracy", "knowledge_retention", "role_adherence", "conversation_completeness",
+})
 # Extra per-statement fields the RAG metrics write (side of factual correctness, verdicts of noise
 # sensitivity); stored as booleans/short strings only.
 _STATEMENT_BOOL_FIELDS = ("in_relevant", "in_irrelevant", "counted")
@@ -98,6 +114,11 @@ def warn_heuristic_judge_once() -> None:
             return
         _heuristic_warned = True
     log.warning(HEURISTIC_JUDGE_WARNING)
+
+
+def is_judged(metric: Metric) -> bool:
+    """The metric's value depends on the judge, by its type or by its params."""
+    return metric.type in JUDGE_METRIC_TYPES or metric.uses_judge
 
 
 def judge_kind(deps: EvalDeps | None) -> str | None:
@@ -217,7 +238,7 @@ def resolve_judge_deps(
     if name == "fake":
         if not configured:
             warn_heuristic_judge_once()
-        return EvalDeps(judge=HeuristicJudge(), embedder=HashingEmbedder())
+        return EvalDeps(judge=HeuristicJudge(), embedder=HashingEmbedder(), run_code=run_check)
     model_name = (model or "").strip()
     if not model_name and name == "ollama":
         model_name = DEFAULT_LOCAL_JUDGE_MODEL
@@ -247,7 +268,7 @@ def resolve_judge_deps(
         )
     else:
         judge = LLMJudge(llm, model_name)
-    return EvalDeps(judge=judge, embedder=embedder)
+    return EvalDeps(judge=judge, embedder=embedder, run_code=run_check)
 
 
 def build_eval_deps() -> EvalDeps:
@@ -335,6 +356,34 @@ def render_messages(prompt_type: str, template: Any, item_input: dict[str, Any])
     return messages, missing
 
 
+def _as_text(turn: Turn) -> dict[str, str]:
+    """A recorded turn as a chat message every provider takes: tool calls and results go as marked text (the
+    native forms need call ids, which differ by provider and are not recorded)."""
+    if turn["role"] == "tool":
+        return {"role": "user", "content": f"[tool result]\n{turn['content']}"}
+    calls = [f"[tool call] {c['name']}({_var_value(c['arguments'])})" for c in turn.get("tool_calls") or []]
+    return {"role": turn["role"], "content": "\n".join([*([turn["content"]] if turn["content"] else []), *calls])}
+
+
+def with_history(messages: list[dict], conversation: list[Turn] | None) -> list[dict]:
+    """The rendered prompt inside the item's recorded conversation (N2, cycle 10).
+
+    The prompt's last user message is the turn being answered. When the conversation ends with the user (or with
+    tool results), that message takes the place of the conversation's last user turn; when it ends with the
+    assistant, the message is the next turn. The conversation's own system turns are left out: the variant's
+    prompt decides the instructions."""
+    turns = [t for t in conversation or [] if t["role"] != "system"]
+    if not turns:
+        return messages
+    before, after = turns, []
+    if turns[-1]["role"] != "assistant":
+        last_user = max((i for i, t in enumerate(turns) if t["role"] == "user"), default=None)
+        if last_user is not None:
+            before, after = turns[:last_user], turns[last_user + 1 :]
+    at = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=len(messages))
+    return [*messages[:at], *map(_as_text, before), *messages[at:], *map(_as_text, after)]
+
+
 # --- execution -------------------------------------------------------------------
 
 
@@ -360,6 +409,7 @@ class CellResult:
     cost_usd: float | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    tool_calls: list[dict[str, Any]] | None = None  # what the variant asked to call; None when not known
     error: str | None = None
     scores: dict[str, Any] = field(default_factory=dict)
     failed: bool = False  # the provider call failed: no output, scores n/a
@@ -459,6 +509,7 @@ def run_cell(
     failed verdict and must not count in pass_rate or regressions (ADR-018)."""
     cell = CellResult(item_id=item["id"], variant=variant.label)
     messages, missing = render_messages(variant.prompt_type, variant.template, item["input"])
+    messages = with_history(messages, clean_conversation(item.get("conversation")))
     notes = [f"missing variables: {', '.join(missing)}"] if missing else []
     try:
         opts = _provider_opts(variant.provider)
@@ -479,11 +530,12 @@ def run_cell(
         cell.scores = _na_scores(metrics, "skipped: provider error")
         cell.failed = True
         return cell
-    cell.output = completion.text
+    cell.output = storable_text(completion.text)
     cell.latency_ms = _clean_number(float(completion.latency_ms or measured))
     cell.cost_usd = _clean_number(float(completion.cost_usd or 0.0))
     cell.input_tokens = int(completion.input_tokens or 0)
     cell.output_tokens = int(completion.output_tokens or 0)
+    cell.tool_calls = clean_tool_calls(completion.tool_calls)
     cell.error = "; ".join(notes) or None
     _score_cell(cell, item, metrics, deps, budget)
     return cell
@@ -507,6 +559,7 @@ def rescore_cell(
         cost_usd=source.cost_usd,
         input_tokens=source.input_tokens,
         output_tokens=source.output_tokens,
+        tool_calls=clean_tool_calls(source.tool_calls),
         error=source.error,
     )
     if cell_errored(source):
@@ -537,6 +590,11 @@ def _score_cell(
         metadata=item.get("metadata") or {},
         latency_ms=cell.latency_ms,
         cost_usd=cell.cost_usd,
+        conversation=answered_conversation(
+            item.get("conversation"), input_text(item["input"]), cell.output or "", cell.tool_calls
+        ),
+        expected_tool_calls=clean_tool_calls(item.get("expected_tool_calls")),
+        actual_tool_calls=cell.tool_calls,
     )
     with budget() if budget is not None else nullcontext():
         results = evaluate_case(metrics, case, deps)
@@ -554,9 +612,15 @@ def _score_cell(
             stored = _stored_entities(results[m.name].details or {})
             if stored:
                 cell.scores[m.name]["details"] = stored
+        if m.type in AGENT_METRIC_TYPES and not is_judged(m):
+            details = results[m.name].details or {}
+            if stored := agent_details(details):
+                cell.scores[m.name]["details"] = stored
+            if details.get("not_evaluated"):
+                cell.scores[m.name]["not_evaluated"] = True
     if judge_kind(deps) is not None:
         for m in metrics:
-            if m.type in JUDGE_METRIC_TYPES and m.name in cell.scores:
+            if is_judged(m) and m.name in cell.scores:
                 provenance = judge_provenance(deps, m.type)
                 details = results[m.name].details
                 if details.get("error"):
@@ -565,6 +629,8 @@ def _score_cell(
                 stored = {"judge": provenance["judge_kind"]} if details.get("error") else _stored_details(
                     provenance["judge_kind"], details
                 )
+                if m.type in AGENT_METRIC_TYPES and not details.get("error"):
+                    stored.update(agent_details(details, stored.get("statements")))
                 cell.scores[m.name].update(provenance, details=stored)
                 if details.get("not_evaluated") or details.get("error"):
                     cell.scores[m.name]["not_evaluated"] = True
@@ -650,6 +716,8 @@ def _aggregate(scores: list[dict[str, Any]]) -> dict[str, Any]:
         out["not_evaluated"] = sum(bool(s.get("not_evaluated")) for s in scores)
         if excluded:
             out["simulated_excluded"] = excluded
+    elif skipped := sum(bool(s.get("not_evaluated")) for s in scores):
+        out["not_evaluated"] = skipped  # a `dag` without a judge can also be left undecided (N2)
     return out
 
 
@@ -797,6 +865,7 @@ def run_experiment(session: Session, exp: Experiment, on_deps: Callable[[EvalDep
         raise ExperimentConfigError(f"invalid metric: {exc}") from exc
     snapshots = [
         {"id": i.id, "input": i.input or {}, "expected_output": i.expected_output, "context": i.context or [],
+         "conversation": i.conversation, "expected_tool_calls": i.expected_tool_calls,
          "metadata": i.metadata_ or {}}
         for i in items
     ]
@@ -856,6 +925,7 @@ def run_experiment(session: Session, exp: Experiment, on_deps: Callable[[EvalDep
         row.cost_usd = cell.cost_usd
         row.input_tokens = cell.input_tokens
         row.output_tokens = cell.output_tokens
+        row.tool_calls = cell.tool_calls
         row.error = cell.error
         row.scores = cell.scores
         rows.append(row)
@@ -864,7 +934,7 @@ def run_experiment(session: Session, exp: Experiment, on_deps: Callable[[EvalDep
         if key not in computed:
             session.delete(stale)
     summary: dict[str, Any] = summarize(rows, [m.name for m in metrics])
-    judged = any(m.type in JUDGE_METRIC_TYPES for m in metrics)
+    judged = any(is_judged(m) for m in metrics)
     provenance = judge_provenance(deps if judged else None)
     failed = [c for c in cells if c.failed]
     total = len(cells)
