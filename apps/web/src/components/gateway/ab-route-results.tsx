@@ -172,7 +172,7 @@ export function AbRouteResults({ name, windowHours, version }: { name: string; w
                           <Link
                             href={`/traces/${encodeURIComponent(t.trace_id)}`}
                             aria-label={`Trace ${t.trace_id.slice(0, 8)} do braço ${a.arm}, ${formatTimestamp(t.ts)} UTC`}
-                            className="font-mono text-emerald-300 underline hover:text-emerald-200"
+                            className="inline-flex min-h-6 items-center font-mono text-emerald-300 underline hover:text-emerald-200"
                           >
                             {t.trace_id.slice(0, 8)}
                           </Link>
