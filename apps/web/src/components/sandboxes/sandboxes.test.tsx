@@ -124,6 +124,17 @@ describe("SandboxesClient", () => {
 });
 
 describe("InspectView", () => {
+  it("links the transcript to its trace, and shows — when none was recorded (W2, AND-127)", () => {
+    const run = MOCK_SANDBOX_RUNS[0];
+    const [first] = MOCK_SANDBOX_TRANSCRIPTS["sb-run-01"];
+    // The list of the API has no steps: the link does not depend on them.
+    const { rerender } = render(<InspectView run={run} transcripts={[{ ...first, steps: undefined, trace_id: "abc123" }]} onClose={vi.fn()} />);
+    expect(screen.getByRole("link", { name: "Open in the trace inspector" }).getAttribute("href")).toBe("/traces/abc123");
+    rerender(<InspectView run={run} transcripts={[{ ...first, trace_id: null }]} onClose={vi.fn()} />);
+    expect(screen.queryByRole("link", { name: "Open in the trace inspector" })).toBeNull();
+    expect(screen.getByText("not recorded")).toBeTruthy();
+  });
+
   it("renders Split Panel with left timeline and right step detail tabs", () => {
     const run = MOCK_SANDBOX_RUNS[0];
     const transcripts = MOCK_SANDBOX_TRANSCRIPTS["sb-run-01"];
