@@ -569,7 +569,8 @@ def ensure_gc_scheduled(
         query = query.where(Job.id != exclude_job_id)
     if session.scalar(query):
         return False
-    jobs.enqueue(session, GC_JOB_PROJECT, GC_JOB_KIND, {}, run_after=utcnow() + delay, max_attempts=1)
+    # `delay` from now by the database's clock, the one claims compare `run_after` with (R1-L2, R2 of ciclo 8).
+    jobs.enqueue(session, GC_JOB_PROJECT, GC_JOB_KIND, {}, delay=delay, max_attempts=1)
     return True
 
 

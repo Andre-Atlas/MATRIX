@@ -84,9 +84,10 @@ class Settings(BaseSettings):
     # worker opens no port); with it, `Authorization: Bearer <token>` is required (401 otherwise). Shorter
     # than 16 characters counts as unset. Names and labels: docs/metrics.md.
     metrics_token: str | None = None
-    # Where the worker serves its `/metrics` (only with `metrics_token`). Inside the compose network only:
-    # the port is not published.
-    worker_metrics_host: str = "0.0.0.0"
+    # Where the worker serves its `/metrics` (only with `metrics_token`). This machine only by default (R2 of
+    # ciclo 8, M1-L1): `make worker-host` no longer listens on the local network. The compose sets `0.0.0.0` so
+    # Prometheus reaches the worker over the compose network; the port is not published there.
+    worker_metrics_host: str = "127.0.0.1"
     worker_metrics_port: int = Field(default=9464, ge=1, le=65535)
 
     # Users and web sessions (ADR-006, contract G0 section 1).
