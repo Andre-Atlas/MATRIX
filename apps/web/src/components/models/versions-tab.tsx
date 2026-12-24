@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { formatScore, formatTimestamp } from "@/lib/format";
+import { shortDigest } from "@/lib/leaderboard";
 import { getAliasStyle, getModelStageStyle, PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
 import type { ModelVersion, RegisteredModelDetail } from "@/lib/types";
 
@@ -12,6 +13,10 @@ export interface VersionsTabProps {
   onMoveAlias: (version: ModelVersion) => void;
   onCompareVersions: (vA: ModelVersion, vB: ModelVersion) => void;
   onRegisterVersion: () => void;
+  /** L1: open the version's evaluation (how it is served, run it, latest real result). */
+  onShowEvaluation?: (version: ModelVersion) => void;
+  /** Version whose evaluation is open, to mark its button as pressed. */
+  evaluationVersion?: number | null;
 }
 
 export function VersionsTab({
@@ -20,6 +25,8 @@ export function VersionsTab({
   onMoveAlias,
   onCompareVersions,
   onRegisterVersion,
+  onShowEvaluation,
+  evaluationVersion = null,
 }: VersionsTabProps) {
   const [selectedVersions, setSelectedVersions] = useState<number[]>([]);
   const versions = [...(model.versions ?? [])].sort((a, b) => b.version - a.version);
@@ -112,6 +119,9 @@ export function VersionsTab({
                 LoRA Config
               </th>
               <th scope="col" className="whitespace-nowrap px-3 py-2 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                Served As
+              </th>
+              <th scope="col" className="whitespace-nowrap px-3 py-2 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                 Training Run
               </th>
               <th scope="col" className="whitespace-nowrap px-3 py-2 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
@@ -179,6 +189,21 @@ export function VersionsTab({
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 align-middle">
+                    {v.serving?.model ? (
+                      <span className="flex flex-col">
+                        <span className="font-mono text-[11px] text-zinc-100">{v.serving.model}</span>
+                        <span className="font-mono text-[10px] text-zinc-400">
+                          <span className="sr-only">digest </span>
+                          {shortDigest(v.serving.digest)}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="text-zinc-400">
+                        —<span className="sr-only"> not served</span>
+                      </span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 align-middle">
                     {v.run_id ? (
                       <Link
                         href={`/training?run=${encodeURIComponent(v.run_id)}`}
@@ -228,6 +253,17 @@ export function VersionsTab({
                       >
                         Move Alias
                       </button>
+                      {onShowEvaluation && (
+                        <button
+                          type="button"
+                          onClick={() => onShowEvaluation(v)}
+                          aria-pressed={evaluationVersion === v.version}
+                          aria-label={`Evaluation of v${v.version}`}
+                          className="inline-flex h-7 items-center rounded-sm border border-emerald-800/70 bg-emerald-950/30 px-2.5 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-950/60"
+                        >
+                          Evaluation
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
