@@ -28,7 +28,7 @@ No compose as cinco variáveis chegam à API pelo `deploy/.env` (padrão `sync`)
 
 - **Memória:** a fila guarda no máximo `MATRIX_OTLP_QUEUE_MAX_SPANS` spans já normalizados, mais o lote que está sendo decodificado. Conte alguns KB por span com atributos comuns; com entradas e saídas grandes, até `MATRIX_MAX_ATTRIBUTE_CHARS` por atributo.
 - **Lote maior que a fila inteira:** é gravado na própria requisição, como no modo `sync`, para não ficar recebendo 503 para sempre.
-- **Parada:** no SIGTERM a API para de aceitar lotes (503) e grava o que está na fila por até `MATRIX_OTLP_QUEUE_DRAIN_SECONDS`. Mantenha abaixo do tempo de parada do contêiner (o Docker espera 10 s antes do SIGKILL se o serviço não define `stop_grace_period`). O que sobrar é contado em `matrix_otlp_queue_dropped_spans_total{reason="shutdown"}`.
+- **Parada:** no SIGTERM a API espera até 10 s pelas requisições em andamento, cancela as que sobrarem (uma resposta longa de modelo local, por exemplo), para de aceitar lotes (503) e grava o que está na fila por até `MATRIX_OTLP_QUEUE_DRAIN_SECONDS`; o trace do gateway tem depois o mesmo tempo. No compose a `api` tem 30 s para parar (`stop_grace_period`): mantenha a variável em no máximo 9, ou o SIGKILL do Docker chega antes. O que sobrar é contado em `matrix_otlp_queue_dropped_spans_total{reason="shutdown"}`.
 - **ClickHouse fora do ar:** cada gravação que falha é tentada de novo com espera crescente (0,5 s, 1 s, 2 s, 4 s e depois a cada 5 s, ~1 min no total). Enquanto isso a fila continua enchendo e, cheia, responde 503. Esgotadas as tentativas, aquele lote é descartado e contado em `matrix_otlp_queue_dropped_spans_total{reason="store_error"}`, e a fila segue com os próximos.
 - **Vários processos da API:** cada processo tem a sua fila.
 

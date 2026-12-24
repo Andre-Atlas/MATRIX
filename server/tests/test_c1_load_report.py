@@ -174,3 +174,28 @@ def test_throughput_counts_requests_by_end_time_when_latency_outlasts_the_warm_u
     assert row["requests"] == 4
     assert row["rps"] == 4.0
     assert row["cache"] == {"MISS": 4}
+
+
+def test_a_request_that_fails_after_the_window_closes_is_still_an_error():
+    """Z1 of ciclo 8, R2-01: one of two clients hangs until its timeout, after the window. The smoke must fail."""
+    import asyncio
+
+    import httpx
+
+    calls = 0
+
+    async def one_hangs(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await asyncio.sleep(0.6)
+            raise httpx.ReadTimeout("stuck", request=request)
+        await asyncio.sleep(0.02)
+        return httpx.Response(200, json={}, headers={"x-matrix-cache": "MISS"})
+
+    row = asyncio.run(
+        load.run_scenario("http://load.test", {}, "chat-miss", 2, 0.1, 0.3, transport=httpx.MockTransport(one_hangs))
+    )
+    assert row["requests"] > 0
+    assert row["error_kinds"] == {"ReadTimeout": 1}
+    assert load.smoke_failures([row])

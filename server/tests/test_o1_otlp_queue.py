@@ -336,6 +336,29 @@ def test_app_stop_drains_the_queue_and_metrics_show_it(tmp_path):
     assert app.state.span_store.get_trace("p-drain", AGENT_TRACE_ID) is not None
 
 
+def test_the_api_stops_waiting_for_requests_in_time_to_drain_before_docker_kills_it(monkeypatch):
+    """Z1 of ciclo 8, O1-01: uvicorn had no limit on the requests still running, so a slow stream held the lifespan
+    shutdown (which writes the queued spans) past Docker's 10 s, and the SIGKILL lost them."""
+    from pathlib import Path
+
+    import uvicorn
+    import yaml
+
+    from matrix_server import cli
+
+    seen = {}
+    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: seen.update(kwargs))
+    cli.run_api()
+    grace = seen["timeout_graceful_shutdown"]
+    assert grace == cli.API_REQUEST_GRACE_SECONDS
+
+    compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "deploy" / "compose.yaml").read_text())
+    stop = compose["services"]["api"]["stop_grace_period"]
+    # Requests, then the OTLP queue (whose close may take 1 s more to join its thread), then the gateway trace.
+    drain = Settings().otlp_queue_drain_seconds
+    assert int(stop.removesuffix("s")) > grace + (drain + 1) + drain
+
+
 def _real_spans(project_id: str) -> list:
     from matrix_server.ingest.openinference import normalize
     from matrix_server.ingest.otlp import decode_request

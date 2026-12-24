@@ -3,6 +3,12 @@ import os
 import sys
 
 
+# On SIGTERM, how long the API waits for requests still running before it cancels them (Z1 of ciclo 8, O1-01).
+# Without a limit uvicorn waits for the last answer, however slow (a streamed answer of a local model), and only then
+# runs the lifespan shutdown that writes the queued spans: Docker's SIGKILL came first and the spans were lost.
+API_REQUEST_GRACE_SECONDS = 10
+
+
 def run_api() -> None:
     import uvicorn
 
@@ -11,6 +17,7 @@ def run_api() -> None:
         factory=True,
         host=os.environ.get("MATRIX_HOST", "0.0.0.0"),
         port=int(os.environ.get("MATRIX_PORT", "8000")),
+        timeout_graceful_shutdown=API_REQUEST_GRACE_SECONDS,
     )
 
 
