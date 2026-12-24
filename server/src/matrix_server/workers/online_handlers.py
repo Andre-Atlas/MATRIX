@@ -22,6 +22,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from matrix_server.domain.conversation import conversation_of_span, tool_calls_of_span
 from matrix_server.domain.spans import Span, SpanKind
 from matrix_server.evals import (
     EvalCase,
@@ -34,7 +35,7 @@ from matrix_server.evals import (
 from matrix_server.evals.budget import JudgeCancelled, judge_budget
 from matrix_server.evals.judge_audit import record_judge_calls
 from matrix_server.evals.runner import (
-    JUDGE_METRIC_TYPES,
+    is_judged,
     judge_cell_timeout,
     judge_provenance,
     resolve_judge_deps,
@@ -117,6 +118,9 @@ def build_case(span: Span, trace_spans: list[Span], trace_cost_usd: float | None
         contexts=contexts[:MAX_CONTEXTS],
         latency_ms=span.duration_ms,
         cost_usd=cost,
+        # N2: None when the trace has no messages (or no tool span); the metric then says it is not applicable.
+        conversation=conversation_of_span(span, trace_spans),
+        actual_tool_calls=tool_calls_of_span(span, trace_spans),
     )
 
 
@@ -270,7 +274,7 @@ def handle_online_eval_score(session: Session, job: Job) -> None:
         raise JobLost from None
     if lost is not None and lost.is_set():
         raise JobLost
-    judged = metric.type in JUDGE_METRIC_TYPES
+    judged = is_judged(metric)
     provenance = judge_provenance(deps if judged else None, metric.type)
     target = f"online_eval:{online_eval_id}:{trace_id}:{span_id}"
 
@@ -350,7 +354,7 @@ def record_failed_online_eval(session_factory: sessionmaker[Session], job: Job) 
             return
         provenance = judge_provenance(None)
         try:
-            if ev.metric in JUDGE_METRIC_TYPES:
+            if is_judged(build_metric({"type": ev.metric, "params": ev.params or {}})):
                 provenance = judge_provenance(build_deps(ev.model), ev.metric)
         except ValueError:  # a misconfigured judge is one reason the job failed
             pass

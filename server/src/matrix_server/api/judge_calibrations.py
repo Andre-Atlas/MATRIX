@@ -56,7 +56,8 @@ STARTER_RESOURCE = "calibration_starter.json"
 STARTER_MARK = "calibration_starter"
 
 MetricType = Literal["faithfulness", "answer_relevancy", "context_precision", "g_eval",
-                     "context_recall", "factual_correctness", "noise_sensitivity"]
+                     "context_recall", "factual_correctness", "noise_sensitivity",
+                     "agent_goal_accuracy", "knowledge_retention", "role_adherence", "conversation_completeness"]
 
 
 class JudgeChoice(BaseModel):
@@ -238,7 +239,8 @@ def _starter_state(db: Session, project_id: str, commit: DatasetCommit | None) -
 
 
 def _unreviewed(doc: dict[str, Any]) -> list[str]:
-    """Metrics whose starter labels were written by Claude and not reviewed yet (version 3: the RAG metrics)."""
+    """Metrics whose starter labels were written by Claude and not reviewed yet (versions 3 and 4: the RAG
+    and the conversation metrics)."""
     raw = doc.get("unreviewed_metrics")
     return [m for m in raw if isinstance(m, str) and m in CALIBRATION_METRICS] if isinstance(raw, list) else []
 
@@ -275,6 +277,7 @@ def create_starter_set(request: Request, db: DbSession, principal: MemberAuth) -
             input=case["input"],
             expected_output=case.get("expected_output"),
             context=case.get("context") or [],
+            conversation=case.get("conversation"),
             metadata_={"item_key": case["item_key"], **case["metadata"],
                        STARTER_MARK: {"name": STARTER_SET_NAME, "version": doc["version"]}},
         ))

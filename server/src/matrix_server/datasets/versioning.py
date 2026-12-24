@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
+from matrix_server.domain.conversation import validate_conversation, validate_tool_calls
 from matrix_server.storage.models import (
     Dataset,
     DatasetBranch,
@@ -38,6 +39,10 @@ class BranchExistsError(VersioningError):
 
 class CommitNotFoundError(VersioningError):
     """Raised when a commit is not found."""
+
+
+class InvalidItemError(VersioningError, ValueError):
+    """Raised when a committed item has a malformed `conversation` or `expected_tool_calls`."""
 
 
 class InvalidBranchNameError(VersioningError, ValueError):
@@ -97,6 +102,17 @@ def compute_tree_hash(items_dict: dict[str, str]) -> str:
     sorted_pairs = [f"{k}:{items_dict[k]}" for k in sorted(items_dict.keys())]
     raw = "\n".join(sorted_pairs).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def _optional_fields(conversation: Any, expected_tool_calls: Any) -> dict[str, Any]:
+    """The N2 fields an item really has. An absent one is left out, so the content hash of an item without
+    them is the same as before they existed."""
+    out: dict[str, Any] = {}
+    if conversation is not None:
+        out["conversation"] = conversation
+    if expected_tool_calls is not None:
+        out["expected_tool_calls"] = expected_tool_calls
+    return out
 
 
 # --- Validation -----------------------------------------------------------
@@ -231,6 +247,7 @@ def _load_commit_items_map(session: Session, commit_id: str | None) -> dict[str,
             "media": it.media or [],
             "metadata": it.metadata_ or {},
             "artifact_refs": it.artifact_refs or [],
+            **_optional_fields(it.conversation, it.expected_tool_calls),
         }
         for it in items
     }
@@ -305,7 +322,8 @@ def commit_changes(
                 "media": it.media or [],
                 "metadata": it.metadata_ or {},
             }
-            content_hash = compute_item_content_hash(item_payload)
+            optional = _optional_fields(it.conversation, it.expected_tool_calls)
+            content_hash = compute_item_content_hash({**item_payload, **optional})
             new_items[key] = {
                 "item_key": key,
                 "content_hash": content_hash,
@@ -315,6 +333,7 @@ def commit_changes(
                 "media": item_payload["media"],
                 "metadata": item_payload["metadata"],
                 "artifact_refs": [],
+                **optional,
             }
     elif changes is not None:
         new_items = dict(parent_items)
@@ -342,7 +361,13 @@ def commit_changes(
                 "media": up.get("media", []),
                 "metadata": up.get("metadata", up.get("metadata_", {})),
             }
-            content_hash = up.get("content_hash") or compute_item_content_hash(item_payload)
+            try:
+                optional = _optional_fields(
+                    validate_conversation(up.get("conversation")), validate_tool_calls(up.get("expected_tool_calls"))
+                )
+            except ValueError as exc:
+                raise InvalidItemError(f"item {key[:200]!r}: {exc}") from None
+            content_hash = up.get("content_hash") or compute_item_content_hash({**item_payload, **optional})
             new_items[key] = {
                 "item_key": key,
                 "content_hash": content_hash,
@@ -352,6 +377,7 @@ def commit_changes(
                 "media": item_payload["media"],
                 "metadata": item_payload["metadata"],
                 "artifact_refs": up.get("artifact_refs", []),
+                **optional,
             }
     else:
         # Empty commit (preserves parent snapshot)
@@ -405,6 +431,8 @@ def commit_changes(
             media=it["media"],
             metadata_=it["metadata"],
             artifact_refs=it["artifact_refs"],
+            conversation=it.get("conversation"),
+            expected_tool_calls=it.get("expected_tool_calls"),
         )
         session.add(ci)
 
@@ -787,6 +815,8 @@ def merge_branches(
             media=it["media"],
             metadata_=it["metadata"],
             artifact_refs=it["artifact_refs"],
+            conversation=it.get("conversation"),
+            expected_tool_calls=it.get("expected_tool_calls"),
         )
         session.add(ci)
 
@@ -884,6 +914,8 @@ def revert_branch(
             media=it["media"],
             metadata_=it["metadata"],
             artifact_refs=it["artifact_refs"],
+            conversation=it.get("conversation"),
+            expected_tool_calls=it.get("expected_tool_calls"),
         )
         session.add(ci)
 
