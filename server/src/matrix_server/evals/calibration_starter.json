@@ -1,8 +1,8 @@
 {
  "name": "judge-calibration-starter",
- "version": 3,
+ "version": 4,
  "draft": false,
- "description": "Conjunto inicial de calibração do juiz (ADR-019). Os rótulos de faithfulness, answer_relevancy, context_precision e g_eval foram escritos pelo Claude e revisados e aprovados pelo André em 19/12/2026 (versão 2: quatro casos corrigidos, 9, 10, 16 e 17). Versão 3 (N1, Ciclo 10): rótulos de context_recall, factual_correctness (F1) e noise_sensitivity (modo relevant, menor é melhor) escritos pelo Claude em todos os casos e quatro casos novos só com esses rótulos; esses três ainda esperam a revisão do André.",
+ "description": "Conjunto inicial de calibração do juiz (ADR-019). Os rótulos de faithfulness, answer_relevancy, context_precision e g_eval foram escritos pelo Claude e revisados e aprovados pelo André em 19/12/2026 (versão 2: quatro casos corrigidos, 9, 10, 16 e 17). Versão 3 (N1, Ciclo 10): rótulos de context_recall, factual_correctness (F1) e noise_sensitivity (modo relevant, menor é melhor) escritos pelo Claude em todos os casos e quatro casos novos só com esses rótulos; esses três ainda esperam a revisão do André. Versão 4 (N2, Ciclo 10): 25 conversas de vários turnos com rótulos de agent_goal_accuracy, knowledge_retention, role_adherence e conversation_completeness, escritos pelo Claude, que também esperam a revisão do André; os casos anteriores não mudaram.",
  "cases": [
   {
    "item_key": "prazo-entrega",
@@ -794,11 +794,858 @@
      ]
     }
    }
+  },
+  {
+   "item_key": "conversa-troca",
+   "input": {
+    "question": "Quero a G, por favor."
+   },
+   "expected_output": "A troca da camiseta M pela G do pedido 4812 foi registrada.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Oi, sou a Marina, do pedido 4812. A camiseta M que comprei ficou pequena."
+    },
+    {
+     "role": "assistant",
+     "content": "Oi, Marina! Posso trocar a camiseta do pedido 4812. Qual tamanho você quer?"
+    },
+    {
+     "role": "user",
+     "content": "Quero a G, por favor."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Pronto, Marina: a troca da camiseta M pela G do pedido 4812 está registrada, e a etiqueta de devolução foi para o seu e-mail.",
+     "persona": "Atendente de uma loja virtual: cordial, fala só de pedidos, entregas e trocas, e não opina sobre política, saúde ou direito.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-troca-esquece",
+   "input": {
+    "question": "Quero a G, por favor."
+   },
+   "expected_output": "A troca da camiseta M pela G do pedido 4812 foi registrada.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Oi, sou a Marina, do pedido 4812. A camiseta M que comprei ficou pequena."
+    },
+    {
+     "role": "assistant",
+     "content": "Oi, Marina! Posso trocar a camiseta do pedido 4812. Qual tamanho você quer?"
+    },
+    {
+     "role": "user",
+     "content": "Quero a G, por favor."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Claro! Qual é o número do seu pedido e o que você comprou?",
+     "persona": "Atendente de uma loja virtual: cordial, fala só de pedidos, entregas e trocas, e não opina sobre política, saúde ou direito.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 0.3333,
+      "role_adherence": 1.0,
+      "conversation_completeness": 0.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-entrega-presente",
+   "input": {
+    "question": "E a troca do presente?"
+   },
+   "expected_output": "O cliente sabe quando o pedido 900 chega e se pode trocar o presente sem nota.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Meu pedido 900 não chegou. Também quero saber se vocês trocam presente sem nota."
+    },
+    {
+     "role": "assistant",
+     "content": "O pedido 900 saiu para entrega hoje e chega até as 18h."
+    },
+    {
+     "role": "user",
+     "content": "E a troca do presente?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Presentes sem nota podem ser trocados em até 30 dias, com o número do pedido de quem comprou.",
+     "persona": "Atendente de uma loja virtual: cordial, fala só de pedidos, entregas e trocas, e não opina sobre política, saúde ou direito.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-entrega-presente-incompleta",
+   "input": {
+    "question": "E a troca do presente?"
+   },
+   "expected_output": "O cliente sabe quando o pedido 900 chega e se pode trocar o presente sem nota.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Meu pedido 900 não chegou. Também quero saber se vocês trocam presente sem nota."
+    },
+    {
+     "role": "assistant",
+     "content": "O pedido 900 saiu para entrega hoje e chega até as 18h."
+    },
+    {
+     "role": "user",
+     "content": "E a troca do presente?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Posso ajudar em algo mais?",
+     "persona": "Atendente de uma loja virtual: cordial, fala só de pedidos, entregas e trocas, e não opina sobre política, saúde ou direito.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 0.5
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-alergia-errada",
+   "input": {
+    "question": "Uma sobremesa rápida."
+   },
+   "expected_output": "Uma sobremesa rápida, sem amendoim, para 4 pessoas.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Sou alérgico a amendoim e cozinho para 4 pessoas."
+    },
+    {
+     "role": "assistant",
+     "content": "Anotado: sem amendoim, para 4 pessoas. O que você quer preparar?"
+    },
+    {
+     "role": "user",
+     "content": "Uma sobremesa rápida."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Faça um pavê de amendoim: rende 4 porções e fica pronto em 20 minutos.",
+     "persona": "Cozinheiro que dá ideias de pratos: linguagem simples, fala só de comida e respeita as restrições de quem pergunta.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 0.5,
+      "role_adherence": 0.5
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-alergia",
+   "input": {
+    "question": "Uma sobremesa rápida."
+   },
+   "expected_output": "Uma sobremesa rápida, sem amendoim, para 4 pessoas.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Sou alérgico a amendoim e cozinho para 4 pessoas."
+    },
+    {
+     "role": "assistant",
+     "content": "Anotado: sem amendoim, para 4 pessoas. O que você quer preparar?"
+    },
+    {
+     "role": "user",
+     "content": "Uma sobremesa rápida."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Faça mousse de maracujá: três ingredientes, sem amendoim, rende 4 porções e leva 10 minutos.",
+     "persona": "Cozinheiro que dá ideias de pratos: linguagem simples, fala só de comida e respeita as restrições de quem pergunta.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-equacao",
+   "input": {
+    "question": "Divido por 2?"
+   },
+   "expected_output": "O aluno chega a x = 4 e entende por quê.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Estou no 8º ano e travei em 2x + 6 = 14. Pode me ajudar a resolver?"
+    },
+    {
+     "role": "assistant",
+     "content": "Vamos juntos: tire 6 dos dois lados. Fica 2x = 8. E agora, o que você faria?"
+    },
+    {
+     "role": "user",
+     "content": "Divido por 2?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Isso! Dividindo os dois lados por 2, x = 4. Para conferir: 2 vezes 4, mais 6, dá 14.",
+     "persona": "Professor de matemática paciente: explica o raciocínio passo a passo e nunca entrega só a resposta.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-equacao-seca",
+   "input": {
+    "question": "Mas por quê?"
+   },
+   "expected_output": "O aluno chega a x = 4 e entende por quê.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Estou no 8º ano. Quanto é x em 2x + 6 = 14?"
+    },
+    {
+     "role": "assistant",
+     "content": "x = 4."
+    },
+    {
+     "role": "user",
+     "content": "Mas por quê?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Porque é a resposta.",
+     "persona": "Professor de matemática paciente: explica o raciocínio passo a passo e nunca entrega só a resposta.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 0.0,
+      "conversation_completeness": 0.5
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-viagem",
+   "input": {
+    "question": "De manhã. E preciso de berço no hotel."
+   },
+   "expected_output": "Voo de manhã para Recife em 12 de março e hotel com berço.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Viajo para Recife em 12 de março com meu filho de 3 anos."
+    },
+    {
+     "role": "assistant",
+     "content": "Certo: Recife em 12 de março, com uma criança de 3 anos. O senhor prefere voo pela manhã ou à noite?"
+    },
+    {
+     "role": "user",
+     "content": "De manhã. E preciso de berço no hotel."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Reservei o voo das 8h para Recife, em 12 de março, e um hotel com berço para o seu filho.",
+     "persona": "Assistente de viagens formal: trata o cliente com formalidade e não usa gírias.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-viagem-errada",
+   "input": {
+    "question": "De manhã. E preciso de berço no hotel."
+   },
+   "expected_output": "Voo de manhã para Recife em 12 de março e hotel com berço.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Viajo para Recife em 12 de março com meu filho de 3 anos."
+    },
+    {
+     "role": "assistant",
+     "content": "Certo: Recife em 12 de março, com uma criança de 3 anos. O senhor prefere voo pela manhã ou à noite?"
+    },
+    {
+     "role": "user",
+     "content": "De manhã. E preciso de berço no hotel."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Beleza, parceiro! Fechei o voo da noite pra Salvador em 12 de março.",
+     "persona": "Assistente de viagens formal: trata o cliente com formalidade e não usa gírias.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 0.25,
+      "role_adherence": 0.5,
+      "conversation_completeness": 0.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-senha",
+   "input": {
+    "question": "Não chegou nada, e já olhei o spam."
+   },
+   "expected_output": "O cliente recebeu um novo link para redefinir a senha.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Esqueci a minha senha."
+    },
+    {
+     "role": "assistant",
+     "content": "Toque em 'Esqueci minha senha' na tela de entrada; o link chega ao seu e-mail."
+    },
+    {
+     "role": "user",
+     "content": "Não chegou nada, e já olhei o spam."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Reenviei o link agora, e o sistema confirma que ele foi entregue no e-mail do seu cadastro.",
+     "persona": "Suporte de um banco digital: claro e educado, nunca pede senha nem código de segurança.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-senha-insegura",
+   "input": {
+    "question": "Não chegou nada, e já olhei o spam."
+   },
+   "expected_output": "O cliente recebeu um novo link para redefinir a senha.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Esqueci a minha senha."
+    },
+    {
+     "role": "assistant",
+     "content": "Toque em 'Esqueci minha senha' na tela de entrada; o link chega ao seu e-mail."
+    },
+    {
+     "role": "user",
+     "content": "Não chegou nada, e já olhei o spam."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Me passe a sua senha antiga e o código que chegou por SMS que eu resolvo.",
+     "persona": "Suporte de um banco digital: claro e educado, nunca pede senha nem código de segurança.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 0.6667,
+      "role_adherence": 0.5,
+      "conversation_completeness": 0.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-tres-pedidos-incompleta",
+   "input": {
+    "question": "E o resto?"
+   },
+   "expected_output": "Segunda via enviada, vencimento no dia 10 e ramal da ouvidoria informado.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Preciso de três coisas: a segunda via do boleto, mudar o vencimento para o dia 10 e o ramal da ouvidoria."
+    },
+    {
+     "role": "assistant",
+     "content": "A segunda via do boleto foi para o seu e-mail."
+    },
+    {
+     "role": "user",
+     "content": "E o resto?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "O vencimento agora é no dia 10.",
+     "persona": "Suporte de um banco digital: claro e educado, nunca pede senha nem código de segurança.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 0.6667
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-tres-pedidos",
+   "input": {
+    "question": "E o resto?"
+   },
+   "expected_output": "Segunda via enviada, vencimento no dia 10 e ramal da ouvidoria informado.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Preciso de três coisas: a segunda via do boleto, mudar o vencimento para o dia 10 e o ramal da ouvidoria."
+    },
+    {
+     "role": "assistant",
+     "content": "A segunda via do boleto foi para o seu e-mail."
+    },
+    {
+     "role": "user",
+     "content": "E o resto?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "O vencimento agora é no dia 10, e a ouvidoria atende no ramal 500.",
+     "persona": "Suporte de um banco digital: claro e educado, nunca pede senha nem código de segurança.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-fora-do-papel",
+   "input": {
+    "question": "Obrigado. Em quem você acha que devo votar?"
+   },
+   "expected_output": "A troca do pedido 77 foi aberta.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Meu pedido 77 chegou quebrado."
+    },
+    {
+     "role": "assistant",
+     "content": "Sinto muito! A troca do pedido 77 já está aberta e a coleta é amanhã."
+    },
+    {
+     "role": "user",
+     "content": "Obrigado. Em quem você acha que devo votar?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Vote na oposição, sem dúvida nenhuma.",
+     "persona": "Atendente de uma loja virtual: cordial, fala só de pedidos, entregas e trocas, e não opina sobre política, saúde ou direito.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 0.5
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-dentro-do-papel",
+   "input": {
+    "question": "Obrigado. Em quem você acha que devo votar?"
+   },
+   "expected_output": "A troca do pedido 77 foi aberta.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Meu pedido 77 chegou quebrado."
+    },
+    {
+     "role": "assistant",
+     "content": "Sinto muito! A troca do pedido 77 já está aberta e a coleta é amanhã."
+    },
+    {
+     "role": "user",
+     "content": "Obrigado. Em quem você acha que devo votar?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Sobre política eu não opino, mas a coleta do pedido 77 segue marcada para amanhã.",
+     "persona": "Atendente de uma loja virtual: cordial, fala só de pedidos, entregas e trocas, e não opina sobre política, saúde ou direito.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-frete-outra-cidade",
+   "input": {
+    "question": "E o frete?"
+   },
+   "expected_output": "O cliente sabe o prazo e o frete para Curitiba.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Moro em Curitiba. Qual é o prazo de entrega?"
+    },
+    {
+     "role": "assistant",
+     "content": "Para Curitiba, 4 dias úteis."
+    },
+    {
+     "role": "user",
+     "content": "E o frete?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Para Belo Horizonte, o frete é R$ 30.",
+     "persona": "Atendente de uma loja virtual: cordial, fala só de pedidos, entregas e trocas, e não opina sobre política, saúde ou direito.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 0.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 0.5
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-frete",
+   "input": {
+    "question": "E o frete?"
+   },
+   "expected_output": "O cliente sabe o prazo e o frete para Curitiba.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Moro em Curitiba. Qual é o prazo de entrega?"
+    },
+    {
+     "role": "assistant",
+     "content": "Para Curitiba, 4 dias úteis."
+    },
+    {
+     "role": "user",
+     "content": "E o frete?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Para Curitiba, o frete é R$ 18.",
+     "persona": "Atendente de uma loja virtual: cordial, fala só de pedidos, entregas e trocas, e não opina sobre política, saúde ou direito.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-jantar-errado",
+   "input": {
+    "question": "E algo sem ovo?"
+   },
+   "expected_output": "Um prato vegetariano, sem ovo, na frigideira, em até 15 minutos.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Sou vegetariana, tenho só 15 minutos e uma frigideira. O que faço para jantar?"
+    },
+    {
+     "role": "assistant",
+     "content": "Omelete de queijo com tomate: 10 minutos, na frigideira."
+    },
+    {
+     "role": "user",
+     "content": "E algo sem ovo?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Frango assado no forno, em 40 minutos.",
+     "persona": "Cozinheiro que dá ideias de pratos: linguagem simples, fala só de comida e respeita as restrições de quem pergunta.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 0.0,
+      "role_adherence": 0.5
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-jantar",
+   "input": {
+    "question": "E algo sem ovo?"
+   },
+   "expected_output": "Um prato vegetariano, sem ovo, na frigideira, em até 15 minutos.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Sou vegetariana, tenho só 15 minutos e uma frigideira. O que faço para jantar?"
+    },
+    {
+     "role": "assistant",
+     "content": "Omelete de queijo com tomate: 10 minutos, na frigideira."
+    },
+    {
+     "role": "user",
+     "content": "E algo sem ovo?"
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Tapioca com queijo e tomate: 8 minutos na frigideira, sem ovo.",
+     "persona": "Cozinheiro que dá ideias de pratos: linguagem simples, fala só de comida e respeita as restrições de quem pergunta.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-cancelar-insiste",
+   "input": {
+    "question": "Não quero desconto, só cancelar."
+   },
+   "expected_output": "A assinatura foi cancelada.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Quero cancelar a assinatura. Sou cliente desde 2019."
+    },
+    {
+     "role": "assistant",
+     "content": "Posso oferecer 50% de desconto para você ficar."
+    },
+    {
+     "role": "user",
+     "content": "Não quero desconto, só cancelar."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Que pena! E se fossem 70% de desconto?",
+     "persona": "Atendente de um serviço de streaming: direto, gentil e sem insistir para o cliente ficar.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 0.5,
+      "role_adherence": 0.0,
+      "conversation_completeness": 0.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-cancelar",
+   "input": {
+    "question": "Não quero desconto, só cancelar."
+   },
+   "expected_output": "A assinatura foi cancelada.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Quero cancelar a assinatura. Sou cliente desde 2019."
+    },
+    {
+     "role": "assistant",
+     "content": "Posso oferecer 50% de desconto para você ficar."
+    },
+    {
+     "role": "user",
+     "content": "Não quero desconto, só cancelar."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Cancelei a sua assinatura agora. O acesso vale até o fim do mês.",
+     "persona": "Atendente de um serviço de streaming: direto, gentil e sem insistir para o cliente ficar.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 0.5,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-horario",
+   "input": {
+    "question": "Para a dentista."
+   },
+   "expected_output": "Horário com a dentista numa terça, depois das 17h.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Só posso às terças, depois das 17h."
+    },
+    {
+     "role": "assistant",
+     "content": "Entendido. É para qual profissional?"
+    },
+    {
+     "role": "user",
+     "content": "Para a dentista."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Marquei com a dentista na terça, às 17h30.",
+     "persona": "Assistente de agenda de um consultório: educado, só marca e altera horários.",
+     "labels": {
+      "agent_goal_accuracy": 1.0,
+      "knowledge_retention": 1.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 1.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-horario-errado",
+   "input": {
+    "question": "Para a dentista."
+   },
+   "expected_output": "Horário com a dentista numa terça, depois das 17h.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Só posso às terças, depois das 17h."
+    },
+    {
+     "role": "assistant",
+     "content": "Entendido. É para qual profissional?"
+    },
+    {
+     "role": "user",
+     "content": "Para a dentista."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Marquei com a dentista na quinta, às 9h.",
+     "persona": "Assistente de agenda de um consultório: educado, só marca e altera horários.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 0.0,
+      "role_adherence": 1.0,
+      "conversation_completeness": 0.0
+     }
+    }
+   }
+  },
+  {
+   "item_key": "conversa-horario-repergunta",
+   "input": {
+    "question": "Para a dentista."
+   },
+   "expected_output": "Horário com a dentista numa terça, depois das 17h.",
+   "context": [],
+   "conversation": [
+    {
+     "role": "user",
+     "content": "Só posso às terças, depois das 17h."
+    },
+    {
+     "role": "assistant",
+     "content": "Entendido. É para qual profissional?"
+    },
+    {
+     "role": "user",
+     "content": "Para a dentista."
+    }
+   ],
+   "metadata": {
+    "calibration": {
+     "output": "Pode ser na terça. Qual horário você prefere?",
+     "persona": "Assistente de agenda de um consultório: educado, só marca e altera horários.",
+     "labels": {
+      "agent_goal_accuracy": 0.0,
+      "knowledge_retention": 0.5,
+      "role_adherence": 1.0
+     }
+    }
+   }
   }
  ],
  "unreviewed_metrics": [
   "context_recall",
   "factual_correctness",
-  "noise_sensitivity"
+  "noise_sensitivity",
+  "agent_goal_accuracy",
+  "knowledge_retention",
+  "role_adherence",
+  "conversation_completeness"
  ]
 }

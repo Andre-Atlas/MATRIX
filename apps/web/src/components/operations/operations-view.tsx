@@ -317,7 +317,9 @@ export function OperationsView({ s }: { s: OpsSummary }) {
                 ) : (
                   s.worker.slots.map((l) => (
                     <tr key={l.lane}>
-                      <td className={`${td} font-mono text-xs text-zinc-300`}>{l.lane}</td>
+                      <th scope="row" className={`${td} text-left font-mono text-xs font-normal text-zinc-300`}>
+                        {l.lane}
+                      </th>
                       <td className={`${td} font-mono text-xs tabular-nums text-zinc-200`}>
                         <SlotBar busy={l.busy} total={l.total} />
                       </td>

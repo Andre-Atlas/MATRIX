@@ -13,6 +13,7 @@ import json
 import math
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
@@ -66,12 +67,20 @@ class EvalCase:
     contexts: list[str] = field(default_factory=list)
     latency_ms: float | None = None
     cost_usd: float | None = None
+    # N2 (cycle 10), shapes of `domain.conversation`. None means "not recorded", which is not `[]`: a metric
+    # that needs it is then not applicable. `conversation` includes the answer under evaluation.
+    conversation: list[dict[str, Any]] | None = None
+    expected_tool_calls: list[dict[str, Any]] | None = None
+    actual_tool_calls: list[dict[str, Any]] | None = None
 
 
 @dataclass
 class EvalDeps:
     judge: Judge | None = None
     embedder: Embedder | None = None
+    # Runs the `code` node of a `dag` in the hardened sandbox (`evals.code_sandbox.run_check`): `(source, case)
+    # -> verdict`. None: such a node is not evaluated. The server process never runs that code itself.
+    run_code: Callable[[str, dict[str, Any]], bool] | None = None
 
     @classmethod
     def offline(cls) -> EvalDeps:
@@ -139,6 +148,12 @@ class Metric:
     def validate(self) -> None:  # override to check params
         if not self.boolean and self.threshold is not None and not 0 <= self.threshold <= 1:
             raise ValueError(f"{self.type}: threshold must be between 0 and 1")
+
+    @property
+    def uses_judge(self) -> bool:
+        """The judge is needed only with some params (a `dag` with a judge node); the types that always use it
+        are in `evals.runner.JUDGE_METRIC_TYPES`."""
+        return False
 
     def evaluate(self, case: EvalCase, deps: EvalDeps | None = None) -> MetricResult:
         raise NotImplementedError
