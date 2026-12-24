@@ -13,8 +13,8 @@ teste novo; as outras LOW têm destino na tabela "Backlog".
 
 | Frente | CRITICAL | HIGH | MEDIUM | LOW |
 |---|---|---|---|---|
-| Servidor (J1, O1, R2) | 0 | 0 | 1 | 4 |
-| Operação (P1, R2) | 0 | 0 | 1 | 2 |
+| Servidor (J1, O1, fila da R2) | 0 | 0 | 1 | 3 |
+| Operação (P1, backup e carga da R2) | 0 | 0 | 1 | 3 |
 | SDK TypeScript e web (X2, W2) | 0 | 0 | 0 | 0 |
 
 ## Como foi verificado, e o que não foi
