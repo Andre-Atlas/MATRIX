@@ -474,3 +474,38 @@ def test_clickhouse_retry_deduped_after_merge(clickhouse_store, project):
     ).result_rows[0][0]
     assert count == 1
     assert clickhouse_store.list_traces(project)[0][0].total_cost_usd == 0.75
+
+
+def test_sample_traces(store, project):
+    for n in range(40):
+        root = f"{n * 2 + 1:016x}"
+        store.insert([
+            mk(project, 1000 + n, n * 2, start_s=n, name="chat" if n % 2 else "job", input="é" * 50, output=f"out {n}"),
+            mk(project, 1000 + n, n * 2 + 1, parent=root, start_s=n + 0.05, dur_ms=200.0, name="llm", kind=SpanKind.LLM,
+               model=f"m{n % 3}", input_tokens=10 + n, output_tokens=n, cost_usd=0.5, input="inner",
+               status="error" if n == 5 else "ok"),
+        ])
+    store.insert([mk(f"{project}-other", 9999, start_s=3)])
+    since, until = T0 + timedelta(seconds=5), T0 + timedelta(seconds=35)
+
+    rows, total = store.sample_traces(project, since=since, until=until, max_chars=20)
+    assert total == len(rows) == 30  # [since, until): trace 5 is in, trace 35 is not
+    by_id = {r["trace_id"]: r for r in rows}
+    assert set(by_id) == {f"{1000 + n:032x}" for n in range(5, 35)}
+    assert by_id[f"{1005:032x}"] == {
+        "trace_id": f"{1005:032x}", "latency_ms": pytest.approx(250.0), "input_tokens": 15, "output_tokens": 5,
+        "cost_usd": pytest.approx(0.5), "status": "error", "model": "m2", "input": "é" * 20, "output": "out 5",
+    }
+
+    some, total = store.sample_traces(project, since=since, until=until, limit=7)
+    assert total == 30 and [r["trace_id"] for r in some] == [r["trace_id"] for r in rows[:7]]
+    named, total = store.sample_traces(project, since=since, until=until, name="chat")
+    assert total == len(named) == 15
+    assert store.sample_traces(project, since=until + timedelta(days=1), until=until + timedelta(days=2)) == ([], 0)
+
+
+def test_sample_traces_reads_more_than_one_batch(store, project):
+    store.insert([mk(project, 5000 + n, start_s=n / 100, input=None) for n in range(1203)])
+    rows, total = store.sample_traces(project, since=T0, until=T0 + timedelta(hours=1), limit=1100)
+    assert (len(rows), total, len({r["trace_id"] for r in rows})) == (1100, 1203, 1100)
+    assert rows[0]["input"] is None and rows[0]["model"] is None

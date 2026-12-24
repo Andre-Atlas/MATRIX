@@ -8,11 +8,11 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
-from pydantic import Field
+from pydantic import Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer
 
-from matrix_server.api.datasets import iso_utc, parse_body
+from matrix_server.api.datasets import iso_utc
 from matrix_server.auth import Principal, Role, project_of, require
 from matrix_server.drift.config import DriftConfig
 from matrix_server.drift.sources import SourceError, resolve
@@ -30,6 +30,16 @@ router = APIRouter(prefix="/api/v1/drift", tags=["drift"])
 
 class DriftReportCreate(DriftConfig):
     name: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+def _parse(payload: dict[str, Any]) -> DriftReportCreate:
+    """A 422 never echoes the input. No field takes NaN or infinity, so there is nothing else to check."""
+    try:
+        return DriftReportCreate.model_validate(payload)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422, detail=exc.errors(include_input=False, include_context=False, include_url=False)
+        ) from exc
 
 
 def _label(source: dict[str, Any]) -> str:
@@ -74,7 +84,7 @@ def _out(report: DriftReport, *, with_result: bool = False) -> dict[str, Any]:
 def create_report(
     request: Request, db: DbSession, principal: MemberAuth, payload: Annotated[dict[str, Any], Body()]
 ) -> dict[str, Any]:
-    body = parse_body(DriftReportCreate, payload)
+    body = _parse(payload)
     config = pin_config(db, principal.project_id, body)
     report = DriftReport(
         project_id=principal.project_id,

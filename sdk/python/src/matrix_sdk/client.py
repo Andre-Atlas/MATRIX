@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from .calibration import CalibrationsClient
     from .data_sets import DataSetsClient
     from .datasets import DatasetsClient
+    from .drift import DriftClient
     from .experiments import ExperimentsClient, Score
     from .mlops import MLOpsClient
     from .registry import RegistryClient
@@ -93,6 +94,7 @@ class MatrixClient:
         self._experiments: ExperimentsClient | None = None
         self._calibrations: CalibrationsClient | None = None
         self._blind_comparisons: BlindComparisonsClient | None = None
+        self._drift: DriftClient | None = None
 
     # -- lifecycle
     def shutdown(self) -> None:
@@ -278,6 +280,17 @@ class MatrixClient:
 
                     self._blind_comparisons = BlindComparisonsClient(self)
         return self._blind_comparisons
+
+    # -- drift reports (ciclo 11, D1)
+    @property
+    def drift(self) -> DriftClient:
+        if self._drift is None:
+            with self._lock:
+                if self._drift is None:
+                    from .drift import DriftClient
+
+                    self._drift = DriftClient(self)
+        return self._drift
 
     # -- file data-sets (G3 section 2)
     @property
