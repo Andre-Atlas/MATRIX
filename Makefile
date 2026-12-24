@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local backup restore backup-verify
+.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local backup restore backup-verify observability-up
 
 test:
 	cd server && uv run pytest -q
@@ -39,6 +39,14 @@ up:
 	@python3 scripts/ensure_app_password.py deploy/.env
 	@$(_OLLAMA_ENV_CHECK)
 	$(COMPOSE) up --build
+
+# Prometheus and the alert rules (docs/local.md, 2.9), with the same compose files as `make up`: calling the compose
+# without deploy/compose.ollama-native.yaml would recreate api and worker pointing at the container's Ollama, which
+# does not run on the Mac (Z1 of ciclo 8, P1-01).
+observability-up:
+	@test -f deploy/.env || { echo "Missing deploy/.env. Run: cp deploy/.env.example deploy/.env (and replace change-me)" >&2; exit 1; }
+	@$(_OLLAMA_ENV_CHECK)
+	$(COMPOSE) --profile observability up -d
 
 # Native mode warns when deploy/.env still pins the container URL (an old copy of .env.example): it wins over
 # the native default, and api/worker would look for the ollama service that is not running.
