@@ -8,10 +8,8 @@ import {
   experimentProvenance,
   incomparableMap,
   inputPreview,
-  isNotEvaluated,
   matrixRows,
   regressionMap,
-  scoreProvenance,
   summaryMeta,
   summarizeMatrix,
   type MatrixCell,
@@ -25,10 +23,7 @@ import {
   type Experiment,
   type ExperimentDetail,
   type ExperimentListItem,
-  type FaithfulnessStatement,
   type ListResponse,
-  type MetricScore,
-  type MetricSpec,
   type Regression,
   type Variant,
 } from "@/lib/types";
@@ -36,6 +31,8 @@ import { EmptyState, Mono, NotEvaluatedBadge, td, th, thPlain } from "@/componen
 import { Payload } from "@/components/trace/span-panel";
 import { CloseOnEscape } from "@/components/evals/close-on-escape";
 import { StatusPoller } from "@/components/evals/status-poller";
+import { MetricDetail } from "@/components/evals/metric-details";
+import { RejudgeButton } from "@/components/evals/rejudge-button";
 import { VariantChart } from "@/components/evals/variant-chart";
 import {
   ExperimentStatusBadge,
@@ -85,6 +82,9 @@ function SummaryTable({ summary, experiment }: { summary: MatrixSummary; experim
             {summary.metrics.map((m) => (
               <th key={m} className={`${th} text-right`}>
                 {m}
+                {summary.lower_is_better[m] && (
+                  <div className="mt-1 text-right text-[11px] font-normal normal-case tracking-normal text-zinc-300">lower is better</div>
+                )}
                 {columns[m] && columns[m] !== "per-cell" && (
                   <div className="mt-1 flex justify-end normal-case tracking-normal">
                     <JudgeBadge provenance={columns[m]} />
@@ -287,66 +287,6 @@ function Cell({
   );
 }
 
-/** Sentence-level decomposition of faithfulness: each statement of the answer and whether the context supports it. */
-function Statements({ statements }: { statements: FaithfulnessStatement[] }) {
-  if (!statements.length) return <p className="mt-1 text-xs text-zinc-400">No statements extracted.</p>;
-  const supported = statements.filter((s) => s.supported).length;
-  return (
-    <div className="mt-1.5">
-      <p className="text-[11px] text-zinc-400">
-        Sentence by sentence: {supported} of {statements.length} supported by the context
-      </p>
-      <ol className="mt-1 space-y-1.5">
-        {statements.map((s, i) => (
-          <li
-            key={i}
-            className={`rounded-r border-l-2 px-2 py-1 text-xs leading-relaxed ${
-              s.supported ? "border-emerald-600/60 text-zinc-200" : "border-red-500 bg-red-950/30 text-red-200"
-            }`}
-          >
-            <span className="sr-only">{s.supported ? "Supported: " : "Unsupported: "}</span>
-            <span aria-hidden className="mr-1 font-mono">
-              {s.supported ? "✓" : "✗"}
-            </span>
-            {s.statement}
-            {!s.supported && s.reason && <div className="mt-0.5 text-[11px] text-red-300/90">{s.reason}</div>}
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function MetricDetail({ spec, score }: { spec: MetricSpec; score: MetricScore | undefined }) {
-  const name = metricKey(spec);
-  const notEvaluated = isNotEvaluated(score);
-  const provenance = scoreProvenance(score);
-  const statements = Array.isArray(score?.details?.statements) ? (score!.details!.statements as FaithfulnessStatement[]) : null;
-  return (
-    <li>
-      <div className="flex flex-wrap items-center gap-2">
-        <MetricChip name={name} score={score} />
-        <span className="text-[11px] text-zinc-400">
-          {notEvaluated
-            ? "not evaluated"
-            : score?.passed === true
-              ? "pass"
-              : score?.passed === false
-                ? "fail"
-                : "n/a"}
-          {typeof spec.threshold === "number" && ` · threshold ${spec.threshold}`}
-        </span>
-        <JudgeBadge provenance={provenance} />
-      </div>
-      {score?.reason && <p className="mt-0.5 text-xs text-zinc-300">{score.reason}</p>}
-      {notEvaluated && (
-        <p className="mt-0.5 text-[11px] text-zinc-400">The judge could not score this cell. It is not counted as 0 nor as passed.</p>
-      )}
-      {!notEvaluated && statements && spec.type === "faithfulness" && provenance?.kind === "llm" && provenance.simulated === false && <Statements statements={statements} />}
-    </li>
-  );
-}
-
 function CellPanel({
   experiment,
   item,
@@ -505,10 +445,11 @@ export default async function ExperimentPage({
       if (isNotFound(e)) return null;
       throw e;
     }),
-    experiment.baseline_experiment_id
+    experiment.baseline_experiment_id || experiment.rejudged_from_experiment_id
       ? apiGet<ListResponse<ExperimentListItem>>("/api/v1/experiments")
       : Promise.resolve(null),
   ]);
+  const rejudgedFrom = experiment.rejudged_from_experiment_id ?? null;
   const baseline = list?.items.find((e) => e.id === experiment.baseline_experiment_id) ?? null;
   const active = experiment.status === "queued" || experiment.status === "running";
   // A finished run covers the items that existed when it ran; items added later are not part of it.
@@ -609,6 +550,16 @@ export default async function ExperimentPage({
               </dd>
             </div>
           )}
+          {rejudgedFrom && (
+            <div className="flex items-baseline gap-1.5">
+              <dt className="text-zinc-400">Judged again from</dt>
+              <dd>
+                <Link href={`/experiments/${encodeURIComponent(rejudgedFrom)}`} className="text-emerald-300 hover:underline">
+                  {list?.items.find((e) => e.id === rejudgedFrom)?.name ?? rejudgedFrom}
+                </Link>
+              </dd>
+            </div>
+          )}
           <div className="flex items-baseline gap-1.5">
             <dt className="text-zinc-400">Cells</dt>
             <dd className="font-mono tabular-nums">
@@ -648,7 +599,8 @@ export default async function ExperimentPage({
             </div>
           )}
         </dl>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {experiment.status === "done" && results.length > 0 && <RejudgeButton experimentId={experiment.id} cells={results.length} />}
           {experiment.status === "done" && (
             <Link href={`/blind-comparisons?a=${encodeURIComponent(experiment.id)}`} className={`${secondaryBtn} leading-7`}>
               Compare blind

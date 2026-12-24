@@ -17,9 +17,9 @@ import {
 } from "@/lib/types";
 import { area, field, label, primaryBtn, secondaryBtn, VariantSwatch } from "./ui";
 
-type ParamKind = "text" | "number" | "json" | "regex";
+type ParamKind = "text" | "number" | "json" | "json-list" | "regex";
 type MetricInfo = {
-  group: "RAG" | "LLM judge" | "Deterministic" | "Budget";
+  group: "RAG" | "Agent and conversation" | "LLM judge" | "Deterministic" | "Budget";
   help: string;
   param?: { key: string; label: string; placeholder: string; kind: ParamKind; required: boolean };
 };
@@ -28,6 +28,30 @@ export const METRIC_INFO: Record<MetricType, MetricInfo> = {
   faithfulness: { group: "RAG", help: "Share of output statements supported by the context" },
   answer_relevancy: { group: "RAG", help: "How directly the output answers the question" },
   context_precision: { group: "RAG", help: "Relevant chunks ranked first (precision@k)" },
+  context_recall: { group: "RAG", help: "Share of the expected output the context supports" },
+  context_entities_recall: { group: "RAG", help: "Names, dates and values of the expected output found in the context (no judge)" },
+  noise_sensitivity: { group: "RAG", help: "Share of wrong statements taken from the context. Lower is better" },
+  factual_correctness: { group: "RAG", help: "F1 between the statements of the output and of the expected output" },
+  tool_call_accuracy: { group: "Agent and conversation", help: "Tool calls made against the expected ones (no judge)" },
+  agent_goal_accuracy: { group: "Agent and conversation", help: "Whether the conversation reaches its goal" },
+  knowledge_retention: { group: "Agent and conversation", help: "Facts the user stated that later turns keep" },
+  role_adherence: {
+    group: "Agent and conversation",
+    help: "Assistant turns that follow the role",
+    param: { key: "persona", label: "Role", placeholder: "Support agent: polite, never promises a refund", kind: "text", required: true },
+  },
+  conversation_completeness: { group: "Agent and conversation", help: "Requests from the user met by the end" },
+  dag: {
+    group: "Agent and conversation",
+    help: "Decision graph: each check leads to another one or to a score",
+    param: {
+      key: "nodes",
+      label: "Nodes (JSON list)",
+      placeholder: '[{"id": "cites", "type": "regex", "pattern": "\\\\[\\\\d+\\\\]", "on_true": 1, "on_false": 0}]',
+      kind: "json-list",
+      required: true,
+    },
+  },
   g_eval: {
     group: "LLM judge",
     help: "Judge scores the output against your criteria",
@@ -113,6 +137,15 @@ function parseObject(text: string): Record<string, unknown> | null | "invalid" {
   }
 }
 
+function parseList(text: string): unknown[] | null {
+  try {
+    const v: unknown = JSON.parse(text);
+    return Array.isArray(v) && v.length > 0 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 function parseChat(text: string): Message[] | null {
   try {
     const v: unknown = JSON.parse(text);
@@ -181,6 +214,10 @@ function build(
         const o = parseObject(raw);
         if (o === "invalid") errors[`m.${type}`] = "Schema must be a JSON object.";
         else if (o) spec.params = { [p.key]: o };
+      } else if (p.kind === "json-list") {
+        const list = parseList(raw);
+        if (!list) errors[`m.${type}`] = `${p.label} must be a JSON list with at least one item.`;
+        else spec.params = { [p.key]: list };
       } else if (p.kind === "regex") {
         try {
           new RegExp(raw);
@@ -216,7 +253,7 @@ function FieldError({ msg }: { msg?: string }) {
   return <p className="mt-1 text-[11px] normal-case tracking-normal text-red-300">{msg}</p>;
 }
 
-const GROUPS: MetricInfo["group"][] = ["RAG", "LLM judge", "Deterministic", "Budget"];
+const GROUPS: MetricInfo["group"][] = ["RAG", "Agent and conversation", "LLM judge", "Deterministic", "Budget"];
 
 export function NewExperimentForm({
   datasets,
@@ -507,10 +544,10 @@ export function NewExperimentForm({
 
       <section className="rounded-md border border-zinc-800 bg-zinc-900/40 p-3">
         <h2 className={sectionTitle}>
-          Metrics <span className="font-mono text-zinc-600">{METRIC_TYPES.filter((t) => metrics[t].enabled).length}/12</span>
+          Metrics <span className="font-mono text-zinc-600">{METRIC_TYPES.filter((t) => metrics[t].enabled).length}/{METRIC_TYPES.length}</span>
         </h2>
         <FieldError msg={err("metrics")} />
-        <div className="grid gap-x-4 gap-y-3 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-x-4 gap-y-3 md:grid-cols-2 xl:grid-cols-5">
           {GROUPS.map((g) => (
             <fieldset key={g} className="min-w-0">
               <legend className="mb-1 text-[11px] text-zinc-500">{g}</legend>
@@ -539,7 +576,7 @@ export function NewExperimentForm({
                       {m.enabled && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-5">
                           {info.param &&
-                            (info.param.kind === "json" ? (
+                            (info.param.kind === "json" || info.param.kind === "json-list" ? (
                               <textarea
                                 aria-label={`${t} ${info.param.label}`}
                                 value={m.param}
