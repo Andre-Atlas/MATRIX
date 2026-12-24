@@ -254,6 +254,12 @@ class GatewayStream:
         out.update(extra)
         return out
 
+    @property
+    def text(self) -> str:
+        """The answer relayed so far (content deltas, plus tool calls as compact JSON). Read by in-process
+        callers that consume `events()` themselves (the playground, P1 of ciclo 10)."""
+        return "".join(self._text)
+
     def _absorb(self, chunk: dict[str, Any]) -> bool:
         """Record text and usage of `chunk`; False when it carries nothing to relay (usage-only)."""
         usage = chunk.pop("usage", None)
