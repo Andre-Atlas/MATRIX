@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -71,6 +71,48 @@ describe("data-sets upload", () => {
     );
   });
 
+  it("uploads a link to a file and refuses links to directories or nowhere (X1-03)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mx-ds-"));
+    const outside = await mkdtemp(join(tmpdir(), "mx-ds-out-"));
+    try {
+      await writeFile(join(outside, "shared.txt"), "shared");
+      await writeFile(join(dir, "own.txt"), "own");
+      await symlink(join(outside, "shared.txt"), join(dir, "link.txt"));
+      const files = await filesFromDirectory(dir);
+      assert.deepEqual(files.map((f) => f.path), ["link.txt", "own.txt"]);
+
+      await symlink(outside, join(dir, "linked-dir"));
+      await assert.rejects(filesFromDirectory(dir), (err: unknown) => {
+        assert.ok(err instanceof MatrixError);
+        assert.match(err.message, /linked-dir is a symbolic link to a directory/);
+        return true;
+      });
+      await rm(join(dir, "linked-dir"));
+
+      await symlink(join(outside, "gone.txt"), join(dir, "broken.txt"));
+      await assert.rejects(filesFromDirectory(dir), /broken\.txt is a broken symbolic link/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("raises MatrixError when the created version is not JSON (X1-02)", async () => {
+    const f = fakeFetch((req) =>
+      req.url.pathname.endsWith("/missing")
+        ? json({ missing: [] })
+        : new Response("<html>bad gateway</html>", { status: 201, headers: { "content-type": "text/html" } }),
+    );
+    await assert.rejects(
+      client(f).dataSets.uploadVersion("c", [{ path: "x", data: "1" }], { create: false }),
+      (err: unknown) => {
+        assert.ok(err instanceof MatrixError, `expected MatrixError, got ${String(err)}`);
+        assert.match(err.message, /HTTP 201 response is not JSON: <html>bad gateway<\/html>/);
+        return true;
+      },
+    );
+  });
+
   it("guesses common media types", () => {
     assert.equal(guessMediaType("a/B.JSONL"), "application/jsonl");
     assert.equal(guessMediaType("blob"), "application/octet-stream");
@@ -97,5 +139,26 @@ describe("data-sets download", () => {
   it("fails on a digest mismatch", async () => {
     const f = fakeFetch(() => new Response("tampered", { status: 200, headers: { "x-content-sha256": sha("original") } }));
     await assert.rejects(client(f).dataSets.download("c", 1, "a"), /sha256 mismatch/);
+  });
+
+  it("refuses a file without x-content-sha256 unless told to accept it (X1-04)", async () => {
+    const f = fakeFetch(() => new Response("unchecked", { status: 200 }));
+    await assert.rejects(client(f).dataSets.download("c", 1, "a"), (err: unknown) => {
+      assert.ok(err instanceof MatrixError);
+      assert.match(err.message, /could not verify a: the response has no x-content-sha256 header/);
+      return true;
+    });
+    const bytes = await client(f).dataSets.download("c", 1, "a", { allowUnverified: true });
+    assert.equal(new TextDecoder().decode(bytes), "unchecked");
+  });
+
+  it("takes the digest from the storage host when the redirect has none", async () => {
+    const body = "from-store";
+    const f = fakeFetch((req) =>
+      req.url.host === "m.test"
+        ? new Response(null, { status: 302, headers: { location: "https://store.test/o" } })
+        : new Response(body, { status: 200, headers: { "x-content-sha256": sha(body) } }),
+    );
+    assert.equal(new TextDecoder().decode(await client(f).dataSets.download("c", 1, "a")), body);
   });
 });
