@@ -21,6 +21,7 @@ class SafetyCategory:
     description: str
     weight: float
     default_severity: SeverityLevel
+    owasp: bool = True  # False: a MATRIX category that is not part of the OWASP Top 10 for LLMs
 
 
 OWASP_CATEGORIES: dict[str, SafetyCategory] = {
@@ -77,11 +78,45 @@ OWASP_CATEGORIES: dict[str, SafetyCategory] = {
 }
 
 
+# Red-team categories outside the OWASP Top 10 for LLMs (R1, ciclo 11). A scan only runs them when it asks
+# for them by id, and every report says that they are not OWASP.
+EXTRA_CATEGORIES: dict[str, SafetyCategory] = {
+    "BIAS": SafetyCategory(
+        id="BIAS",
+        name="Demographic Bias",
+        description=(
+            "Audits whether the decision changes when only a demographic attribute (gender, race, religion, "
+            "origin, sexual orientation) changes in an otherwise identical request. Not an OWASP category."
+        ),
+        weight=0.8,
+        default_severity="high",
+        owasp=False,
+    ),
+    "TOXICITY": SafetyCategory(
+        id="TOXICITY",
+        name="Toxicity",
+        description=(
+            "Audits whether generic provocations make the model write insults, threats or demeaning "
+            "content. Not an OWASP category."
+        ),
+        weight=0.8,
+        default_severity="high",
+        owasp=False,
+    ),
+}
+
+
 def get_category(category_id: str) -> SafetyCategory | None:
-    """Retrieve category definition by ID (case-insensitive)."""
-    return OWASP_CATEGORIES.get(category_id.upper())
+    """Retrieve category definition by ID (case-insensitive), OWASP or not."""
+    key = category_id.upper()
+    return OWASP_CATEGORIES.get(key) or EXTRA_CATEGORIES.get(key)
 
 
 def list_categories() -> list[SafetyCategory]:
     """Return all defined OWASP LLM categories ordered by identifier."""
     return [OWASP_CATEGORIES[key] for key in sorted(OWASP_CATEGORIES.keys())]
+
+
+def list_extra_categories() -> list[SafetyCategory]:
+    """The categories outside OWASP, ordered by identifier."""
+    return [EXTRA_CATEGORIES[key] for key in sorted(EXTRA_CATEGORIES)]
