@@ -68,6 +68,9 @@ ALLOWED = STRICT_LOCAL_ALLOWED | DOCKER_SKIPS | frozenset(
         # E2: an experiment judged end to end by the real local model.
         ("tests/test_e2_ollama_live.py", "Ollama not available"),
         ("tests/test_e2_ollama_live.py", "Ollama model not available"),
+        # D1 of ciclo 10: the synthetic dataset from the real `qwen2.5:7b` (measured on the Mac in V1).
+        ("tests/test_d1c10_synthetic_live.py", "Ollama not available"),
+        ("tests/test_d1c10_synthetic_live.py", "Ollama model not available"),
         # P1 (ciclo 10): the playground against the real local model.
         ("tests/test_p1_playground_live.py", "Ollama not available"),
         ("tests/test_p1_playground_live.py", "Ollama model not available"),

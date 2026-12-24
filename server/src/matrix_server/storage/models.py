@@ -359,6 +359,46 @@ class BlindComparisonVote(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class SyntheticJob(Base):
+    """A synthetic golden dataset job (D1 of ciclo 10, AND-120). Status: queued|running|done|failed.
+
+    `source` is `{type: dataset_version, dataset_id, commit_id}`, `{type: artifact, artifact_id, sha256}` or
+    `{type: texts, texts}` (the texts are kept here so a retry reads the same ones); `params` holds `num_samples`,
+    `evolutions`, `seed`, `chunk_chars` and `max_chunks`. `estimate` is the call count shown before the job started,
+    `summary` what it did (kept and dropped per evolution and reason, calls), `discards` one entry per dropped pair.
+    Provenance: `generator_kind` (`llm` or `fake`), `generator_model`, `embedder` and `simulated` (always true for the
+    fake). The output is a dataset commit (`output_dataset_id`, `output_commit_id`); plain references, no FK, so the
+    job stays readable after its dataset is deleted.
+    """
+
+    __tablename__ = "synthetic_jobs"
+    __table_args__ = (Index("ix_synthetic_jobs_project_created", "project_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    params: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    generator: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # requested {provider, name}
+    generator_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    generator_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    embedder: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    simulated: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    target_dataset_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    output_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    output_dataset_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    output_commit_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    estimate: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    discards: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 # --- Side-by-side playground (P1, ciclo 10) ----------------------------------
 
 
