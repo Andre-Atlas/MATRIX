@@ -21,7 +21,7 @@ from migration_helpers import HEAD, PG_URL, alembic_cfg, db_revision, private_pg
 from matrix_server.storage import models  # noqa: F401 - register every table on Base.metadata
 from matrix_server.storage.db import Base, make_engine
 
-REVISION, PREVIOUS = "0020", "0019"
+REVISION, PREVIOUS = "0021", "0020"
 TABLE = "drift_reports"
 INDEX = "ix_drift_reports_project_created"
 

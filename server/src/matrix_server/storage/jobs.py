@@ -48,7 +48,7 @@ OPEN_STATUSES = ("queued", "running")
 # deliveries, purges, the reaper) never do, so their backlog cannot lock a project out (review H1).
 QUOTA_KINDS: frozenset[str] = frozenset(
     {"benchmark.run", "mlops.evaluate", "sandbox.run", "experiment.run", "safety.scan", "judge.calibrate",
-     "drift.report"}
+     "synthetic.generate", "drift.report"}
 )
 
 

@@ -98,6 +98,24 @@ state = client.registry.evaluation(handle)   # benchmark, experiment, done
 
 No SDK TypeScript: `client.models.evaluate(modelId, 3, { datasetId })` e `client.models.evaluation(handle)`.
 
+## Na web: avaliação da versão e leaderboard (L1, AND-115)
+
+Em **Models → Versions & Promotion**, a coluna *Served As* mostra a tag do Ollama local e o começo do digest de cada versão (ou "—" quando ela não está servida). O botão **Evaluation** de cada versão abre o painel dela:
+
+- **Como ela está servida:** tag, digest, quando e por quem foi ligada. Sem `serving`, o painel diz como servir (`matrix-admin serve-version <id> <versão>` no Mac) e não oferece a avaliação: nada é simulado no lugar.
+- **Rodar a avaliação:** as tarefas das fixtures próprias (GSM8K, IFEval, MMLU-Pro e BBH marcadas; HumanEval, que roda no sandbox Docker, só quando marcada), amostras por tarefa (1 a 100) e, opcionalmente, um golden dataset para o experimento julgado. Chama `POST /api/v1/models/{id}/versions/{v}/evaluate` (A1).
+- **Último resultado real:** pontuação por tarefa com o selo "fixture própria, não comparável", o modelo chamado e, quando houver, o experimento julgado com a proveniência do juiz (modelo do juiz local, ou "heurística simulada"). O painel acompanha o benchmark e o experimento enquanto estão na fila ou rodando.
+
+A aba **Leaderboard** mostra tarefa × métrica × versão do modelo registrado:
+
+- Uma coluna para o **modelo base** (benchmarks reais sem versão cujo `target_model` é o `base_model` do modelo, ou o `lora_config.base_model` de uma versão) e uma para cada versão, com o último benchmark real de cada uma.
+- **Δ** compara um par escolhido; o padrão é o modelo base contra a versão `@champion` (sem números do base, a versão mais antiga com números). Δ é o candidato menos a base.
+- Só números reais: execuções `local_sim`, `[demo]` e tarefas marcadas como simuladas nunca entram. Célula sem número real mostra "—".
+- Tarefas das fixtures próprias levam o selo **"fixture própria, não comparável"** (texto completo: "fixture própria, não comparável com números publicados"): servem para comparar versões entre si, não para ranquear contra leaderboards públicos.
+- Cada versão com resultado tem o link para a sua linhagem (dataset → run → versão → avaliação).
+
+Para ter a coluna do modelo base, rode um benchmark nele pela tela **Benchmarks** (motor `lm_eval`, o modelo base na lista aprovada do operador).
+
 ## Banco
 
 Migração `0017` (`migrations/fragments/s1_serving.py`): cinco colunas anuláveis em `mlops_model_versions` (`serving_provider`, `serving_model`, `serving_digest`, `serving_bound_at`, `serving_bound_by`). Sem preenchimento retroativo. O downgrade apaga as ligações (as versões ficam) e registra quantas eram.
