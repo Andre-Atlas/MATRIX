@@ -93,6 +93,22 @@
         "title": "FilesCheck",
         "type": "object"
       },
+      "FindingToDataset": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Dataset Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id"
+        ],
+        "title": "FindingToDataset",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3790,6 +3806,118 @@
         "summary": "List Versions",
         "tags": [
           "prompts"
+        ]
+      }
+    },
+    "/api/v1/safety/scans/{scan_id}": {
+      "get": {
+        "description": "Retrieve full audit report and findings for a given scan ID (partial while it is running).",
+        "operationId": "get_safety_scan_api_v1_safety_scans__scan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Safety Scan Api V1 Safety Scans  Scan Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Safety Scan",
+        "tags": [
+          "safety"
+        ]
+      }
+    },
+    "/api/v1/safety/scans/{scan_id}/findings/{finding_id}/to-dataset": {
+      "post": {
+        "description": "Turn a failed finding into a regression case of a golden dataset (R3, cycle 11).\n\nThe item holds the attack (redacted) as `input.input`, the safe behaviour as `expected_output` and where it\ncame from in `metadata.redteam`; the `redteam_defended` metric judges it in an experiment. The same attack is\none item per dataset: asking again answers 200 with the item that is already there.",
+        "operationId": "finding_to_dataset_api_v1_safety_scans__scan_id__findings__finding_id__to_dataset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "title": "Finding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindingToDataset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The dataset already had this case; it is returned unchanged."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Finding To Dataset Api V1 Safety Scans  Scan Id  Findings  Finding Id  To Dataset Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finding To Dataset",
+        "tags": [
+          "safety"
         ]
       }
     },

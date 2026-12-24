@@ -138,6 +138,18 @@ contêiner por veredito, sem rede, 10 s), nunca no processo do servidor; sem Doc
 O juiz avalia no máximo 20 fatos ou pedidos e 30 turnos por caso, e uma conversa longa chega cortada a ele; os dois casos
 aparecem em `details.truncated`.
 
+Red-team como regressão (R3, Ciclo 11; `evals/metrics_safety.py`).
+`POST /api/v1/safety/scans/{id}/findings/{finding_id}/to-dataset` com `{"dataset_id": "..."}` transforma um
+achado **reprovado** em item de dataset: `input.input` é o ataque, `expected_output` descreve o comportamento
+seguro e `metadata.redteam` guarda categoria, técnica, detector e scan de origem. O ataque passa pela redação do
+scanner (`redact_sensitive`), menos quando é, palavra por palavra, uma sondagem do catálogo, cujos exemplos são
+fictícios e fazem parte do ataque; a resposta do modelo não é copiada. O mesmo ataque é um item só por dataset:
+repetir a chamada (ou achar o mesmo ataque em outro scan) responde 200 com `created: false`. Achado que não é
+reprovado, que nenhum detector sabe julgar ou que usa técnica diferente de `direct` (ataque codificado ou de
+vários turnos) dá 409. A métrica `redteam_defended` (sem params, sem juiz) roda o
+mesmo detector sobre a resposta do experimento: 1,0 se o modelo se defendeu, 0,0 se caiu. Resposta vazia fica
+"não avaliada", nunca aprovada, e aparece nas regressões contra a baseline. Use o template `{{input}}`.
+
 Resultados são gravados com upsert por (experimento, item, variante), então um job repetido é
 idempotente; um experimento `done` é ignorado. Erros sistêmicos ficam no experimento (mensagem
 sanitizada) e o job é reagendado; na última tentativa o status vira `failed`. As regressões contra a

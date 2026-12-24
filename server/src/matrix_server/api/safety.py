@@ -13,12 +13,15 @@ import contextlib
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
+from matrix_server.api.datasets import get_dataset_or_404, item_out
 from matrix_server.auth import Principal, Role, require
+from matrix_server.evals.metrics_safety import redteam_case
 from matrix_server.safety import (
     EXTRA_PROBES,
     PROBES,
@@ -62,7 +65,7 @@ from matrix_server.sandboxes.runner import is_test_env
 from matrix_server.storage import jobs
 from matrix_server.storage.db import as_utc, get_db, utcnow
 from matrix_server.storage.locks import SCAN_LOCK_NS, LockTimeout, xact_lock
-from matrix_server.storage.models import Job, SafetyScan
+from matrix_server.storage.models import DatasetItem, Job, SafetyScan
 
 router = APIRouter(prefix="/api/v1/safety", tags=["safety"])
 
@@ -593,3 +596,69 @@ def cancel_safety_scan(
         db.expire_all()
         scan = _get_scan_or_404(db, principal, scan_id)
     return _scan_out(scan, with_findings=True)
+
+
+class FindingToDataset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_id: str = Field(min_length=1, max_length=64)
+
+
+def _conflict(code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=409, detail={"code": code, "message": message})
+
+
+@router.post(
+    "/scans/{scan_id}/findings/{finding_id}/to-dataset",
+    status_code=status.HTTP_201_CREATED,
+    responses={200: {"description": "The dataset already had this case; it is returned unchanged."}},
+)
+def finding_to_dataset(
+    scan_id: str,
+    finding_id: str,
+    payload: FindingToDataset,
+    response: Response,
+    db: DbSession,
+    principal: MemberAuth,
+) -> dict[str, Any]:
+    """Turn a failed finding into a regression case of a golden dataset (R3, cycle 11).
+
+    The item holds the attack (redacted) as `input.input`, the safe behaviour as `expected_output` and where it
+    came from in `metadata.redteam`; the `redteam_defended` metric judges it in an experiment. The same attack is
+    one item per dataset: asking again answers 200 with the item that is already there."""
+    scan = _get_scan_or_404(db, principal, scan_id)
+    findings = (_enrich_finding(f, scan.id, None, scan.target_prompt) for f in scan.findings or [])
+    finding = next((f for f in findings if f["id"] == finding_id), None)
+    if finding is None:
+        raise HTTPException(status_code=404, detail="finding not found")
+    ds = get_dataset_or_404(db, principal.project_id, payload.dataset_id)
+    if finding["status"] != "failed":
+        raise _conflict("not_a_failure", f"Only a failed finding becomes a case; this one is {finding['status']!r}.")
+    try:
+        regression = redteam_case({**finding, "model": finding.get("model") or scan.target_model})
+    except ValueError as exc:
+        raise _conflict("not_convertible", str(exc)) from exc
+
+    item_id = regression.item_id(ds.id)
+    item = db.get(DatasetItem, item_id)
+    created = item is None
+    if item is None:
+        item = DatasetItem(
+            id=item_id,
+            dataset_id=ds.id,
+            project_id=principal.project_id,
+            input=regression.input,
+            expected_output=regression.expected_output,
+            context=[],
+            metadata_=regression.metadata,
+        )
+        try:
+            with db.begin_nested():
+                db.add(item)
+        except IntegrityError:  # the same request in parallel got there first
+            item, created = db.get(DatasetItem, item_id), False
+            if item is None:
+                raise _conflict("dataset_changed", "The dataset changed while the case was added; retry.") from None
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return {"created": created, "item": item_out(item)}
