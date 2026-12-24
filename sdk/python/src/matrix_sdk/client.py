@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .experiments import ExperimentsClient, Score
     from .mlops import MLOpsClient
     from .registry import RegistryClient
+    from .routes import RoutesClient
     from .sandboxes import SandboxesClient
 
 DEFAULT_ENDPOINT = "http://localhost:8000"
@@ -88,6 +89,7 @@ class MatrixClient:
         self._registry: RegistryClient | None = None
         self._benchmarks: BenchmarksClient | None = None
         self._sandboxes: SandboxesClient | None = None
+        self._routes: RoutesClient | None = None
         self._datasets: DatasetsClient | None = None
         self._data_sets: DataSetsClient | None = None
         self._experiments: ExperimentsClient | None = None
@@ -203,6 +205,8 @@ class MatrixClient:
         context: list[str] | None = None,
         media: list[dict[str, Any]] | None = None,
         metadata: dict | None = None,
+        conversation: list[dict[str, Any]] | None = None,
+        expected_tool_calls: list[dict[str, Any]] | None = None,
     ) -> dict:
         body: dict[str, Any] = {"input": input}
         if expected_output is not None:
@@ -213,6 +217,10 @@ class MatrixClient:
             body["media"] = media
         if metadata is not None:
             body["metadata"] = metadata
+        if conversation is not None:
+            body["conversation"] = conversation
+        if expected_tool_calls is not None:
+            body["expected_tool_calls"] = expected_tool_calls
         return self._request("POST", f"/api/v1/datasets/{_seg(dataset_id)}/items", json=body)
 
     # -- training runs & sweeps
@@ -311,6 +319,17 @@ class MatrixClient:
 
                     self._sandboxes = SandboxesClient(self)
         return self._sandboxes
+
+    # -- gateway A/B routes (G1, ciclo 11)
+    @property
+    def routes(self) -> RoutesClient:
+        if self._routes is None:
+            with self._lock:
+                if self._routes is None:
+                    from .routes import RoutesClient
+
+                    self._routes = RoutesClient(self)
+        return self._routes
 
     # -- registry & lineage (canonical T6)
     @property

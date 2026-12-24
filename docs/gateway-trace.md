@@ -12,6 +12,7 @@ Um app pessoal que só fala com o gateway aparece no inspector sem instrumentar 
 | `kind` | `LLM` (atributos OpenInference, normalizados pelo mesmo código da ingestão OTLP) |
 | `model`, `provider` | o modelo e o provedor que responderam (`cache` num hit do cache exato) |
 | `matrix.gateway.requested_model` | o modelo pedido; numa referência `matrix/<modelo>@<alias>` (G1 do Ciclo 9) também `matrix.gateway.served.*` com a versão, o alias e a tag local |
+| `matrix.gateway.route_name`, `matrix.gateway.route_arm` | a rota A/B e o braço, numa chamada a `route/<nome>` (`docs/gateway-routes.md`) |
 | `input_tokens`, `output_tokens` | os do log do gateway (os do provedor, ou a estimativa quando ele não informa) |
 | `ttft_ms` | só no streaming: tempo até o primeiro chunk (também um evento `first_token`) |
 | `duration_ms`, `matrix.gateway.latency_ms` | duração da chamada |

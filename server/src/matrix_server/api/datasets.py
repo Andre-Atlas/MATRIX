@@ -25,12 +25,20 @@ from matrix_server.datasets.versioning import (
     CommitNotFoundError,
     DatasetNotFoundError,
     InvalidBranchNameError,
+    InvalidItemError,
     MergeConflictError,
     commit_changes,
     create_branch,
     diff_commits,
     merge_branches,
     revert_branch,
+)
+from matrix_server.domain.conversation import (
+    MAX_TOOL_CALLS,
+    MAX_TURNS,
+    ConversationTurn,
+    ToolCallSpec,
+    item_fields_from_span,
 )
 from matrix_server.domain.spans import Span, SpanKind
 from matrix_server.storage.db import as_utc, get_db
@@ -72,9 +80,22 @@ class ItemCreate(BaseModel):
     )
     media: list[dict[str, Any]] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    # N2 (ciclo 10): what was said before the answer, and the tool calls it should make (`[]`: none at all).
+    conversation: list[ConversationTurn] | None = Field(default=None, min_length=1, max_length=MAX_TURNS)
+    expected_tool_calls: list[ToolCallSpec] | None = Field(default=None, max_length=MAX_TOOL_CALLS)
 
 
 DatasetItemCreate = ItemCreate
+
+
+def _plain(entries: list[Any] | None) -> list[dict[str, Any]] | None:
+    return None if entries is None else [e.model_dump(exclude_none=True) for e in entries]
+
+
+def _optional_out(item: DatasetItem | DatasetCommitItem) -> dict[str, Any]:
+    """`conversation` and `expected_tool_calls` of an item that has them (absent otherwise, like `media`)."""
+    fields = {"conversation": item.conversation, "expected_tool_calls": item.expected_tool_calls}
+    return {k: v for k, v in fields.items() if v is not None}
 
 
 class DatasetItemOut(BaseModel):
@@ -85,6 +106,8 @@ class DatasetItemOut(BaseModel):
     context: list[str] = Field(default_factory=list)
     media: list[dict[str, Any]] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    conversation: list[ConversationTurn] | None = None
+    expected_tool_calls: list[ToolCallSpec] | None = None
     source_trace_id: str | None = None
     source_span_id: str | None = None
     created_at: str | None = None
@@ -168,6 +191,7 @@ def item_out(item: DatasetItem, include_media: bool | None = None) -> dict[str, 
     }
     if include_media or (include_media is None and item.media):
         res["media"] = item.media or []
+    res.update(_optional_out(item))
     return res
 
 
@@ -214,6 +238,7 @@ def commit_item_out(ci: DatasetCommitItem) -> dict[str, Any]:
         "metadata": ci.metadata_ or {},
         "artifact_refs": ci.artifact_refs or [],
         "created_at": iso_utc(ci.created_at),
+        **_optional_out(ci),
     }
 
 
@@ -347,6 +372,8 @@ def add_item(
         context=body.context,
         media=body.media,
         metadata_=body.metadata,
+        conversation=_plain(body.conversation),
+        expected_tool_calls=_plain(body.expected_tool_calls),
     )
     db.add(item)
     db.flush()
@@ -436,6 +463,7 @@ def add_item_from_span(
         metadata_={"model": span.model, "kind": str(span.kind)},
         source_trace_id=span.trace_id,
         source_span_id=span.span_id,
+        **item_fields_from_span(span, spans),
     )
     db.add(item)
     db.flush()
@@ -472,12 +500,14 @@ def export_jsonl(dataset_id: str, request: Request, db: DbSession, project_id: P
                     DatasetItem.context,
                     DatasetItem.media,
                     DatasetItem.metadata_,
+                    DatasetItem.conversation,
+                    DatasetItem.expected_tool_calls,
                 )
                 .where(DatasetItem.dataset_id == ds_id, DatasetItem.project_id == project_id)
                 .order_by(DatasetItem.created_at, DatasetItem.id)
                 .execution_options(yield_per=_EXPORT_BATCH)
             )
-            for inp, expected, context, media, metadata in rows:
+            for inp, expected, context, media, metadata, conversation, tool_calls in rows:
                 record = {
                     "input": inp,
                     "expected_output": expected,
@@ -486,6 +516,10 @@ def export_jsonl(dataset_id: str, request: Request, db: DbSession, project_id: P
                 }
                 if media:
                     record["media"] = media
+                if conversation is not None:
+                    record["conversation"] = conversation
+                if tool_calls is not None:
+                    record["expected_tool_calls"] = tool_calls
                 yield (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
         finally:
             session.close()
@@ -662,7 +696,7 @@ def create_commit_route(
             author=author,
             max_items=max_items,
         )
-    except CommitItemLimitError as exc:
+    except (CommitItemLimitError, InvalidItemError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (DatasetNotFoundError, BranchNotFoundError, CommitNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

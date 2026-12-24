@@ -47,7 +47,8 @@ OPEN_STATUSES = ("queued", "running")
 # these count against the per-project quota. Follow-up and system jobs (online-eval scoring, webhook
 # deliveries, purges, the reaper) never do, so their backlog cannot lock a project out (review H1).
 QUOTA_KINDS: frozenset[str] = frozenset(
-    {"benchmark.run", "mlops.evaluate", "sandbox.run", "experiment.run", "safety.scan", "judge.calibrate"}
+    {"benchmark.run", "mlops.evaluate", "sandbox.run", "experiment.run", "safety.scan", "judge.calibrate",
+     "synthetic.generate"}
 )
 
 

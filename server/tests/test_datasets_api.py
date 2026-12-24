@@ -178,5 +178,5 @@ def test_export_jsonl(env):
     lines = [json.loads(line) for line in resp.text.splitlines()]
     assert len(lines) == 2
     assert lines[0] == {"input": {"question": "olá"}, "expected_output": "a", "context": ["c"], "metadata": {"m": 1}}
-    assert set(lines[1]) == {"input", "expected_output", "context", "metadata"}
+    assert set(lines[1]) == {"input", "expected_output", "context", "metadata", "expected_tool_calls"}
     assert lines[1]["expected_output"] == "Your order ships tomorrow."
