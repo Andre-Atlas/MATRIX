@@ -2,7 +2,7 @@
 
 `ATLAS · feature · design · C3 → execução, testes, PR`
 
-Entra em dois PRs: este, e o do webhook das regras depois da API da U1 (AND-124).
+Entrou em dois PRs: o primeiro com tudo menos o webhook das regras, que veio depois da API da U1 (AND-124).
 
 ## Detalhes das métricas novas no experimento
 O painel de uma célula mostra o que o servidor guarda em `details`:
@@ -30,8 +30,16 @@ A transcrição tem o link "Open in the trace inspector" (`trace_id` da I1); sem
 
 **Achado, fora desta fase:** a lista de transcrições da API não traz os passos, e a tela de sandboxes nunca busca o detalhe. Com a API de verdade, a linha do tempo diz que não há passos. O link para o trace funciona. Anotado na AND-129.
 
+## Webhook nas regras
+- **Formulário de regra:** a ação "Call a local webhook" pede receptor, nome da variável do segredo e formato (`generic`, `slack`, `pagerduty`). O receptor já vem com o endereço local da documentação.
+- **`/annotations/rules/{id}`:** entregas da regra, com filtro por status, cada tentativa e o erro em palavras.
+
+### Decisões
+- **Quem recusa um destino de fora é o servidor** (`MATRIX_RULE_WEBHOOK_ENDPOINTS`), e a tela mostra a recusa. Uma segunda lista na web poderia discordar da do operador.
+- **A tela só aceita o nome de uma variável** (`MATRIX_RULE_SECRET_*`), confere antes de enviar e nunca repete o valor digitado no erro, porque pode ser um segredo colado.
+
 ## Testes
-- Vitest: `src/lib/metric-details.test.ts`, `src/components/evals/metric-details.test.tsx`, `src/lib/synthetic.test.ts`, `src/components/synthetic/synthetic.test.tsx` e o caso novo em `src/components/sandboxes/sandboxes.test.tsx`.
+- Vitest: `src/lib/metric-details.test.ts`, `src/components/evals/metric-details.test.tsx`, `src/lib/synthetic.test.ts`, `src/components/synthetic/synthetic.test.tsx`, `src/lib/rule-webhook.test.ts`, `src/components/annotations/rule-webhook.test.tsx` e o caso novo em `src/components/sandboxes/sandboxes.test.tsx`.
 - Playwright e axe (incluindo `moderate`): `e2e/new-metrics-synthetic.spec.ts`, no job `e2e` do CI.
 - Tudo rodou só no CI do GitHub, com a API simulada da web.
 
@@ -40,3 +48,4 @@ A transcrição tem o link "Open in the trace inspector" (`trace_id` da I1); sem
 - Rejulgar esse experimento pelo botão.
 - Gerar um dataset pequeno pela tela e comparar o tempo real com a estimativa.
 - Abrir o trace a partir de um sandbox real.
+- Criar uma regra com webhook pela tela, com o receptor da `docs/rule-webhooks.md` na porta 9099, e ver a entrega chegar na lista. Parar o receptor e ver as 5 tentativas.

@@ -281,11 +281,11 @@ function mockDeliveries(rule: Rule, traces: string[]): RuleDelivery[] {
   if (rule.id !== "rule_slow_webhook") return [];
   const start = Date.parse(rule.created_at);
   const at = (min: number) => iso(start + min * MIN);
-  const refused = [1, 2, 3, 4, 5].map((attempt) => ({ attempt, at: iso(start + 300 * MIN + 2 ** attempt * 1000), status_code: attempt === 1 ? 500 : null, error: attempt === 1 ? "http:500" : "egress:connect_error" }));
+  const refused = [1, 2, 3, 4, 5].map((attempt) => ({ attempt, at: iso(start + 300 * MIN + 2 ** attempt * 1000), status_code: attempt === 1 ? 500 : null, error: attempt === 1 ? "http:500" : "egress:connection_error" }));
   const base = { rule_id: rule.id, last_status_code: null, last_error: null, last_attempt_at: null, delivered_at: null, attempts: 0, attempt_log: [] };
   return [
     { ...base, id: "del_4", trace_id: traces[3], reason: "latency 8120 ms >= 5000 ms", status: "queued", created_at: at(400) },
-    { ...base, id: "del_3", trace_id: traces[2], reason: "latency 7010 ms >= 5000 ms", status: "failed", attempts: 5, attempt_log: refused, last_error: "egress:connect_error", created_at: at(300), last_attempt_at: refused[4].at },
+    { ...base, id: "del_3", trace_id: traces[2], reason: "latency 7010 ms >= 5000 ms", status: "failed", attempts: 5, attempt_log: refused, last_error: "egress:connection_error", created_at: at(300), last_attempt_at: refused[4].at },
     { ...base, id: "del_2", trace_id: traces[1], reason: "latency 5400 ms >= 5000 ms", status: "skipped", last_error: "queue_full", created_at: at(200) },
     { ...base, id: "del_1", trace_id: traces[0], reason: "latency 6300 ms >= 5000 ms", status: "delivered", attempts: 1, attempt_log: [{ attempt: 1, at: at(100), status_code: 204, error: null }], last_status_code: 204, created_at: at(100), last_attempt_at: at(100), delivered_at: at(100) },
   ];

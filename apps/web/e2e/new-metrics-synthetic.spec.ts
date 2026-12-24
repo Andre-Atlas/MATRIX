@@ -87,4 +87,30 @@ test.describe("new metrics, synthetic datasets and sandbox trace (W2)", () => {
     await link.click();
     await page.waitForURL(/\/traces\/4bf92f35/);
   });
+
+  test("rule with a local webhook: refused outside, created, and its deliveries", async ({ page }) => {
+    await page.goto("/annotations");
+    const form = page.getByRole("form", { name: "Create rule" });
+    await form.getByLabel("Name", { exact: true }).fill("Errors call my receiver");
+    await form.getByLabel("When").selectOption("error");
+    await form.getByLabel("Send to queue").uncheck();
+    await form.getByLabel("Call a local webhook").check();
+    await noAxeViolations(page);
+    await form.getByLabel("Receiver").fill("https://hooks.example.com/services/x");
+    await form.getByRole("button", { name: "Create rule" }).click();
+    await expect(form.getByRole("alert")).toContainText("must point to a local receiver");
+    await form.getByLabel("Receiver").fill("http://host.docker.internal:9099/matrix");
+    await form.getByRole("button", { name: "Create rule" }).click();
+    await page.getByRole("link", { name: "Webhook deliveries of Errors call my receiver" }).click();
+    await expect(page.getByText("No deliveries")).toBeVisible();
+
+    await page.goto("/annotations/rules/rule_slow_webhook");
+    const table = page.getByRole("table", { name: "Webhook deliveries" });
+    await expect(table.getByRole("row")).toHaveCount(5);
+    await table.locator("summary").first().click();
+    await expect(table.getByText("The receiver answered HTTP 500")).toBeVisible();
+    await noAxeViolations(page);
+    await page.getByRole("navigation", { name: "Status" }).getByRole("link", { name: "delivered" }).click();
+    await expect(table.getByRole("row")).toHaveCount(2);
+  });
 });
