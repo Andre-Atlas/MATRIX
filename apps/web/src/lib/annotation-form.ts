@@ -1,4 +1,5 @@
 // Pure helpers behind the annotation review form, rules and online-eval forms.
+import { buildWebhook, emptyWebhookForm, type RuleWebhook, type WebhookForm } from "./rule-webhook";
 import { buildTree } from "./trace-tree";
 import type {
   CompleteAnnotationRequest,
@@ -101,6 +102,7 @@ export type RuleForm = {
   minLatencyMs: string;
   actions: RuleAction[];
   datasetId: string;
+  webhook: WebhookForm;
 };
 
 export const emptyRuleForm = (): RuleForm => ({
@@ -112,6 +114,7 @@ export const emptyRuleForm = (): RuleForm => ({
   minLatencyMs: "5000",
   actions: ["annotate"],
   datasetId: "",
+  webhook: emptyWebhookForm(),
 });
 
 export function buildRuleRequest(f: RuleForm): { body: CreateRuleRequest | null; error: string | null } {
@@ -130,6 +133,12 @@ export function buildRuleRequest(f: RuleForm): { body: CreateRuleRequest | null;
   } else condition = { status: "error" };
   if (f.actions.length === 0) return { body: null, error: "Pick at least one action." };
   if (f.actions.includes("add_to_dataset") && !f.datasetId) return { body: null, error: "Pick a dataset for add_to_dataset." };
+  let webhook: RuleWebhook | undefined;
+  if (f.actions.includes("webhook")) {
+    const built = buildWebhook(f.webhook);
+    if ("error" in built) return { body: null, error: built.error };
+    webhook = built.webhook;
+  }
   return {
     body: {
       name: f.name.trim(),
@@ -137,6 +146,7 @@ export function buildRuleRequest(f: RuleForm): { body: CreateRuleRequest | null;
       condition,
       actions: f.actions,
       ...(f.actions.includes("add_to_dataset") ? { dataset_id: f.datasetId } : {}),
+      ...(webhook ? { webhook } : {}),
     },
     error: null,
   };
