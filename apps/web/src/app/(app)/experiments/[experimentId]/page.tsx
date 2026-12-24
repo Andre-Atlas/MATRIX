@@ -690,7 +690,7 @@ export default async function ExperimentPage({
                     scroll={false}
                     replace
                     aria-current={focusMetric === m ? "true" : undefined}
-                    className={`rounded px-2 py-0.5 font-mono text-xs ${
+                    className={`inline-flex min-h-6 items-center rounded px-2 font-mono text-xs ${
                       focusMetric === m ? "bg-zinc-700 text-zinc-50" : "text-zinc-400 hover:text-zinc-100"
                     }`}
                   >
