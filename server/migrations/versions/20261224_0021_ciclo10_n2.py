@@ -1,11 +1,12 @@
-"""Ciclo 10 (U1): ação webhook assinada das regras
+"""Ciclo 10 (N2): conversas e chamadas de ferramenta nos itens de dataset e nos resultados de experimento
 
 Revision ID: 0021
 Revises: 0020
-Create Date: 2026-12-24 04:30:00
+Create Date: 2026-12-24 05:00:00
 
-U1 (AND-124) takes 0021, the next free revision. It composes:
-- u1_rule_webhooks (U1): `rules.webhook` and `rule_webhook_deliveries`, the signed webhook action and its deliveries.
+N2 (AND-119) takes 0021, the next free revision after the D1 of the ciclo 10 (0020). It composes:
+- n2_agent_metrics (N2): `conversation` and `expected_tool_calls` on `dataset_items` and `dataset_commit_items`, and
+  `experiment_results.tool_calls`.
 
 Other phases of the ciclo 10 that need schema ship a fragment in `migrations/fragments/` and take the next free
 revision after rebasing on main. The fragments are independent of each other; `downgrade()` runs them in reverse
@@ -13,8 +14,8 @@ order. A fragment may define `discarded(conn) -> dict[str, int]`: what its downg
 before anything is dropped.
 
 What `downgrade()` (0021 -> 0020) discards:
-- u1_rule_webhooks: the webhook configuration of the rules (the rules stay), every delivery with its attempts, and the
-  delivery jobs still queued.
+- n2_agent_metrics: the recorded conversations, expected tool calls and tool calls made (the items and results stay).
+  Commits keep their `content_hash`, so after a new upgrade the next commit shows those items as modified.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ down_revision: str | Sequence[str] | None = "0020"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_FRAGMENTS = ("u1_rule_webhooks",)
+_FRAGMENTS = ("n2_agent_metrics",)
 
 log = logging.getLogger("alembic.runtime.migration")
 

@@ -1,4 +1,4 @@
-"""Tests for the Alembic revision of U1 (`20261224_0021_ciclo10_u1.py`): `rules.webhook` and the deliveries table.
+"""Tests for the Alembic revision of U1 (`20261224_0022_ciclo10_u1.py`): `rules.webhook` and the deliveries table.
 
 `PREV -> REV -> PREV -> REV` with a rule created before: it is kept, with no webhook; the unique (rule, trace), the
 cascade from the rule, the counts the downgrade logs, the queued delivery jobs it deletes, and the schema against the
@@ -21,7 +21,7 @@ from migration_helpers import HEAD, PG_URL, alembic_cfg, db_revision, private_pg
 from matrix_server.storage import models  # noqa: F401 - register every table on Base.metadata
 from matrix_server.storage.db import Base, make_engine
 
-PREV, REV = "0020", "0021"
+PREV, REV = "0021", "0022"
 TABLE = "rule_webhook_deliveries"
 
 

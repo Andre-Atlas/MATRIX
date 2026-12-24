@@ -4,10 +4,12 @@ export { HttpClient, seg, type FetchLike } from "./http.js";
 export { Prompt, PromptsClient, type ChatMessage, type GetPromptOptions } from "./prompts.js";
 export {
   DatasetsClient,
+  type ConversationTurn,
   type Dataset,
   type DatasetItem,
   type NewDatasetItem,
   type Page,
+  type ToolCall,
 } from "./datasets.js";
 export {
   DataSetsClient,
