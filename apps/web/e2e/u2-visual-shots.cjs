@@ -47,6 +47,9 @@ const SCREENS = [
   ["/settings/keys", "23-settings-keys", null],
   ["/settings/audit", "24-settings-audit", null],
   ["/operations", "25-operations", "Job queue"],
+  ["/blind-comparisons", "26-blind-comparisons", null],
+  ["/blind-comparisons/bc_done", "27-blind-result", null],
+  ["/blind-comparisons/bc_open/vote", "28-blind-vote", "X is better"],
 ];
 
 // [lista, prefixo do link do primeiro item, nome do arquivo]: a tela de detalhe do primeiro item.

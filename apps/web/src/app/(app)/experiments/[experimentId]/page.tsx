@@ -45,6 +45,7 @@ import {
   VariantSwatch,
   formatMetricValue,
   primaryBtn,
+  secondaryBtn,
 } from "@/components/evals/ui";
 
 export const dynamic = "force-dynamic";
@@ -647,9 +648,16 @@ export default async function ExperimentPage({
             </div>
           )}
         </dl>
-        <Link href={`/experiments/new?dataset=${encodeURIComponent(experiment.dataset_id)}`} className={`${primaryBtn} ml-auto leading-7`}>
-          New experiment
-        </Link>
+        <div className="ml-auto flex items-center gap-2">
+          {experiment.status === "done" && (
+            <Link href={`/blind-comparisons?a=${encodeURIComponent(experiment.id)}`} className={`${secondaryBtn} leading-7`}>
+              Compare blind
+            </Link>
+          )}
+          <Link href={`/experiments/new?dataset=${encodeURIComponent(experiment.dataset_id)}`} className={`${primaryBtn} leading-7`}>
+            New experiment
+          </Link>
+        </div>
       </header>
 
       {experiment.status === "failed" && experiment.error && (
