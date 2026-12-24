@@ -372,7 +372,7 @@ def test_the_four_text_and_code_tasks_in_one_run(env, fake, fake_sandbox):
 
 @needs_lm_eval
 def test_ifeval_does_not_take_fewshot_examples(env, fake):
-    data = _post(env, _body("ifeval", num_fewshot=1, runner_config={"limit": 1}))
+    data = _post(env, _body("ifeval", num_fewshot=1, runner_config={"limit": 1, "allow_simulation": True}))
     assert data["status"] == "completed" and data["simulated"] is True
     assert "above the 0 the fixture supports" in data["simulated_reason"]
 
@@ -430,7 +430,7 @@ def test_code_run_scores_the_programs(env, fake, fake_sandbox, monkeypatch):
 
 def test_code_without_the_sandbox_is_a_labelled_simulation(env, fake, monkeypatch):
     monkeypatch.setattr(code_engine, "sandbox_reason", lambda: "the Docker sandbox is not available (test)")
-    data = _post(env, _body("humaneval", runner_config={"limit": 1}))
+    data = _post(env, _body("humaneval", runner_config={"limit": 1, "allow_simulation": True, "require_real": False}))
     assert data["status"] == "completed" and data["simulated"] is True
     assert "Docker sandbox is not available" in data["simulated_reason"]
     failed = _post(env, _body("humaneval", runner_config={"limit": 1, "require_real": True}))

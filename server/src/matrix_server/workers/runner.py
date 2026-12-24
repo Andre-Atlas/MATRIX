@@ -395,6 +395,11 @@ def run_forever(
     every `health_interval` seconds while the slots and the database are alive (audit P-5). A slot that
     dies on a `BaseException` stops the others, and the call raises."""
     stop_event = stop_event or threading.Event()
+    if kinds is None and HANDLERS:
+        # A worker takes only what it can execute (AND-134): a kind it has no handler for (for example a
+        # benchmark that needs `lm-eval`, which this worker does not have) stays queued for one that does,
+        # instead of being claimed and failed as "no handler".
+        kinds = sorted(HANDLERS)
     lanes: list[tuple[str, list[str] | None]] = [
         (worker_id if slots == 1 and not system_slot else f"{worker_id}/{i}", kinds) for i in range(slots)
     ]

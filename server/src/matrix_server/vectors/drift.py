@@ -41,7 +41,7 @@ class TemporalDriftPoint(BaseModel):
 
 
 class DriftReport(BaseModel):
-    status: DriftLevel
+    status: DriftLevel | Literal["insufficient_data", "unavailable"]
     engine: str = DEFAULT_PROJECTION_ENGINE
     embedding: str = DEFAULT_EMBEDDING_LABEL
     simulated: bool = True
@@ -57,6 +57,10 @@ class DriftReport(BaseModel):
     )
     history: list[TemporalDriftPoint] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    # AND-134: set (and `status` is "insufficient_data") when the windows hold too few real traces; nothing is invented.
+    insufficient_data: dict[str, Any] | None = None
+    # AND-134: the local embedding model is down and `demo=true` was not asked for.
+    unavailable: str | None = None
 
 
 # --- Core Drift Algorithms ---

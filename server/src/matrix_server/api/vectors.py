@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import random
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
@@ -26,18 +25,13 @@ from matrix_server.gateway.local_gate import local_model_gate
 from matrix_server.gateway.router import ProviderBusyError
 from matrix_server.storage.spans import SpanStore
 from matrix_server.vectors.drift import (
-    HEALTHY_THRESHOLD,
-    WARNING_THRESHOLD,
+    DriftMetrics,
     DriftReport,
-    TemporalDriftPoint,
-    classify_drift,
-    compute_centroid_drift,
     compute_drift_report,
-    compute_jsd,
-    compute_psi,
 )
 from matrix_server.vectors.embeddings import embed_texts
 from matrix_server.vectors.projection import (
+    DEFAULT_EMBEDDING_LABEL,
     DEFAULT_PROJECTION_ENGINE,
     ClusterSummary,
     DocumentItem,
@@ -55,6 +49,26 @@ logger = logging.getLogger("matrix_server.api.vectors")
 
 router = APIRouter(prefix="/api/v1/vectors", tags=["vectors"])
 
+
+
+MIN_PROJECTION_TEXTS = 6
+MIN_DRIFT_REFERENCE = 5
+MIN_DRIFT_PRODUCTION = 3
+
+
+class LocalModelUnavailable(BaseModel):
+    """The local embedding model is not answering; the hash fallback is demo-only (AND-134)."""
+
+    reason: str
+
+
+class InsufficientData(BaseModel):
+    """What a vector view still needs before it can show real data (AND-134)."""
+
+    what: str
+    required: int
+    available: int
+    missing: int
 
 
 class VectorProjectionMetadata(BaseModel):
@@ -75,6 +89,10 @@ class VectorProjectionResponse(BaseModel):
     engine: str = "pca-lite"
     embedding: str = "hash-3gram (demo)"
     simulated: bool = True
+    # AND-134: with too few real texts the answer is "insufficient data" (how many are missing), never invented points.
+    insufficient_data: InsufficientData | None = None
+    # AND-134: set when the local embedding model is down; the hash embedding is only served with `?demo=true`.
+    unavailable: str | None = None
 
 
 # --- Helpers for Span Extraction and Synthetic Fallbacks ---
@@ -147,66 +165,6 @@ def _extract_items_from_spans(
 
     return queries, documents
 
-
-def _generate_synthetic_baseline(
-    project_id: str,
-    query_count: int = 40,
-    doc_count: int = 40,
-) -> tuple[list[QueryItem], list[DocumentItem]]:
-    """Generates deterministic, domain-coherent baseline queries and documents when store is empty."""
-    seed = sum(ord(c) for c in project_id) + 1337
-    rng = random.Random(seed)
-
-    topics = [
-        ("Authentication & API Keys", "How do I create and rotate API keys in MATRIX?", "API keys can be created via POST /api/v1/auth/keys with admin role."),
-        ("Vector Projections & Drift", "What is the Jensen-Shannon divergence threshold for drift?", "JSD threshold is 0.1 for warning and 0.25 for critical alert."),
-        ("Evaluation & LLM Judges", "How do I run an offline experiment with custom metrics?", "Experiments evaluate variants across dataset items and compute faithfulness."),
-        ("Trace Ingestion & OTLP", "How can I send OpenInference traces via HTTP protobuf?", "Traces are sent to POST /v1/traces in standard OpenTelemetry format."),
-        ("Billing & Token Tracking", "Where do I track token cost and latency percentiles?", "Token cost is computed using pricing models and aggregated per trace."),
-        ("Prompt Versioning & Commits", "Can I rollback a prompt version with specific tags?", "Prompts support immutable versions with mutable labels like production."),
-    ]
-
-    queries: list[QueryItem] = []
-    documents: list[DocumentItem] = []
-    now = datetime.now(UTC)
-
-    for i in range(query_count):
-        topic_idx = i % len(topics)
-        topic, q_base, _ = topics[topic_idx]
-        variation = rng.choice(["details", "setup", "error handling", "best practice", "limits", "configuration"])
-        text = f"{q_base} (Topic: {topic}, focus: {variation})"
-
-        # Introduce some queries with low score or gap characteristics
-        is_gap_candidate = (i % 7 == 0)
-        score = rng.uniform(0.1, 0.45) if is_gap_candidate else rng.uniform(0.75, 0.99)
-
-        queries.append(
-            QueryItem(
-                id=f"q-syn-{project_id[:6]}-{i:03d}",
-                text=text,
-                score=round(score, 3),
-                trace_id=f"tr-syn-{project_id[:6]}-{i:03d}",
-                timestamp=(now - timedelta(hours=i * 2)).isoformat(),
-            )
-        )
-
-    for j in range(doc_count):
-        topic_idx = j % len(topics)
-        topic, _, d_base = topics[topic_idx]
-        variation = rng.choice(["documentation", "guide", "reference doc", "architecture spec", "FAQ section"])
-        text = f"{d_base} [{topic} - {variation} chunk {j+1}]"
-
-        documents.append(
-            DocumentItem(
-                id=f"doc-syn-{project_id[:6]}-{j:03d}",
-                text=text,
-                score=round(rng.uniform(0.8, 1.0), 3),
-                trace_id=f"tr-syn-{project_id[:6]}-{j:03d}",
-                timestamp=(now - timedelta(hours=j * 3)).isoformat(),
-            )
-        )
-
-    return queries, documents
 
 
 # --- Endpoints ---
@@ -300,13 +258,14 @@ async def get_vector_projection(
     limit: int = Query(default=100, ge=1, le=1000),
     cluster: int | None = Query(default=None),
     kind: Literal["query", "document", "gap"] | None = Query(default=None),
+    demo: bool = Query(default=False, description="Allow the hash-3gram demo embedding when the local model is down."),
 ) -> VectorProjectionResponse:
     """Returns 2D and 3D vector coordinates, cluster assignments, and knowledge gaps. The computation is
     cached briefly per project (`MATRIX_VECTOR_CACHE_SECONDS`); `limit`, `cluster` and `kind` only filter it."""
-    cached = _cache(request).get(_cache_key(principal.project_id, "projection"), _cache_ttl(request))
+    cached = _cache(request).get(_cache_key(principal.project_id, "projection", demo), _cache_ttl(request))
     if cached is not None:
         return _projection_response(cached, limit, cluster, kind)
-    return await _off_loop(principal.project_id, _vector_projection, request, principal, limit, cluster, kind)
+    return await _off_loop(principal.project_id, _vector_projection, request, principal, limit, cluster, kind, demo)
 
 
 def _vector_projection(
@@ -315,27 +274,31 @@ def _vector_projection(
     limit: int,
     cluster: int | None,
     kind: str | None,
+    demo: bool = False,
 ) -> VectorProjectionResponse:
-    key = _cache_key(principal.project_id, "projection")
+    key = _cache_key(principal.project_id, "projection", demo)
     cache, ttl = _cache(request), _cache_ttl(request)
     result = cache.get(key, ttl)  # a request that waited for the gate may find the answer ready
     if result is None:
         with _summarized_embeddings(request, principal, "projection"):
-            result = _compute_projection(request, principal)
+            result = _compute_projection(request, principal, demo)
         cache.set(key, result, ttl)
     return _projection_response(result, limit, cluster, kind)
 
 
-def _compute_projection(request: Request, principal: Principal):
+def _compute_projection(request: Request, principal: Principal, demo: bool = False):
     store: SpanStore = request.app.state.span_store
     queries, documents = _extract_items_from_spans(store, principal.project_id)
 
-    # Fallback to realistic baseline if project has insufficient traces
-    used_synthetic = len(queries) + len(documents) < 6
-    if used_synthetic:
-        syn_queries, syn_docs = _generate_synthetic_baseline(principal.project_id)
-        queries = queries + syn_queries
-        documents = documents + syn_docs
+    total = len(queries) + len(documents)
+    if total < MIN_PROJECTION_TEXTS:
+        return InsufficientData(
+            what="texts (queries and retrieved documents) in the project's traces",
+            required=MIN_PROJECTION_TEXTS,
+            available=total,
+            missing=MIN_PROJECTION_TEXTS - total,
+        )
+    used_synthetic = False
 
     session_factory = getattr(request.app.state, "session_factory", None)
     result = run_vector_projection(
@@ -347,10 +310,43 @@ def _compute_projection(request: Request, principal: Principal):
         project_id=principal.project_id,
         session_factory=session_factory,
     )
+    if not demo and result.embedding == DEFAULT_EMBEDDING_LABEL:
+        return LocalModelUnavailable(reason=_LOCAL_MODEL_DOWN)
     return result
 
 
+_LOCAL_MODEL_DOWN = (
+    "the local embedding model (Ollama) is not answering; start it, or pass demo=true for the labelled hash demo"
+)
+
+
 def _projection_response(result, limit: int, cluster: int | None, kind: str | None) -> VectorProjectionResponse:
+    if isinstance(result, LocalModelUnavailable):
+        return VectorProjectionResponse(
+            points=[],
+            clusters=[],
+            metadata=VectorProjectionMetadata(
+                total_points=0, total_queries=0, total_documents=0, total_gaps=0, gap_ratio=0.0,
+                engine="none", embedding="none", simulated=False,
+            ),
+            engine="none",
+            embedding="none",
+            simulated=False,
+            unavailable=result.reason,
+        )
+    if isinstance(result, InsufficientData):
+        return VectorProjectionResponse(
+            points=[],
+            clusters=[],
+            metadata=VectorProjectionMetadata(
+                total_points=0, total_queries=0, total_documents=0, total_gaps=0, gap_ratio=0.0,
+                engine="none", embedding="none", simulated=False,
+            ),
+            engine="none",
+            embedding="none",
+            simulated=False,
+            insufficient_data=result,
+        )
     all_points = result.points
     clusters = result.clusters
 
@@ -421,17 +417,18 @@ async def get_vector_drift(
     principal: Annotated[Principal, Depends(require(Role.MEMBER))],
     reference_window_days: int = Query(default=7, description=f"One of {list(DRIFT_REFERENCE_WINDOWS_DAYS)}"),
     production_window_days: int = Query(default=1, description=f"One of {list(DRIFT_PRODUCTION_WINDOWS_DAYS)}"),
+    demo: bool = Query(default=False, description="Allow the hash-3gram demo embedding when the local model is down."),
 ) -> DriftReport:
     """Returns statistical (PSI) and semantic (JSD, Centroid Drift) monitoring metrics and temporal history.
     Cached briefly per project and windows (`MATRIX_VECTOR_CACHE_SECONDS`). Requires MEMBER; the windows
     come from a fixed set (`DRIFT_REFERENCE_WINDOWS_DAYS`, `DRIFT_PRODUCTION_WINDOWS_DAYS`)."""
     _check_drift_windows(reference_window_days, production_window_days)
-    key = _cache_key(principal.project_id, "drift", reference_window_days, production_window_days)
+    key = _cache_key(principal.project_id, "drift", reference_window_days, production_window_days, demo)
     cached = _cache(request).get(key, _cache_ttl(request))
     if cached is not None:
         return cached
     return await _off_loop(
-        principal.project_id, _vector_drift, request, principal, reference_window_days, production_window_days
+        principal.project_id, _vector_drift, request, principal, reference_window_days, production_window_days, demo
     )
 
 
@@ -440,13 +437,14 @@ def _vector_drift(
     principal: Principal,
     reference_window_days: int,
     production_window_days: int,
+    demo: bool = False,
 ) -> DriftReport:
-    key = _cache_key(principal.project_id, "drift", reference_window_days, production_window_days)
+    key = _cache_key(principal.project_id, "drift", reference_window_days, production_window_days, demo)
     cache, ttl = _cache(request), _cache_ttl(request)
     report = cache.get(key, ttl)
     if report is None:
         with _summarized_embeddings(request, principal, "drift"):
-            report = _compute_drift(request, principal, reference_window_days, production_window_days)
+            report = _compute_drift(request, principal, reference_window_days, production_window_days, demo)
         cache.set(key, report, ttl)
     return report
 
@@ -456,6 +454,7 @@ def _compute_drift(
     principal: Principal,
     reference_window_days: int,
     production_window_days: int,
+    demo: bool = False,
 ) -> DriftReport:
     store: SpanStore = request.app.state.span_store
     now = datetime.now(UTC)
@@ -500,6 +499,16 @@ def _compute_drift(
                 project_id=principal.project_id,
                 session_factory=session_factory,
             )
+            if emb_res.simulated and not demo:
+                return DriftReport(
+                    status="unavailable",
+                    engine="none",
+                    embedding="none",
+                    simulated=False,
+                    metrics=DriftMetrics(jsd=0.0, psi=0.0, centroid_drift=0.0, drift_level="healthy"),
+                    unavailable=_LOCAL_MODEL_DOWN,
+                    metadata={"mode": "local_model_unavailable", "simulated": False},
+                )
             n_ref = len(ref_queries)
             ref_embs = emb_res.vectors[:n_ref]
             prod_embs = emb_res.vectors[n_ref:]
@@ -533,76 +542,26 @@ def _compute_drift(
                 simulated=True,
             )
 
-    # Provide high-fidelity baseline report
-    seed = sum(ord(c) for c in principal.project_id) + 42
-    rng = random.Random(seed)
-
-    ref_counts = [rng.randint(25, 45) for _ in range(num_clusters)]
-    # Production distribution with mild, realistic shift
-    prod_counts = [int(c * rng.uniform(0.85, 1.25)) for c in ref_counts]
-
-    ref_dist = [round(c / sum(ref_counts), 4) for c in ref_counts]
-    prod_dist = [round(c / sum(prod_counts), 4) for c in prod_counts]
-
-    jsd = compute_jsd(ref_dist, prod_dist)
-    psi = compute_psi(actual=prod_dist, expected=ref_dist)
-
-    # Centroid drift from synthesized vectors
-    dim = 32
-    ref_vecs = [[rng.gauss(0.1, 0.5) for _ in range(dim)] for _ in range(30)]
-    prod_vecs = [[v[d] + rng.gauss(0.02, 0.05) for d in range(dim)] for v in ref_vecs]
-    c_drift = compute_centroid_drift(ref_vecs, prod_vecs)
-
-    status = classify_drift(jsd)
-
-    # Build 7-day temporal history
-    history: list[TemporalDriftPoint] = []
-    for day in range(7, 0, -1):
-        ts = (now - timedelta(days=day)).strftime("%Y-%m-%dT00:00:00Z")
-        day_noise = rng.uniform(-0.02, 0.02)
-        day_jsd = round(max(0.01, jsd + day_noise), 4)
-        day_psi = round(max(0.01, psi + day_noise * 1.2), 4)
-        day_c = round(max(0.005, c_drift + day_noise * 0.8), 4)
-        history.append(
-            TemporalDriftPoint(
-                timestamp=ts,
-                jsd=day_jsd,
-                psi=day_psi,
-                centroid_drift=day_c,
-                drift_level=classify_drift(day_jsd),
-                sample_size=rng.randint(150, 450),
-            )
-        )
-
-    cluster_dist_map = {
-        "reference": {str(i): ref_dist[i] for i in range(num_clusters)},
-        "production": {str(i): prod_dist[i] for i in range(num_clusters)},
-    }
-
+    # Too few real traces: say so, with how many are missing. Nothing is invented (AND-134).
+    available_ref = len(traces_ref)
+    available_prod = len(traces_prod)
+    missing = max(0, MIN_DRIFT_REFERENCE - available_ref) + max(0, MIN_DRIFT_PRODUCTION - available_prod)
     return DriftReport(
-        status=status,
-        engine="pca-lite",
-        embedding="hash-3gram (demo)",
-        simulated=True,
-        metrics={
-            "jsd": jsd,
-            "psi": psi,
-            "centroid_drift": c_drift,
-            "drift_level": status,
+        status="insufficient_data",
+        engine="none",
+        embedding="none",
+        simulated=False,
+        metrics=DriftMetrics(jsd=0.0, psi=0.0, centroid_drift=0.0, drift_level="healthy"),
+        insufficient_data={
+            "what": "traces with text in the reference and production windows",
+            "required": {"reference": MIN_DRIFT_REFERENCE, "production": MIN_DRIFT_PRODUCTION},
+            "available": {"reference": available_ref, "production": available_prod},
+            "missing": missing,
         },
-        thresholds={
-            "healthy_max": HEALTHY_THRESHOLD,
-            "warning_max": WARNING_THRESHOLD,
-        },
-        cluster_distribution=cluster_dist_map,
-        history=history,
         metadata={
             "reference_window_days": reference_window_days,
             "production_window_days": production_window_days,
-            "num_clusters": num_clusters,
-            "engine": "pca-lite",
-            "embedding": "hash-3gram (demo)",
-            "simulated": True,
-            "mode": "demo",
+            "mode": "insufficient_data",
+            "simulated": False,
         },
     )

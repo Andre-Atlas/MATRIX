@@ -373,7 +373,7 @@ def test_the_counted_kinds_are_the_routes_job_kinds():
     from matrix_server.workers.synthetic_handlers import SYNTHETIC_JOB
 
     assert {"benchmark.run", "mlops.evaluate", "sandbox.run", "experiment.run", SCAN_KIND,
-            CALIBRATE_JOB, SYNTHETIC_JOB} == set(jobs.QUOTA_KINDS)
+            CALIBRATE_JOB, SYNTHETIC_JOB, "benchmark.run.lm_eval", "mlops.evaluate.lm_eval"} == set(jobs.QUOTA_KINDS)
 
 
 def test_routes_answer_429_past_the_open_jobs_quota(tmp_path):
@@ -771,3 +771,22 @@ def test_the_worker_tests_wait_for_states_not_on_the_real_clock():
     source = Path(__file__).read_text(encoding="utf-8")
     for banned in ("time." + "sleep", "time." + "monotonic", "import " + "time\n"):
         assert banned not in source, banned
+
+
+def test_a_worker_leaves_a_kind_it_has_no_handler_for_in_the_queue(factory, monkeypatch, passes):
+    """AND-134: the compose worker has no `lm-eval`, so it has no handler for `benchmark.run.lm_eval`; it must not
+    claim that job (and fail it as "no handler"), but leave it queued for a worker that can run it."""
+    seen: list[str] = []
+    monkeypatch.setitem(runner.HANDLERS, "test.job", lambda _s, j: seen.append(j.id))
+    monkeypatch.delitem(runner.HANDLERS, "benchmark.run.lm_eval", raising=False)
+    [mine] = _enqueue(factory, "p", 1, kind="test.job")
+    [theirs] = _enqueue(factory, "p", 1, kind="benchmark.run.lm_eval")
+    stop = threading.Event()
+    t = _run_worker(factory, stop, slots=1)
+    try:
+        passes.until(lambda: _status(factory, mine) == "done", "the job it can run was done")
+        passes.until(lambda: True, "one more pass")
+    finally:
+        stop.set()
+        t.join(10)
+    assert _status(factory, theirs) == "queued" and seen == [mine]

@@ -680,6 +680,10 @@ export type VectorProjectionResponse = {
   embedding?: string;
   simulated?: boolean;
   metadata?: Record<string, unknown>;
+  /** The project has too few real texts (AND-134): how many are missing. */
+  insufficient_data?: { what: string; missing: number | null } | null;
+  /** The local embedding model is not answering (AND-134). */
+  unavailable?: string | null;
 };
 
 export type VectorDriftResponse = {
@@ -704,6 +708,8 @@ export type VectorDriftResponse = {
   embedding?: string;
   simulated?: boolean;
   mode?: string;
+  insufficient_data?: { what: string; missing: number | null } | null;
+  unavailable?: string | null;
   metadata?: Record<string, unknown>;
 };
 

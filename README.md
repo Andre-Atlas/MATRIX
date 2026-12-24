@@ -19,9 +19,9 @@ O `main` foi integrado neste branch com o branch como base ([ADR-013](docs/adr/0
 |---|---|---|---|
 | MLOps (treino, sweeps, artefatos, linhagem, registry) — [ADR-014](docs/adr/014-mlops-tracking-e-model-registry.md) | `/api/v1/mlops/*` | `/training`, `/models` | integração em andamento (T3, T4, T5, T6) |
 | Versionamento de datasets (branches, commits, diff, merge) — [ADR-015](docs/adr/015-benchmarks-sandboxes-e-data-versioning.md) | `/api/v1/datasets/{id}/branches…` | `/datasets` | integração em andamento (T6) |
-| Benchmarks (`local_sim` simulado) | `/api/v1/benchmarks/*` | `/benchmarks` | integração em andamento (T7) |
+| Benchmarks (motor real por padrão; `local_sim` só se pedido) | `/api/v1/benchmarks/*` | `/benchmarks` | integração em andamento (T7) |
 | Sandboxes | `/api/v1/sandboxes/*` | `/sandboxes` | integração em andamento (T7: Docker obrigatório, falha fechada) |
-| Vetores e drift (embedding por hash, simulado) | `/api/v1/vectors/*` | `/vectors` | integração em andamento (T8) |
+| Vetores e drift (embedding local; sem dados ou sem Ollama a API diz o que falta, a demo é `?demo=true`) | `/api/v1/vectors/*` | `/vectors` | integração em andamento (T8) |
 | Safety / red-team heurístico | `/api/v1/safety/*` | `/safety` | integração em andamento (T8) |
 | AI Gateway | `/api/v1/gateway/*` | `/gateway` | integração em andamento (T8) |
 
