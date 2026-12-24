@@ -314,7 +314,7 @@ jobs:
             if curl -s -o /dev/null http://127.0.0.1:3105/login; then break; fi
             sleep 0.5
           done
-          E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/a3-flows.spec.ts e2e/judge-calibration.spec.ts e2e/judge-provenance.spec.ts e2e/operations.spec.ts e2e/models-leaderboard.spec.ts e2e/blind-comparison.spec.ts --trace off
+          E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/a3-flows.spec.ts e2e/judge-calibration.spec.ts e2e/judge-provenance.spec.ts e2e/operations.spec.ts e2e/models-leaderboard.spec.ts e2e/blind-comparison.spec.ts e2e/playground.spec.ts --trace off
           node e2e/a3-a11y-shots.cjs http://127.0.0.1:3105 /tmp/a3-shots-ci
 
   # U2 (Ciclo 6): on pull requests, full-page screenshots of the main screens built from the base and

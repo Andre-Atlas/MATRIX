@@ -5,6 +5,7 @@ import { formatClock, formatCost, formatDuration, formatPayload, formatTokens, f
 import type { Document, Media, Message, Span } from "@/lib/types";
 import { KindBadge, Mono, StatusBadge } from "@/components/ui";
 import { AddToDataset } from "@/components/evals/add-to-dataset";
+import { OpenInPlayground } from "@/components/playground/open-link";
 import { MediaLightboxModal } from "../multimodal/media-lightbox-modal";
 import { AttributesTable } from "./attributes-table";
 
@@ -299,9 +300,12 @@ export function SpanPanel({ span, traceStart, readOnly = false }: { span: Span; 
           <h2 className="mt-1.5 wrap-break-word font-semibold text-zinc-50">{span.name}</h2>
           <Mono className="text-[11px] text-zinc-400">{span.span_id}</Mono>
         </div>
-        <div className="shrink-0">
-          {!readOnly && <AddToDataset traceId={span.trace_id} spanId={span.span_id} />}
-        </div>
+        {!readOnly && (
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+            <OpenInPlayground span={span} />
+            <AddToDataset traceId={span.trace_id} spanId={span.span_id} />
+          </div>
+        )}
       </header>
 
       {span.status === "error" && span.status_message && (

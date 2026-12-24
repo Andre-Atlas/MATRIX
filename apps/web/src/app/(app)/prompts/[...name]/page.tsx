@@ -7,9 +7,9 @@ import type { PromptVersion, PromptVersionList } from "@/lib/types";
 import { Mono, PageHeader, th } from "@/components/ui";
 import { DiffSummary, SideBySideDiff } from "@/components/prompts/diff-view";
 import { LabelMover } from "@/components/prompts/label-mover";
-import { Playground } from "@/components/prompts/playground";
 import { LabelChip, NewLink, TemplateView, VariableChips, promptHref } from "@/components/prompts/ui";
 import { diffText } from "@/lib/line-diff";
+import { promptPlaygroundHref } from "@/lib/playground";
 import { field, secondaryBtn } from "@/components/evals/ui";
 
 export const dynamic = "force-dynamic";
@@ -79,7 +79,14 @@ export default async function PromptPage({
             </span>
           </span>
         }
-        actions={<NewLink href={`/prompts/new?from=${encodeURIComponent(name)}&version=${selected.version}`}>New version from v{selected.version}</NewLink>}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={promptPlaygroundHref(name, selected.version)} className={`${secondaryBtn} leading-7`}>
+              Run v{selected.version} in playground
+            </Link>
+            <NewLink href={`/prompts/new?from=${encodeURIComponent(name)}&version=${selected.version}`}>New version from v{selected.version}</NewLink>
+          </div>
+        }
       />
 
       <div className="grid items-start gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
@@ -188,8 +195,6 @@ export default async function PromptPage({
               </div>
             )}
           </section>
-
-          <Playground key={selected.version} type={selected.type} template={selected.template} />
         </div>
       </div>
     </div>
