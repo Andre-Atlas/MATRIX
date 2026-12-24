@@ -7,6 +7,7 @@ import csv
 import io
 import json
 import random
+import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any, BinaryIO
 
@@ -31,6 +32,7 @@ from matrix_server.storage.models import Dataset, DatasetCommit, DatasetCommitIt
 MAX_FILE_BYTES = 500 * 1024 * 1024  # contract G4
 MAX_LINE_BYTES = 10 * 1024 * 1024
 MAX_CELLS = 2_000_000  # rows * columns kept in memory for one side
+MAX_CHARS = 160_000_000  # characters of text kept in memory for one side
 CHECK_EVERY_ROWS = 5_000
 SEED = 20261224  # the same source gives the same sample
 CSV_SUFFIXES = {".csv": ",", ".tsv": "\t"}
@@ -76,7 +78,8 @@ def _resolve_data_set(db: Session, project_id: str, source: DataSetSource) -> di
         DataSetFile.version_id == version.id, DataSetFile.project_id == project_id
     )
     if source.path is not None:
-        found = db.execute(files.where(DataSetFile.path == source.path)).first() if "\x00" not in source.path else None
+        path = unicodedata.normalize("NFC", source.path)  # as stored (macOS may send NFD)
+        found = db.execute(files.where(DataSetFile.path == path)).first() if "\x00" not in path else None
         if found is None:
             raise SourceError(f"file not found in {name}@{version.version}", 404)
         if not _is_table(found.path):
@@ -129,13 +132,18 @@ def _iso(value: Any) -> str:
 # --- in the worker --------------------------------------------------------------------------------
 
 
+def _chars(row: Mapping[str, Any]) -> int:
+    return sum(len(v) for v in row.values() if isinstance(v, str))
+
+
 def _reservoir(rows: Iterable[Mapping[str, Any]], size: int, check: Check) -> tuple[list[Any], int, bool]:
     """A uniform sample of at most `size` rows (algorithm R, fixed seed), the number of rows seen, and whether the
-    sample had to shrink to stay under `MAX_CELLS`. The order of the source is not kept once it samples."""
+    sample had to shrink to stay under `MAX_CELLS` and `MAX_CHARS`. The order of the source is not kept once it samples."""
     rng = random.Random(SEED)
     sample: list[Any] = []
     seen = 0
     widest = 1
+    chars = 0
     shrunk = False
     for row in rows:
         if seen % CHECK_EVERY_ROWS == 0:
@@ -147,10 +155,17 @@ def _reservoir(rows: Iterable[Mapping[str, Any]], size: int, check: Check) -> tu
             size, shrunk = room, True
             if len(sample) > size:
                 sample = rng.sample(sample, size)
+                chars = sum(map(_chars, sample))
         if len(sample) < size:
             sample.append(row)
+            chars += _chars(row)
         elif (slot := rng.randrange(seen)) < size:
+            chars += _chars(row) - _chars(sample[slot])
             sample[slot] = row
+        while chars > MAX_CHARS and len(sample) > 1:
+            size, shrunk = len(sample) // 2, True
+            sample = rng.sample(sample, size)
+            chars = sum(map(_chars, sample))
     return sample, seen, shrunk
 
 
@@ -264,7 +279,7 @@ def _load_data_set(
 
 
 def _shrunk_warning(shrunk: bool, rows: int) -> list[str]:
-    return [f"the sample was cut to {rows} rows because of the number of columns"] if shrunk else []
+    return [f"the sample was cut to {rows} rows to fit in memory"] if shrunk else []
 
 
 def _golden_row(item: Any) -> dict[str, Any]:
@@ -277,6 +292,11 @@ def _golden_row(item: Any) -> dict[str, Any]:
 
 
 def _load_golden(session: Session, project_id: str, source: dict[str, Any], keep: set[str] | None, check: Check) -> Table:
+    owner = (select(DatasetCommit.id).where(DatasetCommit.id == source["commit_id"], DatasetCommit.project_id == project_id)
+             if source["commit_id"] else
+             select(Dataset.id).where(Dataset.id == source["dataset_id"], Dataset.project_id == project_id))
+    if session.scalar(owner) is None:  # its items went with it: an empty table would read as "nothing to compare"
+        raise SourceError(f"dataset {source['name']} was deleted")
     model: Any = DatasetCommitItem if source["commit_id"] else DatasetItem
     parent = model.commit_id == source["commit_id"] if source["commit_id"] else model.dataset_id == source["dataset_id"]
     query = (
@@ -287,16 +307,19 @@ def _load_golden(session: Session, project_id: str, source: dict[str, Any], keep
     )
 
     def rows() -> Iterator[dict[str, Any]]:
-        for item in session.execute(query):
-            cells = _golden_row(item)
-            yield cells if keep is None else {k: v for k, v in cells.items() if k in keep}
+        with session.execute(query) as items:
+            for item in items:
+                cells = _golden_row(item)
+                yield cells if keep is None else {k: v for k, v in cells.items() if k in keep}
 
     sample, total, shrunk = _reservoir(rows(), int(source["sample"]), check)
     session.rollback()
     return Table.from_rows(sample, total, _shrunk_warning(shrunk, len(sample)))
 
 
-def _load_traces(project_id: str, source: dict[str, Any], span_store: Any, keep: set[str] | None) -> Table:
+def _load_traces(
+    project_id: str, source: dict[str, Any], span_store: Any, keep: set[str] | None, check: Check
+) -> Table:
     rows, total = span_store.sample_traces(
         project_id,
         since=parse_time(source["window"]["from"]),
@@ -304,9 +327,12 @@ def _load_traces(project_id: str, source: dict[str, Any], span_store: Any, keep:
         name=source["ref"],
         limit=int(source["sample"]),
         max_chars=MAX_CELL_CHARS,
+        max_total_chars=MAX_CHARS,
+        check=check,
     )
     names = [n for n in TRACE_COLUMNS if keep is None or n in keep]
-    return Table({n: [row[n] for row in rows] for n in names}, len(rows), total)
+    return Table({n: [row[n] for row in rows] for n in names}, len(rows), total,
+                 _shrunk_warning(len(rows) < min(total, int(source["sample"])), len(rows)))
 
 
 def load(
@@ -326,4 +352,4 @@ def load(
     if source["type"] == "golden_dataset":
         return _load_golden(session, project_id, source, keep, check)
     session.rollback()
-    return _load_traces(project_id, source, span_store(), keep)
+    return _load_traces(project_id, source, span_store(), keep, check)

@@ -74,4 +74,4 @@ client.drift.create(drift.traces(now - 2 * week, now - week), drift.traces(now -
 
 ## Limites
 
-200 colunas por relatório, 8 000 caracteres por célula, 50 faixas por histograma (a última categoria é `(other)`), relatório de até 5 MB. Matriz de correlações, sentimento, Parquet e fonte `runs_table` ficaram fora do escopo aprovado do Ciclo 11.
+200 colunas por relatório, 8 000 caracteres por célula, 50 faixas por histograma (a última categoria é `(other)`), relatório de até 5 MB. A amostra encolhe, com aviso em `warnings`, quando passa de 2 milhões de células ou 160 milhões de caracteres por lado. Matriz de correlações, sentimento, Parquet e fonte `runs_table` ficaram fora do escopo aprovado do Ciclo 11.

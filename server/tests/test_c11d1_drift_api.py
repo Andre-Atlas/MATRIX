@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -21,7 +22,8 @@ from matrix_server.artifacts import build_artifact_store
 from matrix_server.config import Settings
 from matrix_server.domain.spans import Span, SpanKind
 from matrix_server.drift import sources
-from matrix_server.storage.models import DriftReport, Job
+from matrix_server.storage import jobs
+from matrix_server.storage.models import Dataset, DriftReport, Job
 from matrix_server.workers import artifact_handlers, drift_handlers, online_handlers, runner
 from matrix_server.workers.context import JobLost
 
@@ -347,9 +349,53 @@ def test_a_lost_lease_leaves_the_report_to_its_new_owner(env, rng, monkeypatch):
             drift_handlers.run_drift_report(s, job)
     got = env.client.get(f"{URL}/{report_id}", headers=env.member).json()
     assert (got["status"], got["columns"]) == ("running", None)
+    job.error = jobs.LEASE_EXPIRED_ERROR
     drift_handlers.settle_failed_report(env.factory, job)
     got = env.client.get(f"{URL}/{report_id}", headers=env.member).json()
     assert got["status"] == "failed" and "lease expired" in got["error"]
+
+
+@pytest.mark.parametrize("error", [ConnectionError("x"), sources.SourceError("x")])
+def test_a_worker_that_lost_its_lease_does_not_undo_a_finished_report(env, rng, monkeypatch, error):
+    """The stalled worker fails after another one claimed the job and finished the report, without having noticed."""
+    env.data_set("d", {"t.csv": _csv(rng, 40)})
+    report_id = env.post(_file("d"), _file("d")).json()["id"]
+    with env.factory() as s, s.begin():
+        s.scalars(select(Job).where(Job.kind == "drift.report")).one().attempts = 1
+    with env.factory() as s:
+        stale = s.scalars(select(Job).where(Job.kind == "drift.report")).one()
+        s.expunge(stale)
+    real = drift_handlers.load
+
+    def stalled(*_a, **_k):
+        monkeypatch.setattr(drift_handlers, "load", real)
+        env.run_jobs()  # the other worker claims the job (attempt 2) and finishes it
+        raise error
+
+    monkeypatch.setattr(drift_handlers, "load", stalled)
+    with env.factory() as s, pytest.raises(type(error)):
+        drift_handlers.run_drift_report(s, stale)
+    got = env.client.get(f"{URL}/{report_id}", headers=env.member).json()
+    assert (got["status"], got["error"]) == ("done", None) and got["columns"]
+
+
+def test_a_golden_dataset_deleted_before_the_job_is_a_failure(env):
+    ds = _golden(env, 3, "x")
+    body = {"type": "golden_dataset", "ref": ds}
+    report_id = env.post(body, body).json()["id"]
+    with env.factory() as s, s.begin():
+        s.delete(s.get(Dataset, ds))
+    env.run_jobs()
+    got = env.client.get(f"{URL}/{report_id}", headers=env.member).json()
+    assert got["status"] == "failed" and "was deleted" in got["error"]
+
+
+def test_names_and_paths_the_database_sees(env):
+    env.data_set("d", {"produção.csv": b"x\n1"})
+    decomposed = unicodedata.normalize("NFD", "produção.csv")
+    assert env.post(_file("d", decomposed), _file("d")).status_code == 202
+    assert env.post(_file("d"), _file("d"), name="a\u0000b").status_code == 422
+    assert env.post(_window(T0, ref="a\u0000b"), _file("d")).status_code == 422
 
 
 def test_text_no_database_accepts_is_cleaned(env):
@@ -404,3 +450,23 @@ def test_the_sample_shrinks_for_wide_tables(monkeypatch):
     monkeypatch.setattr(sources, "MAX_CELLS", 1000)
     rows, seen, shrunk = sources._reservoir(({f"c{j}": i for j in range(10)} for i in range(500)), 400, lambda: None)
     assert (len(rows), seen, shrunk) == (100, 500, True)
+
+
+def test_the_sample_shrinks_when_its_texts_are_too_long(monkeypatch):
+    monkeypatch.setattr(sources, "MAX_CHARS", 1000)
+    rows, seen, shrunk = sources._reservoir(({"t": "x" * 10} for _ in range(5000)), 400, lambda: None)
+    assert seen == 5000 and shrunk and 1 <= len(rows) <= 100
+
+
+def test_a_trace_sample_cut_by_memory_says_so():
+    class Store:
+        def sample_traces(self, project_id, **kw):
+            assert kw["max_total_chars"] == sources.MAX_CHARS
+            kw["check"]()
+            return [dict.fromkeys(sources.TRACE_COLUMNS)] * 3, 50
+
+    calls = []
+    source = {"type": "traces", "ref": None, "sample": 10,
+              "window": {"from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z"}}
+    table = sources._load_traces("p", source, Store(), None, lambda: calls.append(1))
+    assert (table.rows, table.total_rows, calls) == (3, 50, [1]) and "cut to 3 rows" in table.warnings[0]

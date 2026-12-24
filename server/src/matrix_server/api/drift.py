@@ -8,13 +8,13 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
-from pydantic import Field, ValidationError
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer
 
 from matrix_server.api.datasets import iso_utc
 from matrix_server.auth import Principal, Role, project_of, require
-from matrix_server.drift.config import DriftConfig
+from matrix_server.drift.config import DriftConfig, Label
 from matrix_server.drift.sources import SourceError, resolve
 from matrix_server.storage import jobs
 from matrix_server.storage.db import get_db, utcnow
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/api/v1/drift", tags=["drift"])
 
 
 class DriftReportCreate(DriftConfig):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: Label | None = None
 
 
 def _parse(payload: dict[str, Any]) -> DriftReportCreate:
@@ -108,7 +108,7 @@ def list_reports(
     offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
 ) -> dict[str, Any]:
     """Newest first, without the result of each report."""
-    total = db.scalar(select(func.count(DriftReport.id)).where(DriftReport.project_id == project_id)) or 0
+    total = db.scalar(select(func.count()).select_from(DriftReport).where(DriftReport.project_id == project_id)) or 0
     rows = db.scalars(
         select(DriftReport)
         .where(DriftReport.project_id == project_id)

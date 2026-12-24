@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from matrix_server.drift import engine
 from matrix_server.drift.config import DriftConfig
 from matrix_server.drift.sources import TRACE_TEXT_COLUMNS, SourceError, load
+from matrix_server.storage import jobs
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import DriftReport, Job
 from matrix_server.storage.text import storable_text
@@ -29,6 +30,7 @@ log = logging.getLogger(__name__)
 DRIFT_JOB = "drift.report"
 MAX_RESULT_BYTES = 5 * 1024 * 1024  # contract G4
 LEASE_EXPIRED_MESSAGE = "worker lease expired: the report took too long or its worker stopped"
+FAILED_MESSAGE = "the report could not be finished; create it again"
 
 
 def _check() -> None:
@@ -78,10 +80,18 @@ _DEFAULTS: dict[str, Any] = {
 }
 
 
-def _set_status(session: Session, report_id: str, **values: Any) -> None:
-    """Write the status in a transaction of its own, so it shows while the job runs and survives its rollback."""
+def _set_status(session: Session, job: Job, report_id: str, **values: Any) -> None:
+    """Write the status in a transaction of its own, so it shows while the job runs and survives its rollback. Nothing is
+    written once another worker has claimed the job (each claim adds an attempt) or finished the report: this worker may
+    have lost its lease without knowing it yet."""
+    still_ours = select(Job.id).where(Job.id == job.id, Job.attempts == job.attempts).exists()
     with Session(bind=session.get_bind(), expire_on_commit=False) as side, side.begin():
-        side.execute(update(DriftReport).where(DriftReport.id == report_id).values(**values))
+        side.execute(
+            update(DriftReport)
+            .where(DriftReport.id == report_id, DriftReport.project_id == job.project_id,
+                   DriftReport.status != "done", still_ours)
+            .values(**values)
+        )
 
 
 @register(DRIFT_JOB)
@@ -99,10 +109,12 @@ def run_drift_report(session: Session, job: Job) -> None:
     if found.status == "done":
         log.info("job %s: drift report %s already done", job.id, found.id)
         return
-    _set_status(session, found.id, status="running", started_at=utcnow(), error=None)
+    _set_status(session, job, found.id, status="running", started_at=utcnow(), error=None)
     try:
         summary, result = run_config(session, job.project_id, found.config)
         _check()
+        # The job row first, as `projects.delete_project` does; the runner updates it right after this.
+        session.execute(select(Job.id).where(Job.id == job.id).with_for_update())
         session.execute(
             update(DriftReport)
             .where(DriftReport.id == found.id, DriftReport.project_id == job.project_id)
@@ -114,10 +126,12 @@ def run_drift_report(session: Session, job: Job) -> None:
         raise
     except Exception as exc:
         session.rollback()
+        if job_lost():
+            raise JobLost from exc
         final = isinstance(exc, SourceError) or job.attempts >= job.max_attempts
         log.error("drift report %s failed (attempt %d): %s", found.id, job.attempts, type(exc).__name__)
         _set_status(
-            session, found.id,
+            session, job, found.id,
             status="failed" if final else "queued",
             error=storable_text(str(exc)[:1000]) if isinstance(exc, SourceError)
             else f"internal error: {type(exc).__name__}",
@@ -137,5 +151,8 @@ def settle_failed_report(session_factory: sessionmaker[Session], job: Job) -> No
             update(DriftReport)
             .where(DriftReport.id == report_id, DriftReport.project_id == job.project_id,
                    DriftReport.status.in_(("queued", "running")))
-            .values(status="failed", error=LEASE_EXPIRED_MESSAGE, finished_at=utcnow())
+            .values(
+                status="failed", finished_at=utcnow(),
+                error=LEASE_EXPIRED_MESSAGE if (job.error or "").startswith(jobs.LEASE_EXPIRED_ERROR) else FAILED_MESSAGE,
+            )
         )

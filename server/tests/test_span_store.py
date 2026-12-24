@@ -509,3 +509,24 @@ def test_sample_traces_reads_more_than_one_batch(store, project):
     rows, total = store.sample_traces(project, since=T0, until=T0 + timedelta(hours=1), limit=1100)
     assert (len(rows), total, len({r["trace_id"] for r in rows})) == (1100, 1203, 1100)
     assert rows[0]["input"] is None and rows[0]["model"] is None
+
+
+def test_sample_traces_stops_at_the_character_budget_and_checks_between_batches(store, project):
+    store.insert([mk(project, 7000 + n, start_s=n / 100, input="x" * 10, output="y" * 10) for n in range(1100)])
+    window = {"since": T0, "until": T0 + timedelta(hours=1), "limit": 1100}
+    rows, total = store.sample_traces(project, **window, max_total_chars=2000)
+    assert total == 1100 and 100 <= len(rows) <= 500
+
+    def stop():
+        raise RuntimeError("stop")
+
+    with pytest.raises(RuntimeError, match="stop"):
+        store.sample_traces(project, **window, check=stop)
+
+
+def test_sample_traces_ignores_a_trace_that_started_before_the_window(store, project):
+    store.insert([mk(project, 8001, 0, start_s=0, name="early"),
+                  mk(project, 8001, 1, parent="1".zfill(16), start_s=50, name="late span"),
+                  mk(project, 8002, 0, start_s=50)])
+    rows, total = store.sample_traces(project, since=T0 + timedelta(seconds=10), until=T0 + timedelta(seconds=60))
+    assert (total, [r["trace_id"] for r in rows]) == (1, [f"{8002:032x}"])

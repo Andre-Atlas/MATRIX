@@ -24,6 +24,8 @@ MAX_PATTERNS = 20
 
 TestName = Literal["auto", "ks", "psi", "wasserstein", "kl", "chi2"]
 ColumnName = Annotated[str, StringConstraints(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)]
+# No control character: PostgreSQL text takes no NUL, and these end up in names shown in lists.
+Label = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=r"^[^\x00-\x1f\x7f]+$")]
 Pattern = Annotated[str, StringConstraints(min_length=1, max_length=500)]
 
 
@@ -66,7 +68,7 @@ class TracesSource(_Strict):
     """A window of traces, optionally only those whose root span is called `ref`."""
 
     type: Literal["traces"]
-    ref: str | None = Field(default=None, min_length=1, max_length=500)
+    ref: Annotated[str, StringConstraints(min_length=1, max_length=500, pattern=r"^[^\x00]+$")] | None = None
     window: TraceWindow
     sample: int = Field(default=DEFAULT_SAMPLE, ge=1, le=MAX_SAMPLE)
 

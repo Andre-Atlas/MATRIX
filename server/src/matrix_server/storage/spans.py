@@ -21,7 +21,7 @@ import math
 import re
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, runtime_checkable
 from urllib.parse import unquote, urlsplit
@@ -86,10 +86,13 @@ class SpanStore(Protocol):
         name: str | None = None,
         limit: int = 10_000,
         max_chars: int = 8_000,
+        max_total_chars: int = 160_000_000,
+        check: Callable[[], None] = lambda: None,
     ) -> tuple[list[dict[str, Any]], int]:
         """`(rows, total)`: up to `limit` of the `total` traces that start in `[since, until)`, chosen by a hash of
         their id (spread over the window, and the same ones each time), one dict per trace with latency, tokens, cost,
-        status, first model used and the root's input and output cut to `max_chars` (drift, D1 of the ciclo 11)."""
+        status, first model used and the root's input and output cut to `max_chars` (drift, D1 of the ciclo 11). It
+        stops early once the texts add up to `max_total_chars`; `check` runs before each batch and may raise."""
         ...
 
     def get_span(self, project_id: str, trace_id: str, span_id: str) -> Span | None: ...
@@ -166,6 +169,10 @@ def summarize_trace(spans: Sequence[Span]) -> TraceSummary:
         output_preview=_preview(root.output),
         tags=sorted({t for s in spans for t in s.tags}),
     )
+
+
+def _text_chars(row: dict[str, Any]) -> int:
+    return len(row["input"] or "") + len(row["output"] or "")
 
 
 def percentile(values: Sequence[float], q: float) -> float:
@@ -379,6 +386,8 @@ class MemorySpanStore:
         name: str | None = None,
         limit: int = 10_000,
         max_chars: int = 8_000,
+        max_total_chars: int = 160_000_000,
+        check: Callable[[], None] = lambda: None,
     ) -> tuple[list[dict[str, Any]], int]:
         with self._lock:
             traces = [list(t.values()) for t in self._data.get(project_id, {}).values() if t]
@@ -386,8 +395,12 @@ class MemorySpanStore:
         if name is not None:
             found = [(s, spans) for s, spans in found if s.name == name]
         found.sort(key=lambda f: (hashlib.sha256(f[0].trace_id.encode()).digest(), f[0].trace_id))
-        rows = []
+        check()
+        rows: list[dict[str, Any]] = []
+        chars = 0
         for summary, spans in found[:limit]:
+            if chars >= max_total_chars:
+                break
             ordered = sorted(spans, key=_root_key)
             root = ordered[0]
             rows.append({
@@ -401,6 +414,7 @@ class MemorySpanStore:
                 "input": None if root.input is None else root.input[:max_chars],
                 "output": None if root.output is None else root.output[:max_chars],
             })
+            chars += _text_chars(rows[-1])
         return rows, len(found)
 
     def get_span(self, project_id: str, trace_id: str, span_id: str) -> Span | None:
@@ -877,6 +891,8 @@ SETTINGS index_granularity = 8192
         name: str | None = None,
         limit: int = 10_000,
         max_chars: int = 8_000,
+        max_total_chars: int = 160_000_000,
+        check: Callable[[], None] = lambda: None,
     ) -> tuple[list[dict[str, Any]], int]:
         params: dict[str, Any] = {
             "project_id": project_id, "since": to_micros(since), "until": to_micros(until), "limit": limit,
@@ -885,6 +901,14 @@ SETTINGS index_granularity = 8192
         if name is not None:
             params["name"] = name
             having += " AND root_name = {name:String}"
+        # A trace that starts in the window has a span that starts in it: only those are grouped, however old the window
+        # is. Its start is then worked out over all of its spans.
+        candidates = f"""
+            SELECT trace_id FROM {self.table}
+            WHERE project_id = {{project_id:String}}
+              AND start_time >= fromUnixTimestamp64Micro({{since:Int64}}, 'UTC')
+              AND start_time < fromUnixTimestamp64Micro({{until:Int64}}, 'UTC')
+        """
         # Ids first, over the light columns only; the texts are then read a batch of traces at a time.
         picked = self._rows(
             f"""
@@ -894,7 +918,7 @@ SETTINGS index_granularity = 8192
                     trace_id,
                     toUnixTimestamp64Micro(min(start_time)) AS ts,
                     argMin(name, {_ROOT_KEY}) AS root_name
-                FROM {self._dedup(_LIGHT_COLUMNS, "project_id = {project_id:String} AND " + self._since_candidates())}
+                FROM {self._dedup(_LIGHT_COLUMNS, f"project_id = {{project_id:String}} AND trace_id IN ({candidates})")}
                 GROUP BY trace_id
                 HAVING {having}
             )
@@ -905,7 +929,15 @@ SETTINGS index_granularity = 8192
         )
         ids = [r["trace_id"] for r in picked]
         rows: list[dict[str, Any]] = []
+        chars = 0
+        texts = (
+            f"{_LIGHT_COLUMNS}, leftUTF8(input, {int(max_chars)}) AS input_cut, "
+            f"leftUTF8(output, {int(max_chars)}) AS output_cut"
+        )
         for start in range(0, len(ids), MAX_LIMIT):
+            if chars >= max_total_chars:
+                break
+            check()
             batch = ids[start : start + MAX_LIMIT]
             found = self._rows(
                 f"""
@@ -918,9 +950,9 @@ SETTINGS index_granularity = 8192
                     sum(cost_usd) AS cost,
                     max(status = 'error') AS has_error,
                     argMinIf(model, {_ROOT_KEY}, model != '') AS first_model,
-                    argMin(tuple(leftUTF8(input, {int(max_chars)})), {_ROOT_KEY}).1 AS root_input,
-                    argMin(tuple(leftUTF8(output, {int(max_chars)})), {_ROOT_KEY}).1 AS root_output
-                FROM {self._dedup(_SUMMARY_COLUMNS, "project_id = {project_id:String} AND trace_id IN {ids:Array(String)}")}
+                    argMin(tuple(input_cut), {_ROOT_KEY}).1 AS root_input,
+                    argMin(tuple(output_cut), {_ROOT_KEY}).1 AS root_output
+                FROM {self._dedup(texts, "project_id = {project_id:String} AND trace_id IN {ids:Array(String)}")}
                 GROUP BY trace_id
                 """,
                 {"project_id": project_id, "ids": batch},
@@ -941,6 +973,7 @@ SETTINGS index_granularity = 8192
                 for tid in batch
                 if (r := by_id.get(tid)) is not None  # deleted in between
             ]
+            chars += sum(_text_chars(row) for row in rows[-len(batch):])
         return rows, int(picked[0]["total"]) if picked else 0
 
     def get_span(self, project_id: str, trace_id: str, span_id: str) -> Span | None:
