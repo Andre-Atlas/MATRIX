@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from matrix_server.storage import jobs
 from matrix_server.storage.db import Base
-from matrix_server.storage.models import Project
+from matrix_server.storage.models import Job, Project
 
 PURGE_SPANS_JOB = "project.purge_spans"
 # Kept after a project is deleted: the audit trail outlives the project.
@@ -19,6 +19,9 @@ def delete_project(session: Session, project_id: str) -> None:
     reverse dependency order, so tables added by later modules are covered too) and schedule the
     `project.purge_spans` job, which removes what lives outside the relational store: the spans,
     the run metric points (`run_metrics`) and the artifact blobs (`workers.handlers`)."""
+    # The jobs first: one that is storing its result holds its own job row and then touches the project's other rows, so
+    # taking them in another order could deadlock with it.
+    session.execute(select(Job.id).where(Job.project_id == project_id).order_by(Job.id).with_for_update())
     for table in reversed(Base.metadata.sorted_tables):
         if table.name in _RETAINED_TABLES or "project_id" not in table.c:
             continue

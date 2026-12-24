@@ -49,7 +49,7 @@ _QUOTA_LOCK_NS = 0x6D78_6A71  # "mxjq": pg_advisory_xact_lock(ns, hashtext(proje
 OPEN_STATUSES = ("queued", "running")
 # Kinds a user starts from a route (benchmark, model evaluation, sandbox, experiment, safety scan, drift report): only
 # these count against the per-project quota. Follow-up and system jobs (online-eval scoring, webhook
-# deliveries, purges, the reaper) never do, so their backlog cannot lock a project out (review H1).
+# deliveries, purges, the reaper, the runs of a drift monitor) never do, so their backlog cannot lock a project out (review H1).
 QUOTA_KINDS: frozenset[str] = frozenset(
     {"benchmark.run", "mlops.evaluate", "sandbox.run", "experiment.run", "safety.scan", "judge.calibrate",
      "synthetic.generate", "drift.report"}
