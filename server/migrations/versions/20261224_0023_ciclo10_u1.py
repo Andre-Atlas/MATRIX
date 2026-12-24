@@ -1,10 +1,10 @@
 """Ciclo 10 (U1): ação webhook assinada das regras
 
-Revision ID: 0022
-Revises: 0021
+Revision ID: 0023
+Revises: 0022
 Create Date: 2026-12-24 04:30:00
 
-U1 (AND-124) takes 0022, the next free revision. It composes:
+U1 (AND-124) takes 0023, the next free revision. It composes:
 - u1_rule_webhooks (U1): `rules.webhook` and `rule_webhook_deliveries`, the signed webhook action and its deliveries.
 
 Other phases of the ciclo 10 that need schema ship a fragment in `migrations/fragments/` and take the next free
@@ -12,7 +12,7 @@ revision after rebasing on main. The fragments are independent of each other; `d
 order. A fragment may define `discarded(conn) -> dict[str, int]`: what its downgrade drops, logged with the counts
 before anything is dropped.
 
-What `downgrade()` (0022 -> 0021) discards:
+What `downgrade()` (0023 -> 0022) discards:
 - u1_rule_webhooks: the webhook configuration of the rules (the rules stay), every delivery with its attempts, and the
   delivery jobs still queued.
 """
@@ -27,8 +27,8 @@ from types import ModuleType
 
 from alembic import op
 
-revision: str = "0022"
-down_revision: str | Sequence[str] | None = "0021"
+revision: str = "0023"
+down_revision: str | Sequence[str] | None = "0022"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -71,7 +71,7 @@ def downgrade() -> None:
         discarded = {k: v for k, v in discarded_by_downgrade(op.get_bind()).items() if v}
         if discarded:
             log.warning(
-                "downgrade 0022 -> 0021 discards: %s", ", ".join(f"{k}={v}" for k, v in discarded.items())
+                "downgrade 0023 -> 0022 discards: %s", ", ".join(f"{k}={v}" for k, v in discarded.items())
             )
     for fragment in reversed(fragments()):
         fragment.downgrade()

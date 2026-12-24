@@ -1,15 +1,15 @@
 """U1 migration fragment (ciclo 10, AND-124): the signed `webhook` action of the rules.
 
-Assembled into revision 0022 (`versions/20261224_0022_ciclo10_u1.py`). Requires revision 0021.
+Assembled into revision 0023 (`versions/20261224_0023_ciclo10_u1.py`). Requires revision 0022.
 
 - `rules.webhook` (JSON, NULL): `{url, secret_ref, template, routing_key_ref?}` of a rule with the `webhook` action.
   The refs are names of environment variables; no secret is stored. Existing rules get NULL (no webhook).
 - `rule_webhook_deliveries`: one row per (rule, trace) the action fired on, with the log of its attempts. Deleted with
   its rule (`ON DELETE CASCADE`).
 
-`downgrade()` drops both. The 0021 code ignores an action it does not know, so a rule keeps its other actions and one
+`downgrade()` drops both. The 0022 code ignores an action it does not know, so a rule keeps its other actions and one
 whose only action was `webhook` does nothing. `discarded()` counts the rules and the deliveries. Jobs
-`webhooks.rule_deliver` still queued are deleted: the 0021 worker has no handler for them.
+`webhooks.rule_deliver` still queued are deleted: the 0022 worker has no handler for them.
 
 Locks on PostgreSQL: `ADD COLUMN` of a nullable column without a default only touches the catalog; the table and its
 indexes are created empty.
