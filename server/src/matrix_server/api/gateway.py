@@ -3,7 +3,8 @@
 Inference (`POST /chat/completions`, `POST /embeddings`) accepts a member session or write key, or
 a gateway virtual key `mxv_...` of the project (`Authorization: Bearer`). `stream: true` answers
 `text/event-stream` (OpenAI chunk format, then a usage chunk with `x_matrix`, then `[DONE]`).
-Virtual keys are managed by project admins under `/keys` (the secret is returned once).
+Virtual keys are managed by project admins under `/keys` (the secret is returned once), A/B routes between local
+models (`model: "route/<name>"`, G1 of ciclo 11) under `/routes`.
 The inference routes hold no DB session while waiting for the model: authentication, rate limits,
 logs and spend each use a short session of their own.
 """
@@ -11,12 +12,15 @@ logs and spend each use a short session of their own.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from matrix_server import audit
@@ -29,12 +33,15 @@ from matrix_server.auth import (
     Role,
     require,
 )
+from matrix_server.gateway import routes as gateway_routes
 from matrix_server.gateway import stats as gateway_stats
 from matrix_server.gateway import virtual_keys
+from matrix_server.gateway.models import GatewayRoute
 from matrix_server.gateway.router import GatewayRouter, get_default_gateway_router
 from matrix_server.gateway.streaming import GatewaySSEResponse
 from matrix_server.gateway.tracing import parse_traceparent
 from matrix_server.gateway.virtual_keys import VirtualKeyContext
+from matrix_server.mlops.serving import ServingError
 from matrix_server.storage.db import as_utc, get_db, utcnow
 
 router = APIRouter(prefix="/api/v1/gateway", tags=["gateway"])
@@ -59,6 +66,13 @@ ViewerAuth = Annotated[Principal, Depends(require(Role.VIEWER))]
 MemberAuth = Annotated[Principal, Depends(require(Role.MEMBER))]
 AdminAuth = Annotated[Principal, Depends(require(Role.ADMIN))]
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+# The caller's session: the key that keeps it on one arm of an A/B route. Only its hash is used, nothing is stored.
+SESSION_HEADER = "x-matrix-session-id"
+# Arguments of the router that a body may not set through its extra fields: `route` would overwrite the path written
+# in the request log, the others ended in a 500 (the same argument twice).
+_ROUTER_ARGS = frozenset({"self", "project_id", "route", "virtual_key", "trace_parent", "sticky_key"})
 
 
 @dataclass(frozen=True)
@@ -140,7 +154,8 @@ class ChatCompletionRequest(BaseModel):
         default="gpt-4o",
         max_length=200,
         pattern=_NO_CONTROL,
-        description="LLM model identifier; 'matrix/<registered model>@<alias>' calls the version the alias points to",
+        description="LLM model identifier; 'matrix/<registered model>@<alias>' calls the version the alias points to; "
+        "'route/<name>' calls the arm of an A/B route",
     )
     messages: list[ChatMessage] = Field(..., min_length=1, description="List of messages")
     temperature: FiniteFloat = Field(default=0.7, ge=0.0, le=2.0)
@@ -211,6 +226,113 @@ class VirtualKeyUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     trace_mode: Literal["full", "metadata", "off"]
+
+
+class RouteArmIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=gateway_routes.NAME_PATTERN, description="Short name of the arm, unique in the route")
+    model: str = Field(
+        min_length=1,
+        max_length=200,
+        pattern=_NO_CONTROL,
+        description="A local model ('ollama/<name>', 'local') or 'matrix/<registered model>@<alias>'",
+    )
+    weight: FiniteFloat = Field(ge=0, le=gateway_routes.MAX_WEIGHT, description="Relative share; 0 pauses the arm")
+
+    def arm(self) -> gateway_routes.RouteArm:
+        return gateway_routes.RouteArm(name=self.name, model=self.model.strip(), weight=self.weight)
+
+
+ArmList = Annotated[list[RouteArmIn], Field(min_length=1, max_length=gateway_routes.MAX_ARMS)]
+
+
+class RouteCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=gateway_routes.NAME_PATTERN, description="The app calls it as 'route/<name>'")
+    arms: ArmList
+    description: str | None = Field(default=None, max_length=500, pattern=_NO_CONTROL)
+
+
+class RouteUpdate(BaseModel):
+    """`arms` replaces the whole list. The name is the key of the results and cannot change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    arms: ArmList | None = None
+    description: str | None = Field(default=None, max_length=500, pattern=_NO_CONTROL)
+
+
+class RouteArmOut(BaseModel):
+    name: str
+    model: str
+    weight: float
+    share: float
+    added_at: datetime
+
+
+class RouteOut(BaseModel):
+    name: str
+    model: str
+    description: str | None
+    arms: list[RouteArmOut]
+    created_by: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class RouteList(BaseModel):
+    items: list[RouteOut]
+    total: int
+
+
+class RouteArmModel(BaseModel):
+    model: str
+    requests: int
+
+
+class RouteArmScore(BaseModel):
+    name: str
+    judge_model: str | None
+    mean: float
+    samples: int
+
+
+class RouteArmResults(BaseModel):
+    arm: str
+    model: str
+    weight: float
+    share: float
+    since: datetime
+    requests: int
+    successes: int
+    cache_hits: int
+    errors: int
+    errors_not_called: int
+    cancelled: int
+    error_rate: float | None
+    latency_p50_ms: float | None
+    latency_p95_ms: float | None
+    latency_samples: int
+    latency_sampled: bool
+    ttft_p50_ms: float | None
+    ttft_p95_ms: float | None
+    ttft_samples: int
+    input_tokens: int
+    output_tokens: int
+    models: list[RouteArmModel]
+    scores: list[RouteArmScore]
+    simulated_scores: int
+
+
+class RouteResults(BaseModel):
+    route: str
+    window_hours: int
+    window_start: datetime
+    generated_at: datetime
+    mixed_traces: int
+    arms: list[RouteArmResults]
 
 
 class GatewayProviderStats(BaseModel):
@@ -330,6 +452,9 @@ class RequestLogItem(BaseModel):
     fallback_triggered: bool
     simulated: bool = False
     error_sanitized: str | None = None
+    # G1, ciclo 11: the A/B route and arm of the call (`route` is the HTTP path)
+    route_name: str | None = None
+    route_arm: str | None = None
 
 
 class GatewayLogsResponse(BaseModel):
@@ -345,6 +470,7 @@ def _routing_headers(
     simulated: bool,
     warnings: list,
     served: dict[str, Any] | None = None,
+    route: dict[str, str] | None = None,
     trace: dict[str, str] | None = None,
 ) -> None:
     response_headers["x-matrix-cache"] = cache
@@ -359,6 +485,10 @@ def _routing_headers(
         # construction: an int and an Ollama model name)
         response_headers["x-matrix-served-version"] = str(served.get("version"))
         response_headers["x-matrix-served-model"] = str(served.get("model"))[:200]
+    if route:
+        # A/B route (G1, ciclo 11): names checked by a pattern when the route was written
+        response_headers["x-matrix-route"] = route["name"]
+        response_headers["x-matrix-route-arm"] = route["arm"]
     if trace:
         # the call's span (X1, ciclo 10): hex ids generated by the gateway or taken from a validated `traceparent`
         response_headers["x-matrix-trace-id"] = str(trace.get("trace_id"))[:32]
@@ -377,10 +507,19 @@ async def chat_completions(
     answers server-sent events relayed from the provider as they arrive.
 
     Each call is also an LLM span in the project's traces (X1, ciclo 10): with a W3C `traceparent` header
-    the span joins the caller's trace; `x-matrix-trace-id` and `x-matrix-span-id` name it."""
+    the span joins the caller's trace; `x-matrix-trace-id` and `x-matrix-span-id` name it.
+
+    `model: "route/<name>"` (G1, ciclo 11) calls one arm of an A/B route: the same `x-matrix-session-id` header (or,
+    without it, the same `traceparent` trace) always gets the same arm, named in `x-matrix-route-arm`."""
     serialized_messages = [m.model_dump(exclude_none=True) for m in payload.messages]
     extra_params = dict(payload.model_extra or {})
+    if reserved := sorted(_ROUTER_ARGS & extra_params.keys()):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "unsupported_parameter", "message": f"Unsupported parameter(s): {', '.join(reserved)}."},
+        )
     trace_parent = parse_traceparent(request.headers.get("traceparent"))
+    session_id = (request.headers.get(SESSION_HEADER) or "").strip() or None
 
     if payload.stream:
         stream = await gateway.open_chat_stream(
@@ -392,6 +531,7 @@ async def chat_completions(
             provider=payload.provider,
             virtual_key=caller.virtual_key,
             trace_parent=trace_parent,
+            sticky_key=session_id,
             **extra_params,
         )
         headers: dict[str, str] = {}
@@ -402,6 +542,7 @@ async def chat_completions(
             simulated=stream.simulated,
             warnings=stream.warnings,
             served=stream.served,
+            route=stream.route,
             trace=stream.trace,
         )
         return GatewaySSEResponse(stream, headers=headers)
@@ -416,6 +557,7 @@ async def chat_completions(
         stream=False,
         virtual_key=caller.virtual_key,
         trace_parent=trace_parent,
+        sticky_key=session_id,
         **extra_params,
     )
 
@@ -427,6 +569,7 @@ async def chat_completions(
         simulated=bool(x_matrix.get("simulated", False)),
         warnings=x_matrix.get("warnings") or [],
         served=x_matrix.get("served"),
+        route=x_matrix.get("route"),
         trace=x_matrix.get("trace"),
     )
     return result
@@ -555,6 +698,120 @@ def revoke_virtual_key(key_id: str, request: Request, principal: AdminAuth, db: 
             **_actor(principal),
         )
     return Response(status_code=204)
+
+
+# --- A/B routes (G1, ciclo 11) -----------------------------------------------------------------------
+
+_ROUTE_ERRORS = {"invalid": 422, "conflict": 409, "not_found": 404}
+_ARM_REF_ERRORS = {"invalid": (422, "invalid_model_ref"), "not_found": (404, "model_ref_not_found")}
+
+
+@contextmanager
+def _route_errors() -> Iterator[None]:
+    """What `gateway.routes` refuses, as HTTP errors with a `code` (the same ones the gateway answers on a call)."""
+    try:
+        yield
+    except gateway_routes.RouteError as exc:
+        raise HTTPException(
+            status_code=_ROUTE_ERRORS.get(exc.code, 422), detail={"code": f"route_{exc.code}", "message": str(exc)}
+        ) from exc
+    except ServingError as exc:
+        status, code = _ARM_REF_ERRORS.get(exc.code, (409, "model_version_not_served"))
+        raise HTTPException(status_code=status, detail={"code": code, "message": str(exc)}) from exc
+    except IntegrityError as exc:  # two creations of the same name at once
+        raise HTTPException(
+            status_code=409, detail={"code": "route_conflict", "message": "a route with this name already exists"}
+        ) from exc
+
+
+def _route_or_404(db: Session, principal: Principal, name: str) -> GatewayRoute:
+    row = gateway_routes.get_route(db, principal.project_id, name)
+    if row is None:
+        raise HTTPException(status_code=404, detail={"code": "route_not_found", "message": "route not found"})
+    return row
+
+
+def _audit_route(db: Session, request: Request, principal: Principal, action: str, row: GatewayRoute) -> None:
+    arms = [{k: a[k] for k in ("name", "model", "weight")} for a in row.arms]
+    audit.record(
+        db,
+        action=f"gateway_route.{action}",
+        project_id=principal.project_id,
+        target=row.id,
+        detail={"name": row.name, "arms": arms, **request_detail(request)},
+        **_actor(principal),
+    )
+
+
+@router.get("/routes", response_model=RouteList)
+def list_routes(principal: ViewerAuth, db: DbSession) -> dict[str, Any]:
+    """The project's A/B routes: the app calls one as `model: "route/<name>"`."""
+    items = [gateway_routes.route_out(r) for r in gateway_routes.list_routes(db, principal.project_id)]
+    return {"items": items, "total": len(items)}
+
+
+@router.post("/routes", status_code=201, response_model=RouteOut)
+def create_route(payload: RouteCreate, request: Request, principal: AdminAuth, db: DbSession) -> dict[str, Any]:
+    """Create a route of 1 to 8 arms. Each arm must be a local model that can be called now: an allowed local name
+    or a served `matrix/<model>@<alias>`. A paid provider is refused."""
+    with _route_errors():
+        row = gateway_routes.create_route(
+            db,
+            principal.project_id,
+            name=payload.name,
+            arms=[a.arm() for a in payload.arms],
+            description=payload.description,
+            created_by=principal.user_id,
+        )
+    _audit_route(db, request, principal, "create", row)
+    return gateway_routes.route_out(row)
+
+
+@router.get("/routes/{name}", response_model=RouteOut)
+def get_route(name: str, principal: ViewerAuth, db: DbSession) -> dict[str, Any]:
+    return gateway_routes.route_out(_route_or_404(db, principal, name))
+
+
+@router.patch("/routes/{name}", response_model=RouteOut)
+def update_route(
+    name: str, payload: RouteUpdate, request: Request, principal: AdminAuth, db: DbSession
+) -> dict[str, Any]:
+    """Change the arms (the whole list) or the description; the next call sees it. An arm that keeps its name and
+    model keeps its results; a new model under the same name starts counting again."""
+    row = _route_or_404(db, principal, name)
+    changed = False
+    if payload.arms is not None:
+        with _route_errors():
+            changed = gateway_routes.replace_arms(db, row, [a.arm() for a in payload.arms])
+    if "description" in payload.model_fields_set and payload.description != row.description:
+        row.description, row.updated_at, changed = payload.description, utcnow(), True
+        db.flush()
+    if changed:
+        _audit_route(db, request, principal, "update", row)
+    return gateway_routes.route_out(row)
+
+
+@router.delete("/routes/{name}", status_code=204)
+def delete_route(name: str, request: Request, principal: AdminAuth, db: DbSession) -> Response:
+    """Delete a route: calls to it get 404 from then on. The request log keeps its rows until they expire."""
+    row = _route_or_404(db, principal, name)
+    _audit_route(db, request, principal, "delete", row)
+    db.delete(row)
+    return Response(status_code=204)
+
+
+@router.get("/routes/{name}/results", response_model=RouteResults)
+def get_route_results(
+    name: str,
+    principal: ViewerAuth,
+    db: DbSession,
+    gateway: Annotated[GatewayRouter, Depends(get_gateway)],
+    window_hours: Annotated[int, Query(ge=1, le=gateway_stats.MAX_WINDOW_HOURS)] = gateway_stats.MAX_WINDOW_HOURS,
+) -> dict[str, Any]:
+    """The arms side by side over the last `window_hours` (default: all the log keeps, 30 days): volume, errors,
+    p50/p95 of latency and TTFT, tokens and the mean of each score of their traces, with the number of samples."""
+    row = _route_or_404(db, principal, name)
+    return gateway_routes.route_results(db, row, gateway_stats.effective_window_hours(gateway, window_hours))
 
 
 @router.get("/stats", response_model=GatewayStatsResponse)

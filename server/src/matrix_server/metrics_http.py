@@ -16,7 +16,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -26,6 +26,7 @@ from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server import metrics
+from matrix_server.storage import jobs
 from matrix_server.storage.models import Job
 
 log = logging.getLogger(__name__)
@@ -112,14 +113,16 @@ def _queue_snapshot(session_factory: sessionmaker[Session], dialect: str) -> tup
     """Open jobs by (kind, state) and the wait of the oldest runnable queued job by kind, in one transaction.
 
     States: `queued` (runnable now), `scheduled` (queued with `run_after` in the future: a retry backoff or
-    a periodic system job) and `running`."""
-    now = datetime.now(UTC)
+    a periodic system job) and `running`. "Now" is the database's clock on PostgreSQL (`statement_timestamp()`,
+    the clock `run_after` is written and claimed with; R2 of ciclo 8, R1-L2), so a host whose clock drifts does not
+    move jobs between `queued` and `scheduled`."""
     counts: dict[tuple[str, ...], float] = {}
     ages: dict[tuple[str, ...], float] = {}
     seen: set[str] = set()
     with session_factory() as session:
         if dialect == "postgresql":
             session.execute(text(f"SET LOCAL statement_timeout = {int(JOB_QUEUE_STATEMENT_TIMEOUT_MS)}"))
+        now = jobs.db_now(session)
         # Grouped by plain columns; "not yet runnable" is an aggregate, so PostgreSQL never has to match a
         # bound parameter between SELECT and GROUP BY.
         rows = session.execute(

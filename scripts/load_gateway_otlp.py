@@ -15,7 +15,13 @@ Scenarios:
     otlp       : `POST /v1/traces`, protobuf, a batch of OTLP_SPANS spans with new trace ids each time
                  (in the ingestion mode of `MATRIX_OTLP_INGEST_MODE`: sync by default, or queued)
 
-Report: requests/s, p50/p95/p99 and errors per scenario and concurrency, as Markdown on stdout and,
+A request counts in the scenario's window when it ends inside it (R2 of ciclo 8, C1-02): requests that started
+during the warm-up and end after it count, those still running when the window closes do not, and requests/s is
+the count over the window's length. Counting by start time used to drop the first ones and stretch the window to
+the last answer, which undercounted when a request takes longer than the warm-up (a local model).
+
+Report: requests/s, n (requests measured), p50/p95/p99 and errors per scenario and concurrency, as Markdown on
+stdout and,
 with --json, as JSON. `--smoke` is the short CI run (a few seconds per scenario) that fails on any
 error, on a cache-hit rate under 90 % in chat-hit, or on a scenario with no request.
 
@@ -58,6 +64,9 @@ SMOKE_DURATION = 3.0
 SMOKE_WARMUP = 0.5
 SMOKE_CONCURRENCY = (4,)
 MIN_HIT_RATE = 0.9
+# Below this many measured requests p95 and p99 are a handful of the slowest answers, not a tail: the report says so
+# (R2 of ciclo 8, C1-01: 13 to 15 samples per Ollama row on the Mac).
+MIN_TAIL_SAMPLES = 100
 SERVER_START_TIMEOUT = 60.0
 
 
@@ -82,9 +91,16 @@ class Samples:
     errors: dict[str, int] = field(default_factory=dict)
     cache: dict[str, int] = field(default_factory=dict)
     spans: int = 0
+    # The measured window, by `time.perf_counter()`: a request counts when it ends inside it (C1-02).
+    window_start: float | None = None
+    window_end: float = float("inf")
 
     def error(self, kind: str) -> None:
         self.errors[kind] = self.errors.get(kind, 0) + 1
+
+    def counts(self, ended_at: float) -> bool:
+        """Whether a request that ended at `ended_at` is measured: inside the window, never before it opens."""
+        return self.window_start is not None and self.window_start <= ended_at <= self.window_end
 
 
 def summarize(scenario: str, concurrency: int, seconds: float, samples: Samples) -> dict[str, Any]:
@@ -98,6 +114,7 @@ def summarize(scenario: str, concurrency: int, seconds: float, samples: Samples)
         "errors": sum(samples.errors.values()),
         "error_kinds": dict(sorted(samples.errors.items())),
         "rps": round(ok / seconds, 1) if seconds > 0 else 0.0,
+        "tail_low_n": ok < MIN_TAIL_SAMPLES,
         "p50_ms": round(percentile(lat, 50), 2),
         "p95_ms": round(percentile(lat, 95), 2),
         "p99_ms": round(percentile(lat, 99), 2),
@@ -143,11 +160,15 @@ def render_markdown(meta: dict[str, Any], rows: list[dict[str, Any]]) -> str:
             f"OTLP batch of {meta['otlp_spans']} spans, ingestion `{meta.get('otlp_ingest_mode', 'sync')}`"
         ),
         "",
-        "| Cenário | Concorrência | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Máx (ms) | Erros | Observação |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+        "| Cenário | Concorrência | Req/s | n | p50 (ms) | p95 (ms) | p99 (ms) | Máx (ms) | Erros | Observação |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
+    low_n = False
     for r in rows:
         note = []
+        if r["requests"] < MIN_TAIL_SAMPLES:
+            low_n = True
+            note.append(f"p95/p99 de n < {MIN_TAIL_SAMPLES}")
         if "cache_hit_rate" in r:
             note.append(f"hit {r['cache_hit_rate']:.0%}")
         if "ttfb_p50_ms" in r:
@@ -155,9 +176,15 @@ def render_markdown(meta: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         if "spans_per_s" in r:
             note.append(f"{r['spans_per_s']} spans/s")
         lines.append(
-            f"| {r['scenario']} | {r['concurrency']} | {r['rps']} | {r['p50_ms']} | {r['p95_ms']} | "
+            f"| {r['scenario']} | {r['concurrency']} | {r['rps']} | {r['requests']} | {r['p50_ms']} | {r['p95_ms']} | "
             f"{r['p99_ms']} | {r['max_ms']} | {r['errors']} | {'; '.join(note)} |"
         )
+    if low_n:
+        lines += [
+            "",
+            f"Aviso: nas linhas com n < {MIN_TAIL_SAMPLES} requisições medidas, p95 e p99 são as poucas respostas mais "
+            "lentas (com n = 15, o p95 já é a segunda maior), não uma cauda. Para comparar caudas, aumente `--duration`.",
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -310,6 +337,8 @@ def stop_server(proc: subprocess.Popen) -> None:
 
 async def one_request(client, scenario: str, headers: dict[str, str], samples: Samples | None) -> None:
     payload = _otlp_body(OTLP_SPANS) if scenario == "otlp" else b""  # built outside the timed part
+    first_byte_ms: float | None = None
+    cache_status: str | None = None
     started = time.perf_counter()
     try:
         if scenario == "otlp":
@@ -336,11 +365,11 @@ async def one_request(client, scenario: str, headers: dict[str, str], samples: S
                     if line.strip() == "data: [DONE]":
                         done = True
             if ok and not done:
-                if samples is not None:
+                if samples is not None and samples.counts(time.perf_counter()):
                     samples.error("stream-without-done")
                 return
-            if ok and samples is not None and first is not None:
-                samples.first_byte_ms.append((first - started) * 1000.0)
+            if ok and first is not None:
+                first_byte_ms = (first - started) * 1000.0
         else:
             content = "always the same prompt" if scenario == "chat-hit" else f"miss {uuid.uuid4()}"
             body = {
@@ -350,45 +379,55 @@ async def one_request(client, scenario: str, headers: dict[str, str], samples: S
             }
             resp = await client.post(CHAT_ROUTE, json=body, headers=headers)
             ok = resp.status_code == 200
-            if ok and samples is not None:
-                status = resp.headers.get("x-matrix-cache", "?")
-                samples.cache[status] = samples.cache.get(status, 0) + 1
+            if ok:
+                cache_status = resp.headers.get("x-matrix-cache", "?")
     except Exception as exc:  # noqa: BLE001 - counted, the run goes on
-        if samples is not None:
+        if samples is not None and samples.counts(time.perf_counter()):
             samples.error(type(exc).__name__)
         return
-    elapsed_ms = (time.perf_counter() - started) * 1000.0
-    if samples is None:
+    ended = time.perf_counter()
+    elapsed_ms = (ended - started) * 1000.0
+    if samples is None or not samples.counts(ended):  # counted by the time it ended (C1-02)
         return
     if not ok:
         samples.error(f"http-{resp.status_code}")
         return
     samples.latencies_ms.append(elapsed_ms)
+    if first_byte_ms is not None:
+        samples.first_byte_ms.append(first_byte_ms)
+    if cache_status is not None:
+        samples.cache[cache_status] = samples.cache.get(cache_status, 0) + 1
     if scenario == "otlp":
         samples.spans += OTLP_SPANS
 
 
 async def run_scenario(
-    base: str, headers: dict[str, str], scenario: str, concurrency: int, warmup: float, duration: float
+    base: str,
+    headers: dict[str, str],
+    scenario: str,
+    concurrency: int,
+    warmup: float,
+    duration: float,
+    transport: Any = None,
 ) -> dict[str, Any]:
+    """`concurrency` closed-loop clients for `warmup + duration` seconds; the requests that end in the last
+    `duration` seconds are measured, and requests/s is their count over `duration` (C1-02). `transport` is for tests."""
     import httpx
 
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
-    async with httpx.AsyncClient(base_url=base, limits=limits, timeout=30.0) as client:
-        samples = Samples()
-        measuring = False
-        stop_at = time.perf_counter() + warmup + duration
+    async with httpx.AsyncClient(base_url=base, limits=limits, timeout=30.0, transport=transport) as client:
+        started = time.perf_counter()
+        samples = Samples(window_end=started + warmup + duration)
 
         async def worker() -> None:
-            while time.perf_counter() < stop_at:
-                await one_request(client, scenario, headers, samples if measuring else None)
+            while time.perf_counter() < samples.window_end:
+                await one_request(client, scenario, headers, samples)
 
         tasks = [asyncio.create_task(worker()) for _ in range(concurrency)]
-        await asyncio.sleep(warmup)
-        measuring = True
-        measured_from = time.perf_counter()
+        await asyncio.sleep(max(0.0, started + warmup - time.perf_counter()))
+        samples.window_start = time.perf_counter()
         await asyncio.gather(*tasks)
-        seconds = time.perf_counter() - measured_from
+        seconds = samples.window_end - samples.window_start
     return summarize(scenario, concurrency, seconds, samples)
 
 

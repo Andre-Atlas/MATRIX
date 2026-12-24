@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 
 import pytest
@@ -33,6 +34,13 @@ MSG = [{"role": "user", "content": "hello"}]
 # --- round trips ------------------------------------------------------------------------------------
 
 
+def _from_trace_writer() -> bool:
+    """The gateway's trace writer (X1 of ciclo 10) writes spans and runs the ingestion hooks from its own thread,
+    up to `flush_interval` after a call ends. Its transactions are not the call's: counting them made the round-trip
+    counts fail whenever a slow runner let the previous call's span land inside the measured window (R2 of ciclo 8)."""
+    return threading.current_thread().name == "gateway-trace-writer"
+
+
 class Env:
     def __init__(self, application) -> None:
         self.application = application
@@ -51,11 +59,13 @@ class Env:
 
         @event.listens_for(self.engine, "begin")
         def _begin(*_a) -> None:
-            self.transactions += 1
+            if not _from_trace_writer():
+                self.transactions += 1
 
         @event.listens_for(self.engine, "before_cursor_execute")
         def _stmt(*_a) -> None:
-            self.statements += 1
+            if not _from_trace_writer():
+                self.statements += 1
 
     def key(self, **limits):
         with self.factory() as db:
@@ -71,13 +81,19 @@ class Env:
             return row
 
     def windows(self) -> dict[str, tuple[int, int]]:
+        """Requests and tokens per scope, summed over the scope's minute windows: a run that crosses a minute
+        boundary writes two rows for one scope (R2 of ciclo 8, the flaky concurrent test found in K1)."""
         with self.factory() as db:
             rows = db.execute(
                 select(GatewayRateWindow.scope, GatewayRateWindow.request_count, GatewayRateWindow.token_count).where(
                     GatewayRateWindow.project_id == self.pid
                 )
             ).all()
-        return {scope: (int(r), int(t)) for scope, r, t in rows}
+        totals: dict[str, tuple[int, int]] = {}
+        for scope, r, t in rows:
+            requests, tokens = totals.get(scope, (0, 0))
+            totals[scope] = (requests + int(r), tokens + int(t))
+        return totals
 
     def log_rows(self) -> list[GatewayRequest]:
         with self.factory() as db:
@@ -117,6 +133,23 @@ async def test_a_key_with_limits_and_budget_costs_two_transactions_per_request(e
     # admission (key window, project window, reservation) + settlement and log: 7 transactions before G1
     assert env.transactions - before_tx == 2
     assert env.statements - before_st <= 7  # 3 admission + up to 2 reconciles + spend + log row
+
+
+@pytest.mark.asyncio
+async def test_the_trace_writer_is_not_counted_as_the_calls_transactions(env):
+    """R2 of ciclo 8: the previous call's span, written by the trace thread during the measured call, used to add
+    transactions to the count. Here the writer is made to land inside the window on purpose."""
+    assert env.gw.tracer is not None  # create_app always builds the tracer (X1)
+    vk = env.key(rpm_limit=1_000, budget_usd=100.0)
+    await env.gw.route_chat_completion(env.pid, "gpt-4o-mini", MSG, provider="mock", virtual_key=vk)  # warm-up
+    before_tx, before_st = env.transactions, env.statements
+    await env.gw.route_chat_completion(
+        env.pid, "gpt-4o-mini", [{"role": "user", "content": "another prompt"}], provider="mock", virtual_key=vk
+    )
+    assert env.gw.tracer.drain(10.0)  # both spans written, and their hooks run, inside the window
+    assert env.gw.tracer.written >= 2
+    assert env.transactions - before_tx == 2
+    assert env.statements - before_st <= 7
 
 
 @pytest.mark.asyncio
@@ -212,6 +245,37 @@ async def test_concurrent_requests_of_one_key_neither_deadlock_nor_lose_counts(e
     windows = env.windows()
     assert windows[vk.rate_scope] == (n, used) and windows["default"] == (n, used)
     assert len(env.log_rows()) == n
+
+
+@pytest.mark.asyncio
+async def test_concurrent_requests_across_a_minute_boundary_are_all_counted(env):
+    """R2 of ciclo 8 (found in K1): when the requests fall in two minutes, each scope has two window rows. The
+    test helper used to keep only the last row of a scope, so the test above failed on the CI now and then."""
+    import asyncio
+
+    vk = env.key(rpm_limit=10_000, tpm_limit=10**9, budget_usd=1_000.0)
+    n = 24
+    calls = {"n": 0}
+
+    def clock() -> float:  # the first half of the admissions in one minute, the rest in the next
+        calls["n"] += 1
+        return 1_800_000_030.0 if calls["n"] <= n // 2 else 1_800_000_090.0
+
+    env.gw.rate_limiter.clock = clock
+
+    async def one(i: int):
+        prompt = [{"role": "user", "content": f"boundary {i}"}]
+        return await env.gw.route_chat_completion(env.pid, "gpt-4o-mini", prompt, provider="mock", virtual_key=vk)
+
+    results = await asyncio.gather(*(one(i) for i in range(n)))
+    used = sum(r[0]["usage"]["total_tokens"] for r in results)
+    with env.factory() as db:
+        starts = set(
+            db.scalars(select(GatewayRateWindow.window_start).where(GatewayRateWindow.project_id == env.pid))
+        )
+    assert len(starts) == 2  # the run really crossed the boundary
+    windows = env.windows()
+    assert windows[vk.rate_scope] == (n, used) and windows["default"] == (n, used)
 
 
 def test_record_usage_settles_a_given_back_reservation_in_one_statement(env):

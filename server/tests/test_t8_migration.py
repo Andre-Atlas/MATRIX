@@ -21,6 +21,8 @@ FRAGMENT = (
 )
 # Revision 0010 adds the L6 columns to `safety_scans` on top of T8 (0009).
 L6_FRAGMENT = FRAGMENT.with_name("l6_safety.py")
+# What revision 0022 (G1, ciclo 11) adds to `gateway_requests`: the 0009 fragment does not create it.
+LATER = {"ttft_ms", "route_name", "route_arm", "trace_id", "ix_gateway_requests_project_route_ts"}
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 
 
@@ -84,8 +86,13 @@ def test_t8_fragment_matches_models(engine):
     for name in ("safety_scans", *fragment.TABLES):
         Base.metadata.tables[name].to_metadata(target)
 
+    def include(obj, name, _type, _reflected, _compare_to) -> bool:
+        table = getattr(obj, "table", None)
+        return not (table is not None and table.name == "gateway_requests" and name in LATER)
+
     with engine.connect() as conn:
-        diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), target)
+        opts = {"compare_type": True, "include_object": include}
+        diff = compare_metadata(MigrationContext.configure(conn, opts=opts), target)
     assert diff == []
 
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):

@@ -1,19 +1,18 @@
-"""Ciclo 10 (P1): playground lado a lado
+"""Ciclo 11 (G1): rotas A/B do gateway
 
 Revision ID: 0022
 Revises: 0021
-Create Date: 2026-12-24 08:50:00
+Create Date: 2026-12-24 09:00:00
 
-P1 (AND-122) took 0022, the next free revision after N2's 0021. It composes:
-- p1_playground (P1): `playground_runs`.
+G1 (AND-137) takes 0022, the next free revision after the 0021 of the ciclo 10. It composes:
+- g1_ab_routes (G1): `gateway_routes`, and the route, arm, trace and TTFT of each row of `gateway_requests`.
 
-Other phases of the ciclo 10 that need schema ship a fragment in `migrations/fragments/` and take the next free
-revision after rebasing on main. A fragment may define `discarded(conn) -> dict[str, int]`: what its downgrade
-drops, logged with the counts before anything is dropped.
+Other phases that need schema ship a fragment in `migrations/fragments/` and take the next free revision after
+rebasing on main. A fragment may define `discarded(conn) -> dict[str, int]`: what its downgrade drops, logged with the
+counts before anything is dropped.
 
 What `downgrade()` (0022 -> 0021) discards:
-- p1_playground: every playground run (dataset items saved from a run stay; the 0021 code has no notion of a
-  playground run).
+- g1_ab_routes: every A/B route, and which arm took each logged call (the rows of the request log stay).
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ down_revision: str | Sequence[str] | None = "0021"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_FRAGMENTS = ("p1_playground",)
+_FRAGMENTS = ("g1_ab_routes",)
 
 log = logging.getLogger("alembic.runtime.migration")
 
