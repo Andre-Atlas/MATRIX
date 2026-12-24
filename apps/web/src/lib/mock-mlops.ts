@@ -1,4 +1,5 @@
 import { ApiError } from "./api-error";
+import { MOCK_LEADERBOARD_SERVED, mockEvaluateVersion } from "./mock-leaderboard";
 import type {
   ArtifactDownloadUrlResponse,
   ArtifactRecord,
@@ -38,6 +39,7 @@ import type {
   UpdateModelStageRequest,
   UpdateTrainingRunRequest,
   WebhookDelivery,
+  VersionEvaluateRequest,
 } from "./types";
 
 type Params = Record<string, string | number | undefined>;
@@ -770,6 +772,13 @@ function buildInitialState(): MockMlopsState {
           outputs: [{ name: "completion", dtype: "string" }],
         },
         metrics_snapshot: { "eval/loss": 0.468, "eval/perplexity": 1.597, safety_score: 96.2 },
+        serving: {
+          provider: "ollama",
+          model: MOCK_LEADERBOARD_SERVED["mv-lora-v3"].model,
+          digest: MOCK_LEADERBOARD_SERVED["mv-lora-v3"].digest,
+          bound_at: "2026-12-19T22:00:00.000Z",
+          bound_by: "user:admin",
+        },
         model_card: "Trained for 1,200 steps on `ds-support-sft` with cosine schedule. Verified against OWASP LLM Top 10.",
         created_by: "admin@matrix.local",
         created_at: "2026-11-12T12:20:00.000Z",
@@ -790,6 +799,13 @@ function buildInitialState(): MockMlopsState {
           outputs: [{ name: "completion", dtype: "string" }],
         },
         metrics_snapshot: { "eval/loss": 0.489, "eval/perplexity": 1.631, safety_score: 94.5 },
+        serving: {
+          provider: "ollama",
+          model: MOCK_LEADERBOARD_SERVED["mv-lora-v2"].model,
+          digest: MOCK_LEADERBOARD_SERVED["mv-lora-v2"].digest,
+          bound_at: "2026-12-19T21:30:00.000Z",
+          bound_by: "user:admin",
+        },
         model_card: "Staging candidate from Bayesian sweep trial 3.",
         created_by: "admin@matrix.local",
         created_at: "2026-11-11T16:10:00.000Z",
@@ -993,6 +1009,17 @@ function buildInitialState(): MockMlopsState {
       target_id: "exp-support-v3",
       relation: "evaluated_by",
       metadata: {},
+    },
+    {
+      id: "e-lora-l1",
+      source: "model_version:mv-lora-v3",
+      target: "experiment:exp_real_judge",
+      source_type: "model_version",
+      source_id: "mv-lora-v3",
+      target_type: "experiment",
+      target_id: "exp_real_judge",
+      relation: "evaluated_by",
+      metadata: { served_model: "matrix-support-copilot-lora:v3" },
     },
     {
       id: "e-lora-6",
@@ -1709,6 +1736,15 @@ export function mlopsGet(path: string, params: Params = {}): unknown {
 export function mlopsSend(method: string, path: string, body?: unknown): unknown {
   const s = state();
   let m: RegExpExecArray | null;
+
+  // L1 (Ciclo 9): A1's evaluate route, canonical and under /mlops.
+  if (method === "POST" && (m = /^\/api\/v1\/(?:mlops\/)?models\/([^/]+)\/versions\/(\d+)\/evaluate$/.exec(path))) {
+    const mod = s.models.find((x) => x.id === m![1]);
+    if (!mod) throw new ApiError(404, "registered model not found");
+    const mv = (s.versionsByModel[mod.id] ?? []).find((v) => v.version === Number(m![2]));
+    if (!mv) throw new ApiError(404, "model version not found");
+    return mockEvaluateVersion(mod.id, mod.name, mv.version, mv.id, (body ?? {}) as VersionEvaluateRequest);
+  }
 
   if (method === "POST" && path === "/api/v1/mlops/models") {
     const req = (body ?? {}) as CreateModelRequest;
