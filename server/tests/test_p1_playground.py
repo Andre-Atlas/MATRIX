@@ -234,6 +234,15 @@ def test_prompt_version_rendered_with_the_span_variables(env):
     assert _run(env, {"prompt": {"name": "geo", "label": "nope"}, "models": MODELS}).status_code == 404
 
 
+def test_prompt_variables_take_every_name_a_template_takes(env):
+    client, member = env["client"], env["roles"]["member"]
+    assert client.post("/api/v1/prompts", json={"name": "dotted", "type": "text", "template": "{{user.name}} asks about {{order-id}}"},
+                       headers=member).status_code == 201
+    resp = _run(env, {"prompt": {"name": "dotted"}, "variables": {"user.name": "Ana", "order-id": "42"}, "models": MODELS[:1]})
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["messages"] == [{"role": "user", "content": "Ana asks about 42"}]
+
+
 def test_edited_messages_stay_linked_to_the_span(env):
     resp = _run(env, {"span": {"trace_id": TRACE, "span_id": SPAN},
                       "messages": [{"role": "user", "content": "And of Spain?"}], "models": MODELS, "temperature": 0})

@@ -59,7 +59,8 @@ MAX_TOKENS_CAP = 8192
 DEFAULT_LIST_LIMIT = 20
 MAX_LIST_LIMIT = 100
 _NO_CONTROL = r"^[^\x00-\x1f\x7f-\x9f]*$"
-_VARIABLE_NAME = re.compile(r"^\w{1,100}$")
+# The placeholder names a prompt template accepts (`prompts.VARIABLE_RE`), `user.name` and `order-id` included.
+_VARIABLE_NAME = re.compile(r"^[\w.-]{1,100}$")
 
 
 class SpanRef(BaseModel):
