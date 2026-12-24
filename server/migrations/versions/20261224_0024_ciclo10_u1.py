@@ -1,14 +1,20 @@
-"""Ciclo 11 (D1): relatórios de drift
+"""Ciclo 10 (U1): ação webhook assinada das regras
 
 Revision ID: 0024
 Revises: 0023
-Create Date: 2026-12-24 09:00:00
+Create Date: 2026-12-24 04:30:00
 
-D1 of the ciclo 11 (AND-133) takes 0024, the next free revision after 0023. It composes:
-- d1c11_drift_reports (D1): the `drift_reports` table.
+U1 (AND-124) takes 0024, the next free revision. It composes:
+- u1_rule_webhooks (U1): `rules.webhook` and `rule_webhook_deliveries`, the signed webhook action and its deliveries.
+
+Other phases of the ciclo 10 that need schema ship a fragment in `migrations/fragments/` and take the next free
+revision after rebasing on main. The fragments are independent of each other; `downgrade()` runs them in reverse
+order. A fragment may define `discarded(conn) -> dict[str, int]`: what its downgrade drops, logged with the counts
+before anything is dropped.
 
 What `downgrade()` (0024 -> 0023) discards:
-- d1c11_drift_reports: every drift report (their sources are not touched).
+- u1_rule_webhooks: the webhook configuration of the rules (the rules stay), every delivery with its attempts, and the
+  delivery jobs still queued.
 """
 
 from __future__ import annotations
@@ -26,7 +32,7 @@ down_revision: str | Sequence[str] | None = "0023"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_FRAGMENTS = ("d1c11_drift_reports",)
+_FRAGMENTS = ("u1_rule_webhooks",)
 
 log = logging.getLogger("alembic.runtime.migration")
 

@@ -1,20 +1,19 @@
-"""Ciclo 10 (U1): ação webhook assinada das regras
+"""Ciclo 10 (P1): playground lado a lado
 
 Revision ID: 0023
 Revises: 0022
-Create Date: 2026-12-24 04:30:00
+Create Date: 2026-12-24 08:50:00
 
-U1 (AND-124) takes 0023, the next free revision. It composes:
-- u1_rule_webhooks (U1): `rules.webhook` and `rule_webhook_deliveries`, the signed webhook action and its deliveries.
+P1 (AND-122) took 0023, the next free revision after the G1 (ciclo 11) 0022. It composes:
+- p1_playground (P1): `playground_runs`.
 
 Other phases of the ciclo 10 that need schema ship a fragment in `migrations/fragments/` and take the next free
-revision after rebasing on main. The fragments are independent of each other; `downgrade()` runs them in reverse
-order. A fragment may define `discarded(conn) -> dict[str, int]`: what its downgrade drops, logged with the counts
-before anything is dropped.
+revision after rebasing on main. A fragment may define `discarded(conn) -> dict[str, int]`: what its downgrade
+drops, logged with the counts before anything is dropped.
 
 What `downgrade()` (0023 -> 0022) discards:
-- u1_rule_webhooks: the webhook configuration of the rules (the rules stay), every delivery with its attempts, and the
-  delivery jobs still queued.
+- p1_playground: every playground run (dataset items saved from a run stay; the 0022 code has no notion of a
+  playground run).
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ down_revision: str | Sequence[str] | None = "0022"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_FRAGMENTS = ("u1_rule_webhooks",)
+_FRAGMENTS = ("p1_playground",)
 
 log = logging.getLogger("alembic.runtime.migration")
 
