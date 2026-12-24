@@ -12,6 +12,7 @@ Manages:
 - L2: local provider `ollama` (ADR-016), SSE streaming end to end, embeddings, virtual keys `mxv_`
   (per-key RPM/TPM, budget and model allowlist), one shared httpx pool for remote providers
   (`net.async_client_kwargs`), character-based token estimation when usage is missing
+- G1 (ciclo 11): `route/<name>` splits chat calls between local models by weight (`gateway.routes`)
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import asyncio
 import logging
 import os
 import re
+import secrets
 import threading
 import time
 import uuid
@@ -50,6 +52,7 @@ from matrix_server.gateway.local_catalog import (
 )
 from matrix_server.gateway.models import GatewayRequest
 from matrix_server.gateway.rate_limiter import GatewayRateLimiter
+from matrix_server.gateway.routes import RouteError, RoutePick, draw, is_route_ref
 from matrix_server.gateway.served import is_served_ref, resolve_served_ref, served_info
 from matrix_server.gateway.streaming import (
     GatewayStream,
@@ -853,6 +856,10 @@ class GatewayRequestLog:
     simulated: bool = False
     route: str = "/api/v1/gateway/chat/completions"
     error_sanitized: str | None = None
+    ttft_ms: float | None = None
+    route_name: str | None = None
+    route_arm: str | None = None
+    trace_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -883,6 +890,8 @@ class GatewayRequestLog:
             "fallback_triggered": self.status == "FALLBACK",
             "simulated": self.simulated,
             "error_sanitized": self.error_sanitized,
+            "route_name": self.route_name,
+            "route_arm": self.route_arm,
         }
 
 
@@ -918,6 +927,8 @@ def _row_to_log_dict(row: GatewayRequest) -> dict[str, Any]:
         "fallback_triggered": row.status == "FALLBACK",
         "simulated": row.simulated,
         "error_sanitized": row.error_sanitized,
+        "route_name": row.route_name,
+        "route_arm": row.route_arm,
     }
 
 
@@ -949,6 +960,36 @@ def _trace_error(exc: BaseException) -> tuple[int, str]:
 
 def _trace_ids(trace: CallTrace) -> dict[str, str]:
     return {"trace_id": trace.trace_id, "span_id": trace.span_id}
+
+
+@dataclass(frozen=True)
+class _Target:
+    """What a chat call will really call: the model asked for, or the arm drawn when it named an A/B route."""
+
+    model: str
+    provider: str | None
+    served: ServedTarget | None
+    candidates: list[tuple[str, str]]
+    pick: RoutePick | None = None
+
+    def x_matrix(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if self.served is not None:
+            out["served"] = served_info(self.model, self.served)
+        if self.pick is not None:
+            out["route"] = self.pick.as_dict()
+        return out
+
+
+def _route_log(pick: RoutePick | None, trace: CallTrace | None) -> dict[str, Any]:
+    """The log fields that say which arm of which A/B route took the call, and in which trace."""
+    if pick is None:
+        return {}
+    return {
+        "route_name": pick.route,
+        "route_arm": pick.arm.name,
+        "trace_id": trace.trace_id if trace is not None else None,
+    }
 
 
 def _tool_calls(response: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1027,9 +1068,12 @@ class GatewayRouter:
         for prov in self.providers.values():
             self._bind_provider(prov)
 
-    def get_circuit_breaker(self, project_id: str, provider_name: str) -> CircuitBreaker:
-        """Returns the project-isolated circuit breaker for `(project_id, provider_name)` with LRU eviction."""
-        key = (project_id, provider_name)
+    def get_circuit_breaker(self, project_id: str, provider_name: str, model: str | None = None) -> CircuitBreaker:
+        """Returns the project-isolated circuit breaker for `(project_id, provider_name)` with LRU eviction.
+
+        With `model` (the arms of an A/B route, G1 of ciclo 11), a breaker of that model alone: a broken arm opens
+        its own and the other arm, on the same local provider, keeps answering."""
+        key = (project_id, provider_name if model is None else f"{provider_name}|{model}")
         with self._cb_lock:
             cb = self._circuit_breakers.get(key)
             if cb is not None:
@@ -1037,7 +1081,7 @@ class GatewayRouter:
                 return cb
             prov = self.providers.get(provider_name)
             cb = CircuitBreaker(
-                name=f"{project_id}:{provider_name}",
+                name=f"{project_id}:{key[1]}",
                 failure_threshold=prov.failure_threshold if prov is not None else 3,
                 cooldown_seconds=prov.cooldown_seconds if prov is not None else 30.0,
             )
@@ -1058,7 +1102,7 @@ class GatewayRouter:
         if self.session_factory is not None:
             self._bind_provider(provider)
         with self._cb_lock:
-            stale_keys = [k for k in self._circuit_breakers if k[1] == provider.name]
+            stale_keys = [k for k in self._circuit_breakers if k[1].partition("|")[0] == provider.name]
             for k in stale_keys:
                 self._circuit_breakers.pop(k, None)
         # mock runs only when asked; ollama is chosen by model name (local models), never as a
@@ -1112,6 +1156,11 @@ class GatewayRouter:
         else follows `routing_order`."""
         if served is not None:
             return [("ollama", served.model)]
+        if is_route_ref(model):  # only `_resolve_target` handles a route, for chat (a paid API must not see it)
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "route_chat_only", "message": "An A/B route (route/<name>) only takes chat completions."},
+            )
         if is_served_ref(model):  # never routed without its resolution (a paid API must not see it)
             raise HTTPException(
                 status_code=400,
@@ -1156,6 +1205,134 @@ class GatewayRouter:
         except ServingError as exc:
             status, code = _SERVED_REF_ERRORS.get(exc.code, (409, "model_version_not_served"))
             raise HTTPException(status_code=status, detail={"code": code, "message": str(exc)}) from exc
+
+    async def _resolve_target(
+        self,
+        project_id: str,
+        model: str,
+        provider: str | None,
+        vkey: VirtualKeyContext | None,
+        *,
+        route: str,
+        messages: list[dict[str, Any]],
+        sticky_key: str | None,
+        trace_parent: TraceParent | None,
+        trace: CallTrace | None,
+    ) -> _Target:
+        """The model a chat call goes to, checked against its virtual key. For `route/<name>` (G1, ciclo 11) it is
+        the arm of the caller's session (`sticky_key`), else of its trace; with neither, of this call's own trace,
+        so an app that sends the returned trace back stays on the same arm.
+
+        A route has one candidate, on the local provider: nothing to fall back to. An arm that cannot be resolved
+        (its alias is gone, the operator removed the model) is a failed call of that arm, logged as such."""
+        if not is_route_ref(model):
+            served = await self._resolve_served(project_id, model, provider)
+            candidates = self._check_key_model(vkey, model, self._candidates(model, provider, served=served))
+            return _Target(model, provider, served, candidates)
+        if provider is not None and provider != "ollama":
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "route_local_only", "message": "An A/B route is served only by the local provider."},
+            )
+        if "ollama" not in self.providers or self.session_factory is None:
+            raise HTTPException(
+                status_code=503, detail={"code": "route_unavailable", "message": "A/B routes are not available here."}
+            )
+        if sticky_key:
+            key = f"session:{sticky_key}"
+        elif trace_parent is not None or trace is not None:
+            key = f"trace:{(trace_parent or trace).trace_id}"  # type: ignore[union-attr]
+        else:
+            key = f"call:{secrets.token_hex(16)}"
+        try:
+            pick = await run_in_threadpool(self._draw, project_id, model, key)
+        except RouteError as exc:
+            raise HTTPException(status_code=404, detail={"code": "route_not_found", "message": str(exc)}) from exc
+        await self._check_key_route(project_id, vkey, pick)
+        if trace is not None:
+            trace.ab(pick.route, pick.arm.name)
+        try:
+            served, candidates = await self._resolve_arm(project_id, pick.arm.model)
+        except HTTPException as exc:
+            await self._log_unresolved_arm(project_id, route, vkey, pick, exc, messages, trace)
+            raise
+        self._check_key_arm(vkey, pick, pick.arm.model, candidates)  # an alias may have moved since the first check
+        return _Target(pick.arm.model, "ollama", served, candidates, pick)
+
+    def _draw(self, project_id: str, model: str, key: str) -> RoutePick:
+        assert self.session_factory is not None
+        with self.session_factory() as db:
+            return draw(db, project_id, model, key)
+
+    async def _resolve_arm(
+        self, project_id: str, model: str
+    ) -> tuple[ServedTarget | None, list[tuple[str, str]]]:
+        """The local tag of an arm. `ollama` is always explicit: a local name the operator no longer allows is
+        refused here, never sent to the remote providers of the default cascade."""
+        served = await self._resolve_served(project_id, model, "ollama")
+        return served, self._candidates(model, "ollama", served=served)
+
+    async def _check_key_route(self, project_id: str, vkey: VirtualKeyContext | None, pick: RoutePick) -> None:
+        """A key limited to some models must be allowed every arm that can be drawn, by the arm's own names. The
+        route's name in `allowed_models` authorizes nothing (an admin of the project can change its arms), and
+        checking only the drawn arm would refuse some sessions of the same app and not others."""
+        if vkey is None or vkey.allowed_models is None:
+            return
+        for arm in pick.arms:
+            if vkey.allows_model(arm.model):  # by its own name: nothing to resolve
+                continue
+            try:
+                _, candidates = await self._resolve_arm(project_id, arm.model)
+            except HTTPException:
+                candidates = []  # not callable now: only its own name could allow it
+            self._check_key_arm(vkey, pick, arm.model, candidates)
+
+    def _check_key_arm(
+        self, vkey: VirtualKeyContext | None, pick: RoutePick, model: str, candidates: list[tuple[str, str]]
+    ) -> None:
+        """`_check_key_model` for an arm, without naming its model to a key that may not use it."""
+        try:
+            self._check_key_model(vkey, model, candidates)
+        except HTTPException as exc:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "model_not_allowed_for_key",
+                    "message": f"Route '{pick.route}' has an arm this key may not use.",
+                },
+            ) from exc
+
+    async def _log_unresolved_arm(
+        self,
+        project_id: str,
+        route: str,
+        vkey: VirtualKeyContext | None,
+        pick: RoutePick,
+        exc: HTTPException,
+        messages: list[dict[str, Any]],
+        trace: CallTrace | None,
+    ) -> None:
+        """The `ERROR` row of an arm that no longer resolves. It goes through admission like any call, so a client
+        that insists is rate limited instead of filling the log."""
+        log = {
+            "project_id": project_id,
+            "route": route,
+            "model": pick.arm.model,
+            "provider": "none",
+            "status": "ERROR",
+            "latency_ms": 0.0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "cost_usd": 0.0,
+            "error_sanitized": _trace_error(exc)[1],
+            **_route_log(pick, trace),
+        }
+        est_tokens = estimate_messages_tokens(messages)
+        windows = await self._admit(project_id, est_tokens, vkey)
+        if trace is not None:
+            trace.record(log)
+        await self._settle_best_effort(project_id, windows, est_tokens, 0, vkey, charge=False, log=log)
 
     def _check_key_model(
         self, vkey: VirtualKeyContext | None, model: str, candidates: list[tuple[str, str]]
@@ -1587,6 +1764,7 @@ class GatewayRouter:
         route: str = "/api/v1/gateway/chat/completions",
         virtual_key: VirtualKeyContext | None = None,
         trace_parent: TraceParent | None = None,
+        sticky_key: str | None = None,
         **kwargs: Any,
     ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
         """Routes a chat completion request through validation, rate limiter, cache, and providers.
@@ -1595,7 +1773,8 @@ class GatewayRouter:
         `completion_response["x_matrix"]` includes `simulated`, `provider`, `cache`, and optional
         `warnings` / `usage_estimated`, and `trace` (`trace_id`, `span_id`) when the call is traced (X1).
         Streaming requests go through `open_chat_stream`. `trace_parent` is the caller's span (W3C
-        `traceparent`): the call's span joins that trace.
+        `traceparent`): the call's span joins that trace. `sticky_key` (the caller's session) keeps the
+        arm of an A/B route (`route/<name>`, G1 of ciclo 11).
         """
         trace = self._begin_trace(
             project_id, route, model, messages, virtual_key, trace_parent, stream=stream,
@@ -1604,7 +1783,7 @@ class GatewayRouter:
         try:
             result, cache_status, provider_used = await self._route_chat_completion(
                 project_id, model, messages, temperature, max_tokens, provider, stream, route, virtual_key, trace,
-                kwargs,
+                trace_parent, sticky_key, kwargs,
             )
         except BaseException as exc:
             if trace is not None:
@@ -1660,6 +1839,8 @@ class GatewayRouter:
         route: str,
         virtual_key: VirtualKeyContext | None,
         trace: CallTrace | None,
+        trace_parent: TraceParent | None,
+        sticky_key: str | None,
         kwargs: dict[str, Any],
     ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
         # 0. Streaming & Caps validation
@@ -1672,8 +1853,11 @@ class GatewayRouter:
                 },
             )
         self._validate_caps(max_tokens, kwargs)
-        served = await self._resolve_served(project_id, model, provider)
-        candidates = self._check_key_model(virtual_key, model, self._candidates(model, provider, served=served))
+        target = await self._resolve_target(
+            project_id, model, provider, virtual_key,
+            route=route, messages=messages, sticky_key=sticky_key, trace_parent=trace_parent, trace=trace,
+        )
+        model, provider, candidates = target.model, target.provider, target.candidates
         self._check_key_pricing(virtual_key, candidates)
         log_model = candidates[0][1] if len(candidates) == 1 else model
         max_tokens = self._budget_max_tokens(virtual_key, max_tokens)
@@ -1702,14 +1886,15 @@ class GatewayRouter:
                 est_tokens=est_tokens,
                 windows=windows,
                 trace=trace,
+                pick=target.pick,
             )
         except BaseException:
             # F-13: cancelled (or broken) between admission and the provider's answer
             await self._release_unsettled(project_id, windows, est_tokens, virtual_key)
             raise
-        if served is not None:
-            # a copy: the cached answer is shared by every reference that resolves to this tag
-            result = {**result, "x_matrix": {**(result.get("x_matrix") or {}), "served": served_info(model, served)}}
+        if extra := target.x_matrix():
+            # a copy: the cached answer is shared by every reference and route that resolves to this tag
+            result = {**result, "x_matrix": {**(result.get("x_matrix") or {}), **extra}}
         return result, cache_status, provider_used
 
     async def _chat_admitted(
@@ -1730,6 +1915,7 @@ class GatewayRouter:
         est_tokens: int,
         windows: _Windows,
         trace: CallTrace | None = None,
+        pick: RoutePick | None = None,
     ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
         req_start = time.monotonic()
         if provider:
@@ -1779,6 +1965,7 @@ class GatewayRouter:
                 "total_tokens": tot_tokens,
                 "cost_usd": cost,
                 "simulated": was_simulated,
+                **_route_log(pick, trace),
             }
             if trace is not None:
                 trace.record(hit_log)
@@ -1798,7 +1985,7 @@ class GatewayRouter:
                 continue
 
             # Project-isolated circuit breaker check
-            cb = self.get_circuit_breaker(project_id, provider_name)
+            cb = self.get_circuit_breaker(project_id, provider_name, upstream_model if pick is not None else None)
             if not cb.can_execute():
                 other_errors.append(
                     f"{provider_name}: Circuit breaker is {cb.state} (blocked)"
@@ -1919,6 +2106,7 @@ class GatewayRouter:
                 "total_tokens": tot_tokens,
                 "cost_usd": cost,
                 "simulated": is_simulated,
+                **_route_log(pick, trace),
             }
             if trace is not None:
                 trace.record(answer_log)
@@ -1942,6 +2130,7 @@ class GatewayRouter:
             provider_failures=provider_failures,
             release=(windows, est_tokens, virtual_key),
             trace=trace,
+            pick=pick,
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -1959,6 +2148,7 @@ class GatewayRouter:
         provider_failures: int = 0,
         release: tuple[_Windows, int, VirtualKeyContext | None] | None = None,
         trace: CallTrace | None = None,
+        pick: RoutePick | None = None,
     ) -> None:
         """Log the failure and raise 503 (`provider_not_configured` when nothing is configured), or
         429 with `Retry-After` when every provider that was tried only said it is saturated (R-1).
@@ -2014,6 +2204,7 @@ class GatewayRouter:
             "cost_usd": 0.0,
             "simulated": False,
             "error_sanitized": error_sanitized,
+            **_route_log(pick, trace),
         }
         if trace is not None:
             trace.record(log)
@@ -2037,6 +2228,7 @@ class GatewayRouter:
         route: str = "/api/v1/gateway/chat/completions",
         virtual_key: VirtualKeyContext | None = None,
         trace_parent: TraceParent | None = None,
+        sticky_key: str | None = None,
         **kwargs: Any,
     ) -> GatewayStream:
         """Admit the request and open the upstream stream of the first provider that answers 2xx.
@@ -2051,7 +2243,8 @@ class GatewayRouter:
         )
         try:
             stream = await self._open_chat_stream(
-                project_id, model, messages, temperature, max_tokens, provider, route, virtual_key, trace, kwargs
+                project_id, model, messages, temperature, max_tokens, provider, route, virtual_key, trace,
+                trace_parent, sticky_key, kwargs,
             )
         except BaseException as exc:
             if trace is not None:
@@ -2075,11 +2268,16 @@ class GatewayRouter:
         route: str,
         virtual_key: VirtualKeyContext | None,
         trace: CallTrace | None,
+        trace_parent: TraceParent | None,
+        sticky_key: str | None,
         kwargs: dict[str, Any],
     ) -> GatewayStream:
         self._validate_caps(max_tokens, kwargs)
-        served = await self._resolve_served(project_id, model, provider)
-        candidates = self._check_key_model(virtual_key, model, self._candidates(model, provider, served=served))
+        target = await self._resolve_target(
+            project_id, model, provider, virtual_key,
+            route=route, messages=messages, sticky_key=sticky_key, trace_parent=trace_parent, trace=trace,
+        )
+        model, provider, candidates = target.model, target.provider, target.candidates
         log_model = candidates[0][1] if len(candidates) == 1 else model
         streamable = [(p, m) for p, m in candidates if p in self.providers and self.providers[p].supports_stream]
         if not streamable:
@@ -2115,12 +2313,13 @@ class GatewayRouter:
                 est_tokens=est_tokens,
                 windows=windows,
                 trace=trace,
+                pick=target.pick,
             )
         except BaseException:
             await self._release_unsettled(project_id, windows, est_tokens, virtual_key)  # F-13
             raise
-        if served is not None:
-            stream.served = served_info(model, served)
+        extra = target.x_matrix()
+        stream.served, stream.route = extra.get("served"), extra.get("route")
         return stream
 
     async def _open_stream_admitted(
@@ -2140,6 +2339,7 @@ class GatewayRouter:
         est_tokens: int,
         windows: _Windows,
         trace: CallTrace | None = None,
+        pick: RoutePick | None = None,
     ) -> GatewayStream:
         req_start = time.monotonic()
 
@@ -2150,7 +2350,7 @@ class GatewayRouter:
         provider_failures = 0  # calls that reached a provider and failed (not busy, breaker or unconfigured)
         for provider_name, upstream_model in streamable:
             prov = self.providers[provider_name]
-            cb = self.get_circuit_breaker(project_id, provider_name)
+            cb = self.get_circuit_breaker(project_id, provider_name, upstream_model if pick is not None else None)
             if not cb.can_execute():
                 other_errors.append(f"{provider_name}: Circuit breaker is {cb.state} (blocked)")
                 continue
@@ -2201,6 +2401,7 @@ class GatewayRouter:
                 circuit_breaker=cb,
                 provider=prov,
                 trace=trace,
+                pick=pick,
             )
             return GatewayStream(
                 upstream,
@@ -2227,6 +2428,7 @@ class GatewayRouter:
             provider_failures=provider_failures,
             release=(windows, est_tokens, virtual_key),
             trace=trace,
+            pick=pick,
         )
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -2245,6 +2447,7 @@ class GatewayRouter:
         circuit_breaker: CircuitBreaker,
         provider: BaseProvider,
         trace: CallTrace | None = None,
+        pick: RoutePick | None = None,
     ):
         async def finalize(out: StreamOutcome) -> None:
             if out.outcome == "ok":
@@ -2274,6 +2477,8 @@ class GatewayRouter:
                 "cost_usd": cost,
                 "simulated": simulated,
                 "error_sanitized": (out.error or "")[:500] or None,
+                "ttft_ms": out.ttft_ms,
+                **_route_log(pick, trace),
             }
             if trace is not None:
                 # Queued before the settlement: the span never waits on the database (X1).
@@ -2459,6 +2664,10 @@ class GatewayRouter:
         cost_usd: float,
         simulated: bool = False,
         error_sanitized: str | None = None,
+        ttft_ms: float | None = None,
+        route_name: str | None = None,
+        route_arm: str | None = None,
+        trace_id: str | None = None,
     ) -> GatewayRequestLog:
         now_dt = datetime.now(UTC)
         return GatewayRequestLog(
@@ -2476,6 +2685,10 @@ class GatewayRouter:
             cost_usd=cost_usd,
             simulated=simulated,
             error_sanitized=error_sanitized,
+            ttft_ms=ttft_ms,
+            route_name=route_name,
+            route_arm=route_arm,
+            trace_id=trace_id,
         )
 
     @staticmethod
@@ -2495,6 +2708,10 @@ class GatewayRouter:
             cache_hit=(log.status == "CACHE_HIT"),
             simulated=log.simulated,
             error_sanitized=log.error_sanitized,
+            ttft_ms=log.ttft_ms,
+            route_name=log.route_name,
+            route_arm=log.route_arm,
+            trace_id=log.trace_id,
         )
 
     def _remember_log(self, log: GatewayRequestLog) -> None:
