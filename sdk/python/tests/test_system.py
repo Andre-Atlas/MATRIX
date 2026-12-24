@@ -304,3 +304,15 @@ def test_explicit_backends_without_names_report_none():
 
     mon = SystemMonitor(lambda m, s: None, backends=[Custom()])
     assert mon.gpu_backend == "none" and mon.describe()["backends"] == ["Custom"]
+
+
+def test_real_ioreg_output_of_an_m5_pro_parses():
+    """Real `ioreg` output recorded on the MacBook Pro M5 Pro (V1 do ciclo 9, AND-116), not the example numbers."""
+    plist = parse_ioreg_plist(ioreg("agx_m5_pro.plist"))
+    assert len(plist) == 1 and str(plist[0]["model"]).startswith("Apple M")
+    assert isinstance(plist[0]["gpu-core-count"], int) and plist[0]["gpu-core-count"] > 0
+    runner = Runner({tuple(IOREG_GPU_ARGV): ioreg("agx_m5_pro.plist"), tuple(SYSCTL_PRESSURE_ARGV): "1\n"})
+    backend = AppleSiliconBackend.create(runner, FakeMacPs(), check_platform=False)
+    assert backend is not None
+    sample = backend.sample()
+    assert 0 <= sample["sys/gpu.0.utilization"] <= 100 and sample["sys/gpu.0.memory_used_mb"] >= 0
