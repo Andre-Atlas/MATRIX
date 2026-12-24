@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 
 import pytest
@@ -33,6 +34,13 @@ MSG = [{"role": "user", "content": "hello"}]
 # --- round trips ------------------------------------------------------------------------------------
 
 
+def _from_trace_writer() -> bool:
+    """The gateway's trace writer (X1 of ciclo 10) writes spans and runs the ingestion hooks from its own thread,
+    up to `flush_interval` after a call ends. Its transactions are not the call's: counting them made the round-trip
+    counts fail whenever a slow runner let the previous call's span land inside the measured window (R2 of ciclo 8)."""
+    return threading.current_thread().name == "gateway-trace-writer"
+
+
 class Env:
     def __init__(self, application) -> None:
         self.application = application
@@ -51,11 +59,13 @@ class Env:
 
         @event.listens_for(self.engine, "begin")
         def _begin(*_a) -> None:
-            self.transactions += 1
+            if not _from_trace_writer():
+                self.transactions += 1
 
         @event.listens_for(self.engine, "before_cursor_execute")
         def _stmt(*_a) -> None:
-            self.statements += 1
+            if not _from_trace_writer():
+                self.statements += 1
 
     def key(self, **limits):
         with self.factory() as db:
@@ -120,6 +130,24 @@ async def test_a_key_with_limits_and_budget_costs_two_transactions_per_request(e
     # admission (key window, project window, reservation) + settlement and log: 7 transactions before G1
     assert env.transactions - before_tx == 2
     assert env.statements - before_st <= 7  # 3 admission + up to 2 reconciles + spend + log row
+
+
+@pytest.mark.asyncio
+async def test_the_trace_writer_is_not_counted_as_the_calls_transactions(env):
+    """R2 of ciclo 8: the previous call's span, written by the trace thread during the measured call, used to add
+    transactions to the count. Here the writer is made to land inside the window on purpose."""
+    if env.gw.tracer is None:
+        pytest.skip("gateway tracing is off in this app")
+    vk = env.key(rpm_limit=1_000, budget_usd=100.0)
+    await env.gw.route_chat_completion(env.pid, "gpt-4o-mini", MSG, provider="mock", virtual_key=vk)  # warm-up
+    before_tx, before_st = env.transactions, env.statements
+    await env.gw.route_chat_completion(
+        env.pid, "gpt-4o-mini", [{"role": "user", "content": "another prompt"}], provider="mock", virtual_key=vk
+    )
+    assert env.gw.tracer.drain(10.0)  # both spans written, and their hooks run, inside the window
+    assert env.gw.tracer.written >= 2
+    assert env.transactions - before_tx == 2
+    assert env.statements - before_st <= 7
 
 
 @pytest.mark.asyncio
