@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .experiments import ExperimentsClient, Score
     from .mlops import MLOpsClient
     from .registry import RegistryClient
+    from .routes import RoutesClient
     from .safety import SafetyClient
     from .sandboxes import SandboxesClient
 
@@ -89,6 +90,7 @@ class MatrixClient:
         self._registry: RegistryClient | None = None
         self._benchmarks: BenchmarksClient | None = None
         self._sandboxes: SandboxesClient | None = None
+        self._routes: RoutesClient | None = None
         self._datasets: DatasetsClient | None = None
         self._data_sets: DataSetsClient | None = None
         self._experiments: ExperimentsClient | None = None
@@ -330,6 +332,17 @@ class MatrixClient:
 
                     self._sandboxes = SandboxesClient(self)
         return self._sandboxes
+
+    # -- gateway A/B routes (G1, ciclo 11)
+    @property
+    def routes(self) -> RoutesClient:
+        if self._routes is None:
+            with self._lock:
+                if self._routes is None:
+                    from .routes import RoutesClient
+
+                    self._routes = RoutesClient(self)
+        return self._routes
 
     # -- registry & lineage (canonical T6)
     @property
