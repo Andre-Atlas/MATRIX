@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -24,6 +25,7 @@ from matrix_server.domain.conversation import (
     validate_tool_calls,
 )
 from matrix_server.domain.spans import Message, Span, SpanKind, ToolCall, ToolInfo
+from matrix_server.evals import calibration as cal
 from matrix_server.evals import code_sandbox, metrics_agent
 from matrix_server.evals import runner as eval_runner
 from matrix_server.evals.code_sandbox import CodeCheckError, CodeSandboxUnavailable, build_program, run_check
@@ -576,3 +578,32 @@ def test_spans_without_messages_say_nothing():
     one_turn = [span("llm", SpanKind.LLM, input_messages=[msg("system", "s"), msg("user", "q")],
                      output_messages=[msg("assistant", "a")])]
     assert item_fields_from_span(one_turn[0], one_turn) == {}  # the item's input already holds it
+
+
+# --------------------------------------------------------------------------- calibration
+
+
+def test_conversation_metrics_are_calibrated_with_the_starter_conversations():
+    doc = json.loads((Path(cal.__file__).parent / "calibration_starter.json").read_text(encoding="utf-8"))
+    cases = [cal.parse_case(c) for c in doc["cases"]]
+    rows = cal.calibrate(cases, CONVERSATION_TYPES, EvalDeps.offline())
+    for metric, s in cal.summarize(rows, CONVERSATION_TYPES).items():
+        assert s["labeled"] >= 20 and s["errors"] == 0 and s["pairs"] == s["labeled"], (metric, s)
+
+
+def test_calibration_reads_the_conversation_and_the_persona():
+    item = {"item_key": "k", "input": {"question": "Cancel it."}, "conversation": CHAT[:-1],
+            "metadata": {"calibration": {"output": "Cancelled.", "persona": "Kind clerk", "labels": {"role_adherence": 1}}}}
+    judge = FakeJudge()
+    (row,) = cal.calibrate([cal.parse_case(item)], ["role_adherence"], EvalDeps(judge=judge))
+    assert row.judge == 1.0 and judge.calls[-1] == ("role_kept", "Kind clerk", [2, 3, 4, 5])
+    del item["metadata"]["calibration"]["persona"]
+    parsed = cal.parse_case(item)
+    assert parsed.labels == {} and parsed.invalid_labels == ["role_adherence"]
+
+
+def test_the_prompt_hash_of_older_calibrations_does_not_change():
+    judge = LLMJudge(Scripted(), "m")
+    before = cal.judge_prompt_hash(judge, None, ["faithfulness", "context_recall"])
+    assert before == cal.judge_prompt_hash(judge)
+    assert before != cal.judge_prompt_hash(judge, None, ["faithfulness", "knowledge_retention"])
