@@ -40,6 +40,7 @@ OPERATOR_VARS = (
     "MATRIX_EGRESS_MODE",
     "MATRIX_EGRESS_ALLOW_PRIVATE",
     "MATRIX_EGRESS_ALLOWED_PORTS",
+    "MATRIX_RULE_WEBHOOK_ENDPOINTS",
     "MATRIX_MAX_EXPERIMENT_CELLS",
     "MATRIX_EXPERIMENT_CONCURRENCY",
     "MATRIX_JUDGE_BASE_URL",
@@ -176,7 +177,7 @@ def check(doc: dict, env_example: str | None = None, code_vars: set[str] | None 
         if key not in api:
             errors.append(f"api: falta {key}")
     for svc_name, env_map in (("api", api), ("worker", worker)):
-        for secret_key in ("MATRIX_ADMIN_TOKEN", "MATRIX_SECRET_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        for secret_key in ("MATRIX_ADMIN_TOKEN", "MATRIX_SECRET_KEY", "MATRIX_RULE_SECRET_DEFAULT", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
             val = env_map.get(secret_key, "")
             if val and not re.fullmatch(r"\$\{[A-Z0-9_]+(?::-|:\?[^}]+)?\}", val):
                 errors.append(f"{svc_name}: {secret_key} não pode conter valor literal")

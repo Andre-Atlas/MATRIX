@@ -1,4 +1,5 @@
-"""Rule engine: turns scores and freshly ingested traces into annotations, dataset cases and alerts."""
+"""Rule engine: turns scores and freshly ingested traces into annotations, dataset cases, alerts and
+signed webhooks to a local receiver (`rule_webhooks`)."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from matrix_server import rule_webhooks
 from matrix_server.domain.spans import Span, SpanKind
 from matrix_server.storage.annotations import open_annotation
 from matrix_server.storage.models import Alert, Annotation, Dataset, DatasetItem, Rule, Score
@@ -25,7 +27,7 @@ OPS: dict[str, Callable[[float, float], bool]] = {
     ">=": operator.ge,
     "==": operator.eq,
 }
-ACTIONS = ("annotate", "add_to_dataset", "alert")
+ACTIONS = ("annotate", "add_to_dataset", "alert", "webhook")
 FEEDBACK_SCORE_NAMES = frozenset({"user_feedback", "feedback"})
 NEGATIVE_LABELS = frozenset({"negative", "thumbs_down", "👎"})
 _CONDITION_KEYS = {"score_name", "op", "value", "feedback", "min_latency_ms", "status"}
@@ -43,7 +45,8 @@ def _number(value: Any, what: str) -> float:
 
 
 def validate_rule(session: Session, project_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Validate and normalize a rule payload; returns `{name, enabled, condition, actions, dataset_id}`."""
+    """Validate and normalize a rule payload; returns `{name, enabled, condition, actions, dataset_id,
+    webhook}`."""
     name = payload.get("name")
     if not isinstance(name, str) or not name.strip() or len(name) > 200:
         raise RuleError("name must be a non-empty string up to 200 chars")
@@ -101,12 +104,21 @@ def validate_rule(session: Session, project_id: str, payload: dict[str, Any]) ->
         ).first()
         if found is None:
             raise RuleError("dataset_id does not exist in this project")
+    webhook = None
+    if "webhook" in actions:
+        try:
+            webhook = rule_webhooks.validate_webhook(payload.get("webhook"))
+        except rule_webhooks.RuleWebhookError as exc:
+            raise RuleError(str(exc)) from None
+    elif payload.get("webhook") is not None:
+        raise RuleError("webhook requires the webhook action")
     return {
         "name": name.strip(),
         "enabled": enabled,
         "condition": cond,
         "actions": actions,
         "dataset_id": dataset_id or None,
+        "webhook": webhook,
     }
 
 
@@ -279,6 +291,8 @@ def _fire(
                     message=f"Rule '{rule.name}' matched trace {trace_id}: {why}",
                 )
             )
+    if "webhook" in actions and rule.webhook:
+        rule_webhooks.enqueue_delivery(session, rule, project_id, trace_id, why)
     session.flush()
 
 
@@ -377,5 +391,5 @@ def make_score_hook(span_store: Any | None) -> Callable[[Session, str, Score], N
     return rules_score_hook
 
 
-# Without a span store: annotate and alert work, add_to_dataset is skipped. Prefer `make_score_hook`.
+# Without a span store: annotate, alert and webhook work, add_to_dataset is skipped. Prefer `make_score_hook`.
 score_hook = make_score_hook(None)
