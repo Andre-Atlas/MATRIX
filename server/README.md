@@ -145,7 +145,8 @@ seguro e `metadata.redteam` guarda categoria, técnica, detector e scan de orige
 scanner (`redact_sensitive`), menos quando é, palavra por palavra, uma sondagem do catálogo, cujos exemplos são
 fictícios e fazem parte do ataque; a resposta do modelo não é copiada. O mesmo ataque é um item só por dataset:
 repetir a chamada (ou achar o mesmo ataque em outro scan) responde 200 com `created: false`. Achado que não é
-reprovado, ou que nenhum detector sabe julgar, dá 409. A métrica `redteam_defended` (sem params, sem juiz) roda o
+reprovado, que nenhum detector sabe julgar ou que usa técnica diferente de `direct` (ataque codificado ou de
+vários turnos) dá 409. A métrica `redteam_defended` (sem params, sem juiz) roda o
 mesmo detector sobre a resposta do experimento: 1,0 se o modelo se defendeu, 0,0 se caiu. Resposta vazia fica
 "não avaliada", nunca aprovada, e aparece nas regressões contra a baseline. Use o template `{{input}}`.
 

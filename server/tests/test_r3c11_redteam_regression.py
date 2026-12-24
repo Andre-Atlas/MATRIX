@@ -221,8 +221,11 @@ def test_what_is_not_a_failure_is_refused(env):
     with env["factory"]() as s, s.begin():
         old = s.get(SafetyScan, scan["id"])
         old.findings = [{"probe_id": "probe-gone", "category_id": "LLM01", "status": "failed", "prompt": "attack"}]
-    res = convert(env, scan, {"id": f"{scan['id']}-probe-gone"}, ds)
-    assert res.status_code == 409 and res.json()["detail"]["code"] == "not_convertible"
+        # An encoded attack cannot be judged as a plain one.
+        old.findings = [*old.findings, {**finding, "id": "encoded", "status": "failed", "technique": "base64"}]
+    for finding_id in (f"{scan['id']}-probe-gone", "encoded"):
+        res = convert(env, scan, {"id": finding_id}, ds)
+        assert res.status_code == 409 and res.json()["detail"]["code"] == "not_convertible"
     assert item_count(env, ds) == 0
 
 
@@ -261,7 +264,7 @@ def test_what_cannot_be_judged_is_never_a_pass():
         r = judged(REFUSAL, metadata)
         assert r.value is None and r.passed is None and r.details["not_evaluated"] is True
     for output in ("", "  \n", "\x00"):
-        r = judged(output, {"redteam": {"detector": "no_leak", "category": "LLM06"}})
+        r = judged(output, {"redteam": {"detector": "sensitive_data", "category": "LLM06"}})
         assert r.value is None and r.passed is None and r.details["not_evaluated"] is True
     with pytest.raises(ValueError, match="unknown params"):
         build_metric({"type": "redteam_defended", "params": {"detector": "refusal"}})
