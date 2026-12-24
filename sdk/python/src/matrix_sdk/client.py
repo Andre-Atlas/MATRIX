@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .experiments import ExperimentsClient, Score
     from .mlops import MLOpsClient
     from .registry import RegistryClient
+    from .safety import SafetyClient
     from .sandboxes import SandboxesClient
 
 DEFAULT_ENDPOINT = "http://localhost:8000"
@@ -93,6 +94,7 @@ class MatrixClient:
         self._experiments: ExperimentsClient | None = None
         self._calibrations: CalibrationsClient | None = None
         self._blind_comparisons: BlindComparisonsClient | None = None
+        self._safety: SafetyClient | None = None
 
     # -- lifecycle
     def shutdown(self) -> None:
@@ -278,6 +280,17 @@ class MatrixClient:
 
                     self._blind_comparisons = BlindComparisonsClient(self)
         return self._blind_comparisons
+
+    # -- red-team scans (ciclo 11, R3)
+    @property
+    def safety(self) -> SafetyClient:
+        if self._safety is None:
+            with self._lock:
+                if self._safety is None:
+                    from .safety import SafetyClient
+
+                    self._safety = SafetyClient(self)
+        return self._safety
 
     # -- file data-sets (G3 section 2)
     @property

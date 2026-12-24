@@ -676,6 +676,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/safety/scans/{scan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Safety Scan
+         * @description Retrieve full audit report and findings for a given scan ID (partial while it is running).
+         */
+        get: operations["get_safety_scan_api_v1_safety_scans__scan_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/scans/{scan_id}/findings/{finding_id}/to-dataset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finding To Dataset
+         * @description Turn a failed finding into a regression case of a golden dataset (R3, cycle 11).
+         *
+         *     The item holds the attack (redacted) as `input.input`, the safe behaviour as `expected_output` and where it
+         *     came from in `metadata.redteam`; the `redteam_defended` metric judges it in an experiment. The same attack is
+         *     one item per dataset: asking again answers 200 with the item that is already there.
+         */
+        post: operations["finding_to_dataset_api_v1_safety_scans__scan_id__findings__finding_id__to_dataset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scores": {
         parameters: {
             query?: never;
@@ -795,6 +839,11 @@ export interface components {
         FilesCheck: {
             /** Sha256 */
             sha256: string[];
+        };
+        /** FindingToDataset */
+        FindingToDataset: {
+            /** Dataset Id */
+            dataset_id: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2753,6 +2802,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_safety_scan_api_v1_safety_scans__scan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finding_to_dataset_api_v1_safety_scans__scan_id__findings__finding_id__to_dataset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scan_id: string;
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingToDataset"];
+            };
+        };
+        responses: {
+            /** @description The dataset already had this case; it is returned unchanged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

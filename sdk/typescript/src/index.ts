@@ -57,6 +57,7 @@ export {
   type BlindVoteResult,
   type NewBlindComparison,
 } from "./blind-comparisons.js";
+export { SafetyClient, type FindingCase, type SafetyFinding, type SafetyScan } from "./safety.js";
 export { TracesClient, type NewScore, type TraceListQuery } from "./traces.js";
 export {
   SPAN_KIND,

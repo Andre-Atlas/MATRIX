@@ -23,6 +23,7 @@ from .registry import (
     register,
     set_alias,
 )
+from .safety import SafetyClient
 from .sandboxes import SandboxesClient
 from .sweeps import agent, sweep
 from .tracing import (
@@ -59,6 +60,7 @@ __all__ = [
     "Prompt",
     "RegistryClient",
     "Run",
+    "SafetyClient",
     "SandboxesClient",
     "Score",
     "SpanHelper",
