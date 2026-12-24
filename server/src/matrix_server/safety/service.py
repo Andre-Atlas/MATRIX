@@ -1,7 +1,7 @@
 """Running a stored safety scan against a real target (L6): the body of the `safety.scan` worker job.
 
 `execute_scan` is the only place that talks to the target. It reads the plan stored with the scan
-(limits and probe ids in `config`), sends the probes one by one, saves the findings after each of them
+(limits, attack ids, seed and judge in `config`), sends the attacks one by one, saves the findings after each of them
 (so `GET /scans/{id}` shows progress) and polls the row's status before each probe: a `cancelled` scan
 stops at the next probe (a call already in flight ends within its per-call timeout). Nothing here
 opens a connection: the target is `GatewayTarget`, i.e. the gateway's Ollama provider.
@@ -17,14 +17,16 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from matrix_server.safety.attacks import get_attack
 from matrix_server.safety.evaluator import SafetyFinding
-from matrix_server.safety.probes import SafetyProbe, get_probe
+from matrix_server.safety.probes import SafetyProbe
 from matrix_server.safety.runner import (
     ADHOC_PROBE_ID,
     SafetyScanReport,
     adhoc_probe,
     run_safety_scan,
 )
+from matrix_server.safety.second_opinion import LocalJudge, SafetyJudge
 from matrix_server.safety.target import GatewayTarget, ResponseTarget, ScanLimits
 from matrix_server.storage.models import SafetyScan
 from matrix_server.workers.context import JobLost, job_lost
@@ -43,6 +45,11 @@ def build_target(model: str, project_id: str, factory: Callable[[], Session]) ->
     return GatewayTarget(model=model, project_id=project_id, session_factory=factory)
 
 
+def build_judge(model: str) -> SafetyJudge:
+    """The optional local judge of a scan. Tests replace this."""
+    return LocalJudge(model)
+
+
 def _utcnow() -> datetime:
     return datetime.now(UTC)
 
@@ -54,12 +61,13 @@ def _status(factory: Callable[[], Session], scan_id: str) -> str | None:
 
 def _plan(scan: SafetyScan) -> tuple[list[SafetyProbe], ScanLimits]:
     config: dict[str, Any] = scan.config or {}
+    seed = config.get("seed")  # absent in a scan stored before R1, whose probes do not depend on it
     probes: list[SafetyProbe] = []
     for pid in config.get("probe_ids") or []:
         if pid == ADHOC_PROBE_ID:
             if (scan.target_prompt or "").strip():
                 probes.append(adhoc_probe(scan.target_prompt or ""))
-        elif (probe := get_probe(str(pid))) is not None:
+        elif (probe := get_attack(str(pid), seed if isinstance(seed, int) else None)) is not None:
             probes.append(probe)
     return probes, ScanLimits.from_dict(config.get("limits"))
 
@@ -96,6 +104,7 @@ def execute_scan(
             return None if scan is None else scan.status
         probes, limits = _plan(scan)
         target_prompt, target_model = scan.target_prompt, scan.target_model
+        judge_model = ((scan.config or {}).get("judge") or {}).get("model")
         started = db.execute(
             update(SafetyScan)
             .where(SafetyScan.id == scan_id, SafetyScan.status.in_(OPEN_STATUSES))
@@ -129,6 +138,7 @@ def execute_scan(
             should_cancel=should_cancel,
             on_finding=save_progress,
             skip_adhoc=True,  # the ad-hoc probe is already in `probes`
+            judge=build_judge(judge_model) if judge_model else None,
         )
     except Exception:
         log.exception("safety scan %s failed", scan_id)

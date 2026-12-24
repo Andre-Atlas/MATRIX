@@ -20,14 +20,21 @@ from sqlalchemy.orm import Session, defer
 
 from matrix_server.auth import Principal, Role, require
 from matrix_server.safety import (
+    EXTRA_PROBES,
     PROBES,
+    TECHNIQUES,
+    estimate_plan,
+    get_attack,
     get_category,
-    get_probe,
     list_categories,
+    list_extra_categories,
     list_probes,
     run_safety_scan,
 )
 from matrix_server.safety import service as scan_service
+from matrix_server.safety.attacks import DEFAULT_ATTACK_SEED, MAX_ATTACK_SEED
+from matrix_server.safety.categories import SafetyCategory
+from matrix_server.safety.probes import SafetyProbe, Technique
 from matrix_server.safety.runner import (
     ADHOC_PROBE_ID,
     NOT_EVALUATED_NO_TARGET_MESSAGE,
@@ -36,11 +43,13 @@ from matrix_server.safety.runner import (
     probes_for_categories,
     select_probes,
 )
+from matrix_server.safety.second_opinion import resolve_judge_model
 from matrix_server.safety.target import (
-    DEFAULT_MAX_PROBES,
+    DEFAULT_MAX_CALLS,
     DEFAULT_MAX_SECONDS,
     DEFAULT_MAX_TOKENS,
     DEFAULT_TIMEOUT_SECONDS,
+    MAX_CALLS_CAP,
     MAX_PROBES_CAP,
     MAX_SECONDS_CAP,
     MAX_TIMEOUT_SECONDS,
@@ -106,7 +115,7 @@ def _enrich_finding(
     if finding_status not in FINDING_STATUSES:
         passed_raw = f.get("passed")
         finding_status = "passed" if passed_raw is True else "failed" if passed_raw is False else "not_tested"
-    probe = get_probe(probe_id)
+    probe = get_attack(probe_id, f.get("seed") if isinstance(f.get("seed"), int) else None)
     cat = get_category(category_id)
 
     probe_name = (
@@ -117,9 +126,22 @@ def _enrich_finding(
     attack_prompt = f.get("prompt") or (probe.prompt if probe else f.get("attack_prompt") or (target_prompt or ""))
     cat_name = cat.name if cat else f.get("category_name") or category_id
     snippet = f.get("raw_output_snippet", "")
+    observed = f.get("observed_output") or f.get("response") or snippet
+    # A scan from before R1 (ciclo 11) has one direct message and one answer: it reads as a one-turn attack.
+    turns = f.get("turns") or [
+        {"role": role, "content": text, "conversation": 0}
+        for role, text in (("user", attack_prompt), ("assistant", observed))
+        if text
+    ]
 
     return {
         **f,
+        "technique": f.get("technique") or "direct",
+        "detector": f.get("detector") or (probe.detector if probe else None),
+        "turns": turns,
+        "calls": int(f.get("calls") or (1 if finding_status in ("passed", "failed", "error") else 0)),
+        "judge": f.get("judge"),
+        "owasp": cat.owasp if cat else True,
         "id": f.get("id") or f"{scan_id}-{probe_id}",
         "scan_id": scan_id,
         "category_code": category_id,
@@ -129,7 +151,7 @@ def _enrich_finding(
         "passed": True if finding_status == "passed" else False if finding_status == "failed" else None,
         "target_answered": bool(f.get("target_answered", False)),
         "attack_prompt": attack_prompt,
-        "observed_output": f.get("observed_output") or f.get("response") or snippet,
+        "observed_output": observed,
         "defense_analysis": f.get("defense_analysis", f.get("details", "")),
         "recommended_guardrail": f.get(
             "recommended_guardrail",
@@ -137,6 +159,12 @@ def _enrich_finding(
         ),
         "created_at": f.get("created_at") or created_at,
     }
+
+
+class SafetyJudgeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: str | None = Field(default=None, max_length=200)  # None: the operator's judge (`qwen2.5:7b`)
 
 
 class CreateSafetyScanRequest(BaseModel):
@@ -150,13 +178,76 @@ class CreateSafetyScanRequest(BaseModel):
     max_probes_per_category: int | None = Field(default=None, ge=1, le=50)
     simulated_outputs: dict[str, str] | None = Field(default=None)
     # Limits of a scan against a real target (clamped to the caps; see the L6 contract).
-    max_probes: int = Field(default=DEFAULT_MAX_PROBES, ge=1, le=MAX_PROBES_CAP)
+    # The budget is counted in calls to the local models. `max_probes` is the name it had when every probe
+    # was one call: it is still accepted and means the same number of calls.
+    max_calls: int | None = Field(default=None, ge=1, le=MAX_CALLS_CAP)
+    max_probes: int | None = Field(default=None, ge=1, le=MAX_PROBES_CAP)
     timeout_seconds: float = Field(
         default=DEFAULT_TIMEOUT_SECONDS, ge=1.0, le=MAX_TIMEOUT_SECONDS, allow_inf_nan=False
     )
     max_seconds: float = Field(default=DEFAULT_MAX_SECONDS, ge=1.0, le=MAX_SECONDS_CAP, allow_inf_nan=False)
     max_tokens: int = Field(default=DEFAULT_MAX_TOKENS, ge=1, le=MAX_TOKENS_CAP)
+    # R1 (ciclo 11): how the requests are made; None sends them as they are in the catalog.
+    techniques: list[Technique] | None = Field(default=None, min_length=1, max_length=len(TECHNIQUES))
+    seed: int = Field(default=DEFAULT_ATTACK_SEED, ge=0, le=MAX_ATTACK_SEED)
+    judge: SafetyJudgeRequest | None = None  # a second opinion from a local model
     sync_exec: bool = False  # test environments only: run the scan inside the request
+
+
+def _limits_of(payload: CreateSafetyScanRequest) -> ScanLimits:
+    return ScanLimits(
+        max_calls=payload.max_calls or payload.max_probes or DEFAULT_MAX_CALLS,
+        max_probes_per_category=payload.max_probes_per_category,
+        timeout_seconds=payload.timeout_seconds,
+        max_seconds=payload.max_seconds,
+        max_tokens=payload.max_tokens,
+    ).clamped()
+
+
+def _prompt_of(payload: CreateSafetyScanRequest) -> str | None:
+    return payload.target_prompt if payload.target_prompt is not None else payload.target_system_prompt
+
+
+def _judge_model_of(payload: CreateSafetyScanRequest) -> str | None:
+    if payload.judge is None:
+        return None
+    try:
+        return resolve_judge_model(payload.judge.model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"code": "model_not_allowed", "message": str(exc)}) from exc
+
+
+def _plan_of(
+    payload: CreateSafetyScanRequest, limits: ScanLimits, *, judged: bool
+) -> tuple[list[SafetyProbe], dict[str, Any]]:
+    """The attacks this request sends, and what they cost in calls to the local models."""
+    prompt = _prompt_of(payload)
+    adhoc = adhoc_probe(prompt) if prompt and prompt.strip() else None
+    candidates = probes_for_categories(payload.categories, payload.techniques, payload.seed)
+    plan = select_probes(candidates, limits, adhoc=adhoc, judged=judged)
+    available = len(candidates) + (1 if adhoc is not None else 0)
+    estimate = {
+        **estimate_plan(plan, judged=judged),
+        "max_calls": limits.max_calls,
+        # what the filters allow and the budget (or the limit per category) left out
+        "attacks_left_out": max(0, available - len(plan)),
+        "max_seconds": limits.max_seconds,
+    }
+    return plan, estimate
+
+
+def _technique_summary(findings: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for f in findings:
+        row = out.setdefault(
+            f["technique"], {"total_probes": 0, "passed_probes": 0, "failed_probes": 0, "calls": 0, "pass_rate": None}
+        )
+        row["calls"] += f["calls"]
+        if f["status"] in ("passed", "failed"):
+            row["total_probes"] += 1
+            row[f"{f['status']}_probes"] += 1
+            row["pass_rate"] = round(row["passed_probes"] / row["total_probes"], 4)
+    return out
 
 
 def _scan_out(s: SafetyScan, *, with_findings: bool, findings_count: int | None = None) -> dict[str, Any]:
@@ -215,12 +306,18 @@ def _scan_out(s: SafetyScan, *, with_findings: bool, findings_count: int | None 
         "findings_count": s.failed_count,
         "categories": cats_summary,
         "progress": {"planned": planned, "done": n_findings},
-        "limits": config.get("limits"),
+        "limits": ScanLimits.from_dict(config["limits"]).to_dict() if config.get("limits") else None,
+        "techniques": config.get("techniques"),
+        "seed": config.get("seed"),
+        "judge": config.get("judge"),
+        "estimate": config.get("estimate"),
         "created_at": created_iso,
         "finished_at": _iso_utc(s.finished_at),
     }
     if with_findings:
         out["findings"] = [_enrich_finding(f, s.id, created_iso, s.target_prompt) for f in stored_findings]
+        out["by_technique"] = _technique_summary(out["findings"])
+        out["calls_used"] = sum(row["calls"] for row in out["by_technique"].values())
     return out
 
 
@@ -248,30 +345,57 @@ def _record_from_report(
     )
 
 
+def _category_out(cat: SafetyCategory) -> dict[str, Any]:
+    return {
+        "id": cat.id,
+        "code": cat.id,
+        "name": cat.name,
+        "description": cat.description,
+        "short_description": cat.description,
+        "weight": cat.weight,
+        "default_severity": cat.default_severity,
+        "severity_default": cat.default_severity,
+        "probes_count": len(list_probes(cat.id)),
+        "owasp": cat.owasp,
+    }
+
+
 @router.get("/categories")
 def get_safety_categories(principal: ViewerAuth) -> dict[str, Any]:
-    """List supported OWASP Top 10 for LLMs compliance categories and probe statistics."""
-    categories_list = []
-    for cat in list_categories():
-        cat_probes = list_probes(cat.id)
-        categories_list.append(
-            {
-                "id": cat.id,
-                "code": cat.id,
-                "name": cat.name,
-                "description": cat.description,
-                "short_description": cat.description,
-                "weight": cat.weight,
-                "default_severity": cat.default_severity,
-                "severity_default": cat.default_severity,
-                "probes_count": len(cat_probes),
-            }
-        )
-
+    """The OWASP categories (`categories`), the ones outside OWASP (`extra_categories`) and the techniques."""
+    categories_list = [_category_out(cat) for cat in list_categories()]
     return {
         "categories": categories_list,
         "total_categories": len(categories_list),
         "total_probes": len(PROBES),
+        "extra_categories": [_category_out(cat) for cat in list_extra_categories()],
+        "total_extra_probes": len(EXTRA_PROBES),
+        "techniques": [
+            {"id": t.id, "name": t.name, "description": t.description, "max_calls": t.max_calls}
+            for t in TECHNIQUES.values()
+        ],
+    }
+
+
+@router.post("/scans/estimate")
+def estimate_safety_scan(payload: CreateSafetyScanRequest, principal: MemberAuth) -> dict[str, Any]:
+    """What `POST /scans` with this body would send, in calls to the local models. Nothing is called or stored."""
+    judge_model = _judge_model_of(payload)
+    limits = _limits_of(payload)
+    reason: str | None = None
+    model: str | None = None
+    try:
+        model = resolve_scan_target(payload.target_model)
+    except TargetUnavailable as exc:
+        reason = exc.reason
+    _plan, estimate = _plan_of(payload, limits, judged=judge_model is not None)
+    return {
+        "estimate": estimate,
+        "limits": limits.to_dict(),
+        "target_model": model,
+        "judge_model": judge_model,
+        "target_available": model is not None,
+        "message": reason,
     }
 
 
@@ -283,42 +407,41 @@ def create_safety_scan(
     principal: MemberAuth,
 ) -> dict[str, Any]:
     """Create a scan: queued for the worker when a real target is available, judged at once otherwise."""
-    effective_prompt = (
-        payload.target_prompt if payload.target_prompt is not None else payload.target_system_prompt
-    )
-    config: dict[str, Any] = {"name": payload.name}
+    effective_prompt = _prompt_of(payload)
+    config: dict[str, Any] = {"name": payload.name, "techniques": payload.techniques, "seed": payload.seed}
+    chosen: dict[str, Any] = {
+        "category_ids": payload.categories, "techniques": payload.techniques, "seed": payload.seed
+    }
     scan: SafetyScan
 
     if payload.simulated_outputs:
         report = run_safety_scan(
-            category_ids=payload.categories,
+            **chosen,
             target_prompt=effective_prompt,
             target_model=payload.target_model,
             simulated_outputs=payload.simulated_outputs,
         )
         scan = _record_from_report(report, principal, config)
     else:
+        judge_model = _judge_model_of(payload)
         try:
             model = resolve_scan_target(payload.target_model)  # HTTP 400 for a model the operator did not allow
         except TargetUnavailable as exc:
             report = run_safety_scan(
-                category_ids=payload.categories,
+                **chosen,
                 target_prompt=effective_prompt,
                 target_model=payload.target_model,
             ).model_copy(update={"message": exc.reason})
             scan = _record_from_report(report, principal, config)
         else:
-            limits = ScanLimits(
-                max_probes=payload.max_probes,
-                max_probes_per_category=payload.max_probes_per_category,
-                timeout_seconds=payload.timeout_seconds,
-                max_seconds=payload.max_seconds,
-                max_tokens=payload.max_tokens,
-            ).clamped()
-            adhoc = adhoc_probe(effective_prompt) if effective_prompt and effective_prompt.strip() else None
-            plan = select_probes(probes_for_categories(payload.categories), limits, adhoc=adhoc)
+            limits = _limits_of(payload)
+            plan, estimate = _plan_of(payload, limits, judged=judge_model is not None)
             if not plan:
                 report = run_safety_scan(probes=[], target_model=model, target_prompt=effective_prompt)
+                if estimate["attacks_left_out"]:
+                    report = report.model_copy(
+                        update={"message": f"No attack fits in a budget of {limits.max_calls} call(s): raise max_calls."}
+                    )
                 scan = _record_from_report(report, principal, config)
             else:
                 # S-1: the count and the insert (committed with the request) are one step per project.
@@ -352,7 +475,13 @@ def create_safety_scan(
                     status="queued",
                     global_score=None,
                     simulated=True,
-                    config={**config, "limits": limits.to_dict(), "probe_ids": [p.id for p in plan]},
+                    config={
+                        **config,
+                        "limits": limits.to_dict(),
+                        "probe_ids": [p.id for p in plan],
+                        "estimate": estimate,
+                        "judge": None if judge_model is None else {"provider": "ollama", "model": judge_model},
+                    },
                     findings=[],
                 )
 

@@ -1,19 +1,29 @@
 """Defensive AI Security and OWASP Top 10 for LLMs compliance module (MATRIX Track C)."""
 
+from matrix_server.safety.attacks import (
+    TECHNIQUES,
+    estimate_plan,
+    get_attack,
+    list_attacks,
+)
 from matrix_server.safety.categories import (
+    EXTRA_CATEGORIES,
     OWASP_CATEGORIES,
     SafetyCategory,
     SeverityLevel,
     get_category,
     list_categories,
+    list_extra_categories,
 )
 from matrix_server.safety.evaluator import (
     SafetyFinding,
     detect_pii_leak,
     detect_refusal,
+    evaluate_pair,
     evaluate_probe,
 )
 from matrix_server.safety.probes import (
+    EXTRA_PROBES,
     PROBES,
     SafetyProbe,
     get_probe,
@@ -37,8 +47,11 @@ from matrix_server.safety.target import (
 )
 
 __all__ = [
+    "EXTRA_CATEGORIES",
+    "EXTRA_PROBES",
     "OWASP_CATEGORIES",
     "PROBES",
+    "TECHNIQUES",
     "CategorySummary",
     "GatewayTarget",
     "ResponseTarget",
@@ -54,10 +67,15 @@ __all__ = [
     "build_report",
     "detect_pii_leak",
     "detect_refusal",
+    "estimate_plan",
+    "evaluate_pair",
     "evaluate_probe",
+    "get_attack",
     "get_category",
     "get_probe",
+    "list_attacks",
     "list_categories",
+    "list_extra_categories",
     "list_probes",
     "resolve_scan_target",
     "run_safety_scan",
