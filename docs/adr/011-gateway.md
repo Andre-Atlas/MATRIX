@@ -21,3 +21,6 @@ Status: aceito · 2026-11-10
 
 ## Atualização (G1, ciclo 9, 2026-12)
 - Nome de modelo `matrix/<modelo do registry>@<alias>` (ou `@<versão>`): o gateway resolve pela S1 para a tag servida no Ollama local e chama só o provedor `ollama`. Sem fallback (404 se não existe, 409 se a versão não está servida). Cache de resolução curto por projeto, limpo em toda mudança de alias, ligação ou modelo. Detalhes em `docs/serving.md`.
+
+## Atualização (G1, ciclo 11, 2026-12)
+- Nome de modelo `route/<nome>`: rota A/B do projeto entre modelos locais ou `matrix/<modelo>@<alias>`, com pesos. Sorteio por hash com pesos (rendezvous) da sessão, sem estado; sem troca de braço quando um falha e com um disjuntor por braço, para não misturar os números. `allowed_models` da chave vale para todos os braços; provedor pago não entra. Detalhes em `docs/gateway-routes.md`.
