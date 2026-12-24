@@ -157,6 +157,8 @@ que falha quando o código passa a ler uma variável `MATRIX_*` que não está e
 | `MATRIX_ARTIFACT_URL_TTL_SECONDS` | `3600` | Validade das URLs assinadas (*ciclo 2*) |
 | `MATRIX_EGRESS_MODE` | `allowlist` | Chamadas de saída: só hosts cadastrados (`allowlist`) ou qualquer host público (`public`) (*ciclo 2*) |
 | `MATRIX_EGRESS_ALLOW_PRIVATE` | `false` | Só dev/teste: permite redes privadas e loopback (*ciclo 2*) |
+| `MATRIX_RULE_WEBHOOK_ENDPOINTS` | `http://127.0.0.1:9099,http://localhost:9099` (compose: `http://host.docker.internal:9099`) | Receptores locais dos webhooks das regras; nunca um host público ([docs/rule-webhooks.md](docs/rule-webhooks.md)) (*ciclo 10*) |
+| `MATRIX_RULE_SECRET_*` | — | Segredos que assinam esses webhooks, só no worker; a regra guarda o nome da variável (*ciclo 10*) |
 | `MATRIX_EGRESS_ALLOWED_PORTS`, `MATRIX_EGRESS_MAX_REQUEST_BYTES`, `MATRIX_EGRESS_CONNECT_TIMEOUT` | `80,443`, `1000000`, `5.0` | Limites das chamadas de saída (*ciclo 2*) |
 | `MATRIX_LOCAL_MODEL_ENDPOINTS` | vazio (nada liberado) | URLs base, separadas por vírgula, dos servidores de modelo locais confiáveis (`http://ollama:11434,http://127.0.0.1:11434`). Só elas podem ser IP privado/loopback, só para fins `model`/`embedding`; esquema, host e porta precisam bater; redirect para fora da lista é bloqueado ([ADR-016](docs/adr/016-tudo-local-ollama.md)) |
 | `MATRIX_LOCAL_LLM_URL` | `http://127.0.0.1:11434` | Servidor que os motores usam; ignorado se não estiver em `MATRIX_LOCAL_MODEL_ENDPOINTS` |

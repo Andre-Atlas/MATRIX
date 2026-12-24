@@ -47,12 +47,12 @@ _SQLITE_CANDIDATES = 10
 _FAIR_PROJECTS = 5
 _QUOTA_LOCK_NS = 0x6D78_6A71  # "mxjq": pg_advisory_xact_lock(ns, hashtext(project_id))
 OPEN_STATUSES = ("queued", "running")
-# Kinds a user starts from a route (benchmark, model evaluation, sandbox, experiment, safety scan): only
+# Kinds a user starts from a route (benchmark, model evaluation, sandbox, experiment, safety scan, drift report): only
 # these count against the per-project quota. Follow-up and system jobs (online-eval scoring, webhook
 # deliveries, purges, the reaper) never do, so their backlog cannot lock a project out (review H1).
 QUOTA_KINDS: frozenset[str] = frozenset(
     {"benchmark.run", "mlops.evaluate", "sandbox.run", "experiment.run", "safety.scan", "judge.calibrate",
-     "synthetic.generate", "benchmark.run.lm_eval", "mlops.evaluate.lm_eval"}
+     "synthetic.generate", "drift.report", "benchmark.run.lm_eval", "mlops.evaluate.lm_eval"}
 )
 
 
