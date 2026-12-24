@@ -349,6 +349,13 @@ GATEWAY_TRACE_SPANS = API.register(Counter(
     "span store failing after a retry, or still queued at shutdown). A dropped span never fails the call.",
     ("outcome",),
 ))
+SANDBOX_TRACE_OUTCOMES = frozenset({"written", "dropped"})
+SANDBOX_TRACE_SPANS = WORKER.register(Counter(
+    "matrix_sandbox_trace_spans_total",
+    "Spans of sandbox samples recorded as traces (I1, ciclo 10) by outcome: written to the span store, or dropped "
+    "(span build or store failure after a retry). A dropped span never fails the run.",
+    ("outcome",),
+))
 GATEWAY_ENDPOINTS = frozenset({"chat", "embeddings"})
 GATEWAY_PROVIDERS = frozenset({"openai", "anthropic", "ollama", "mock", "cache"})
 GATEWAY_OUTCOMES = frozenset({"direct", "fallback", "cache_hit", "error", "cancelled"})
@@ -509,6 +516,11 @@ def record_otlp_queue_flush(outcome: str, seconds: float) -> None:
 @never_raise
 def record_gateway_trace_spans(outcome: str, spans: int = 1) -> None:
     GATEWAY_TRACE_SPANS.inc(spans, outcome=bounded(outcome, GATEWAY_TRACE_OUTCOMES))
+
+
+@never_raise
+def record_sandbox_trace_spans(outcome: str, spans: int = 1) -> None:
+    SANDBOX_TRACE_SPANS.inc(spans, outcome=bounded(outcome, SANDBOX_TRACE_OUTCOMES))
 
 
 def record_otlp_queue_dropped(spans: int, reason: str) -> None:

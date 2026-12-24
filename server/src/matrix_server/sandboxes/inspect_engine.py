@@ -64,6 +64,7 @@ from matrix_server.sandboxes.runner import (
     validate_sandbox_policy,
     validate_scorer_config,
 )
+from matrix_server.sandboxes.tracing import record_sample_trace
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import SandboxRun, SandboxTaskTranscript
 from matrix_server.workers.context import JobLost, job_lost
@@ -822,8 +823,14 @@ def execute_inspect_run(
     sandbox_policy: dict[str, Any],
     docker: DockerClient | None = None,
     relay: Callable[[Any, Any, Any], tuple[int, str]] | None = None,
+    span_store: Any = None,
+    on_spans_written: Callable[[str, list[Any]], None] | None = None,
+    max_attribute_chars: int = 100_000,
 ) -> None:
-    """Run a sandbox run's tasks as one real Inspect AI evaluation and persist the results."""
+    """Run a sandbox run's tasks as one real Inspect AI evaluation and persist the results.
+
+    With a `span_store`, each sample is also recorded as a trace (I1, AND-123); `trace_id` goes into the
+    transcript's `scorer_details`. A failure to write spans never changes the run."""
     docker = docker or CliDockerClient()
     image = (sandbox_policy or {}).get("image") or inspect_image()
     engine_info: dict[str, Any] = {"engine": "inspect", "executed": False, "image": image, "planned_tasks": len(tasks)}
@@ -965,6 +972,28 @@ def execute_inspect_run(
         transcript, used = _transcript_from_frame(
             frame, project_id=project_id, run_id=sandbox_run_id, scorer=cfg["scorer"]["name"]
         )
+        trace_id = record_sample_trace(
+            span_store,
+            on_spans_written,
+            project_id=project_id,
+            run_id=sandbox_run_id,
+            backend="inspect",
+            task_key=transcript.task_key,
+            status=transcript.status,
+            simulated=False,
+            score=transcript.score,
+            scorer_details=transcript.scorer_details,
+            steps=transcript.steps,
+            events=frame.get("events") if isinstance(frame.get("events"), list) else None,
+            duration_ms=transcript.duration_ms,
+            input_tokens=transcript.input_tokens,
+            output_tokens=transcript.output_tokens,
+            error=transcript.error,
+            model=cfg["model"],
+            max_chars=max_attribute_chars,
+        )
+        if trace_id:
+            transcript.scorer_details = {**transcript.scorer_details, "trace_id": trace_id}
         transcripts.append(transcript)
         tokens += used
 
