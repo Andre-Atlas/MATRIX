@@ -158,6 +158,10 @@ services:
       MATRIX_EGRESS_MODE: ${MATRIX_EGRESS_MODE:-allowlist}
       MATRIX_EGRESS_ALLOW_PRIVATE: ${MATRIX_EGRESS_ALLOW_PRIVATE:-false}
       MATRIX_EGRESS_ALLOWED_PORTS: ${MATRIX_EGRESS_ALLOWED_PORTS:-80,443}
+      # Local receivers of the rules' signed webhooks (U1, ciclo 10; ADR-022, docs/rule-webhooks.md), and the web's
+      # origin for the link they carry. The signing secret goes only to the worker (below).
+      MATRIX_RULE_WEBHOOK_ENDPOINTS: ${MATRIX_RULE_WEBHOOK_ENDPOINTS:-http://host.docker.internal:9099}
+      MATRIX_WEB_ORIGIN: ${MATRIX_WEB_ORIGIN:-http://localhost:3000}
       # Experiments, judges, prices, projects, artifacts and sandbox limits (audit P-4; the API's own
       # error messages name some of these). Every other MATRIX_* the code reads is either here or listed,
       # with its reason, in NOT_PASSED of scripts/check_compose.py.
@@ -246,6 +250,9 @@ services:
       MATRIX_JUDGE_MODEL: ${MATRIX_JUDGE_MODEL:-}
       MATRIX_EMBEDDING_MODEL: ${MATRIX_EMBEDDING_MODEL:-}
       MATRIX_OPENAI_BASE_URL: ${MATRIX_OPENAI_BASE_URL:-}
+      # Secret that signs the rules' webhooks (a rule names the variable in secret_ref; at least 16 characters).
+      # For another receiver, add a line here with another MATRIX_RULE_SECRET_* name.
+      MATRIX_RULE_SECRET_DEFAULT: ${MATRIX_RULE_SECRET_DEFAULT:-}
       # Job slots run at once, plus one slot for the reaper, artifact GC and webhooks (audit P-7).
       MATRIX_WORKER_SLOTS: ${MATRIX_WORKER_SLOTS:-2}
       MATRIX_WORKER_SYSTEM_SLOT: ${MATRIX_WORKER_SYSTEM_SLOT:-true}

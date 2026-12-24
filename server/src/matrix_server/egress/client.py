@@ -57,16 +57,51 @@ def set_dialer_for_tests(fn: Dialer | None) -> None:
     _dialer = fn
 
 
+class _DeadlineStream(httpcore.NetworkStream):
+    """A stream whose every operation gets at most what is left until `deadline` (`time.monotonic()`).
+
+    httpx applies its timeout to each read, so a server that drips one header byte at a time held the call for as
+    long as it liked: `_send` only looks at the clock between body chunks, after the headers (review of U1, ciclo 10)."""
+
+    def __init__(self, stream: httpcore.NetworkStream, deadline: float) -> None:
+        self._stream = stream
+        self._deadline = deadline
+
+    def _left(self, timeout: float | None, error: type[Exception]) -> float:
+        left = self._deadline - time.monotonic()
+        if left <= 0:
+            raise error("request deadline exceeded")
+        return left if timeout is None else min(timeout, left)
+
+    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        return self._stream.read(max_bytes, self._left(timeout, httpcore.ReadTimeout))
+
+    def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        self._stream.write(buffer, self._left(timeout, httpcore.WriteTimeout))
+
+    def close(self) -> None:
+        self._stream.close()
+
+    def start_tls(self, ssl_context, server_hostname=None, timeout=None) -> httpcore.NetworkStream:
+        left = self._left(timeout, httpcore.ConnectTimeout)
+        return _DeadlineStream(self._stream.start_tls(ssl_context, server_hostname, left), self._deadline)
+
+    def get_extra_info(self, info: str) -> Any:
+        return self._stream.get_extra_info(info)
+
+
 class _PinnedBackend(httpcore.SyncBackend):
-    def __init__(self, host: str, ip: str) -> None:
+    def __init__(self, host: str, ip: str, deadline: float | None = None) -> None:
         self._host = host
         self._ip = ip
+        self._deadline = deadline  # only for one-shot connections: a pooled one outlives its request
 
     def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         if host.lower() != self._host:
             raise httpcore.ConnectError("unexpected host for pinned connection")
         ip, port = _dialer(self._ip, port) if _dialer else (self._ip, port)
-        return super().connect_tcp(ip, port, timeout, local_address, socket_options)
+        stream = super().connect_tcp(ip, port, timeout, local_address, socket_options)
+        return stream if self._deadline is None else _DeadlineStream(stream, self._deadline)
 
 
 # One request, one connection: what a user-URL hop gets (nothing is kept between requests).
@@ -77,7 +112,12 @@ class _PinnedTransport(httpx.HTTPTransport):
     """HTTPTransport whose pool dials the validated IP; TLS SNI/verification use the URL host."""
 
     def __init__(
-        self, target: EgressTarget, ssl_context: ssl.SSLContext, *, limits: httpx.Limits = ONE_SHOT_LIMITS
+        self,
+        target: EgressTarget,
+        ssl_context: ssl.SSLContext,
+        *,
+        limits: httpx.Limits = ONE_SHOT_LIMITS,
+        deadline: float | None = None,
     ) -> None:
         super().__init__(verify=ssl_context, trust_env=False)
         self._pool = httpcore.ConnectionPool(
@@ -85,7 +125,7 @@ class _PinnedTransport(httpx.HTTPTransport):
             max_connections=limits.max_connections,
             max_keepalive_connections=limits.max_keepalive_connections,
             keepalive_expiry=limits.keepalive_expiry,
-            network_backend=_PinnedBackend(target.host, target.ip),
+            network_backend=_PinnedBackend(target.host, target.ip, deadline),
         )
 
 
@@ -298,12 +338,12 @@ class EgressClient:
     def post(self, url: str, **kw: Any) -> EgressResponse:
         return self.request("POST", url, **kw)
 
-    def _http_client(self, target: EgressTarget) -> tuple[httpx.Client, bool]:
+    def _http_client(self, target: EgressTarget, deadline: float | None = None) -> tuple[httpx.Client, bool]:
         """The httpx client that carries one hop to `target`, and whether it is closed after the hop.
 
         User URLs get a one-shot client pinned to the validated IP (no connection outlives the
-        request); `LocalModelClient` overrides this with a pooled client per pinned endpoint."""
-        transport = _PinnedTransport(target, self._ssl_context)
+        request, nor `deadline`); `LocalModelClient` overrides this with a pooled client per pinned endpoint."""
+        transport = _PinnedTransport(target, self._ssl_context, deadline=deadline)
         return httpx.Client(transport=transport, trust_env=False, follow_redirects=False), True
 
     def _release_http_client(self, client: httpx.Client, owned: bool) -> None:
@@ -322,7 +362,7 @@ class EgressClient:
         )
         limit = self.max_response_bytes
         try:
-            client, owned = self._http_client(target)
+            client, owned = self._http_client(target, deadline)
             try:
                 req = client.build_request(method, target.url, headers=headers, content=body, timeout=timeout)
                 resp = client.send(req, stream=True)

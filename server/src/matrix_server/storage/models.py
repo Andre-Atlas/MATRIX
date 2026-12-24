@@ -501,7 +501,37 @@ class Rule(Base):
     dataset_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("datasets.id", ondelete="SET NULL"), nullable=True
     )
+    # `webhook` action (U1, ciclo 10): `{url, secret_ref, template, routing_key_ref?}`. The refs are names of
+    # environment variables of the worker, never secrets (`rule_webhooks`).
+    webhook: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class RuleWebhookDelivery(Base):
+    """One delivery of a rule's `webhook` action, at most one per (rule, trace). Status: queued|delivered|failed|
+    skipped (the project's queue was full). `attempt_log`: one `{attempt, at, status_code, error}` per try (at most
+    5). Holds no secret, payload or response body."""
+
+    __tablename__ = "rule_webhook_deliveries"
+    __table_args__ = (
+        UniqueConstraint("rule_id", "trace_id", name="uq_rule_webhook_deliveries_rule_trace"),
+        Index("ix_rule_webhook_deliveries_rule_created", "rule_id", "created_at", "id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    rule_id: Mapped[str] = mapped_column(String(32), ForeignKey("rules.id", ondelete="CASCADE"), nullable=False)
+    trace_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    attempt_log: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    last_status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class OnlineEval(Base):
