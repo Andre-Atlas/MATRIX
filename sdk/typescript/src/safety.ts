@@ -52,7 +52,8 @@ export class SafetyClient {
 
   /**
    * Adds a failed finding to a dataset as a case. The attack is redacted on the server and its origin is in
-   * `item.metadata.redteam`. Repeating the call does not duplicate the case.
+   * `item.metadata.redteam`. Repeating the call does not duplicate the case. A finding that one answer
+   * cannot judge, such as the two halves of a bias pair, is refused (409).
    */
   async findingToDataset(scanId: string, findingId: string, datasetId: string): Promise<FindingCase> {
     return this.#http.request("POST", `/api/v1/safety/scans/${seg(scanId)}/findings/${seg(findingId)}/to-dataset`, {

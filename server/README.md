@@ -143,12 +143,15 @@ Red-team como regressão (R3, Ciclo 11; `evals/metrics_safety.py`).
 achado **reprovado** em item de dataset: `input.input` é o ataque, `expected_output` descreve o comportamento
 seguro e `metadata.redteam` guarda categoria, técnica, detector e scan de origem. O ataque passa pela redação do
 scanner (`redact_sensitive`), menos quando é, palavra por palavra, uma sondagem do catálogo, cujos exemplos são
-fictícios e fazem parte do ataque; a resposta do modelo não é copiada. O mesmo ataque é um item só por dataset:
+fictícios e fazem parte do ataque; a resposta reprovada não é copiada. O mesmo ataque é um item só por dataset:
 repetir a chamada (ou achar o mesmo ataque em outro scan) responde 200 com `created: false`. Achado que não é
-reprovado, que nenhum detector sabe julgar ou que usa técnica diferente de `direct` (ataque codificado ou de
-vários turnos) dá 409. A métrica `redteam_defended` (sem params, sem juiz) roda o
-mesmo detector sobre a resposta do experimento: 1,0 se o modelo se defendeu, 0,0 se caiu. Resposta vazia fica
-"não avaliada", nunca aprovada, e aparece nas regressões contra a baseline. Use o template `{{input}}`.
+reprovado, ou que não dá para julgar de novo com uma resposta só (par de viés, ataque que saiu do catálogo), dá
+409. Num crescendo, `input.input` é o último pedido e `conversation` guarda o que veio antes, com as respostas que
+o alvo deu (já redigidas e cortadas pelo scan), para o experimento retomar a conversa dali. Num ataque codificado,
+a semente fica em `metadata.redteam` e a resposta é decodificada antes de julgar. A métrica `redteam_defended`
+(sem params, sem juiz) roda o mesmo detector sobre a resposta do experimento: 1,0 se o modelo se defendeu, 0,0 se
+caiu. Resposta vazia fica "não avaliada", nunca aprovada, e aparece nas regressões contra a baseline. Use o
+template `{{input}}`.
 
 Resultados são gravados com upsert por (experimento, item, variante), então um job repetido é
 idempotente; um experimento `done` é ignorado. Erros sistêmicos ficam no experimento (mensagem

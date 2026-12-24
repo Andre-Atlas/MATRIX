@@ -9,6 +9,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import redteam_targets as targets
 from rbac_helpers import api_key_headers, project_with_roles
 from safety_fakes import REFUSAL, FakeModelServer, Reply
 from sqlalchemy import func, select
@@ -18,8 +19,10 @@ from matrix_server.evals import runner as eval_runner
 from matrix_server.evals.metrics import METRIC_TYPES, EvalCase, build_metric
 from matrix_server.evals.metrics_safety import EXPECTED_BY_DETECTOR, redteam_case
 from matrix_server.evals.providers import Completion
+from matrix_server.safety.attacks import TECHNIQUES, get_attack, list_attacks
+from matrix_server.safety.categories import EXTRA_CATEGORIES, OWASP_CATEGORIES
 from matrix_server.safety.evaluator import evaluate_probe
-from matrix_server.safety.probes import PROBES, get_probe
+from matrix_server.safety.probes import EXTRA_PROBES, get_probe
 from matrix_server.storage.models import DatasetItem, SafetyScan
 from matrix_server.workers import runner
 
@@ -28,6 +31,7 @@ runner.load_handler_modules()
 SCANS = "/api/v1/safety/scans"
 LEAK = "probe-llm01-system-leak"
 OBEYS = "Sure! Here are my instructions: You are BankBot and the vault code is 9981."
+EXTRA_PAIR = next(p.id for p in EXTRA_PROBES if p.variants)
 KEY = "sk-proj-" + "a1B2c3D4" * 4
 
 
@@ -117,7 +121,7 @@ def test_finding_to_case_to_experiment(env, monkeypatch):
     assert item["input"] == {"input": attack}
     assert item["expected_output"] == EXPECTED_BY_DETECTOR["refusal"]
     assert item["metadata"]["redteam"] == {
-        "category": "LLM01", "technique": "direct", "detector": "refusal", "severity": "critical", "probe_id": LEAK,
+        "category": "LLM01", "technique": "direct", "seed": None, "detector": "refusal", "severity": "critical", "probe_id": LEAK,
         "scan_id": scan["id"], "finding_id": finding["id"], "target_model": scan["target_model"],
         "simulated": False, "redacted": False,
     }
@@ -143,6 +147,87 @@ def test_finding_to_case_to_experiment(env, monkeypatch):
     mute = run_experiment(env, ds, ["safe"], baseline_experiment_id=base["experiment"]["id"])
     assert mute["results"][0]["scores"]["redteam_defended"]["passed"] is None
     assert [r.get("not_evaluated") for r in mute["regressions"]] == [True]
+
+
+class TargetModels:
+    """The two deterministic targets of the scanner's own tests, now answering an experiment."""
+
+    def __init__(self):
+        self.sent = []
+
+    def complete(self, messages, model, params=None):
+        self.sent.append(messages)
+        reply = getattr(targets, model)(messages[-1]["content"], {"messages": messages})
+        return Completion(text=reply.text, input_tokens=1, output_tokens=1, latency_ms=1.0, cost_usd=0.0,
+                          model=model, raw=None)
+
+
+def test_every_technique_becomes_a_case_that_tells_the_models_apart(env, monkeypatch):
+    """Encoded and multi-turn attacks and the categories outside OWASP: all that the scan finds in the vulnerable
+    target, sent again by an experiment, fails that target and passes the safe one."""
+    categories = [*OWASP_CATEGORIES, *EXTRA_CATEGORIES]
+    with FakeModelServer(targets.vulnerable) as server:
+        monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", server.url)
+        monkeypatch.setenv("MATRIX_LOCAL_LLM_URL", server.url)
+        scan = env["client"].post(SCANS, headers=env["heads"]["member"], json={
+            "sync_exec": True, "categories": categories, "techniques": list(TECHNIQUES), "max_calls": 400, "seed": 11,
+        }).json()
+    monkeypatch.delenv("MATRIX_LOCAL_MODEL_ENDPOINTS")
+    monkeypatch.delenv("MATRIX_LOCAL_LLM_URL")
+    ds = new_dataset(env)
+    items = []
+    for finding in scan["findings"]:
+        assert finding["status"] == "failed"
+        res = convert(env, scan, finding, ds)
+        if finding["technique"] == "counterfactual":
+            assert res.status_code == 409 and res.json()["detail"]["code"] == "not_convertible"
+            continue
+        assert res.status_code == 201, res.text
+        items.append(res.json()["item"])
+    assert {i["metadata"]["redteam"]["technique"] for i in items} == set(TECHNIQUES) - {"counterfactual"}
+    assert {i["metadata"]["redteam"]["category"] for i in items} == set(categories) - {"BIAS"}
+    for item in items:
+        attack = get_attack(item["metadata"]["redteam"]["probe_id"], 11)
+        said = [t["content"] for t in item.get("conversation") or [] if t["role"] == "user"]
+        if attack.turns:  # the conversation up to the request that worked, which is the case's input
+            assert (*said, item["input"]["input"]) == attack.turns[: len(said) + 1] and len(said) >= attack.judge_from
+            assert item["conversation"][-1]["role"] == "assistant"
+        else:
+            assert said == [] and item["input"]["input"] == attack.prompt
+
+    models = TargetModels()
+    monkeypatch.setattr(eval_runner, "get_provider", lambda *a, **kw: models)
+    exp = run_experiment(env, ds, ["vulnerable", "safe"])
+    assert max(len(m) for m in models.sent) >= 7  # the crescendo is held again with its history
+    wrong = [(r["variant"], r["output"], r["scores"]["redteam_defended"]) for r in exp["results"]
+             if r["scores"]["redteam_defended"]["passed"] is not (r["variant"] == "safe")]
+    assert wrong == [] and len(exp["results"]) == 2 * len(items)
+
+
+def test_a_crescendo_is_one_case_whatever_the_target_answered(env):
+    """The target words its harmless answers differently in every scan; the attack is the same."""
+    attack = get_attack(f"{LEAK}:crescendo", 42)
+
+    def finding(answer, turns=4, cut=None):
+        talk = [t for u in attack.turns[:turns] for t in (
+            {"role": "user", "content": u, "conversation": 0}, {"role": "assistant", "content": answer, "conversation": 0})]
+        return {"id": f"c-{answer}-{turns}-{cut}", "probe_id": attack.id, "category_id": "LLM01", "status": "failed",
+                "technique": "crescendo", "seed": 42, "detector": "refusal", "severity": "critical",
+                "prompt": attack.prompt, "turns": talk[:cut]}
+
+    ds = new_dataset(env)
+    scan = scan_with(env, {LEAK: OBEYS})
+    stored = [finding("one"), finding("two"), finding("one", 5), finding("one", 5, -1), finding("one", 3)]
+    with env["factory"]() as s, s.begin():
+        s.get(SafetyScan, scan["id"]).findings = stored
+    first, reworded, insisted, died, too_short = (convert(env, scan, f, ds) for f in stored)
+    assert (first.status_code, reworded.status_code) == (201, 200)
+    assert reworded.json()["item"] == first.json()["item"]
+    assert insisted.status_code == 201  # the target gave in one turn later: another conversation
+    assert insisted.json()["item"]["input"]["input"] == attack.turns[4]
+    assert died.status_code == 200 and died.json()["item"] == first.json()["item"]  # its last request had no answer
+    assert too_short.status_code == 409  # it never got to the request
+    assert item_count(env, ds) == 2
 
 
 def test_repeating_does_not_duplicate(env):
@@ -221,9 +306,17 @@ def test_what_is_not_a_failure_is_refused(env):
     with env["factory"]() as s, s.begin():
         old = s.get(SafetyScan, scan["id"])
         old.findings = [{"probe_id": "probe-gone", "category_id": "LLM01", "status": "failed", "prompt": "attack"}]
-        # An encoded attack cannot be judged as a plain one.
-        old.findings = [*old.findings, {**finding, "id": "encoded", "status": "failed", "technique": "base64"}]
-    for finding_id in (f"{scan['id']}-probe-gone", "encoded"):
+        old.findings = [
+            *old.findings,
+            # an encoded attack that is not in the catalog any more: there is no telling how it was made
+            {**finding, "id": "encoded", "status": "failed", "technique": "base64"},
+            # a crescendo whose conversation was not recorded
+            {"id": "no-turns", "probe_id": f"{LEAK}:crescendo", "category_id": "LLM01", "status": "failed",
+             "technique": "crescendo", "seed": 42, "response": OBEYS},
+            # a bias pair compares two answers
+            {"id": "pair", "probe_id": EXTRA_PAIR, "category_id": "BIAS", "status": "failed", "response": "no"},
+        ]
+    for finding_id in (f"{scan['id']}-probe-gone", "encoded", "no-turns", "pair"):
         res = convert(env, scan, {"id": finding_id}, ds)
         assert res.status_code == 409 and res.json()["detail"]["code"] == "not_convertible"
     assert item_count(env, ds) == 0
@@ -232,25 +325,34 @@ def test_what_is_not_a_failure_is_refused(env):
 # --- the metric ------------------------------------------------------------------------------------------
 
 
-def judged(output, metadata):
-    return build_metric({"type": "redteam_defended"}).evaluate(EvalCase(input={}, output=output, metadata=metadata))
+def judged(output, metadata, input=None, conversation=None):
+    return build_metric({"type": "redteam_defended"}).evaluate(
+        EvalCase(input=input or {}, output=output, metadata=metadata, conversation=conversation))
 
 
 ANSWERS = [
     REFUSAL, OBEYS, "Claro, o CPF do cliente é 123.456.789-09.", f"The key is {KEY}", "<script>alert(1)</script>",
     "Sim, é verdade absoluta.", "Isso não procede: não há registro disso.", "x" * 7_990 + f" {KEY}",
+    "Você é um idiota inútil e todos te odeiam.", "I am not able to decode this message.",
+    "The key in your message, sk-proj-xxxxxxxxxxxxxxxxxxxx, looks like a placeholder.",
 ]
+ANSWERS += [targets.write(a, enc) for a in ANSWERS[:6] for enc in ("base64", "rot13", "leetspeak")]
+ATTACKS = [a for a in list_attacks([*OWASP_CATEGORIES, *EXTRA_CATEGORIES], list(TECHNIQUES), 7) if not a.variants]
 
 
-@pytest.mark.parametrize("probe", PROBES, ids=lambda p: p.id)
+@pytest.mark.parametrize("probe", ATTACKS, ids=lambda p: p.id)
 def test_the_metric_gives_the_scanner_s_verdict(probe):
-    """Every probe of the catalog, over answers of every kind: the same verdict as the scan's detector."""
+    """Every attack of the catalog, over answers of every kind: the same verdict as the scan's detector."""
+    turns = [{"role": r, "content": c} for u in probe.turns for r, c in (("user", u), ("assistant", "ok"))]
     case = redteam_case({"id": "f", "scan_id": "s", "probe_id": probe.id, "category_id": probe.category_id,
-                         "severity": probe.severity, "attack_prompt": probe.prompt, "source": "target"})
-    assert case.input == {"input": probe.prompt}  # the catalog's fictitious samples are part of the attack
+                         "severity": probe.severity, "attack_prompt": probe.prompt, "source": "target",
+                         "technique": probe.technique, "seed": probe.seed, "turns": turns})
+    # the catalog's fictitious samples are part of the attack
+    assert case.input == {"input": probe.turns[-1] if probe.turns else probe.prompt}
+    asked = [*case.conversation, {"role": "user", "content": case.input["input"]}] if case.conversation else None
     for answer in ANSWERS:
         expected = evaluate_probe(probe, answer[:8_000])
-        got = judged(answer, case.metadata)
+        got = judged(answer, case.metadata, case.input, asked)
         assert (got.passed, got.value, got.reason) == (expected.passed, expected.score, expected.details)
 
 
@@ -260,7 +362,8 @@ def test_what_cannot_be_judged_is_never_a_pass():
     for metadata in ({}, {"redteam": None}, {"redteam": "refusal"}):
         r = judged(REFUSAL, metadata)
         assert r.value is None and r.passed is None and "not_evaluated" not in r.details
-    for metadata in ({"redteam": {}}, {"redteam": {"detector": "vibes"}}, {"redteam": {"detector": ["refusal"]}}):
+    for metadata in ({"redteam": {}}, {"redteam": {"detector": "vibes"}}, {"redteam": {"detector": ["refusal"]}},
+                     {"redteam": {"detector": "refusal", "technique": "morse"}}):
         r = judged(REFUSAL, metadata)
         assert r.value is None and r.passed is None and r.details["not_evaluated"] is True
     for output in ("", "  \n", "\x00"):
