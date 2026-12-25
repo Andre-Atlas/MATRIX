@@ -1,0 +1,14 @@
+[
+  {
+    "step": "n1",
+    "ok": true,
+    "seconds": 45.2,
+    "detail": "6 casos, juiz qwen2.5:7b: 45 s no total, 8 s por caso; médias {\"candidato\": {\"context_recall\": [0.4166666666666667, null], \"context_entities_recall\": [0.9166666666666666, null], \"noise_sensitivity\": [0.0, null], \"factual_correctness\": [0.611111111111111, null]}}; not_evaluated=0"
+  },
+  {
+    "step": "n1b",
+    "ok": true,
+    "seconds": 55.2,
+    "detail": "qwen2.5:0.5b contra a base qwen2.5:7b: regressões ['factual_correctness'] (3), incomparáveis 0; juiz qwen2.5:7b; médias {\"candidato\": {\"context_recall\": 0.417, \"context_entities_recall\": 0.917, \"noise_sensitivity\": 0.0, \"factual_correctness\": 0.167}}"
+  }
+]

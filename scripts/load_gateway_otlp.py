@@ -289,6 +289,28 @@ def serve(port: int, ready_file: Path) -> int:
     return 0
 
 
+def _scrape_trace_spans(base: str) -> dict[str, float]:
+    """`matrix_gateway_trace_spans_total` by outcome, read from the server's /metrics (only with MATRIX_METRICS_TOKEN
+    set, which turns the endpoint on); the trace thread is given a moment to drain first."""
+    import re
+    import time
+
+    import httpx
+
+    token = os.environ.get("MATRIX_METRICS_TOKEN")
+    if not token:
+        return {}
+    time.sleep(3.0)
+    try:
+        text = httpx.get(f"{base}/metrics", headers={"Authorization": f"Bearer {token}"}, timeout=10).text
+    except httpx.HTTPError:
+        return {}
+    out: dict[str, float] = {}
+    for m in re.finditer(r'^matrix_gateway_trace_spans_total\{[^}]*outcome="([^"]+)"[^}]*\} ([0-9.e+-]+)$', text, re.MULTILINE):
+        out[m.group(1)] = out.get(m.group(1), 0.0) + float(m.group(2))
+    return out
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -510,6 +532,7 @@ def main(argv: list[str] | None = None) -> int:
         warmup = args.warmup if args.warmup is not None else 2.0
 
     proc, base, server, work = start_server()
+    trace_spans: dict[str, float] = {}
     try:
         headers = {"Authorization": f"Bearer {server['write_key']}", "X-Matrix-Project": server["project_id"]}
         rows: list[dict[str, Any]] = []
@@ -523,11 +546,15 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                     flush=True,
                 )
+        trace_spans = _scrape_trace_spans(base)
+        if trace_spans:
+            print(f"matrix_gateway_trace_spans_total {trace_spans}", file=sys.stderr, flush=True)
     finally:
         stop_server(proc)
         work.cleanup()
 
     meta = {
+        "trace_spans_total": trace_spans,
         "commit": _git_commit(),
         "database": server["database"],
         "span_store": server["span_store"],

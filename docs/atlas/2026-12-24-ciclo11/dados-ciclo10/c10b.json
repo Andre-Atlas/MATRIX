@@ -1,0 +1,20 @@
+[
+  {
+    "step": "p1",
+    "ok": true,
+    "seconds": 2.2,
+    "detail": "qwen2.5:7b: ok 1452.23ms ttft=112.69ms tok=41+78 served=None sim=False; matrix/verify-scope-1798180007@champion: ok 111.91ms ttft=24.71ms tok=36+30 served={'ref': 'matrix/verify-scope-1798180007@champion', 'model_id': '9f723407c70b4823982bcf71e7623040', 'model_name': 'verify-scope-1798180007', 'version': 2, 'alias': 'champion', 'provider': 'ollama', 'model': 'verify-scope-1798180007:v2', 'digest': '5742fe2e664340e3a6b54c6b8ec5315c6e269e22983a2f5914311b70ed9f1ad0'} sim=False; salvo como caso (item {'id': '23e2c2c474a74c4ca2ac5f112b061679', 'dataset_id': '5371c4023f80456f997ca9)"
+  },
+  {
+    "step": "x1",
+    "ok": true,
+    "seconds": 24.6,
+    "detail": "full: spans=3 conteúdo_visível=True; metadata: spans=4 conteúdo_da_chamada_visível=False; off: spans=4 conteúdo_da_chamada_visível=False"
+  },
+  {
+    "step": "d1",
+    "ok": true,
+    "seconds": 30.1,
+    "detail": "estimativa calls=21 segundos=52.5; real 30 s; pares=10; descartes={\"duplicate\": 1}"
+  }
+]
