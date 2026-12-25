@@ -54,7 +54,7 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
   useEffect(() => {
     if (open) {
       previousActiveElement.current = document.activeElement as HTMLElement | null;
-      setTimeout(() => firstInputRef.current?.focus(), 50);
+      firstInputRef.current?.focus(); // now, not on a timer: a late focus sends what is being typed to this field
     } else {
       if (previousActiveElement.current && typeof previousActiveElement.current.focus === "function") {
         previousActiveElement.current.focus();
