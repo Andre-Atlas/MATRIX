@@ -80,10 +80,10 @@ describe("mock rules, online evals, alerts", () => {
   it("seeds and mutates", () => {
     expect((opsGet("/api/v1/rules") as { items: unknown[] }).items).toHaveLength(2);
     expect((opsGet("/api/v1/online-evals") as { items: unknown[] }).items).toHaveLength(1);
-    const alerts = (opsGet("/api/v1/alerts") as ListResponse<{ trace_id: string | null; online_eval_id?: string | null }>).items;
-    expect(alerts).toHaveLength(4);
-    // J3: an online eval's not-evaluated alert names the eval and no trace.
-    expect(alerts.filter((a) => a.trace_id === null).map((a) => a.online_eval_id)).toEqual(["oe_faith"]);
+    const alerts = (opsGet("/api/v1/alerts") as ListResponse<{ trace_id: string | null; online_eval_id?: string | null; drift_report_id?: string | null }>).items;
+    expect(alerts).toHaveLength(6);
+    // Without a trace: an online eval's not-evaluated alert names the eval (J3), a drift alert the report (D2).
+    expect(alerts.filter((a) => a.trace_id === null).map((a) => a.online_eval_id ?? a.drift_report_id)).toEqual(["oe_faith", "dmr_support_0", "dmr_support_5"]);
     const r = opsSend("POST", "/api/v1/rules", { name: "x", condition: { feedback: "negative" }, actions: ["alert"] }) as { id: string };
     expect(() => opsSend("POST", "/api/v1/rules", { name: "x", condition: { feedback: "negative", status: "error" }, actions: ["alert"] })).toThrow();
     expect(() => opsSend("POST", "/api/v1/rules", { name: "x", condition: { status: "error" }, actions: ["add_to_dataset"] })).toThrow();

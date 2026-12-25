@@ -5,6 +5,7 @@ import {
   byVerdict,
   descriptorLabel,
   driftedText,
+  embeddingNote,
   formatNumber,
   formatP,
   formatShare,
@@ -26,6 +27,7 @@ import { Kpi, Mono, PageHeader, td, th } from "@/components/ui";
 import { ExperimentStatusBadge } from "@/components/evals/ui";
 import { StatusPoller } from "@/components/evals/status-poller";
 import { OutcomeTable, type OutcomeRow } from "@/components/drift/outcome-table";
+import { EmbeddingResult } from "@/components/drift/embedding";
 import { VerdictBadge } from "@/components/drift/ui";
 
 export const dynamic = "force-dynamic";
@@ -189,6 +191,7 @@ export default async function DriftReportPage({ params }: { params: Promise<{ re
   const s = r.summary;
   const columns: OutcomeRow[] = byVerdict(r.columns ?? []).map((c) => ({ ...c, id: c.name, label: c.name, sub: c.kind, histogram: c.kind === "text" ? undefined : c.histogram }));
   const texts = Object.entries(r.text ?? {});
+  const meaning = embeddingNote(s?.embedding);
 
   return (
     <div>
@@ -204,6 +207,11 @@ export default async function DriftReportPage({ params }: { params: Promise<{ re
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <ExperimentStatusBadge status={r.status} />
             <Mono className="text-xs">{shortTime(r.created_at)} UTC</Mono>
+            {r.monitor_id && (
+              <Link href={`/drift/monitors/${encodeURIComponent(r.monitor_id)}`} className="py-1 text-xs text-emerald-300 hover:underline">
+                Run of a monitor
+              </Link>
+            )}
           </span>
         }
         actions={isActive(r.status) ? <StatusPoller /> : undefined}
@@ -260,7 +268,7 @@ export default async function DriftReportPage({ params }: { params: Promise<{ re
         </section>
       )}
 
-      {texts.map(([name, { descriptors }], i) => (
+      {texts.map(([name, { descriptors, embedding }], i) => (
         <section key={name} aria-labelledby={`text-${i}`} className="mb-6">
           <h2 id={`text-${i}`} className={h2}>
             Text of {name}
@@ -270,8 +278,11 @@ export default async function DriftReportPage({ params }: { params: Promise<{ re
             what="Descriptor"
             rows={byVerdict(Object.entries(descriptors).map(([id, d]) => ({ ...d, id, label: descriptorLabel(id), sub: d.pattern, ratio: id === "oov" })))}
           />
+          {embedding && <EmbeddingResult name={name} result={embedding} />}
         </section>
       ))}
+
+      {meaning && <p className="mb-6 text-xs text-zinc-300">{meaning}</p>}
 
       {r.quality && <Quality quality={r.quality} />}
     </div>

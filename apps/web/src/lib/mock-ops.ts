@@ -214,6 +214,8 @@ function seed(now: number): Store {
     { id: "alr_2", rule_id: "rule_low_faith", trace_id: pick(ok, 6), message: "Rule “Low faithfulness to queue”: faithfulness 0.31 < 0.5", created_at: iso(now - 9 * HOUR) },
     { id: "alr_3", rule_id: null, trace_id: pick(failed, 0), message: "Online eval “Faithfulness sample”: faithfulness 0.40 below threshold 0.7", created_at: iso(now - 22 * HOUR) },
     { id: "alr_4", rule_id: null, online_eval_id: "oe_faith", trace_id: null, message: "Online eval 'Faithfulness sample': the judge could not score 4 of 12 sampled spans in the last 24 h (33%, limit 20%)", created_at: iso(now - 40 * MIN) },
+    { id: "alr_5", rule_id: "rule_drift", trace_id: null, drift_monitor_id: "dm_support", drift_report_id: "dmr_support_0", resolved_at: null, message: "Rule 'Drift in support traces' fired: 3 of the 7 tested columns drifted", created_at: iso(now - 2 * HOUR) },
+    { id: "alr_6", rule_id: "rule_drift", trace_id: null, drift_monitor_id: "dm_support", drift_report_id: "dmr_support_5", resolved_at: iso(now - 98 * HOUR), message: "Rule 'Drift in support traces' fired: 2 of the 7 tested columns drifted", created_at: iso(now - 122 * HOUR) },
   ];
 
   const pairs: Pair[] = [

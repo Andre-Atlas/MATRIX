@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { emptySource, isTablePath, type SourceDraft, type SourceType } from "@/lib/drift";
+import { ENDING_CHOICES, LAST_CHOICES, minutesText } from "@/lib/drift-monitors";
 import { formatTimestamp } from "@/lib/format";
 import { explain, proxy } from "@/lib/proxy-client";
 import type { DatasetCommit, Dataset, DataSetSummary, DataSetVersionDetail, DataSetVersionsListResponse } from "@/lib/types";
@@ -37,7 +38,7 @@ function Problem({ children }: { children: React.ReactNode }) {
   );
 }
 
-function DataSetFields({ value, set, dataSets }: { value: SourceDraft; set: (over: Partial<SourceDraft>) => void; dataSets: DataSetSummary[] }) {
+function DataSetFields({ value, set, dataSets, monitor }: { value: SourceDraft; set: (over: Partial<SourceDraft>) => void; dataSets: DataSetSummary[]; monitor: boolean }) {
   const enc = encodeURIComponent(value.dataSet);
   const versions = useList(value.dataSet, async () => {
     const got = await proxy<DataSetVersionsListResponse>("GET", `data-sets/${enc}/versions?limit=200`);
@@ -66,7 +67,7 @@ function DataSetFields({ value, set, dataSets }: { value: SourceDraft; set: (ove
       <label className={label}>
         Version
         <select value={value.version} onChange={(e) => set({ version: e.target.value, path: "" })} disabled={!value.dataSet} className={wide}>
-          <option value="">{latest === undefined ? "Latest" : `Latest (v${latest})`}</option>
+          <option value="">{monitor ? "Newest at each run" : latest === undefined ? "Latest" : `Latest (v${latest})`}</option>
           {versions?.items.map((v) => (
             <option key={v.id} value={String(v.version)}>
               v{v.version}
@@ -96,7 +97,7 @@ function DataSetFields({ value, set, dataSets }: { value: SourceDraft; set: (ove
   );
 }
 
-function GoldenFields({ value, set, datasets }: { value: SourceDraft; set: (over: Partial<SourceDraft>) => void; datasets: Dataset[] }) {
+function GoldenFields({ value, set, datasets, monitor }: { value: SourceDraft; set: (over: Partial<SourceDraft>) => void; datasets: Dataset[]; monitor: boolean }) {
   const commits = useList(value.dataset, () => proxy<{ items: DatasetCommit[] }>("GET", `datasets/${encodeURIComponent(value.dataset)}/commits`));
   return (
     <>
@@ -114,7 +115,7 @@ function GoldenFields({ value, set, datasets }: { value: SourceDraft; set: (over
       <label className={label}>
         Items
         <select value={value.commit} onChange={(e) => set({ commit: e.target.value })} disabled={!value.dataset} className={wide}>
-          <option value="">As they are now</option>
+          <option value="">{monitor ? "As they are at each run" : "As they are now"}</option>
           {commits?.items.map((c) => (
             <option key={c.id} value={c.id}>
               Commit of {formatTimestamp(c.created_at)}: {c.message}
@@ -127,23 +128,58 @@ function GoldenFields({ value, set, datasets }: { value: SourceDraft; set: (over
   );
 }
 
-function TraceFields({ value, set }: { value: SourceDraft; set: (over: Partial<SourceDraft>) => void }) {
+/** `monitor`: the window can move with each run, which is what a schedule usually wants. */
+function TraceFields({ value, set, monitor }: { value: SourceDraft; set: (over: Partial<SourceDraft>) => void; monitor: boolean }) {
   return (
     <>
       <label className={label}>
         Trace name (blank: all)
         <input value={value.traceName} maxLength={500} onChange={(e) => set({ traceName: e.target.value })} className={wide} />
       </label>
-      <div className="grid gap-3 sm:grid-cols-2">
+      {monitor && (
         <label className={label}>
-          From (UTC)
-          <input type="datetime-local" required value={value.from} onChange={(e) => set({ from: e.target.value })} className={wide} />
+          Window
+          <select value={value.rolling ? "rolling" : "fixed"} onChange={(e) => set({ rolling: e.target.value === "rolling" })} className={wide}>
+            <option value="rolling">Moves with each run</option>
+            <option value="fixed">Always the same</option>
+          </select>
         </label>
-        <label className={label}>
-          Until (UTC, blank: now)
-          <input type="datetime-local" value={value.to} onChange={(e) => set({ to: e.target.value })} className={wide} />
-        </label>
-      </div>
+      )}
+      {value.rolling ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className={label}>
+            Length
+            <select value={value.last} onChange={(e) => set({ last: e.target.value })} className={wide}>
+              {LAST_CHOICES.map((n) => (
+                <option key={n} value={n}>
+                  {minutesText(n)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            Ends
+            <select value={value.ending} onChange={(e) => set({ ending: e.target.value })} className={wide}>
+              {ENDING_CHOICES.map((n) => (
+                <option key={n} value={n}>
+                  {n ? `${minutesText(n)} before the run` : "when it runs"}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className={label}>
+            From (UTC)
+            <input type="datetime-local" required value={value.from} onChange={(e) => set({ from: e.target.value })} className={wide} />
+          </label>
+          <label className={label}>
+            {monitor ? "Until (UTC)" : "Until (UTC, blank: now)"}
+            <input type="datetime-local" required={monitor} value={value.to} onChange={(e) => set({ to: e.target.value })} className={wide} />
+          </label>
+        </div>
+      )}
     </>
   );
 }
@@ -155,13 +191,14 @@ const TYPES: [SourceType, string][] = [
 ];
 
 /** One side of the comparison. */
-export function SourceFields({ legend, hint, value, onChange, dataSets, datasets }: {
+export function SourceFields({ legend, hint, value, onChange, dataSets, datasets, monitor = false }: {
   legend: string;
   hint: string;
   value: SourceDraft;
   onChange: (next: SourceDraft) => void;
   dataSets: DataSetSummary[];
   datasets: Dataset[];
+  monitor?: boolean;
 }) {
   const set = (over: Partial<SourceDraft>) => onChange({ ...value, ...over });
   return (
@@ -170,7 +207,7 @@ export function SourceFields({ legend, hint, value, onChange, dataSets, datasets
       <p className="text-xs text-zinc-400">{hint}</p>
       <label className={label}>
         Source
-        <select value={value.type} onChange={(e) => onChange(emptySource(e.target.value as SourceType))} className={wide}>
+        <select value={value.type} onChange={(e) => onChange({ ...emptySource(e.target.value as SourceType), rolling: monitor })} className={wide}>
           {TYPES.map(([type, name]) => (
             <option key={type} value={type}>
               {name}
@@ -178,9 +215,9 @@ export function SourceFields({ legend, hint, value, onChange, dataSets, datasets
           ))}
         </select>
       </label>
-      {value.type === "dataset_version" && <DataSetFields value={value} set={set} dataSets={dataSets} />}
-      {value.type === "golden_dataset" && <GoldenFields value={value} set={set} datasets={datasets} />}
-      {value.type === "traces" && <TraceFields value={value} set={set} />}
+      {value.type === "dataset_version" && <DataSetFields value={value} set={set} dataSets={dataSets} monitor={monitor} />}
+      {value.type === "golden_dataset" && <GoldenFields value={value} set={set} datasets={datasets} monitor={monitor} />}
+      {value.type === "traces" && <TraceFields value={value} set={set} monitor={monitor} />}
     </fieldset>
   );
 }
