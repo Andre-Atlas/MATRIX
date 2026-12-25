@@ -44,7 +44,10 @@ export function minutesText(minutes: number): string {
   return plural(minutes, "minute");
 }
 
-export const everyText = (minutes: number) => `Every ${minutesText(minutes).replace(/^1 /, "")}`;
+/** "1 day" → "day", where an article or "every" comes before it. */
+const one = (text: string) => text.replace(/^1 /, "");
+
+export const everyText = (minutes: number) => `Every ${one(minutesText(minutes))}`;
 
 export const LAST_CHOICES = [60, 360, 1440, 10_080, 43_200];
 export const ENDING_CHOICES = [0, 60, 360, 1440, 10_080, 43_200];
@@ -56,7 +59,7 @@ export function monitorSource(s: MonitorSource, names: Map<string, string>): { t
     const w = s.window;
     const detail =
       "last_minutes" in w
-        ? `the ${minutesText(w.last_minutes)} ${w.ending_minutes_ago ? `that end ${minutesText(w.ending_minutes_ago)} before each run` : "before each run"}`
+        ? `the ${one(minutesText(w.last_minutes))} ${w.ending_minutes_ago ? `up to ${minutesText(w.ending_minutes_ago)} before each run` : "before each run"}`
         : `${shortTime(w.from)} to ${shortTime(w.to)} UTC, always the same`;
     return { title: s.ref ? `Traces of ${s.ref}` : "All traces", detail, href: s.ref ? `/traces?${new URLSearchParams({ name: s.ref })}` : "/traces" };
   }

@@ -64,7 +64,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                     ) : (
                       <span className="text-zinc-400">
                         <span aria-hidden>—</span>
-                        <span className="sr-only">no trace</span>
+                        <span className="sr-only">no trace or report</span>
                       </span>
                     )}
                   </td>

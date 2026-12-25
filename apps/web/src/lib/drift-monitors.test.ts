@@ -17,10 +17,10 @@ describe("words", () => {
   it("says what each source takes at a run", () => {
     expect(monitorSource({ type: "traces", ref: "a&b", window: { last_minutes: 10_080, ending_minutes_ago: 1440 } }, none)).toEqual({
       title: "Traces of a&b",
-      detail: "the 7 days that end 1 day before each run",
+      detail: "the 7 days up to 1 day before each run",
       href: "/traces?name=a%26b",
     });
-    expect(monitorSource({ type: "traces", window: { last_minutes: 1440 } }, none).detail).toBe("the 1 day before each run");
+    expect(monitorSource({ type: "traces", window: { last_minutes: 1440 } }, none).detail).toBe("the day before each run");
     expect(monitorSource({ type: "traces", window: { from: "2026-12-01T00:00:00Z", to: "2026-12-08T00:00:00Z" } }, none).detail).toMatch(/always the same$/);
     expect(monitorSource({ type: "golden_dataset", ref: "ds_1" }, new Map([["ds_1", "rag-golden"]])).title).toBe("rag-golden");
     expect(monitorSource({ type: "dataset_version", ref: "corpus@3", path: "a.csv" }, none)).toEqual({ title: "corpus@3", detail: "a.csv, always this version", href: "/data-sets/corpus" });
