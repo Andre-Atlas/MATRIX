@@ -320,7 +320,8 @@ def test_vectors_api_requires_auth(client_env):
 
 def test_get_vector_projection_endpoint(client_env):
     client, auth = client_env
-    resp = client.get("/api/v1/vectors/projection", headers=auth)
+    _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)  # real traces: the demo no longer invents data (AND-134)
+    resp = client.get("/api/v1/vectors/projection?demo=true", headers=auth)
     assert resp.status_code == 200
     data = resp.json()
 
@@ -352,25 +353,26 @@ def test_get_vector_projection_endpoint(client_env):
 
 def test_get_vector_projection_filters(client_env):
     client, auth = client_env
+    _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)  # real traces: the demo no longer invents data (AND-134)
 
     # 1. Test limit
-    resp_limit = client.get("/api/v1/vectors/projection?limit=5", headers=auth)
+    resp_limit = client.get("/api/v1/vectors/projection?demo=true&limit=5", headers=auth)
     assert resp_limit.status_code == 200
     assert len(resp_limit.json()["points"]) <= 5
 
     # 2. Test kind filter
-    resp_docs = client.get("/api/v1/vectors/projection?kind=document", headers=auth)
+    resp_docs = client.get("/api/v1/vectors/projection?demo=true&kind=document", headers=auth)
     assert resp_docs.status_code == 200
     pts_docs = resp_docs.json()["points"]
     assert all(p["kind"] == "document" for p in pts_docs)
 
-    resp_queries = client.get("/api/v1/vectors/projection?kind=query", headers=auth)
+    resp_queries = client.get("/api/v1/vectors/projection?demo=true&kind=query", headers=auth)
     assert resp_queries.status_code == 200
     pts_q = resp_queries.json()["points"]
     assert all(p["kind"] == "query" for p in pts_q)
 
     # 3. Test cluster filter
-    resp_c0 = client.get("/api/v1/vectors/projection?cluster=0", headers=auth)
+    resp_c0 = client.get("/api/v1/vectors/projection?demo=true&cluster=0", headers=auth)
     assert resp_c0.status_code == 200
     pts_c0 = resp_c0.json()["points"]
     assert all(p["cluster_id"] == 0 for p in pts_c0)
@@ -378,8 +380,9 @@ def test_get_vector_projection_filters(client_env):
 
 def test_get_vector_drift_endpoint(client_env):
     client, auth = client_env
+    _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)  # real traces: the demo no longer invents data (AND-134)
     resp = client.get(
-        "/api/v1/vectors/drift?reference_window_days=7&production_window_days=1",
+        "/api/v1/vectors/drift?reference_window_days=7&production_window_days=1&demo=true",
         headers=auth,
     )
     assert resp.status_code == 200
@@ -401,10 +404,10 @@ def test_get_vector_drift_endpoint(client_env):
     assert "reference" in data["cluster_distribution"]
     assert "production" in data["cluster_distribution"]
 
+    # No invented 7-day history (AND-134): the report carries only what was computed from the real traces
     assert "history" in data
-    assert len(data["history"]) > 0
-    h0 = data["history"][0]
-    assert set(h0.keys()) >= {"timestamp", "jsd", "psi", "centroid_drift", "drift_level", "sample_size"}
+    for h in data["history"]:
+        assert set(h.keys()) >= {"timestamp", "jsd", "psi", "centroid_drift", "drift_level", "sample_size"}
 
 
 def test_projection_with_ingested_trace(client_env):
@@ -418,8 +421,10 @@ def test_projection_with_ingested_trace(client_env):
     )
     assert resp_ingest.status_code == 200
 
+    _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)
+
     # Query projection endpoint
-    resp = client.get("/api/v1/vectors/projection", headers=auth)
+    resp = client.get("/api/v1/vectors/projection?demo=true", headers=auth)
     assert resp.status_code == 200
     data = resp.json()
 
@@ -479,10 +484,11 @@ def test_projection_engine_interface_and_stubs(monkeypatch):
 
 def test_vectors_api_simulated_labels_and_determinism(client_env):
     client, auth = client_env
+    _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)  # real traces: the demo no longer invents data (AND-134)
 
     # Projection endpoint labels engine/embedding/simulated and is deterministic
-    p1 = client.get("/api/v1/vectors/projection", headers=auth)
-    p2 = client.get("/api/v1/vectors/projection", headers=auth)
+    p1 = client.get("/api/v1/vectors/projection?demo=true", headers=auth)
+    p2 = client.get("/api/v1/vectors/projection?demo=true", headers=auth)
     assert p1.status_code == 200
     assert p2.status_code == 200
     d1, d2 = p1.json(), p2.json()
@@ -498,7 +504,7 @@ def test_vectors_api_simulated_labels_and_determinism(client_env):
     assert coords1 == coords2
 
     # Drift endpoint labels engine/embedding/simulated
-    drift_res = client.get("/api/v1/vectors/drift", headers=auth)
+    drift_res = client.get("/api/v1/vectors/drift?demo=true", headers=auth)
     assert drift_res.status_code == 200
     drift = drift_res.json()
     assert drift["engine"] == "pca-lite"
@@ -520,9 +526,10 @@ def test_vectors_api_project_isolation(client_env):
         headers={"Content-Type": "application/x-protobuf", **auth_a},
     )
     assert resp_ingest.status_code == 200
+    _ingest_timed_traces(client, auth_a, ref_count=6, prod_count=5)
 
-    proj_a = client.get("/api/v1/vectors/projection", headers=auth_a).json()
-    proj_b = client.get("/api/v1/vectors/projection", headers=auth_b).json()
+    proj_a = client.get("/api/v1/vectors/projection?demo=true", headers=auth_a).json()
+    proj_b = client.get("/api/v1/vectors/projection?demo=true", headers=auth_b).json()
 
     real_traces_a = {
         p["trace_id"] for p in proj_a["points"] if p.get("trace_id") and not p["trace_id"].startswith("tr-syn-")
@@ -535,12 +542,14 @@ def test_vectors_api_project_isolation(client_env):
     assert real_traces_a.isdisjoint({p.get("trace_id") for p in proj_b["points"]})
 
     # Drift endpoint is also independently accessible and isolated per project
-    drift_a = client.get("/api/v1/vectors/drift", headers=auth_a)
-    drift_b = client.get("/api/v1/vectors/drift", headers=auth_b)
+    drift_a = client.get("/api/v1/vectors/drift?demo=true", headers=auth_a)
+    drift_b = client.get("/api/v1/vectors/drift?demo=true", headers=auth_b)
     assert drift_a.status_code == 200
     assert drift_b.status_code == 200
     assert drift_a.json()["simulated"] is True
-    assert drift_b.json()["simulated"] is True
+    # B has no traces: "insufficient data", not an invented report, even with demo=true (AND-134)
+    assert drift_b.json()["status"] == "insufficient_data" and drift_b.json()["simulated"] is False
+    assert proj_b["insufficient_data"]["available"] == 0 and proj_b["points"] == []
 
 
 # ==============================================================================
@@ -779,11 +788,10 @@ def test_vectors_api_with_stub_ollama_and_strict_simulated_gating(
 
     client, auth = client_env
 
-    # Empty project uses synthetic baseline -> MUST stay simulated=True even when Ollama is configured
+    # Empty project: "insufficient data" with how many are missing, never invented points (AND-134)
     empty_proj = client.get("/api/v1/vectors/projection", headers=auth).json()
-    assert empty_proj["simulated"] is True
-    assert empty_proj["engine"] == "pca-lite"
-    assert empty_proj["embedding"] == "hash-3gram (demo)"
+    assert empty_proj["simulated"] is False and empty_proj["points"] == []
+    assert empty_proj["insufficient_data"]["missing"] == 6 and empty_proj["insufficient_data"]["available"] == 0
 
     # Ingest real traces in reference & production windows -> real Ollama + UMAP/HDBSCAN runs
     _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)
@@ -1278,3 +1286,46 @@ def test_a_blank_span_input_keeps_real_embeddings_in_projection_and_drift(client
     assert all(p["text_preview"].strip() for p in proj["points"])
     drift = client.get("/api/v1/vectors/drift?reference_window_days=7&production_window_days=1", headers=auth).json()
     assert drift["embedding"] == "ollama/all-minilm"
+
+
+# ==============================================================================
+# 7. AND-134: nothing simulated or invented on the normal path
+# ==============================================================================
+
+
+def test_projection_with_too_few_texts_says_how_many_are_missing(client_env):
+    client, auth = client_env
+    for url in ("/api/v1/vectors/projection", "/api/v1/vectors/projection?demo=true"):
+        data = client.get(url, headers=auth).json()
+        assert data["points"] == [] and data["clusters"] == []
+        assert data["simulated"] is False and data["metadata"]["simulated"] is False
+        assert data["insufficient_data"] == {
+            "what": "texts (queries and retrieved documents) in the project's traces",
+            "required": 6, "available": 0, "missing": 6,
+        }
+
+
+def test_drift_with_too_few_traces_is_insufficient_not_invented(client_env):
+    client, auth = client_env
+    for url in ("/api/v1/vectors/drift", "/api/v1/vectors/drift?demo=true"):
+        data = client.get(url, headers=auth).json()
+        assert data["status"] == "insufficient_data" and data["simulated"] is False
+        assert data["history"] == [] and data["cluster_distribution"] == {"reference": {}, "production": {}}
+        assert data["insufficient_data"]["required"] == {"reference": 5, "production": 3}
+        assert data["insufficient_data"]["missing"] == 8
+        assert data["metadata"]["simulated"] is False and data["metadata"]["mode"] == "insufficient_data"
+
+
+def test_hash_embedding_is_demo_only_when_the_local_model_is_down(client_env):
+    client, auth = client_env
+    _ingest_timed_traces(client, auth, ref_count=6, prod_count=5)  # no Ollama configured in this fixture
+    proj = client.get("/api/v1/vectors/projection", headers=auth).json()
+    assert proj["points"] == [] and proj["simulated"] is False
+    assert "local embedding model" in proj["unavailable"] and "demo=true" in proj["unavailable"]
+    drift = client.get("/api/v1/vectors/drift", headers=auth).json()
+    assert drift["status"] == "unavailable" and drift["simulated"] is False and "demo=true" in drift["unavailable"]
+    # Asked for explicitly: the labelled demo
+    demo = client.get("/api/v1/vectors/projection?demo=true", headers=auth).json()
+    assert demo["simulated"] is True and demo["embedding"] == "hash-3gram (demo)" and demo["points"]
+    assert not any(str(p.get("trace_id") or "").startswith("tr-syn-") for p in demo["points"])
+    assert client.get("/api/v1/vectors/drift?demo=true", headers=auth).json()["simulated"] is True

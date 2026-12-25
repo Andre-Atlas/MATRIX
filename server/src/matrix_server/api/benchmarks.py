@@ -24,9 +24,13 @@ from matrix_server.benchmarks.local_engine import (
     engine_status,
 )
 from matrix_server.benchmarks.runner import (
+    LM_EVAL_WAIT_REASON,
     BenchmarkCredentialError,
     EngineUnavailable,
+    benchmark_job_kind,
+    default_backend,
     get_benchmark_engine,
+    needs_lm_eval,
     run_benchmark_job,
     sanitize_runner_config,
     validate_runner_config,
@@ -52,6 +56,7 @@ MemberAuth = Annotated[Principal, Depends(require(Role.MEMBER))]
 router = APIRouter(prefix="/api/v1/benchmarks", tags=["benchmarks"])
 
 VALID_BACKENDS: set[str] = {"local_sim", "http", "vllm", "lm_eval", "vlmeval"}
+SIMULATING_BACKENDS = frozenset({"local_sim", "http", "vllm"})  # backends whose numbers are simulated by design
 VALID_EVAL_MODES: set[str] = {"generate_until", "loglikelihood", "multimodal"}
 
 
@@ -95,7 +100,8 @@ class BenchmarkRunCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     suite: str
     tasks: list[str] = Field(min_length=1)
-    runner_backend: str = Field(default="local_sim")
+    # None: the real engine for the tasks (`lm_eval`, or `vlmeval` for vision tasks). `local_sim` only on request.
+    runner_backend: str | None = Field(default=None)
     runner_config: dict[str, Any] = Field(default_factory=dict)
     eval_mode: str = Field(default="generate_until")
     num_fewshot: int = Field(default=0, ge=0, le=100)
@@ -138,6 +144,10 @@ def _run_out(run: BenchmarkRun, task_results: list[BenchmarkTaskResult] | None =
         "suite": run.suite,
         "tasks": list(run.tasks),
         "runner_backend": run.runner_backend,
+        # why a queued run is not moving: it needs a worker with `lm-eval`, which the compose worker lacks (AND-134)
+        "waiting_reason": LM_EVAL_WAIT_REASON
+        if run.status == "queued" and needs_lm_eval(run.runner_backend, run.tasks)
+        else None,
         "runner_config": sanitize_runner_config(run.runner_config),
         "eval_mode": run.eval_mode,
         "num_fewshot": run.num_fewshot,
@@ -146,7 +156,11 @@ def _run_out(run: BenchmarkRun, task_results: list[BenchmarkTaskResult] | None =
         "dataset_id": run.dataset_id,
         "dataset_commit_id": run.dataset_commit_id,
         "status": run.status,
-        "simulated": bool(run.simulated),
+        # A real-engine run that has no numbers yet (queued, running, failed, cancelled) has nothing to label: its
+        # `simulated` column is only the pessimistic default until the numbers exist (AND-134).
+        "simulated": bool(run.simulated)
+        if run.status == "completed" or run.runner_backend in SIMULATING_BACKENDS
+        else False,
         # why `simulated` is true (null when the real engine produced every number)
         "simulated_reason": summary.get("simulated_reason"),
         # tasks_total, tasks_done, current_task, task_samples_done/total, updated_at (null before it starts)
@@ -233,6 +247,8 @@ def create_run(
     """Create a new benchmark run and dispatch for execution."""
     body = parse_body(BenchmarkRunCreate, raw_body)
     is_sync = body.sync_exec if sync_exec is None else sync_exec
+    if body.runner_backend is None:
+        body.runner_backend = default_backend(body.tasks)  # the real engine unless a simulator is asked for
 
     if body.suite not in VALID_SUITES:
         raise HTTPException(
@@ -337,7 +353,7 @@ def create_run(
     job = jobs.enqueue(
         db,
         principal.project_id,
-        "benchmark.run",
+        benchmark_job_kind("benchmark.run", run.runner_backend, run.tasks),
         {"benchmark_run_id": run.id},
         quota=request.app.state.settings.max_open_jobs_per_project,
     )

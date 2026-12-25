@@ -99,19 +99,19 @@ def test_cache_is_isolated_between_projects(env):
     client, auth_a, state = env
     a = client.get(PROJ, headers=auth_a).json()
     calls = len(state["calls"])
-    auth_b = _create_project(client, "other-tenant")  # no traces: synthetic baseline, simulated
+    auth_b = _create_project(client, "other-tenant")  # no traces: "insufficient data" (AND-134)
     b = client.get(PROJ, headers=auth_b).json()
     # Told apart by what does not depend on the optional `vectors-engines` extra (without it the projection
     # engine is the simulated PCA fallback for A too, and the old `simulated is False` check failed outside
-    # CI): A's own 11 traces embedded by the local model, B's synthetic demo baseline.
+    # CI): A's own 11 traces embedded by the local model, B's "insufficient data" answer.
     assert a["embedding"] == "ollama/all-minilm" and a["metadata"]["total_points"] == 17
-    assert b["simulated"] is True and b["embedding"] == "hash-3gram (demo)" and b != a  # not A's cached answer
+    assert b["insufficient_data"]["missing"] == 6 and b["points"] == [] and b != a  # not A's cached answer
     assert client.get(PROJ, headers=auth_a).json() == a
     assert len(state["calls"]) == calls  # A is still served from its own entry
     da = client.get(DRIFT, headers=auth_a).json()
     db = client.get(DRIFT, headers=auth_b).json()
     assert da["embedding"] == "ollama/all-minilm" and da["metadata"]["reference_sample_count"] == 6
-    assert db["simulated"] is True and db["embedding"] == "hash-3gram (demo)"
+    assert db["status"] == "insufficient_data" and db["simulated"] is False
 
 
 def test_repeated_gets_do_not_flood_the_audit_log(env):
