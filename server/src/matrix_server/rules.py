@@ -1,5 +1,5 @@
-"""Rule engine: turns scores and freshly ingested traces into annotations, dataset cases, alerts and
-signed webhooks to a local receiver (`rule_webhooks`)."""
+"""Rule engine: turns scores, freshly ingested traces and the runs of a drift monitor into annotations, dataset cases,
+alerts and signed webhooks to a local receiver (`rule_webhooks`)."""
 
 from __future__ import annotations
 
@@ -8,16 +8,26 @@ import logging
 import math
 import operator
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server import rule_webhooks
 from matrix_server.domain.conversation import item_fields_from_span
 from matrix_server.domain.spans import Span, SpanKind
 from matrix_server.storage.annotations import open_annotation
-from matrix_server.storage.models import Alert, Annotation, Dataset, DatasetItem, Rule, Score
+from matrix_server.storage.models import (
+    Alert,
+    Annotation,
+    Dataset,
+    DatasetItem,
+    DriftMonitor,
+    DriftMonitorEvent,
+    Rule,
+    Score,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +41,9 @@ OPS: dict[str, Callable[[float, float], bool]] = {
 ACTIONS = ("annotate", "add_to_dataset", "alert", "webhook")
 FEEDBACK_SCORE_NAMES = frozenset({"user_feedback", "feedback"})
 NEGATIVE_LABELS = frozenset({"negative", "thumbs_down", "👎"})
-_CONDITION_KEYS = {"score_name", "op", "value", "feedback", "min_latency_ms", "status"}
+DRIFT_ACTIONS = frozenset({"alert", "webhook"})  # the others need a trace
+_CONDITION_KEYS = {"score_name", "op", "value", "feedback", "min_latency_ms", "status", "drift"}
+MAX_COLUMNS_IN_MESSAGE = 10
 MAX_CONTEXT_ITEMS = 100
 
 
@@ -43,6 +55,24 @@ def _number(value: Any, what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise RuleError(f"{what} must be a finite number")
     return float(value)
+
+
+def _drift(session: Session, project_id: str, raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict) or set(raw) - {"monitor_id", "min_share"}:
+        raise RuleError("drift must be {monitor_id, min_share}")
+    monitor_id = raw.get("monitor_id")
+    if not isinstance(monitor_id, str) or not monitor_id:
+        raise RuleError("drift.monitor_id must be a non-empty string")
+    min_share = _number(raw.get("min_share", 0), "drift.min_share")
+    if not 0 <= min_share <= 1:
+        raise RuleError("drift.min_share must be between 0 and 1")
+    found = "\x00" not in monitor_id and session.scalars(
+        select(DriftMonitor.id).where(DriftMonitor.id == monitor_id, DriftMonitor.project_id == project_id)
+        .with_for_update(read=True, key_share=True)  # its deletion turns off the rules it sees: this one too
+    ).first()
+    if not found:
+        raise RuleError("drift.monitor_id does not exist in this project")
+    return {"monitor_id": monitor_id, "min_share": min_share}
 
 
 def validate_rule(session: Session, project_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -84,8 +114,12 @@ def validate_rule(session: Session, project_id: str, payload: dict[str, Any]) ->
         if raw["status"] != "error":
             raise RuleError('status must be "error"')
         cond["status"] = "error"
+    if raw.get("drift") is not None:
+        if cond:
+            raise RuleError("a drift condition cannot be combined with others")
+        cond["drift"] = _drift(session, project_id, raw["drift"])
     if not cond:
-        raise RuleError("condition needs at least one of score_name, feedback, min_latency_ms, status")
+        raise RuleError("condition needs at least one of score_name, feedback, min_latency_ms, status, drift")
     if ("score_name" in cond or "feedback" in cond) and ("min_latency_ms" in cond or "status" in cond):
         raise RuleError("score/feedback conditions cannot be combined with latency/status conditions")
 
@@ -93,6 +127,8 @@ def validate_rule(session: Session, project_id: str, payload: dict[str, Any]) ->
     if not isinstance(actions, list) or not actions or any(a not in ACTIONS for a in actions):
         raise RuleError(f"actions must be a non-empty list of: {', '.join(ACTIONS)}")
     actions = list(dict.fromkeys(actions))
+    if "drift" in cond and set(actions) - DRIFT_ACTIONS:
+        raise RuleError("a drift rule has no trace: its actions are alert and webhook")
 
     dataset_id = payload.get("dataset_id")
     if dataset_id is not None and not isinstance(dataset_id, str):
@@ -294,7 +330,7 @@ def _fire(
                 )
             )
     if "webhook" in actions and rule.webhook:
-        rule_webhooks.enqueue_delivery(session, rule, project_id, trace_id, why)
+        rule_webhooks.enqueue_delivery(session, rule, project_id, why, trace_id=trace_id)
     session.flush()
 
 
@@ -337,7 +373,7 @@ def evaluate_on_trace(
         rules = [
             r
             for r in _enabled_rules(session, project_id)
-            if "score_name" not in (r.condition or {}) and "feedback" not in (r.condition or {})
+            if not {"score_name", "feedback", "drift"} & set(r.condition or {})
         ]
         if not rules:
             return 0
@@ -360,6 +396,73 @@ def evaluate_on_trace(
         raise
     finally:
         session.close()
+
+
+# --- Drift monitors ---------------------------------------------------------------------
+
+
+def drift_condition(rule: Rule) -> dict[str, Any] | None:
+    return (rule.condition or {}).get("drift")
+
+
+def _drift_reason(monitor: DriftMonitor, summary: dict[str, Any], min_share: float) -> str:
+    share = float(summary["share"])
+    names = summary.get("drifted_columns") or []
+    listed = ", ".join(names[:MAX_COLUMNS_IN_MESSAGE])
+    more = f" and {len(names) - MAX_COLUMNS_IN_MESSAGE} more" if len(names) > MAX_COLUMNS_IN_MESSAGE else ""
+    limit = f", limit {min_share:.0%}" if min_share else ""
+    return (f"drift monitor '{monitor.name}': {summary['drifted']} of {summary['tested']} columns drifted "
+            f"({share:.0%}{limit}): {listed}{more}")
+
+
+def evaluate_on_drift(
+    session: Session, monitor: DriftMonitor, report_id: str, summary: dict[str, Any], now: datetime
+) -> int:
+    """Fire the rules on `monitor` whose share of drifted columns was just reached, and close the ones that were over it and
+    no longer are; returns how many fired. The newest event of each rule says which side it was on, so a drift that lasts
+    fires once. Flushed in the caller's transaction, which holds the monitor's lock."""
+    share = float(summary["share"])
+    # A rule deleted meanwhile waits for this transaction, or is not seen by it.
+    project_rules = session.scalars(
+        select(Rule).where(Rule.project_id == monitor.project_id, Rule.enabled.is_(True))
+        .order_by(Rule.created_at, Rule.id).with_for_update(read=True, key_share=True)
+    ).all()
+    fired = 0
+    for rule in project_rules:
+        cond = drift_condition(rule)
+        if cond is None or cond.get("monitor_id") != monitor.id:
+            continue
+        min_share = float(cond.get("min_share") or 0)
+        over = share > 0 and share >= min_share
+        last = session.scalars(
+            select(DriftMonitorEvent.kind)
+            .where(DriftMonitorEvent.rule_id == rule.id, DriftMonitorEvent.monitor_id == monitor.id)
+            .order_by(DriftMonitorEvent.created_at.desc()).limit(1)
+        ).first()
+        if over == (last == "drift"):
+            continue
+        session.add(DriftMonitorEvent(
+            project_id=monitor.project_id, monitor_id=monitor.id, rule_id=rule.id, report_id=report_id, share=share,
+            kind="drift" if over else "recovered", created_at=now,
+        ))
+        if not over:
+            session.execute(
+                update(Alert)
+                .where(Alert.rule_id == rule.id, Alert.drift_monitor_id == monitor.id, Alert.resolved_at.is_(None))
+                .values(resolved_at=now).execution_options(synchronize_session=False)
+            )
+            continue
+        why = _drift_reason(monitor, summary, min_share)
+        if "alert" in (rule.actions or []):
+            session.add(Alert(
+                project_id=monitor.project_id, rule_id=rule.id, drift_monitor_id=monitor.id, drift_report_id=report_id,
+                message=f"Rule '{rule.name}' fired: {why}", created_at=now,
+            ))
+        if "webhook" in (rule.actions or []) and rule.webhook:
+            rule_webhooks.enqueue_delivery(session, rule, monitor.project_id, why, drift_report_id=report_id)
+        fired += 1
+    session.flush()
+    return fired
 
 
 # --- Hooks ---------------------------------------------------------------------------

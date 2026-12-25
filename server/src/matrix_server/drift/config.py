@@ -1,8 +1,8 @@
-"""What a drift report asks for (contract G4 §3). Shared by the API, the worker and, later, the monitors (D2)."""
+"""What a drift report asks for (contract G4 §3), and what a monitor asks for each time it runs (D2)."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
 import regex
@@ -112,6 +112,48 @@ class DriftConfig(_Strict):
 
     def stored(self) -> dict[str, Any]:
         return self.model_dump(mode="json", by_alias=True)
+
+
+MIN_EVERY_MINUTES = 15
+MAX_EVERY_MINUTES = 7 * 24 * 60
+MAX_WINDOW_MINUTES = 90 * 24 * 60
+
+
+class RollingWindow(_Strict):
+    """The `last_minutes` before each run, or before `ending_minutes_ago`."""
+
+    last_minutes: int = Field(ge=15, le=MAX_WINDOW_MINUTES)
+    ending_minutes_ago: int = Field(default=0, ge=0, le=MAX_WINDOW_MINUTES)
+
+
+class ClosedWindow(TraceWindow):
+    """A window that stays where it is, usually the reference. It needs an end: without one it would grow at each run."""
+
+    to: AwareDatetime
+
+
+class MonitorTracesSource(TracesSource):
+    window: RollingWindow | ClosedWindow  # type: ignore[assignment]
+
+    def at(self, now: datetime) -> TracesSource:
+        if isinstance(self.window, RollingWindow):
+            end = now - timedelta(minutes=self.window.ending_minutes_ago)
+            start = end - timedelta(minutes=self.window.last_minutes)
+        else:
+            start, end = self.window.from_, self.window.to
+        return TracesSource(type="traces", ref=self.ref, sample=self.sample, window={"from": start, "to": end})
+
+
+MonitorSource = Annotated[DataSetSource | GoldenSource | MonitorTracesSource, Field(discriminator="type")]
+
+
+class MonitorConfig(DriftConfig):
+    """A report config whose sources are worked out again at each run. `embedding` also compares the embeddings of the
+    text columns, with the local model."""
+
+    reference: MonitorSource  # type: ignore[assignment]
+    current: MonitorSource  # type: ignore[assignment]
+    embedding: bool = True
 
 
 def parse_time(value: str) -> datetime:

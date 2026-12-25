@@ -5,7 +5,8 @@
 and `ensure_reaper_scheduled` skips the enqueue when a reaper is already queued (at most one is
 ever queued). The first one is enqueued when a run is created (`POST /runs`); a reaper that fails
 for good re-arms the chain from its final-failure hook. Each run also deletes a batch of finished jobs
-past their retention (`storage.job_retention`, audit P-9).
+past their retention (`storage.job_retention`, audit P-9) and queues the next run of a drift monitor left without one
+(`drift.monitors.rearm_lost`, D2 of the ciclo 11).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import logging
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server.config import get_settings
+from matrix_server.drift import monitors
 from matrix_server.runs import service
 from matrix_server.runs.store import MetricStore, build_metric_store
 from matrix_server.storage import job_retention
@@ -49,6 +51,12 @@ def reap(session: Session, job: Job) -> None:
         service.ensure_reaper_scheduled(
             side, delay=service.REAPER_INTERVAL, exclude_job_id=job.id, count_running=False
         )
+    try:
+        rearmed = monitors.rearm_lost(sessionmaker(bind=session.get_bind(), expire_on_commit=False))
+        if rearmed:
+            log.warning("runs.reaper: %d drift monitor(s) had no next run and got one", rearmed)
+    except Exception as exc:  # noqa: BLE001 - tried again in a minute; the reaper's own work goes on
+        log.error("runs.reaper: could not check the drift monitors: %s", type(exc).__name__)
     reaped = service.reap_stale_runs(session)
     if reaped:
         log.info("runs.reaper: %d run(s) marked failed (%s)", reaped, service.LOST_HEARTBEAT)

@@ -1,6 +1,6 @@
 # Drift de tabelas, texto e qualidade de dados
 
-Compara uma fonte atual com uma de referência, coluna por coluna, e diz o que mudou. Fase D1 do Ciclo 11 (contrato G4, seção 3). O drift de embedding continua em `/api/v1/vectors/drift`.
+Compara uma fonte atual com uma de referência, coluna por coluna, e diz o que mudou. Fases D1 e D2 do Ciclo 11 (contrato G4, seção 3). Um [monitor](#monitores) repete a comparação sozinho e avisa pelas regras. O drift de embedding avulso continua em `/api/v1/vectors/drift`.
 
 O cálculo roda no worker, só com `numpy`, sem modelo e sem rede.
 
@@ -29,7 +29,7 @@ client.drift.create(drift.traces(now - 2 * week, now - week), drift.traces(now -
 | Rota | Papel | O que faz |
 |---|---|---|
 | `POST /api/v1/drift/reports` | member | Confere as fontes, fixa as versões e responde `202 {id, status}` |
-| `GET /api/v1/drift/reports?limit&offset` | viewer | Lista, do mais novo ao mais antigo, com o resumo |
+| `GET /api/v1/drift/reports?limit&offset` | viewer | Lista, do mais novo ao mais antigo, com o resumo. Só os pedidos à mão; com `monitor_id`, as rodadas daquele monitor |
 | `GET /api/v1/drift/reports/{id}` | viewer | Relatório inteiro |
 
 ## Na tela
@@ -75,6 +75,58 @@ client.drift.create(drift.traces(now - 2 * week, now - week), drift.traces(now -
 ## Qualidade
 
 `quality` traz os nulos por coluna (com veredito, para mudanças de um ponto percentual ou mais), as colunas ausentes e a mais, as mudanças de tipo e a parte de outliers pelas cercas de IQR da referência. `summary.quality_issues` soma os problemas de esquema, tipo e nulos. Uma coluna que ficou vazia aparece aqui, já que não há valor para testar.
+
+## Monitores
+
+Um monitor é a configuração de um relatório com um intervalo, de 15 minutos a 7 dias. Só admin cria, muda ou apaga; o primeiro relatório sai na hora.
+
+```json
+POST /api/v1/drift/monitors
+{
+  "name": "Chat: hoje contra a semana passada",
+  "every_minutes": 60,
+  "config": {
+    "reference": {"type": "traces", "window": {"last_minutes": 10080, "ending_minutes_ago": 1440}},
+    "current": {"type": "traces", "window": {"last_minutes": 1440}}
+  }
+}
+```
+
+| Rota | Papel | O que faz |
+|---|---|---|
+| `POST /api/v1/drift/monitors` | admin | Cria; até 50 por projeto |
+| `GET /api/v1/drift/monitors` | viewer | Lista com estado, próxima rodada e resumo da última |
+| `GET /api/v1/drift/monitors/{id}` | viewer | O mesmo, mais as 50 últimas mudanças de estado em `events` |
+| `PATCH /api/v1/drift/monitors/{id}` | admin | Muda `name`, `config` (inteiro), `every_minutes` ou `enabled`. Configuração nova ou religar roda na hora; intervalo novo conta da última rodada |
+| `DELETE /api/v1/drift/monitors/{id}` | admin | Apaga o monitor e os relatórios dele. Os alertas ficam, e as regras que o citam são desligadas |
+
+- **Fontes:** são resolvidas de novo a cada rodada. `vendas` é sempre a versão mais nova do data set e `vendas@3` fica fixa. A janela de traces é móvel (`last_minutes`, até 90 dias, e `ending_minutes_ago`) ou fechada, com `from` e `to`.
+- **Horário:** a rodada seguinte é marcada quando a atual termina. Se o Mac dormiu, roda uma vez ao acordar e segue daí, sem recuperar as perdidas.
+- **Relatórios guardados:** os 200 mais novos de cada monitor. Um relatório ligado a um alerta fica por 90 dias.
+
+### Avisar pelas regras
+
+```json
+POST /api/v1/rules
+{
+  "name": "Drift no chat",
+  "condition": {"drift": {"monitor_id": "…", "min_share": 0.3}},
+  "actions": ["alert"]
+}
+```
+
+- `min_share` é a parte mínima de colunas com drift, de 0 a 1. Sem ele, qualquer coluna basta.
+- A condição `drift` fica sozinha na regra, e as ações são `alert` e [`webhook`](rule-webhooks.md): não há trace para anotar.
+- **Um aviso por drift.** A regra dispara quando a parte passa do limite e só volta a disparar depois de voltar ao normal. A volta fica em `events` e em `resolved_at` do alerta; ela não manda webhook. Uma regra criada no meio de um drift dispara na rodada seguinte.
+- **Sem veredito, nada muda.** Dados insuficientes ou rodada com erro não alertam e não contam como volta ao normal.
+
+### Drift de embedding
+
+Nas colunas de texto, o monitor também embeda até 200 textos por lado com o modelo local (`all-minilm`) e calcula JSD, PSI e distância entre centroides, em `text.<coluna>.embedding`. São no máximo quatro colunas por rodada.
+
+A coluna conta com drift quando a JSD entre os grupos de textos chega a 0,10, o limite de atenção da tela de vetores, e a diferença é significativa no χ². Com menos de 30 textos de um lado não há veredito.
+
+Sem modelo local, `summary.embedding.status` diz `not_configured` ou `unavailable`, e o resto do relatório sai igual. Se o drift tinha aparecido só no embedding e o Ollama parou, o monitor continua em drift até medir de novo. `"embedding": false` na configuração desliga essa parte.
 
 ## Limites
 
