@@ -22,12 +22,14 @@ from matrix_server.config import Settings
 from matrix_server.domain.spans import SpanKind
 from matrix_server.gateway.router import MockProvider
 from matrix_server.gateway.tracing import (
+    ERROR_TEXT_NOT_KEPT,
     CallTrace,
     GatewayTracer,
     TraceParent,
     build_span,
     parse_traceparent,
 )
+from matrix_server.safety.evaluator import redact_sensitive
 from matrix_server.storage.models import AuditLog
 
 CHAT = "/api/v1/gateway/chat/completions"
@@ -294,6 +296,34 @@ def test_key_with_trace_off_writes_no_span_and_metadata_writes_no_content(env):
     assert span.attributes["matrix.gateway.virtual_key_prefix"] == meta["key"]["prefix"]
 
 
+def test_metadata_keeps_no_text_of_a_provider_error(env):
+    """The provider's message can quote the prompt (audit Z-07)."""
+    app, client, pid, heads = env
+    gw = app.state.gateway_router
+    gw.register_provider(MockProvider(name="flaky", should_fail=True, simulated_latency_ms=0))
+    gw.register_provider(MockProvider(name="steady", simulated_latency_ms=0))
+    gw.set_routing_order(["flaky", "steady"])
+    auth = {"Authorization": f"Bearer {_key(client, heads, trace_mode='metadata')['secret']}"}
+    body = {"model": "gpt-4o", "messages": [{"role": "user", "content": "private words"}]}
+    resp = client.post(CHAT, headers=auth, json=body)
+    assert resp.status_code == 200, resp.text
+    span = _span(app, pid, resp.headers["x-matrix-trace-id"])
+    [event] = span.events
+    assert event.attributes["llm.provider"] == "flaky"
+    assert event.attributes["exception.message"] == ERROR_TEXT_NOT_KEPT
+
+    gw.set_routing_order(["flaky"])
+    resp = client.post(CHAT, headers=auth, json={**body, "model": "gpt-4o-mini"})
+    assert resp.status_code >= 500
+    assert gw.tracer.drain(5.0)
+    traces = app.state.span_store.list_traces(pid)
+    items = traces[0] if isinstance(traces, tuple) else traces
+    failed = [s for s in (_span(app, pid, t.trace_id) for t in items) if s.status == "error"]
+    assert len(failed) == 1 and failed[0].status_message == ERROR_TEXT_NOT_KEPT
+    assert failed[0].attributes["http.status_code"] == resp.status_code
+    assert "forced failure" not in failed[0].model_dump_json()
+
+
 def test_admin_changes_the_trace_mode_of_a_key(env):
     app, client, _pid, heads = env
     created = _key(client, heads)
@@ -323,6 +353,45 @@ def test_only_admins_change_the_trace_mode(env):
 
 
 # --- redaction -------------------------------------------------------------------------------------
+
+
+JWT = "eyJ" + "hbGciOiJub25lIn0" + ".eyJ" + "zdWIiOiJkZW1vIn0" + "." + "x" * 24  # made up
+GITHUB = "ghp_" + "a1B2" * 9
+
+
+@pytest.mark.parametrize(
+    ("secret", "marker"),
+    [
+        ("52998224725", "[redacted:cpf]"),
+        ("529982247-25", "[redacted:cpf]"),
+        ("3782 822463 10005", "[redacted:card]"),
+        ("378282246310005", "[redacted:card]"),
+        (GITHUB, "[redacted:github_token]"),
+        (JWT, "[redacted:jwt]"),
+    ],
+)
+def test_more_secrets_are_redacted(secret, marker):  # audit Z-08
+    assert redact_sensitive(f"use {secret}, please") == f"use {marker}, please"
+
+
+@pytest.mark.parametrize("text", ["11987654321", "11111111111", "1766620800000", "id 12345678901x", "v1.52998224725", "eyJ.a.b"])
+def test_other_numbers_and_ids_stay(text):
+    assert redact_sensitive(text) == text
+
+
+def test_the_model_and_tool_names_are_redacted_too(env):
+    app, client, pid, heads = env
+    messages = [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": GITHUB, "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+    ]
+    resp = client.post(CHAT, headers=heads, json={"provider": "mock", "model": OPENAI_KEY, "messages": messages})
+    assert resp.status_code == 200, resp.text
+    dumped = _span(app, pid, resp.headers["x-matrix-trace-id"]).model_dump_json()
+    assert GITHUB not in dumped and OPENAI_KEY not in dumped
+    assert "[redacted:github_token]" in dumped and "[redacted:api_key]" in dumped
 
 
 def test_content_goes_through_the_existing_redaction(env):

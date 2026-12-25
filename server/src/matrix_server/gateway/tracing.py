@@ -59,6 +59,7 @@ _MAX_ATTEMPTS = 8
 _MAX_ERROR_CHARS = 500
 _TRACEPARENT_RE = re.compile(r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})(-[^\s]*)?$")
 _ZERO_TRACE = "0" * 32
+ERROR_TEXT_NOT_KEPT = "error text not kept (trace_mode=metadata)"
 _ZERO_SPAN = "0" * 16
 
 
@@ -245,6 +246,8 @@ class CallTrace:
         if ttft_ms is not None:
             attrs["llm.ttft_ms"] = round(float(ttft_ms), 3)
         content = self.mode == "full"
+        # A provider's error can quote the prompt: a key that keeps no content keeps no error text either.
+        error_text = str(error)[:_MAX_ERROR_CHARS] if content else ERROR_TEXT_NOT_KEPT
         return _Pending(
             project_id=self.project_id,
             trace_id=self.trace_id,
@@ -258,8 +261,8 @@ class CallTrace:
             output_text=output_text if content else None,
             output_tool_calls=list(output_tool_calls) if content else [],
             ttft_ms=ttft_ms,
-            error=str(error)[:_MAX_ERROR_CHARS] if (is_error and error) else None,
-            attempts=list(self._attempts),
+            error=error_text if (is_error and error) else None,
+            attempts=[a if content else (*a[:3], ERROR_TEXT_NOT_KEPT) for a in self._attempts],
             cost_usd=0.0 if provider in FREE_PROVIDERS else max(float(log.get("cost_usd") or 0.0), 0.0),
             free=provider in FREE_PROVIDERS,
         )
@@ -310,7 +313,7 @@ def _message_attributes(prefix: str, index: int, message: dict[str, Any]) -> tup
     attrs: dict[str, Any] = {f"{base}.role": str(message.get("role") or ""), f"{base}.content": _redacted(text)}
     for j, call in enumerate(message.get("tool_calls") or []):
         function = (call or {}).get("function") or {}
-        attrs[f"{base}.tool_calls.{j}.tool_call.function.name"] = str(function.get("name") or "")
+        attrs[f"{base}.tool_calls.{j}.tool_call.function.name"] = _redacted(function.get("name") or "")
         attrs[f"{base}.tool_calls.{j}.tool_call.function.arguments"] = _redacted(function.get("arguments") or "")
     return attrs, other
 
@@ -318,6 +321,8 @@ def _message_attributes(prefix: str, index: int, message: dict[str, Any]) -> tup
 def build_span(pending: _Pending, max_chars: int) -> Span:
     """The MATRIX `Span` of a gateway call, through the same OpenInference normalization as `POST /v1/traces`."""
     attrs = dict(pending.attributes)
+    for key in ("llm.model_name", "matrix.gateway.requested_model"):  # the caller's text, whatever the model field held
+        attrs[key] = _redacted(attrs[key])
     media_skipped = 0
     for i, message in enumerate(pending.messages):
         if isinstance(message, dict):
