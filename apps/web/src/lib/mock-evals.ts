@@ -3,6 +3,7 @@
 import { ApiError } from "./api-error";
 import { cellKey, summarizeMatrix, toSummaryRecord } from "./eval-matrix";
 import { MOCK_RAG_TRACE_ID, mockDb } from "./mock-data";
+import { MOCK_NEW_METRICS_ID, MOCK_NEW_METRICS_JUDGE, NEW_METRICS, NEW_METRICS_VARIANTS, newMetricScores } from "./mock-new-metrics";
 import { MOCK_DATASET_VERSIONED_ITEMS } from "./sota-mocks";
 import {
   type IncomparableCell,
@@ -275,6 +276,9 @@ function simulate(store: Store, item: DatasetItem, v: Variant, metrics: MetricSp
         scores[key] = { ...bool(ok, `${latency} ms ${ok ? "<=" : ">"} ${max} ms`), details: { actual: latency, limit: max } };
         break;
       }
+      default:
+        // The metrics of ciclo 10 read conversations, tool calls or a judge the mock does not have.
+        scores[key] = na("not available in the mock");
     }
     if (output !== null && JUDGED_METRICS.has(m.type)) scores[key] = { ...scores[key], ...HEURISTIC_PROVENANCE };
   }
@@ -597,6 +601,28 @@ function seed(now: number): Store {
     judgeModel: "qwen2.5:1.5b",
   });
 
+  // Every metric of ciclo 10 (N1, N2), judged by a local model (W2).
+  const newStart = now - 5 * day;
+  store.experiments.push({
+    exp: {
+      id: MOCK_NEW_METRICS_ID,
+      name: "support agent, new metrics",
+      dataset_id: MOCK_DATASET_ID,
+      baseline_experiment_id: null,
+      variants: NEW_METRICS_VARIANTS,
+      metrics: NEW_METRICS,
+      error: null,
+      created_at: iso(newStart - 5000),
+    },
+    all: run(NEW_METRICS_VARIANTS, [], () => ({ hallucinate: false })).map((r, i) => {
+      const item = Math.floor(i / NEW_METRICS_VARIANTS.length);
+      return { ...r, cost_usd: 0, scores: newMetricScores(item, r.variant === NEW_METRICS_VARIANTS[0].label, item === items.length - 1) };
+    }),
+    startAt: newStart,
+    msPerCell: 20_000,
+    judgeModel: MOCK_NEW_METRICS_JUDGE,
+  });
+
   // A failed run (bad provider key).
   store.experiments.push({
     exp: {
@@ -908,6 +934,21 @@ export function evalSend(method: string, p: string, body: unknown): unknown {
     if (idx < 0) throw new ApiError(404, "item not found");
     s.items.splice(idx, 1);
     return { ok: true };
+  }
+  if (method === "POST" && (m = /^\/api\/v1\/experiments\/([^/]+)\/rejudge$/.exec(p))) {
+    const source = s.experiments.find((x) => x.exp.id === m![1]);
+    if (!source) throw new ApiError(404, "experiment not found");
+    if (experimentView(source).experiment.status !== "done") bad("only a finished experiment can be rejudged");
+    const id = newId("exp");
+    const now = Date.now();
+    // The same outputs, latency and cost; the mock's judge now is the one the source had.
+    s.experiments.push({
+      ...source,
+      exp: { ...source.exp, id, name: `${source.exp.name} (rejudged)`.slice(0, 200), rejudged_from_experiment_id: source.exp.id, created_at: iso(now) },
+      startAt: now + 1000,
+      msPerCell: 200,
+    });
+    return { id, status: "queued", rejudged_from_experiment_id: source.exp.id };
   }
   if (method === "POST" && p === "/api/v1/experiments") {
     const b = body as CreateExperimentRequest;

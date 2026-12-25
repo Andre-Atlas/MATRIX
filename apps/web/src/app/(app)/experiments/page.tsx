@@ -2,6 +2,7 @@ import Link from "next/link";
 import { apiGet } from "@/lib/api";
 import { experimentProvenance, summaryMeta, summaryVariants } from "@/lib/eval-matrix";
 import { formatTimestamp } from "@/lib/format";
+import { lowerIsBetter } from "@/lib/metric-details";
 import type { Dataset, ExperimentListItem, ExperimentSummary, ListResponse } from "@/lib/types";
 import { EmptyState, Mono, NotEvaluatedBadge, PageHeader, ScoreChips, td, th } from "@/components/ui";
 import { ExperimentStatusBadge, JudgeBadge, PartialBadge, primaryBtn } from "@/components/evals/ui";
@@ -9,13 +10,13 @@ import { StatusPoller } from "@/components/evals/status-poller";
 
 export const dynamic = "force-dynamic";
 
-/** Best variant mean per metric: the headline number of a run. */
+/** Best variant mean per metric (the lowest where lower is better): the headline number of a run. */
 function headline(summary: ExperimentSummary | null): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [, metrics] of summaryVariants(summary)) {
     for (const [m, agg] of Object.entries(metrics)) {
       if (agg.mean === null) continue;
-      out[m] = Math.max(out[m] ?? -Infinity, agg.mean);
+      out[m] = m in out ? (lowerIsBetter(m) ? Math.min : Math.max)(out[m], agg.mean) : agg.mean;
     }
   }
   return out;
