@@ -236,6 +236,8 @@ _TINY_SFT = [
 
 
 FINETUNE_ITERS = 150
+BENCHMARK_LIMIT = 20
+BENCHMARK_WAIT_S = 1500.0
 
 
 def step_c3_finetune(ctx: Ctx) -> str:
@@ -316,7 +318,7 @@ def _ensure_versions(ctx: Ctx) -> dict[str, Any]:
     real = ctx.state.get("finetune")
     base_tag = _stand_in_models()[0] if not real else str(real["base"])
     client = ctx.sdk()
-    name = f"verify-scope-{int(time.time())}"
+    name = os.environ.get("MATRIX_SCOPE_MODEL_NAME") or f"verify-scope-{int(time.time())}"
     versions: dict[str, Any] = {"name": name, "tags": {}, "real": bool(real)}
     work = Path(tempfile.mkdtemp(prefix="verify-scope-models-"))
     try:
@@ -433,9 +435,48 @@ def step_c3_evaluate(ctx: Ctx) -> str:
     ctx.state["scores"] = scores
     ctx.state.setdefault("data_made", []).append("avaliações reais")
     return (
-        f"juiz LLM real, nada simulado; correção v1={scores[1]:.2f} (base de teste) "
-        f"contra v2={scores[2]:.2f} (ajustado de teste)"
+        f"juiz LLM real, nada simulado; correção v1={scores[1]:.2f} (modelo base) "
+        f"contra v2={scores[2]:.2f} (versão 2, a ajustada quando há fine-tune)"
     )
+
+
+def step_c3_benchmark(ctx: Ctx) -> str:
+    """Real benchmark of the base and of the fine-tune, on the own fixtures, by the `lm_eval` engine. That engine
+    is installed only on the host (docs/local.md): the job waits in the queue for `matrix-worker` run on the host,
+    and with none the step times out saying so; nothing is simulated in its place."""
+    versions = _ensure_versions(ctx)
+    client = ctx.sdk()
+    for n, tag in versions["tags"].items():
+        client.registry.serve(versions["model_id"], int(n), tag)
+    scores: dict[int, dict[str, float]] = {}
+    for n in (1, 2):
+        handle = client.registry.evaluate(versions["model_id"], n, tasks=None, limit=BENCHMARK_LIMIT, name=f"verify-scope bench v{n}")
+        if not handle.get("benchmark_run_id"):
+            raise StepFailed(f"a versão {n} não gerou benchmark: {handle}")
+        try:
+            state = _wait_evaluation(client, handle, timeout=BENCHMARK_WAIT_S)
+        except StepFailed:
+            raise StepFailed(
+                f"o benchmark da v{n} não terminou em {BENCHMARK_WAIT_S} s: o motor `lm_eval` só existe no worker do host "
+                "(`make worker-host` com `uv sync --extra engines`); o compose deixa o job na fila"
+            ) from None
+        bench = state.get("benchmark") or {}
+        if bench.get("status") != "completed":
+            raise StepFailed(f"benchmark da v{n}: {bench.get('status')} {str(bench.get('error') or bench.get('waiting_reason') or '')[:160]}")
+        results = bench.get("task_results") or []
+        if not results:
+            raise StepFailed(f"benchmark da v{n} terminou sem resultado por tarefa")
+        simulated = [r["task_name"] for r in results if r.get("simulated")]
+        if simulated:
+            raise StepFailed(f"benchmark da v{n} saiu simulado em: {', '.join(simulated)}")
+        scores[n] = {r["task_name"]: r.get("primary_score") for r in results}
+    ctx.state["benchmark"] = scores
+    ctx.state.setdefault("data_made", []).append("benchmarks reais")
+
+    def show(d: dict[str, Any]) -> str:
+        return ", ".join(f"{k} {v:.2f}" if isinstance(v, (int, float)) else f"{k} -" for k, v in d.items())
+
+    return f"lm_eval real, fixtures próprias, nada simulado; base: {show(scores[1])}; ajustado: {show(scores[2])}"
 
 
 def step_c3_champion(ctx: Ctx) -> str:
@@ -516,6 +557,7 @@ STEPS: list[tuple[str, str, Callable[[Ctx], str]]] = [
     ("c3.finetune-mlx", "3", step_c3_finetune),
     ("c3.registro-e-serving", "3", step_c3_register_and_serve),
     ("c3.avaliacao-real", "3", step_c3_evaluate),
+    ("c3.benchmark-real", "3", step_c3_benchmark),
     ("c3.champion-pelo-gateway", "3", step_c3_champion),
     ("c2.varredura-com-dados", "2", step_c2_with_data),
     ("c6.egress-e-provedores", "6", step_c6_egress),

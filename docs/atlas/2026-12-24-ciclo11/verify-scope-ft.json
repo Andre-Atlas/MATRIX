@@ -1,33 +1,61 @@
 {
- "project": "verify-scope-1798177359",
+ "project": "verify-scope-1798177542",
  "steps": [
+  {
+   "name": "c2.varredura-projeto-novo",
+   "criterion": "2",
+   "ok": true,
+   "seconds": 1.6,
+   "detail": "34 rotas, nenhuma simulada, num projeto novo"
+  },
   {
    "name": "c3.finetune-mlx",
    "criterion": "3",
    "ok": true,
-   "seconds": 6.2,
-   "detail": "run a9ed2ba6f7be4ff58e888aaafea57470: 150 iterações LoRA, curvas train/val loss e mlx/peak_memory_gb, telemetria sys/gpu.0.memory_alloc_mb, sys/gpu.0.memory_used_mb, sys/gpu.0.renderer_utilization, sys/gpu.0.tiler_utilization"
+   "seconds": 4.9,
+   "detail": "run 5c6aca34a4cb441c86e7d1a6234ec128: 150 iterações LoRA, curvas train/val loss e mlx/peak_memory_gb, telemetria sys/gpu.0.memory_alloc_mb, sys/gpu.0.memory_used_mb, sys/gpu.0.renderer_utilization, sys/gpu.0.tiler_utilization"
   },
   {
    "name": "c3.registro-e-serving",
    "criterion": "3",
    "ok": true,
-   "seconds": 3.4,
-   "detail": "modelo verify-scope-1798177364: v1 e v2 registradas e ligadas a verify-scope-1798177364:v1, verify-scope-1798177364:v2"
+   "seconds": 3.9,
+   "detail": "modelo matrix-qwen3-ft: v1 e v2 registradas e ligadas a matrix-qwen3-ft:v1, matrix-qwen3-ft:v2"
   },
   {
    "name": "c3.avaliacao-real",
    "criterion": "3",
    "ok": true,
-   "seconds": 25.2,
+   "seconds": 20.1,
    "detail": "juiz LLM real, nada simulado; correção v1=0.75 (base de teste) contra v2=1.00 (ajustado de teste)"
+  },
+  {
+   "name": "c3.benchmark-real",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 30.2,
+   "detail": "lm_eval real, fixtures próprias, nada simulado; base: bbh 0.00, gsm8k 0.00, ifeval 0.33, mmlu_pro 0.00; ajustado: bbh 0.00, gsm8k 0.00, ifeval 0.58, mmlu_pro 0.00"
   },
   {
    "name": "c3.champion-pelo-gateway",
    "criterion": "3",
    "ok": true,
    "seconds": 0.7,
-   "detail": "champion=v1 respondeu por verify-scope-1798177364:v1; trocado para v2, a próxima chamada foi para verify-scope-1798177364:v2"
+   "detail": "champion=v1 respondeu por matrix-qwen3-ft:v1; trocado para v2, a próxima chamada foi para matrix-qwen3-ft:v2"
+  },
+  {
+   "name": "c2.varredura-com-dados",
+   "criterion": "2",
+   "ok": true,
+   "seconds": 0.4,
+   "detail": "34 rotas, nenhuma simulada, com dados (run de fine-tune, duas versões de modelo, avaliações reais, benchmarks reais, chamadas pelo @champion)"
+  },
+  {
+   "name": "c6.egress-e-provedores",
+   "criterion": "6",
+   "ok": true,
+   "seconds": 0.0,
+   "detail": "2 chamadas do gateway sem provedor pago; 2 destinos de egress auditados, todos privados"
   }
  ]
 }
