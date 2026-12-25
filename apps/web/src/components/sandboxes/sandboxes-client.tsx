@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDuration, formatPercent, formatTimestamp, formatTokens } from "@/lib/format";
 import { PRIMARY_BTN_CLASS, scoreTone } from "@/lib/mlops-tokens";
 import { proxy } from "@/lib/proxy-client";
@@ -97,6 +97,30 @@ export function SandboxesClient({
       setLoadingTranscripts(false);
     }
   };
+
+  // The list brings only the summary of each sample: its steps, scorer details and artifacts come from the detail.
+  const [detailErrors, setDetailErrors] = useState<Record<string, string>>({});
+  const loadTranscriptDetail = useCallback(async (runId: string, taskKey: string) => {
+    try {
+      const path = taskKey.split("/").map(encodeURIComponent).join("/");
+      const detail = await proxy<SandboxTaskTranscript>(
+        "GET",
+        `sandboxes/runs/${encodeURIComponent(runId)}/transcripts/${path}`,
+      );
+      setTranscriptsByRun((prev) => ({
+        ...prev,
+        [runId]: (prev[runId] ?? []).map((t) =>
+          t.task_key === taskKey ? { ...t, ...detail, steps: detail.steps ?? [] } : t,
+        ),
+      }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to load the steps of this task.";
+      setDetailErrors((prev) => ({ ...prev, [`${runId}/${taskKey}`]: message }));
+    }
+  }, []);
+  const retryTranscriptDetail = useCallback((runId: string, taskKey: string) => {
+    setDetailErrors(({ [`${runId}/${taskKey}`]: _cleared, ...rest }) => rest); // the panel then loads it again
+  }, []);
 
   // Poll queued/running runs every 2s
   const activeRunIds = useMemo(
@@ -751,6 +775,9 @@ export function SandboxesClient({
             run={selectedRun}
             transcripts={activeTranscripts}
             loadingTranscripts={loadingTranscripts}
+            detailErrors={detailErrors}
+            onLoadDetail={loadTranscriptDetail}
+            onRetryDetail={retryTranscriptDetail}
             onClose={() => setSelectedRunId(null)}
           />
         </div>

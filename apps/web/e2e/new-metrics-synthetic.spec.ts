@@ -85,6 +85,7 @@ test.describe("new metrics, synthetic datasets and sandbox trace (W2)", () => {
     await page.getByRole("button", { name: "Inspect run sb-run-01" }).click();
     const link = page.getByRole("link", { name: "Open in the trace inspector" });
     await expect(link).toBeVisible();
+    await expect(page.getByRole("region", { name: "Steps Timeline navigation" })).toBeVisible();
     await noAxeViolations(page);
     await link.click();
     await page.waitForURL(/\/traces\/4bf92f35/);

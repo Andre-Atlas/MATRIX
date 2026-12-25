@@ -13,6 +13,7 @@ import { NewSandboxModal } from "./new-sandbox-modal";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("SandboxesClient", () => {
@@ -99,6 +100,63 @@ describe("SandboxesClient", () => {
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("Container cluster unreachable");
     expect(within(alert).getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  describe("steps of a task, with the API's shapes (the list brings only a summary)", () => {
+    const run = MOCK_SANDBOX_RUNS.find((r) => r.id === "sb-run-01")!;
+    const full = MOCK_SANDBOX_TRANSCRIPTS["sb-run-01"][0];
+    const summary = (task_key: string) => {
+      const { steps: _s, scorer_details: _d, verified_artifacts: _a, project_id: _p, ...rest } = full;
+      return { ...rest, id: task_key, task_key };
+    };
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+    it("fetches the detail of the selected task, once each, and shows its steps", async () => {
+      const fetchMock = vi.fn(async (url: RequestInfo | URL) =>
+        json({ ...full, task_key: String(url).endsWith("/b%20c") ? "a/b c" : "first" }));
+      vi.stubGlobal("fetch", fetchMock);
+      render(
+        <SandboxesClient
+          initialRuns={[run]}
+          initialTranscripts={[summary("first"), summary("a/b c")]}
+          initialSelectedRunId={run.id}
+        />,
+      );
+      expect(screen.getByRole("status", { name: "Loading task transcript" })).toBeTruthy();
+      expect(await screen.findByRole("region", { name: "Steps Timeline navigation" })).toBeTruthy();
+      expect(screen.queryByText("No transcript steps recorded yet.")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: /^a\/b c/ }));
+      expect(await screen.findByRole("region", { name: "Steps Timeline navigation" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /^first/ }));
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+        "/api/proxy/sandboxes/runs/sb-run-01/transcripts/first",
+        "/api/proxy/sandboxes/runs/sb-run-01/transcripts/a/b%20c",
+      ]);
+    });
+
+    it("says so when the detail fails, and loads it on retry", async () => {
+      const fetchMock = vi.fn().mockResolvedValueOnce(json({ detail: "database is away" }, 503)).mockResolvedValue(json(full));
+      vi.stubGlobal("fetch", fetchMock);
+      render(
+        <SandboxesClient initialRuns={[run]} initialTranscripts={[summary(full.task_key)]} initialSelectedRunId={run.id} />,
+      );
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("database is away");
+      expect(screen.queryByText("No transcript steps recorded yet.")).toBeNull();
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      expect(await screen.findByRole("region", { name: "Steps Timeline navigation" })).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("a task without steps says there are none", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => json({ ...full, steps: null })));
+      render(
+        <SandboxesClient initialRuns={[run]} initialTranscripts={[summary(full.task_key)]} initialSelectedRunId={run.id} />,
+      );
+      expect(await screen.findByText("No transcript steps recorded yet.")).toBeTruthy();
+    });
   });
 
   it("opens New Sandbox Run modal on + New Sandbox Run button click and closes with Escape", () => {
