@@ -18,6 +18,8 @@ type InspectViewProps = {
   detailErrors?: Record<string, string>;
   /** Clears that error, so the detail is loaded again. */
   onRetryDetail?: (runId: string, taskKey: string) => void;
+  /** The task to open first (`?task=` of the page); the first one when it is not in the run. */
+  initialTaskKey?: string;
   onClose: () => void;
 };
 
@@ -54,9 +56,12 @@ export function InspectView({
   onLoadDetail,
   detailErrors = {},
   onRetryDetail,
+  initialTaskKey,
   onClose,
 }: InspectViewProps) {
-  const [selectedTaskIndex, setSelectedTaskIndex] = useState(0);
+  const [selectedTaskIndex, setSelectedTaskIndex] = useState(() =>
+    Math.max(0, transcripts.findIndex((t) => t.task_key === initialTaskKey)),
+  );
   const [selectedStepIndex, setSelectedStepIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<StepTabId>("stdout_stderr");
   const [wrapLines, setWrapLines] = useState(true);

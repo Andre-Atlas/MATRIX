@@ -136,6 +136,28 @@ describe("SandboxesClient", () => {
       ]);
     });
 
+    it("opens the task of the link, and another run at its own first task", async () => {
+      const fetchMock = vi.fn(async (url: RequestInfo | URL) =>
+        json(String(url).endsWith("/transcripts") ? [summary("x"), summary("y")] : full));
+      vi.stubGlobal("fetch", fetchMock);
+      const other = { ...run, id: "sb-run-other", name: "Other run" };
+      const props = {
+        initialRuns: [run, other],
+        initialTranscripts: [summary("first"), summary("second")],
+        initialSelectedRunId: run.id,
+      };
+      const { unmount } = render(<SandboxesClient {...props} initialTaskKey="second" />);
+      expect(screen.getByRole("button", { name: /^second/ }).getAttribute("aria-pressed")).toBe("true");
+      await vi.waitFor(() => expect(String(fetchMock.mock.calls[0][0])).toContain("/transcripts/second"));
+
+      fireEvent.click(screen.getByRole("button", { name: "Inspect run sb-run-other" }));
+      expect((await screen.findByRole("button", { name: /^x/ })).getAttribute("aria-pressed")).toBe("true");
+      unmount();
+
+      render(<SandboxesClient {...props} initialTaskKey="gone" />);
+      expect(screen.getByRole("button", { name: /^first/ }).getAttribute("aria-pressed")).toBe("true");
+    });
+
     it("says so when the detail fails, and loads it on retry", async () => {
       const fetchMock = vi.fn().mockResolvedValueOnce(json({ detail: "database is away" }, 503)).mockResolvedValue(json(full));
       vi.stubGlobal("fetch", fetchMock);

@@ -33,6 +33,7 @@ export function SandboxesClient({
   initialSelectedRunId = null,
   initialError = null,
   initialTranscriptError = null,
+  initialTaskKey,
 }: SandboxesClientProps) {
   const [runs, setRuns] = useState<SandboxRun[]>(initialRuns);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(
@@ -771,7 +772,9 @@ export function SandboxesClient({
             />
           )}
           <InspectView
+            key={selectedRun.id} // another run starts at its own first task and step
             run={selectedRun}
+            initialTaskKey={selectedRun.id === initialSelectedRunId ? initialTaskKey : undefined}
             transcripts={activeTranscripts}
             loadingTranscripts={loadingTranscripts}
             detailErrors={detailErrors}
