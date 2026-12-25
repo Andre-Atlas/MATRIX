@@ -8,16 +8,10 @@ import {
   canonicalRunMetricKeys,
   canonicalRunToTrainingRun,
   canonicalSeriesToTrainingSeries,
-  canonicalSweepDetailToSweepDetail,
-  canonicalSweepToMLOpsSweep,
 } from "@/lib/training-canonical";
 import type { MetricKeyStat, Report, Run, SeriesResponse } from "@/lib/runs/types";
 import type {
-  CanonicalSweep,
-  CanonicalSweepDetail,
   ListResponse,
-  MLOpsSweep,
-  SweepDetail,
   TrainingMetricPoint,
   TrainingMetricSeries,
   TrainingRun,
@@ -26,54 +20,35 @@ import { ClassicMlTab } from "./classic-ml-tab";
 import { CompareDrawer } from "./compare-drawer";
 import { RegisterModelModal } from "./register-model-modal";
 import { RunsCurvesTab } from "./runs-curves-tab";
-import { SweepsTab } from "./sweeps-tab";
 
-export type TrainingTabId = "runs" | "sweeps" | "classic";
-
-const TABS: Array<{ id: TrainingTabId; label: string }> = [
-  { id: "runs", label: "Runs & Live Curves" },
-  { id: "sweeps", label: "Hyperparameter Sweeps" },
-  { id: "classic", label: "Classic ML & Eval" },
-];
+export type TrainingTabId = "curves" | "classic";
 
 type TrainingStudioClientProps = {
+  tab?: TrainingTabId;
   initialRuns: TrainingRun[];
-  initialSweeps: MLOpsSweep[];
   initialSeriesByRun: Record<string, Record<string, TrainingMetricPoint[]>>;
-  initialSweepDetail: SweepDetail | null;
   initialRunId?: string;
-  initialTab?: TrainingTabId;
   initialError?: string | null;
 };
 
+/** Two of the training views over the same runs: the curves and the classic ML evaluation. */
 export function TrainingStudioClient({
+  tab = "curves",
   initialRuns,
-  initialSweeps,
   initialSeriesByRun,
-  initialSweepDetail,
   initialRunId,
-  initialTab = "runs",
   initialError = null,
 }: TrainingStudioClientProps) {
   const [runs, setRuns] = useState<TrainingRun[]>(initialRuns);
-  const [sweeps, setSweeps] = useState<MLOpsSweep[]>(initialSweeps);
   const [seriesByRun, setSeriesByRun] =
     useState<Record<string, Record<string, TrainingMetricPoint[]>>>(initialSeriesByRun);
   const [seriesErrors, setSeriesErrors] = useState<Record<string, string>>({});
-  const [sweepDetailById, setSweepDetailById] = useState<Record<string, SweepDetail>>(() =>
-    initialSweepDetail ? { [initialSweepDetail.id]: initialSweepDetail } : {},
-  );
-
-  const [activeTab, setActiveTab] = useState<TrainingTabId>(initialTab);
   const [selectedRunIds, setSelectedRunIds] = useState<string[]>(() => {
     if (initialRunId && initialRuns.some((r) => r.id === initialRunId)) {
       return [initialRunId];
     }
     return initialRuns.slice(0, 3).map((r) => r.id);
   });
-  const [selectedSweepId, setSelectedSweepId] = useState<string | null>(
-    initialSweeps[0]?.id ?? null,
-  );
   const [classicRunId, setClassicRunId] = useState<string | null>(
     () =>
       (initialRunId && initialRuns.find((r) => r.id === initialRunId)?.classic_eval
@@ -84,19 +59,15 @@ export function TrainingStudioClient({
   );
 
   const [loadingRunIds, setLoadingRunIds] = useState<string[]>([]);
-  const [loadingSweep, setLoadingSweep] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
 
   const [compareOpen, setCompareOpen] = useState(false);
   const [registerRun, setRegisterRun] = useState<TrainingRun | null>(null);
 
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-
-  const syncUrlParams = useCallback((nextTab: TrainingTabId, primaryRunId?: string) => {
+  const syncUrlParams = useCallback((primaryRunId?: string) => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    url.searchParams.set("tab", nextTab);
     if (primaryRunId) {
       url.searchParams.set("run", primaryRunId);
     } else {
@@ -104,29 +75,6 @@ export function TrainingStudioClient({
     }
     window.history.replaceState(null, "", url.toString());
   }, []);
-
-  const handleTabChange = useCallback(
-    (tabId: TrainingTabId) => {
-      setActiveTab(tabId);
-      syncUrlParams(tabId, selectedRunIds[0]);
-    },
-    [selectedRunIds, syncUrlParams],
-  );
-
-  function handleTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, idx: number) {
-    let nextIdx: number | null = null;
-    if (e.key === "ArrowRight") nextIdx = (idx + 1) % TABS.length;
-    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + TABS.length) % TABS.length;
-    else if (e.key === "Home") nextIdx = 0;
-    else if (e.key === "End") nextIdx = TABS.length - 1;
-
-    if (nextIdx !== null) {
-      e.preventDefault();
-      const targetTab = TABS[nextIdx];
-      handleTabChange(targetTab.id);
-      tabRefs.current[nextIdx]?.focus();
-    }
-  }
 
   const fetchRunSeriesIfNeeded = useCallback(
     async (runId: string, force = false) => {
@@ -176,66 +124,16 @@ export function TrainingStudioClient({
       if (exists) {
         const next = selectedRunIds.filter((id) => id !== runId);
         setSelectedRunIds(next);
-        syncUrlParams(activeTab, next[0]);
+        syncUrlParams(next[0]);
         return;
       }
       if (selectedRunIds.length >= 6) return;
       const next = [...selectedRunIds, runId];
       setSelectedRunIds(next);
       void fetchRunSeriesIfNeeded(runId);
-      syncUrlParams(activeTab, next[0]);
+      syncUrlParams(next[0]);
     },
-    [selectedRunIds, activeTab, fetchRunSeriesIfNeeded, syncUrlParams],
-  );
-
-  const handleSelectSweep = useCallback(
-    async (sweepId: string) => {
-      setSelectedSweepId(sweepId);
-      if (sweepDetailById[sweepId]) return;
-      setLoadingSweep(true);
-      try {
-        const rawDetail = await proxy<CanonicalSweepDetail | SweepDetail>(
-          "GET",
-          `sweeps/${encodeURIComponent(sweepId)}`,
-        );
-        const detail = canonicalSweepDetailToSweepDetail(rawDetail);
-        setSweepDetailById((prev) => ({ ...prev, [sweepId]: detail }));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load sweep detail.");
-      } finally {
-        setLoadingSweep(false);
-      }
-    },
-    [sweepDetailById],
-  );
-
-  const handleInspectRunFromSweep = useCallback(
-    (runId: string) => {
-      setSelectedRunIds((prev) => {
-        const next = prev.includes(runId) ? prev : [runId, ...prev].slice(0, 6);
-        return next;
-      });
-      if (!runs.some((r) => r.id === runId)) {
-        void Promise.all([
-          proxy<Run>("GET", `runs/${encodeURIComponent(runId)}`),
-          proxy<{ items: Report[] }>("GET", `runs/${encodeURIComponent(runId)}/reports`).catch(() => ({
-            items: [] as Report[],
-          })),
-        ])
-          .then(([rawRun, repResp]) => {
-            if (!rawRun?.id) return;
-            const adapted = canonicalRunToTrainingRun(rawRun, repResp.items ?? []);
-            setRuns((prev) => (prev.some((r) => r.id === adapted.id) ? prev : [adapted, ...prev]));
-          })
-          .catch((err) => {
-            setError(err instanceof Error ? err.message : "Failed to load selected run details.");
-          });
-      }
-      void fetchRunSeriesIfNeeded(runId);
-      setActiveTab("runs");
-      syncUrlParams("runs", runId);
-    },
-    [runs, fetchRunSeriesIfNeeded, syncUrlParams],
+    [selectedRunIds, fetchRunSeriesIfNeeded, syncUrlParams],
   );
 
   const handleCloseCompare = useCallback(() => setCompareOpen(false), []);
@@ -245,10 +143,7 @@ export function TrainingStudioClient({
     setRefreshing(true);
     setError(null);
     try {
-      const [runsResp, sweepsResp] = await Promise.all([
-        proxy<ListResponse<Run | TrainingRun>>("GET", "runs?limit=100"),
-        proxy<ListResponse<CanonicalSweep | MLOpsSweep>>("GET", "sweeps"),
-      ]);
+      const runsResp = await proxy<ListResponse<Run | TrainingRun>>("GET", "runs?limit=100");
       const rawRuns = Array.isArray(runsResp?.items) ? runsResp.items : [];
       const reportSlice = rawRuns.slice(0, 12);
       const reportResults = await Promise.allSettled(
@@ -264,20 +159,13 @@ export function TrainingStudioClient({
       });
 
       const nextRuns = rawRuns.map((r) => canonicalRunToTrainingRun(r, reportsByRun[r.id]));
-      const nextSweeps = (Array.isArray(sweepsResp?.items) ? sweepsResp.items : []).map((s) =>
-        canonicalSweepToMLOpsSweep(s),
-      );
       setRuns(nextRuns);
-      setSweeps(nextSweeps);
-      if (nextSweeps.length > 0 && !selectedSweepId) {
-        setSelectedSweepId(nextSweeps[0].id);
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to refresh training runs.");
     } finally {
       setRefreshing(false);
     }
-  }, [selectedSweepId]);
+  }, []);
 
   // 4 KPIs
   const kpis = useMemo(() => {
@@ -315,15 +203,15 @@ export function TrainingStudioClient({
     [selectedRunIds, runs],
   );
 
-  const currentSweepDetail = selectedSweepId ? sweepDetailById[selectedSweepId] ?? null : null;
-
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Training Studio"
+        title={tab === "classic" ? "Classic ML" : "Live curves"}
         subtitle={
           <span className="text-xs text-zinc-400">
-            Fine-tuning telemetry, Ask-and-Tell hyperparameter sweeps, and classic ML evaluation
+            {tab === "classic"
+              ? "Confusion matrix, ROC and feature importance of the runs that report a classic evaluation"
+              : "Loss, GPU and custom metric curves of up to 6 runs side by side"}
           </span>
         }
         actions={
@@ -427,47 +315,7 @@ export function TrainingStudioClient({
         </div>
       ) : (
         <>
-          {/* WAI-ARIA Tablist */}
-          <div
-            role="tablist"
-            aria-label="Training Studio sections"
-            className="flex flex-wrap gap-1 border-b border-zinc-800 pb-2"
-          >
-            {TABS.map((tab, idx) => {
-              const isSelected = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  ref={(el) => {
-                    tabRefs.current[idx] = el;
-                  }}
-                  id={`training-tab-${tab.id}`}
-                  role="tab"
-                  type="button"
-                  aria-selected={isSelected}
-                  aria-controls={`training-panel-${tab.id}`}
-                  tabIndex={isSelected ? 0 : -1}
-                  onClick={() => handleTabChange(tab.id)}
-                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  className={`h-8 rounded border px-3 text-xs font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                    isSelected
-                      ? "border-emerald-700/70 bg-emerald-950/50 text-emerald-200"
-                      : "border-transparent bg-transparent text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Tab Panels */}
-          <div
-            id={`training-panel-${activeTab}`}
-            role="tabpanel"
-            aria-labelledby={`training-tab-${activeTab}`}
-          >
-            {activeTab === "runs" && (
+          {tab === "curves" && (
               <div className="space-y-3">
                 {selectedRunIds
                   .filter((id) => Boolean(seriesErrors[id]))
@@ -492,25 +340,13 @@ export function TrainingStudioClient({
               </div>
             )}
 
-            {activeTab === "sweeps" && (
-              <SweepsTab
-                sweeps={sweeps}
-                selectedSweepId={selectedSweepId}
-                sweepDetail={currentSweepDetail}
-                loadingSweep={loadingSweep}
-                onSelectSweep={handleSelectSweep}
-                onInspectRun={handleInspectRunFromSweep}
-              />
-            )}
-
-            {activeTab === "classic" && (
+          {tab === "classic" && (
               <ClassicMlTab
                 runs={runs}
                 selectedRunId={classicRunId}
                 onSelectRun={(id) => setClassicRunId(id)}
               />
             )}
-          </div>
         </>
       )}
 

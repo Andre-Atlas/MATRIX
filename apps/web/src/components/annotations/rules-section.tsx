@@ -54,10 +54,10 @@ export function RulesSection({ rules, datasets, monitors = [] }: { rules: Rule[]
   }
 
   return (
-    <section aria-labelledby="rules-h" className="mt-8">
-      <h2 id="rules-h" className="text-sm font-semibold text-zinc-100">
+    <section aria-labelledby="rules-h">
+      <h1 id="rules-h" className="text-base font-semibold text-zinc-50">
         Rules
-      </h2>
+      </h1>
       <p className="mb-2 text-zinc-400">When a trace or score matches, queue it for review, save it as a regression case, raise an alert, or call a webhook on this machine. A drift monitor can raise an alert or call the webhook.</p>
       {rules.length === 0 ? (
         <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-400">No rules yet. Create the first one below.</p>
@@ -95,7 +95,7 @@ export function RulesSection({ rules, datasets, monitors = [] }: { rules: Rule[]
                       ))}
                       {r.actions.includes("webhook") && (
                         <Link
-                          href={`/annotations/rules/${encodeURIComponent(r.id)}`}
+                          href={`/alerts/rules/${encodeURIComponent(r.id)}`}
                           aria-label={`Webhook deliveries of ${r.name}`}
                           className="ml-1 text-xs text-emerald-300 hover:underline"
                         >

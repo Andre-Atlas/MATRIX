@@ -192,8 +192,7 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-zinc-800 bg-zinc-900/60 p-4">
         <div className="flex items-center gap-3">
           <div className="flex flex-col">
-            <span className="text-xs uppercase tracking-wider text-zinc-400">Drift Observatory</span>
-            <div className="mt-1 flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <span className="text-base font-semibold text-zinc-100">Embedding Distribution Drift</span>
               <DriftStatusBadge status={metrics.overall_status} />
             </div>
@@ -212,7 +211,7 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
           <div>
             <span className="text-zinc-400">Analyzed Queries:</span>
             <div className="font-mono text-zinc-300">
-              {(metrics.total_queries_analyzed ?? 0).toLocaleString("en-US")}
+              {metrics.total_queries_analyzed?.toLocaleString("en-US") ?? "—"}
             </div>
           </div>
           <div>

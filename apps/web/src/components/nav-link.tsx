@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { isActive } from "@/lib/nav";
 
-export function NavLink({ href, children }: { href: string; children: React.ReactNode }) {
-  const pathname = usePathname();
-  const active = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+export function NavLink({ href, also, children }: { href: string; also?: string[]; children: React.ReactNode }) {
+  const active = isActive({ href, also }, usePathname());
   return (
     <Link
       href={href}

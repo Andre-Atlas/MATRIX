@@ -79,46 +79,29 @@ async function loadFixtures() {
 }
 
 describe("TrainingStudioClient", () => {
-  it("renders 4 KPIs and supports WAI-ARIA ArrowRight/ArrowLeft tab navigation", async () => {
-    const { runs, sweeps, seriesByRun, sweepDetail } = await loadFixtures();
-    render(
-      <TrainingStudioClient
-        initialRuns={runs}
-        initialSweeps={sweeps}
-        initialSeriesByRun={seriesByRun}
-        initialSweepDetail={sweepDetail}
-      />,
-    );
+  it("renders 4 KPIs and shows the view the address asks for", async () => {
+    const { runs, seriesByRun } = await loadFixtures();
+    const { rerender } = render(<TrainingStudioClient initialRuns={runs} initialSeriesByRun={seriesByRun} />);
 
     expect(screen.getByText("Active Runs")).toBeTruthy();
     expect(screen.getByText("Completed (7d)")).toBeTruthy();
     expect(screen.getByText("Best Eval Loss")).toBeTruthy();
     expect(screen.getByText("Avg GPU VRAM")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Live curves" })).toBeTruthy();
+    expect(screen.getByLabelText("Training Metric Curves")).toBeTruthy();
+    expect(screen.queryByText("ROC-AUC Curve")).toBeNull();
 
-    const tablist = screen.getByRole("tablist");
-    const tabs = within(tablist).getAllByRole("tab");
-    expect(tabs).toHaveLength(3);
-    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
-
-    fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
-    expect(tabs[1].getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByText("Parallel Coordinates")).toBeTruthy();
-
-    fireEvent.keyDown(tabs[1], { key: "ArrowRight" });
-    expect(tabs[2].getAttribute("aria-selected")).toBe("true");
+    rerender(<TrainingStudioClient tab="classic" initialRuns={runs} initialSeriesByRun={seriesByRun} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Classic ML" })).toBeTruthy();
     expect(screen.getByText("ROC-AUC Curve")).toBeTruthy();
-
-    fireEvent.keyDown(tabs[2], { key: "ArrowLeft" });
-    expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByLabelText("Training Metric Curves")).toBeNull();
   });
 
   it("renders empty state when no runs exist", () => {
     render(
       <TrainingStudioClient
         initialRuns={[]}
-        initialSweeps={[]}
         initialSeriesByRun={{}}
-        initialSweepDetail={null}
       />,
     );
     expect(screen.getByText("No training runs recorded yet")).toBeTruthy();
@@ -128,9 +111,7 @@ describe("TrainingStudioClient", () => {
     render(
       <TrainingStudioClient
         initialRuns={[]}
-        initialSweeps={[]}
         initialSeriesByRun={{}}
-        initialSweepDetail={null}
         initialError="Backend unavailable"
       />,
     );
@@ -140,13 +121,11 @@ describe("TrainingStudioClient", () => {
   });
 
   it("toggles Chart/Data Table and opens/closes CompareDrawer with Escape", async () => {
-    const { runs, sweeps, seriesByRun, sweepDetail } = await loadFixtures();
+    const { runs, seriesByRun } = await loadFixtures();
     render(
       <TrainingStudioClient
         initialRuns={runs}
-        initialSweeps={sweeps}
         initialSeriesByRun={seriesByRun}
-        initialSweepDetail={sweepDetail}
       />,
     );
 
@@ -167,7 +146,7 @@ describe("TrainingStudioClient", () => {
   });
 
   it("shows Retry alert when loading run metrics fails and succeeds on Retry without caching {}", async () => {
-    const { runs, sweeps, seriesByRun, sweepDetail } = await loadFixtures();
+    const { runs, seriesByRun } = await loadFixtures();
     expect(runs.length).toBeGreaterThanOrEqual(4);
     const targetRun = runs[3];
 
@@ -208,9 +187,7 @@ describe("TrainingStudioClient", () => {
     render(
       <TrainingStudioClient
         initialRuns={runs}
-        initialSweeps={sweeps}
         initialSeriesByRun={seriesByRun}
-        initialSweepDetail={sweepDetail}
       />,
     );
 

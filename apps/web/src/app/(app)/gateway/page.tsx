@@ -29,7 +29,7 @@ export default async function GatewayPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="AI Gateway & Inference Proxy"
+        title="AI Gateway"
         subtitle="Multi-provider routing, circuit breakers, response cache and fallbacks, with metrics computed from the logged calls."
       />
 

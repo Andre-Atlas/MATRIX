@@ -48,7 +48,7 @@ export default async function SafetyPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Safety & OWASP Top 10 Compliance"
+        title="Safety"
         subtitle="Auditorias defensivas contínuas contra injeção de prompts, vazamento de contexto, consumo excessivo e agência desregulada em LLMs."
       />
       <SafetyDashboard

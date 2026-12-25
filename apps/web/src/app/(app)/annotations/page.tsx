@@ -1,13 +1,8 @@
 import Link from "next/link";
-import { unstable_rethrow } from "next/navigation";
 import { apiGet } from "@/lib/api";
-import type { DriftMonitor } from "@/lib/drift-monitors";
 import { formatTimestamp, truncate } from "@/lib/format";
-import type { Alert, AnnotationListItem, Dataset, ListResponse, OnlineEval, Rule } from "@/lib/types";
+import type { AnnotationListItem, ListResponse } from "@/lib/types";
 import { EmptyState, Mono, PageHeader, Segmented, td, th } from "@/components/ui";
-import { OnlineEvalsSection } from "@/components/annotations/online-evals-section";
-import { recentEvalAlerts } from "@/lib/online-eval-alerts";
-import { RulesSection } from "@/components/annotations/rules-section";
 import { secondaryBtn } from "@/components/evals/ui";
 
 export const dynamic = "force-dynamic";
@@ -17,19 +12,7 @@ type SP = { status?: string; cursor?: string };
 export default async function AnnotationsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const status = sp.status === "done" ? "done" : "pending";
-  const [queue, rules, evals, datasets, alerts, monitors] = await Promise.all([
-    apiGet<ListResponse<AnnotationListItem>>("/api/v1/annotations", { status, cursor: sp.cursor, limit: 25 }),
-    apiGet<{ items: Rule[] }>("/api/v1/rules"),
-    apiGet<{ items: OnlineEval[] }>("/api/v1/online-evals"),
-    apiGet<ListResponse<Dataset>>("/api/v1/datasets"),
-    apiGet<ListResponse<Alert>>("/api/v1/alerts", { limit: 100 }),
-    // Only the rules use them: without the list the page still works and shows the ids.
-    apiGet<{ items: DriftMonitor[] }>("/api/v1/drift/monitors").catch((e): { items: DriftMonitor[] } => {
-      unstable_rethrow(e);
-      return { items: [] };
-    }),
-  ]);
-  const notEvaluatedAlerts = recentEvalAlerts(alerts.items, Date.now());
+  const queue = await apiGet<ListResponse<AnnotationListItem>>("/api/v1/annotations", { status, cursor: sp.cursor, limit: 25 });
 
   return (
     <div>
@@ -50,16 +33,24 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
             { href: "/annotations?status=done", label: "done", active: status === "done" },
           ]}
         />
-        <Link href="/alerts" className="text-xs text-zinc-400 hover:text-zinc-100">
-          View alerts →
+        <Link href="/alerts/rules" className="text-xs text-zinc-400 hover:text-zinc-100">
+          Rules that fill this queue →
         </Link>
       </div>
 
       {queue.items.length === 0 ? (
         <EmptyState title={status === "pending" ? "Queue is empty" : "Nothing reviewed yet"}>
-          {status === "pending"
-            ? "Create a rule below to route bad traces here, or use “Annotate” on any trace."
-            : "Completed reviews appear here."}
+          {status === "pending" ? (
+            <>
+              Create a{" "}
+              <Link href="/alerts/rules" className="text-emerald-300 hover:underline">
+                rule
+              </Link>{" "}
+              to route bad traces here, or use “Annotate” on any trace.
+            </>
+          ) : (
+            "Completed reviews appear here."
+          )}
         </EmptyState>
       ) : (
         <div className="overflow-x-auto rounded-md border border-zinc-800">
@@ -120,9 +111,6 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
           )}
         </nav>
       )}
-
-      <RulesSection rules={rules.items} datasets={datasets.items} monitors={monitors.items.map(({ id, name }) => ({ id, name }))} />
-      <OnlineEvalsSection evals={evals.items} alerts={notEvaluatedAlerts} />
     </div>
   );
 }

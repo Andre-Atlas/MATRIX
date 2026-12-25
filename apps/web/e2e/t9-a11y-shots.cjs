@@ -104,7 +104,7 @@ async function shot(page, name) {
 
   // 4. /lineage (normal + truncated)
   await page.goto(`${BASE}/lineage?node=model_version:mv-lora-v3&direction=both&depth=3`);
-  await page.waitForSelector("text=Lineage Explorer");
+  await page.waitForSelector("h1:has-text('Lineage')");
   await page.waitForTimeout(400);
   await auditA11y(page, "/lineage");
   await shot(page, "t9-06-lineage-dark");
@@ -119,7 +119,7 @@ async function shot(page, name) {
 
   // 5. /training (canonical runs + sweeps adapter)
   await page.goto(`${BASE}/training`);
-  await page.waitForSelector("text=Training Studio");
+  await page.waitForSelector("h1:has-text('Live curves')");
   await auditA11y(page, "/training");
   await shot(page, "t9-08-training-dark");
 

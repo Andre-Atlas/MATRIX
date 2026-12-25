@@ -1,22 +1,17 @@
-import { unstable_rethrow } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { apiGet } from "@/lib/api";
 import {
   canonicalRunMetricKeys,
   canonicalRunToTrainingRun,
   canonicalSeriesToTrainingSeries,
-  canonicalSweepDetailToSweepDetail,
-  canonicalSweepToMLOpsSweep,
 } from "@/lib/training-canonical";
 import type { MetricKeyStat, Report, Run, SeriesResponse } from "@/lib/runs/types";
 import type {
-  CanonicalSweep,
-  CanonicalSweepDetail,
   ListResponse,
-  MLOpsSweep,
-  SweepDetail,
   TrainingMetricPoint,
   TrainingRun,
 } from "@/lib/types";
+import { SectionTabs } from "@/components/section-tabs";
 import { TrainingStudioClient } from "@/components/training/training-studio-client";
 
 export const dynamic = "force-dynamic";
@@ -28,24 +23,19 @@ type TrainingPageProps = {
 export default async function TrainingPage({ searchParams }: TrainingPageProps) {
   const sp = await searchParams;
   const initialRunId = typeof sp.run === "string" ? sp.run : undefined;
-  const initialTab =
-    sp.tab === "sweeps" || sp.tab === "classic" || sp.tab === "runs" ? sp.tab : "runs";
+  // The sweeps tab moved to the sweeps screen; old links keep working.
+  if (sp.tab === "sweeps") redirect("/sweeps?view=explore");
+  const tab = sp.tab === "classic" ? "classic" : "curves";
 
   let rawRuns: Run[] = [];
-  let sweeps: MLOpsSweep[] = [];
   let initialError: string | null = null;
 
   try {
-    const [runsResp, sweepsResp] = await Promise.all([
-      apiGet<ListResponse<Run>>("/api/v1/runs", { limit: 100 }),
-      apiGet<ListResponse<CanonicalSweep | MLOpsSweep>>("/api/v1/sweeps"),
-    ]);
+    const runsResp = await apiGet<ListResponse<Run>>("/api/v1/runs", { limit: 100 });
     rawRuns = Array.isArray(runsResp?.items) ? runsResp.items : [];
-    const rawSweeps = Array.isArray(sweepsResp?.items) ? sweepsResp.items : [];
-    sweeps = rawSweeps.map((s) => canonicalSweepToMLOpsSweep(s));
   } catch (err) {
     unstable_rethrow(err);
-    initialError = err instanceof Error ? err.message : "Failed to load training runs and sweeps.";
+    initialError = err instanceof Error ? err.message : "Failed to load training runs.";
   }
 
   const candidateRawRuns: Run[] = [];
@@ -61,7 +51,7 @@ export default async function TrainingPage({ searchParams }: TrainingPageProps) 
   }
 
   const reportSlice = rawRuns.slice(0, 12);
-  const [reportResults, seriesResults, initialSweepDetail] = await Promise.all([
+  const [reportResults, seriesResults] = await Promise.all([
     reportSlice.length > 0
       ? Promise.allSettled(
           reportSlice.map((r) =>
@@ -90,16 +80,6 @@ export default async function TrainingPage({ searchParams }: TrainingPageProps) 
           }),
         )
       : Promise.resolve([] as PromiseSettledResult<{ runId: string; series: Record<string, TrainingMetricPoint[]> }>[]),
-    sweeps.length > 0
-      ? apiGet<CanonicalSweepDetail | SweepDetail>(
-          `/api/v1/sweeps/${encodeURIComponent(sweeps[0].id)}`,
-        )
-          .then((rawDetail) => canonicalSweepDetailToSweepDetail(rawDetail))
-          .catch((err) => {
-            unstable_rethrow(err);
-            return null;
-          })
-      : Promise.resolve(null),
   ]);
 
   const reportsByRun: Record<string, Report[]> = {};
@@ -125,15 +105,16 @@ export default async function TrainingPage({ searchParams }: TrainingPageProps) 
   }
 
   return (
-    <TrainingStudioClient
-      key={`${initialTab ?? "runs"}:${initialRunId ?? ""}`}
-      initialRuns={runs}
-      initialSweeps={sweeps}
-      initialSeriesByRun={initialSeriesByRun}
-      initialSweepDetail={initialSweepDetail}
-      initialRunId={initialRunId}
-      initialTab={initialTab}
-      initialError={initialError}
-    />
+    <div>
+      <SectionTabs section="training" current={tab} />
+      <TrainingStudioClient
+        key={`${tab}:${initialRunId ?? ""}`}
+        tab={tab}
+        initialRuns={runs}
+        initialSeriesByRun={initialSeriesByRun}
+        initialRunId={initialRunId}
+        initialError={initialError}
+      />
+    </div>
   );
 }

@@ -7,6 +7,7 @@ import type { Dataset, ExperimentListItem, ExperimentSummary, ListResponse } fro
 import { EmptyState, Mono, NotEvaluatedBadge, PageHeader, ScoreChips, td, th } from "@/components/ui";
 import { ExperimentStatusBadge, JudgeBadge, PartialBadge, primaryBtn } from "@/components/evals/ui";
 import { StatusPoller } from "@/components/evals/status-poller";
+import { SectionTabs } from "@/components/section-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ export default async function ExperimentsPage() {
 
   return (
     <div>
+      <SectionTabs section="experiments" current="experiments" />
       <PageHeader
         title="Experiments"
         subtitle="Prompt × model variants run over a dataset and scored"

@@ -286,7 +286,7 @@ export function SandboxesClient({
       {/* Header */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-base font-semibold text-zinc-50 text-balance">Agent Sandboxes</h1>
+          <h1 className="text-base font-semibold text-zinc-50 text-balance">Sandboxes</h1>
           <p className="mt-0.5 text-xs text-zinc-400">
             Isolated Docker &amp; Kubernetes agent evaluations (Inspect AI)
           </p>

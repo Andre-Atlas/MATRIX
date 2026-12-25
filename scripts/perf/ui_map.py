@@ -23,7 +23,8 @@ _IMPORT = re.compile(r"""from\s+["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\
 _LINK = re.compile(r"""(?:href=\{?|href:\s*|\bpush\(|\breplace\(|redirect\(|return\s+)\s*["'`](/(?!/|api/)[^"'`]*)["'`]""")
 _API = re.compile(r"""["'`]/?api/v1/([^"'`?\s]*)""")
 _PROXY = re.compile(r"""proxy(?:<[^(]*>)?\(\s*["']\w+["'],\s*["'`]([^"'`?]*)""")
-_NAV = re.compile(r"""href:\s*"([^"]+)",\s*label:\s*"([^"]+)\"""")
+_NAV = re.compile(r"""href:\s*"([^"]+)",\s*label:\s*"([^"]+)"(?:,\s*also:\s*\[([^\]]*)\])?""")
+_GROUP = re.compile(r"""group:\s*"([^"]+)\"""")
 
 
 _FUNCTION = re.compile(r"(?:function\s+(\w+)|const\s+(\w+)\s*=\s*(?:\([^)]*\)|\w+)(?::\s*[^=]+)?\s*=>)")
@@ -113,7 +114,13 @@ def match_route(link: str, routes: list[str]) -> str | None:
 
 def build(src: Path = SRC) -> dict[str, Any]:
     files = read_sources(src)
-    menu = [{"href": h, "label": text} for h, text in _NAV.findall(files["app/(app)/layout.tsx"])]
+    # Desde os menus em grupos o menu mora em `lib/nav.ts`; antes era uma lista no layout.
+    source = files.get("lib/nav.ts") or files["app/(app)/layout.tsx"]
+    source = source.split("export const SECTIONS")[0]
+    menu = [{"href": h, "label": text, "also": re.findall(r'"([^"]+)"', also)} for h, text, also in _NAV.findall(source)]
+    # Operations e Settings já ficavam fora da lista principal: não contam, para comparar o antes com o depois.
+    menu = [m for m in menu if m["href"] not in ("/operations", "/settings")]
+    groups = [g for g in _GROUP.findall(source) if g != "System"]
     pages = {route_of(name): name for name in files if name.startswith("app/(app)/") and name.endswith("/page.tsx")}
     routes = sorted(pages)
     helpers = path_helpers(files)
@@ -134,10 +141,11 @@ def build(src: Path = SRC) -> dict[str, Any]:
             "links": sorted(x for x in links if x and x != route),
             "api": sorted(x for x in api if x and not x.startswith("*")),
         }
-    areas = {m["href"] for m in menu if m["href"] != "/"}
+    owner = {path: m["href"] for m in menu if m["href"] != "/" for path in (m["href"], *m["also"])}
+    areas = set(owner.values())
 
     def area(route: str) -> str:
-        return next((a for a in sorted(areas, key=len, reverse=True) if route == a or route.startswith(a + "/")), route)
+        return next((owner[p] for p in sorted(owner, key=len, reverse=True) if route == p or route.startswith(p + "/")), route)
 
     leaves = {a: sorted({area(x) for r in routes if area(r) == a for x in screens[r]["links"]} - {a}) for a in sorted(areas)}
     arrives = {a: sorted(b for b, to in leaves.items() if a in to) for a in leaves}
@@ -147,6 +155,7 @@ def build(src: Path = SRC) -> dict[str, Any]:
         "areas": {a: {"leads_to": leaves[a], "reached_from": arrives[a]} for a in leaves},
         "totals": {
             "menu_items": len(menu),
+            "menu_groups": len(groups),
             "screens": len(screens),
             "area_links": sum(len(v) for v in leaves.values()),
             "areas_without_exit": sorted(a for a, v in leaves.items() if not v),
@@ -161,8 +170,9 @@ def render(result: dict[str, Any]) -> str:
     def names(items: list[str]) -> str:
         return ", ".join(f"`{x}`" for x in items) or "—"
 
+    where = f"em {totals['menu_groups']} grupos" if totals["menu_groups"] else "numa lista só"
     lines = [
-        f"- Itens no menu principal: **{totals['menu_items']}**, numa lista só.",
+        f"- Itens no menu principal: **{totals['menu_items']}**, {where}.",
         f"- Telas: **{totals['screens']}**.",
         f"- Ligações entre áreas diferentes do menu: **{totals['area_links']}**.",
         f"- Áreas sem nenhuma saída para outra área ({len(totals['areas_without_exit'])}): {names(totals['areas_without_exit'])}.",

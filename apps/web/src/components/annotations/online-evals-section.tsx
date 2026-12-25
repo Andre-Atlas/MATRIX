@@ -92,10 +92,10 @@ export function OnlineEvalsSection({ evals, alerts = {} }: { evals: OnlineEval[]
   }
 
   return (
-    <section aria-labelledby="oe-h" className="mt-8">
-      <h2 id="oe-h" className="text-sm font-semibold text-zinc-100">
+    <section aria-labelledby="oe-h">
+      <h1 id="oe-h" className="text-base font-semibold text-zinc-50">
         Online evals
-      </h2>
+      </h1>
       <p className="mb-2 text-zinc-400">Score a sample of live traffic with a metric as spans arrive. Judge API keys come from the server environment. A span the judge could not score is counted as not evaluated, never as 0.</p>
       {evals.length === 0 ? (
         <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-400">No online evals yet.</p>

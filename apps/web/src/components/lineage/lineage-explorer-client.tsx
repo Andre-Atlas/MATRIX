@@ -90,7 +90,7 @@ export function LineageExplorerClient({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Lineage Explorer"
+        title="Lineage"
         subtitle={
           <span className="text-zinc-400">
             Bounded per-hop DAG across datasets, runs, sweeps, model versions, experiments, and benchmarks (max 500 nodes)

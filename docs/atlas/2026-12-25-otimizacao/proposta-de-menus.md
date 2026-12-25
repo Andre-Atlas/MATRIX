@@ -96,6 +96,8 @@ Cliques contados a partir da tela de origem. "Sem link" quer dizer voltar ao men
 3. **Juntar.** As abas novas, com redirecionamento dos endereços antigos.
 4. **Nomes e idioma.** Itens do menu com o mesmo nome do título da tela, e os trechos em português da interface em inglês.
 
+**Como ficou no código.** O menu mora em `apps/web/src/lib/nav.ts`. As abas são links: cada tela juntada mantém o endereço que tinha (`/sessions`, `/sweeps`, `/training`, `/blind-comparisons`). Mudaram de endereço só as entregas de webhook de uma regra (`/annotations/rules/…` leva a `/alerts/rules/…`) e a aba de sweeps do treino (`/training?tab=sweeps` leva a `/sweeps?view=explore`), as duas com redirecionamento. São novos `/alerts/rules`, `/alerts/online-evals` e `/drift/embeddings`. Os testes `nav.test.ts` e `e2e/nav.spec.ts` garantem que toda tela pertence a um item só, que o nome do menu aparece na tela e que os endereços antigos abrem.
+
 Cada passo é um PR, com a contagem de `make ui-map` antes e depois.
 
 **Escolha do André:** a proposta inteira. A outra opção era só agrupar e ligar, sem juntar telas.

@@ -9,6 +9,7 @@ import { MonitorsTable } from "@/components/drift/monitors-table";
 import { NewMonitorLink, NewReportLink } from "@/components/drift/new-links";
 import { ReportsTable } from "@/components/drift/reports-table";
 import { DriftTimeline } from "@/components/drift/timeline";
+import { SectionTabs } from "@/components/section-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,7 @@ export default async function DriftPage({ searchParams }: { searchParams: Promis
 
   return (
     <div>
+      <SectionTabs section="drift" current="reports" />
       <PageHeader
         title="Drift"
         subtitle="What changed between two sources, column by column: tables, texts, traces and data quality"
