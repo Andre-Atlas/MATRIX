@@ -306,6 +306,30 @@ Como os números são do servidor inteiro e a tela confere só o papel no projet
 
 ---
 
+### 2.x Roteiro do escopo (`make verify-scope`, parte 1)
+
+Prova pela API e pelo SDK os critérios de pronto do projeto, num projeto próprio (`verify-scope-<hora>`, criado pelo
+roteiro; nada de outros projetos é lido nem alterado). Espera o compose no ar com o Ollama nativo (§2.1 e `make up`).
+
+```bash
+export MATRIX_EMAIL=...        # um usuário que possa criar projetos
+export MATRIX_PASSWORD=...     # só por variável de ambiente
+make verify-scope SCOPE_ARGS="--report docs/atlas/2026-12-24-ciclo11/verify-scope-parte1"
+make verify-scope SCOPE_ARGS="--only c6.egress-e-provedores"     # repete um passo
+```
+
+| Passo | Critério | O que prova |
+|---|---|---|
+| `c2.varredura-projeto-novo` / `c2.varredura-com-dados` | 2 | nenhuma rota de leitura responde `simulated=true`, num projeto novo e depois com os dados do critério 3 |
+| `c3.finetune-mlx` | 3 | fine-tune LoRA pelo MLX, com curva de perda e memória do Metal no run. Precisa de `MATRIX_FINETUNE_BASE` (pasta MLX local); **o roteiro não baixa nada** e sem a pasta o passo sai como FALHOU, com o motivo |
+| `c3.registro-e-serving` | 3 | duas versões no registry, ligadas a tags do Ollama criadas aqui a partir de um modelo pequeno já instalado (substitutas da base e do ajustado enquanto o fine-tune não roda) |
+| `c3.avaliacao-real` | 3 | avaliação das duas versões com o juiz LLM real, nada simulado, nota de uma contra a outra |
+| `c3.champion-pelo-gateway` | 3 | `matrix/<modelo>@champion` pelo gateway; trocar o alias troca o modelo que responde |
+| `c6.egress-e-provedores` | 6 | todo destino da auditoria de egress é endereço privado e nenhum log do gateway cita provedor pago ou simulação |
+
+O que não pôde rodar conta como FALHOU, nunca como pulado; o comando sai com 1 se algum passo falhou. Os modelos
+`verify-scope-*:v1/v2` criados no Ollama ficam lá (`ollama rm` para apagar). A parte 2 acrescenta o critério 4 e o ciclo 11.
+
 ## 3. Tempos esperados em CPU
 
 Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade da rede e número de núcleos):
