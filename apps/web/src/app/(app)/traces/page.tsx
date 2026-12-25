@@ -103,7 +103,7 @@ async function TraceList({ sp }: { sp: SP }) {
                     {t.session_id ? (
                       <Link
                         href={`/sessions/${encodeURIComponent(t.session_id)}`}
-                        className="relative z-10 font-mono text-xs text-zinc-400 hover:text-emerald-300"
+                        className="relative z-10 inline-flex min-h-6 items-center font-mono text-xs text-zinc-400 hover:text-emerald-300"
                         title={t.session_id}
                       >
                         {truncate(t.session_id, 18)}

@@ -91,7 +91,7 @@ export default async function ExperimentsPage({ searchParams }: { searchParams?:
                   <td className={td}>
                     <Link
                       href={`/datasets/${encodeURIComponent(e.dataset_id)}`}
-                      className="relative z-10 font-mono text-xs text-zinc-400 hover:text-emerald-300"
+                      className="relative z-10 inline-flex min-h-6 items-center font-mono text-xs text-zinc-400 hover:text-emerald-300"
                     >
                       {dsName.get(e.dataset_id) ?? e.dataset_id}
                     </Link>
