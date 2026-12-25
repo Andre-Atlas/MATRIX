@@ -20,7 +20,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import anyio
@@ -34,6 +34,7 @@ SSE_DONE = b"data: [DONE]\n\n"
 MAX_STREAM_BYTES = 20_000_000
 MAX_LINE_BYTES = 1_000_000
 MAX_STREAM_SECONDS = 1800.0  # hard cap for a stream whose upstream has no deadline of its own
+MAX_TRACED_TOOL_CALLS = 64
 STREAM_DEADLINE_GRACE = 5.0  # how long past the upstream deadline a stalled client is tolerated
 
 
@@ -198,6 +199,7 @@ class StreamOutcome:
     error: str | None = None
     trips_circuit_breaker: bool = True
     output_text: str | None = None  # what was relayed (text, tool calls as JSON): the span's output (X1)
+    output_tool_calls: list[dict[str, Any]] = field(default_factory=list)  # the first choice's, put back together
 
 
 class GatewayStream:
@@ -232,6 +234,7 @@ class GatewayStream:
         self._started = started_at if started_at is not None else time.monotonic()
         self._ttft: float | None = None
         self._text: list[str] = []
+        self._tool_calls: dict[int, dict[str, Any]] = {}
         self._has_output = False
         self._usage: dict[str, Any] | None = None
         self._outcome: Literal["ok", "error", "cancelled"] = "cancelled"
@@ -281,7 +284,30 @@ class GatewayStream:
             if delta.get("tool_calls"):
                 self._has_output = True
                 self._text.append(json.dumps(delta["tool_calls"], separators=(",", ":"), default=str))
+                if not choice.get("index"):
+                    self._absorb_tool_calls(delta["tool_calls"])
         return True
+
+    def _absorb_tool_calls(self, parts: Any) -> None:
+        """A streamed call comes in pieces: id and name first, then the arguments, all with the call's `index`. Some
+        local servers send whole calls without one: then an id not seen before starts a new call."""
+        for part in parts if isinstance(parts, list) else []:
+            if not isinstance(part, dict):
+                continue
+            index = part.get("index")
+            if not isinstance(index, int):
+                last = max(self._tool_calls, default=-1)
+                same = last >= 0 and part.get("id") in (None, "", self._tool_calls[last].get("id"))
+                index = last if same else last + 1
+            if index not in self._tool_calls and len(self._tool_calls) >= MAX_TRACED_TOOL_CALLS:
+                continue
+            call = self._tool_calls.setdefault(index, {"id": None, "function": {"name": "", "arguments": ""}})
+            function = part.get("function") if isinstance(part.get("function"), dict) else {}
+            call["id"] = call["id"] or part.get("id")
+            call["function"]["name"] = call["function"]["name"] or str(function.get("name") or "")
+            arguments = function.get("arguments")
+            if arguments:
+                call["function"]["arguments"] += arguments if isinstance(arguments, str) else json.dumps(arguments, default=str)
 
     def _tokens(self) -> tuple[int, int, int, bool]:
         usage = self._usage if self._outcome == "ok" else None
@@ -351,6 +377,7 @@ class GatewayStream:
                     error=self._error,
                     trips_circuit_breaker=self._trips,
                     output_text="".join(self._text),
+                    output_tool_calls=[call for _, call in sorted(self._tool_calls.items())],
                 )
                 await self._finalize(self.outcome)
 

@@ -182,6 +182,46 @@ def test_stream_span_has_ttft_and_the_relayed_text(env):
     assert span.invocation_parameters["stream"] is True
 
 
+def _delta(**delta) -> dict:
+    return {"id": "c", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}
+
+
+def _part(index, id_=None, name=None, arguments=None) -> dict:
+    function = {k: v for k, v in (("name", name), ("arguments", arguments)) if v is not None}
+    return {k: v for k, v in (("index", index), ("id", id_), ("function", function)) if v is not None}
+
+
+@pytest.mark.parametrize("deltas", [
+    [  # OpenAI: the arguments of two calls in pieces
+        [_part(0, "a", "search", "")], [_part(0, arguments='{"q": ')], [_part(1, "b", "refund", '{"id"')],
+        [_part(0, arguments='"x"}')], [_part(1, arguments=": 7}")],
+    ],
+    [[_part(None, "a", "search", '{"q": "x"}')], [_part(None, "b", "refund", {"id": 7})]],  # whole calls, no index
+])
+def test_streamed_tool_calls_are_put_together_in_the_span(env, monkeypatch, deltas):
+    """They only showed up as raw pieces inside the text, so no metric or screen could read them."""
+    app, client, pid, heads = env
+    upstream = type(app.state.gateway_router.providers["mock"])
+    original = upstream.open_stream
+
+    async def with_tools(self, *args, **kwargs):
+        opened = await original(self, *args, **kwargs)
+
+        async def chunks():
+            for parts in deltas:
+                yield _delta(tool_calls=parts)
+
+        opened.chunks = chunks
+        return opened
+
+    monkeypatch.setattr(upstream, "open_stream", with_tools)
+    resp = _chat(client, heads, "use the tools", stream=True)
+    assert resp.status_code == 200, resp.text
+    (out,) = _span(app, pid, resp.headers["x-matrix-trace-id"]).output_messages
+    assert [c.name for c in out.tool_calls] == ["search", "refund"]
+    assert [json.loads(c.arguments) if isinstance(c.arguments, str) else c.arguments for c in out.tool_calls] == [{"q": "x"}, {"id": 7}]
+
+
 def test_stream_failing_midway_is_an_error_span(env):
     app, client, pid, heads = env
     app.state.gateway_router.providers["mock"].stream_fail_after_chunks = 1

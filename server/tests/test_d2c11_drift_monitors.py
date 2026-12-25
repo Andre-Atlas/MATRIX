@@ -218,6 +218,34 @@ def test_too_little_data_or_a_failed_run_changes_nothing(env, monitor, monkeypat
     assert len(env.alerts()) == 1 and env.alerts()[0]["resolved_at"] is None
 
 
+def test_a_drifted_column_without_data_is_not_a_recovery(env):
+    """The other column was fine, so the run had a verdict, "recovered", and the same drift alerted again later."""
+    def now(model: str | None, unknown: int = 0) -> None:
+        _now_traces(env, 200, seed=2)
+        with env.spans._lock:
+            spans = [next(iter(s.values())) for s in env.spans._data[env.project_id].values()]
+            for i, span in enumerate(s for s in spans if s.start_time > T0 + timedelta(days=2)):
+                span.model = None if i < unknown else model
+
+    env.traces(T0, 200)
+    monitor = env.call("POST", URL, 201, config=_config(columns=["latency_ms", "model"]), every_minutes=60)
+    env.rule(monitor["id"])
+    now("other")
+    assert env.tick()
+    assert env.get(monitor["id"])["last_report"]["summary"]["drifted_columns"] == ["model"]
+
+    now("other", unknown=57)  # nearly no trace says its model: nothing shows that the drift is over
+    assert env.tick()
+    seen = env.get(monitor["id"])
+    summary = seen["last_report"]["summary"]
+    assert (summary["share"], summary["insufficient_data"]) == (0, 1)
+    assert seen["state"] == "drift" and env.alerts()[0]["resolved_at"] is None
+
+    now("m")
+    assert env.tick()
+    assert env.get(monitor["id"])["state"] == "normal" and env.alerts()[0]["resolved_at"] is not None
+
+
 def test_a_source_that_is_gone_fails_the_report_and_not_the_monitor(env):
     ds = env.call("POST", "/api/v1/datasets", 201, env.roles["member"], name="d")["id"]
     golden = {"type": "golden_dataset", "ref": ds}

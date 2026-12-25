@@ -6,8 +6,8 @@ clock: a computer that slept through ten runs does one when it wakes up. A run t
 its final-failure hook, and `rearm_lost` (every minute, with `runs.reaper`) covers what that hook could not.
 
 A drift alerts when it starts, not at each run. The state is kept per rule, since each has its own `min_share`: the newest
-`DriftMonitorEvent` of the rule says whether it already fired. A run without a verdict (too little data, a failure, or the
-local model down when the drift was in the embeddings) changes no state.
+`DriftMonitorEvent` of the rule says whether it already fired. A run without a verdict (too little data, also in just the
+column that drifted, a failure, or the local model down when the drift was in the embeddings) changes no state.
 
 Locks: everything that changes a monitor takes `lock` first, then the job row, then the monitor's."""
 
@@ -158,25 +158,31 @@ def finish_run(
     if monitor.enabled:
         outdated = bool(config) and monitor.config != config
         if summary is not None and not outdated:
-            _apply(session, monitor, job.id, summary, now)
+            _apply(session, monitor, job.id, summary, result or {}, now)
         _enqueue(session, monitor, timedelta(0) if outdated else timedelta(minutes=monitor.every_minutes))
     session.flush()
     prune_reports(session, monitor, now)
 
 
-def _has_verdict(session: Session, monitor: DriftMonitor, summary: dict[str, Any]) -> bool:
+def _has_verdict(session: Session, monitor: DriftMonitor, summary: dict[str, Any], result: dict[str, Any]) -> bool:
     if summary.get("share") is None:
         return False
-    if (summary.get("embedding") or {}).get("status") != "unavailable" or monitor.state != DRIFT:
+    if monitor.state != DRIFT:
         return True
-    # The local model did not answer. A drift seen in the embeddings is not over because nobody could look at them.
+    # A drift is not over because this run could not look at the column that had it: too few values in it now, or, when
+    # it was seen in the embeddings, a local model that did not answer.
     before = session.scalar(select(DriftReport.summary).where(DriftReport.id == monitor.state_report_id)) or {}
-    seen = set((before.get("embedding") or {}).get("drifted_columns") or [])
-    return not (seen - set(summary.get("drifted_columns") or []))
+    few = {c.get("name") for c in result.get("columns") or [] if c.get("verdict") == "insufficient_data"}
+    unseen = few & set(before.get("drifted_columns") or [])
+    if (summary.get("embedding") or {}).get("status") == "unavailable":
+        unseen |= set((before.get("embedding") or {}).get("drifted_columns") or [])
+    return not (unseen - set(summary.get("drifted_columns") or []))
 
 
-def _apply(session: Session, monitor: DriftMonitor, report_id: str, summary: dict[str, Any], now: datetime) -> None:
-    if not _has_verdict(session, monitor, summary):
+def _apply(
+    session: Session, monitor: DriftMonitor, report_id: str, summary: dict[str, Any], result: dict[str, Any], now: datetime
+) -> None:
+    if not _has_verdict(session, monitor, summary, result):
         return
     share = float(summary["share"])
     state = DRIFT if share > 0 else NORMAL

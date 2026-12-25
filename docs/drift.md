@@ -120,7 +120,7 @@ POST /api/v1/rules
 - `min_share` é a parte mínima de colunas com drift, de 0 a 1. Sem ele, qualquer coluna basta.
 - A condição `drift` fica sozinha na regra, e as ações são `alert` e [`webhook`](rule-webhooks.md): não há trace para anotar.
 - **Um aviso por drift.** A regra dispara quando a parte passa do limite e só volta a disparar depois de voltar ao normal. A volta fica em `events` e em `resolved_at` do alerta; ela não manda webhook. Uma regra criada no meio de um drift dispara na rodada seguinte.
-- **Sem veredito, nada muda.** Dados insuficientes ou rodada com erro não alertam e não contam como volta ao normal.
+- **Sem veredito, nada muda.** Dados insuficientes ou rodada com erro não alertam e não contam como volta ao normal. Vale também quando faltam dados só na coluna que tinha drift, mesmo com as outras normais.
 
 ### Drift de embedding
 

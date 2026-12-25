@@ -356,6 +356,19 @@ def test_served_tag_is_not_approved_for_other_benchmarks_or_experiments(env):
 # --- validation, roles and isolation ----------------------------------------------------------------
 
 
+def test_a_benchmark_of_another_model_is_not_filed_under_the_version(env):
+    """Both fields came from the caller unchecked: the score of one model showed up as the version's."""
+    _, mv = _served_version(env)
+    body = {"name": "b", "suite": "lm_eval", "tasks": ["humaneval"], "model_version_id": mv["id"]}
+    post = lambda target: env["client"].post(
+        "/api/v1/benchmarks/runs", headers=env["a"]["member"], json={**body, "target_model": target}
+    )
+    refused = post("qwen2.5:0.5b")
+    assert refused.status_code == 422 and SERVED in refused.json()["detail"]
+    for same in (SERVED, f"ollama/{SERVED}"):
+        assert post(same).status_code == 201, post(same).text
+
+
 def test_validation_roles_and_isolation(env):
     mid, _mv = _served_version(env)
     ds = _golden(env)
