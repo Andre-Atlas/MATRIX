@@ -145,6 +145,45 @@ def _truncate_output(text: str | None) -> str:
     return text
 
 
+def run_capped(
+    cmd: list[str], *, timeout: float, env: dict[str, str] | None = None, limit: int = MAX_OUTPUT_BYTES
+) -> subprocess.CompletedProcess[bytes]:
+    """`subprocess.run(capture_output=True)` that keeps only the first `limit` bytes of stdout and of stderr.
+
+    The rest is read and dropped, so the program ends (or times out) as it would and its exit status stays the same.
+    Kept whole, the output of a `while True: print(...)` grew in this process, outside the container's memory limit,
+    until the system killed the worker (AND-129)."""
+    kept = (bytearray(), bytearray())
+
+    def drain(pipe: Any, into: bytearray) -> None:
+        try:
+            while chunk := pipe.read(65536):
+                into.extend(chunk[: max(0, limit - len(into))])
+        except (OSError, ValueError):  # the pipe was closed under the reader, after a kill
+            pass
+
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, bufsize=0) as proc:
+        readers = [
+            threading.Thread(target=drain, args=(pipe, into), daemon=True)
+            for pipe, into in zip((proc.stdout, proc.stderr), kept, strict=True)
+        ]
+        for reader in readers:
+            reader.start()
+        try:
+            code = proc.wait(timeout=timeout)
+            for reader in readers:
+                reader.join(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            for reader in readers:
+                reader.join(timeout=1.0)
+            raise subprocess.TimeoutExpired(cmd, timeout, output=bytes(kept[0]), stderr=bytes(kept[1])) from None
+        except BaseException:
+            proc.kill()
+            raise
+    return subprocess.CompletedProcess(cmd, code, stdout=bytes(kept[0]), stderr=bytes(kept[1]))
+
+
 def validate_sandbox_path(path: str, label: str = "path") -> str:
     """Validate relative path to prevent directory traversal and escape."""
     if not isinstance(path, str) or not path.strip():
@@ -707,13 +746,7 @@ class DockerSandbox(SandboxEngine):
         track_container(cname)
         needs_cleanup = False
         try:
-            proc = subprocess.run(
-                full_cmd,
-                check=False,
-                capture_output=True,
-                timeout=to,
-                env=_docker_cli_env(),
-            )
+            proc = run_capped(full_cmd, timeout=to, env=_docker_cli_env())
             stdout = _truncate_output(proc.stdout.decode("utf-8", errors="replace"))
             stderr = _truncate_output(proc.stderr.decode("utf-8", errors="replace"))
             if proc.returncode == 125 and any(m in stderr.lower() for m in _DAEMON_ERROR_MARKERS):
