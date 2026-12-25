@@ -1119,8 +1119,11 @@ export function getMockSandboxRun(id: string): SandboxRun | undefined {
   return sandboxRunsState.find((r) => r.id === id);
 }
 
+/** Summaries, like the API's list: steps, scorer details and artifacts come only from the detail. */
 export function getMockSandboxTranscripts(runId: string): SandboxTaskTranscript[] {
-  return MOCK_SANDBOX_TRANSCRIPTS[runId] || [];
+  return (MOCK_SANDBOX_TRANSCRIPTS[runId] || []).map(
+    ({ project_id: _p, steps: _s, scorer_details: _d, verified_artifacts: _a, ...summary }) => summary,
+  );
 }
 
 export function getMockSandboxTranscript(
