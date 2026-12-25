@@ -206,7 +206,7 @@ describe("gateway routes and vector gaps", () => {
       return new Response(JSON.stringify(await mockGet(path, {})), { status: 200, headers: { "content-type": "application/json" } });
     });
     render(<AbRoutesPanel modelSuggestions={[]} windowHours={24} />);
-    const link = await screen.findAllByRole("link", { name: /in the Playground$/ });
+    const link = await screen.findAllByRole("link", { name: /^Try in Playground/ });
     expect(link[0].getAttribute("href")).toBe("/playground?model=ollama%2Fqwen2.5%3A0.5b&model=matrix%2Fsupport-copilot-lora%40champion");
   });
 

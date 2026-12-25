@@ -140,7 +140,7 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
                     </button>
                     <Link
                       href={modelsPlaygroundHref(r.arms.map((a) => a.model))}
-                      aria-label={`Try the models of ${r.name} in the Playground`}
+                      aria-label={`Try in Playground the models of ${r.name}`}
                       className={`${BTN} inline-flex items-center`}
                     >
                       Try in Playground
