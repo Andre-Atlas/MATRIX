@@ -320,12 +320,20 @@ make verify-scope SCOPE_ARGS="--report docs/atlas/2026-12-24-ciclo11/verify-scop
 make verify-scope SCOPE_ARGS="--only c6.egress-e-provedores"     # repete um passo
 ```
 
+Para o fine-tune de verdade: `export MATRIX_FINETUNE_BASE=<pasta MLX do Qwen3-0.6B>` (o modelo `mlx-community/Qwen3-0.6B-bf16`,
+1,1 GB, é o que foi medido) e, opcional, `MATRIX_SCOPE_MODEL_NAME` (nome do modelo no registry e das tags do Ollama; o
+padrão leva a hora). O alvo `verify-scope` já traz o `mlx` e o `mlx-lm[train]` (`--with`). O Ollama 0.40 só importa
+safetensors das arquiteturas do motor MLX dele: **Qwen3 importa; Qwen2/2.5 falha com "unsupported MLX architecture"**
+(o fine-tune de Qwen2.5 roda, só não vira tag do Ollama). Para o benchmark, suba um worker no host com o extra `engines`
+(`cd server && uv sync --frozen --extra engines` e `uv run --no-sync matrix-worker`, com o banco em `127.0.0.1:5433`).
+
 | Passo | Critério | O que prova |
 |---|---|---|
 | `c2.varredura-projeto-novo` / `c2.varredura-com-dados` | 2 | nenhuma rota de leitura responde `simulated=true`, num projeto novo e depois com os dados do critério 3 |
-| `c3.finetune-mlx` | 3 | fine-tune LoRA pelo MLX, com curva de perda e memória do Metal no run. Precisa de `MATRIX_FINETUNE_BASE` (pasta MLX local); **o roteiro não baixa nada** e sem a pasta o passo sai como FALHOU, com o motivo |
-| `c3.registro-e-serving` | 3 | duas versões no registry, ligadas a tags do Ollama criadas aqui a partir de um modelo pequeno já instalado (substitutas da base e do ajustado enquanto o fine-tune não roda) |
-| `c3.avaliacao-real` | 3 | avaliação das duas versões com o juiz LLM real, nada simulado, nota de uma contra a outra |
+| `c3.finetune-mlx` | 3 | fine-tune LoRA pelo MLX (150 iterações, ~5 s), com curvas de perda de treino e validação, `mlx/peak_memory_gb` e a telemetria do Metal (`sys/gpu.0.*`, amostrada a cada 1 s) no run. Precisa de `MATRIX_FINETUNE_BASE` (pasta MLX local); **o roteiro não baixa nada** e sem a pasta o passo sai como FALHOU, com o motivo |
+| `c3.registro-e-serving` | 3 | duas versões no registry ligadas a tags do Ollama criadas aqui: v1 é a base (`FROM` a pasta MLX) e v2 é o fine-tune fundido (`export_for_ollama`). Sem fine-tune, usa um modelo pequeno já instalado |
+| `c3.avaliacao-real` | 3 | avaliação da base e do ajustado com o juiz LLM real, nada simulado, nota de uma contra a outra |
+| `c3.benchmark-real` | 3 | `lm_eval` real (fixtures próprias, sem baixar dataset) para a base e o ajustado. **Precisa de um `matrix-worker` no host com o extra `engines`**: o worker do compose não tem `lm_eval`, e sem worker o passo sai como FALHOU com a instrução |
 | `c3.champion-pelo-gateway` | 3 | `matrix/<modelo>@champion` pelo gateway; trocar o alias troca o modelo que responde |
 | `c6.egress-e-provedores` | 6 | todo destino da auditoria de egress é endereço privado e nenhum log do gateway cita provedor pago ou simulação |
 

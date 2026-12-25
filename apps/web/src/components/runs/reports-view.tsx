@@ -27,7 +27,7 @@ export function ReportsView({ reports }: { reports: Report[] }) {
       <nav aria-label="Reports" className="flex flex-wrap gap-2 text-xs">
         {reports.map((r) => (
           <a key={r.id} href={`#report-${r.id}`} className="rounded-sm border border-zinc-800 px-2 py-0.5 text-zinc-400 hover:text-zinc-100">
-            <span className="text-zinc-500">{r.kind}</span> · {r.name}
+            <span className="text-zinc-400">{r.kind}</span> · {r.name}
           </a>
         ))}
       </nav>
@@ -286,7 +286,7 @@ function TableView({ data }: { data: TableReport }) {
   const cell = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v));
   return (
     <div>
-      <p className="mb-1 text-xs text-zinc-500">
+      <p className="mb-1 text-xs text-zinc-400">
         {data.rows.length} rows × {data.columns.length} columns
         {data.truncated && (
           <span className="ml-2 rounded-sm border border-amber-800/60 bg-amber-950/40 px-1.5 text-[11px] text-amber-300">truncated: the full table is an artifact</span>

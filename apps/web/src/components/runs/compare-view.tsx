@@ -55,7 +55,7 @@ export function CompareView({ runs, keys }: { runs: Run[]; keys: string[] }) {
               type="button"
               aria-pressed={!off}
               onClick={() => setHidden((h) => (off ? h.filter((x) => x !== r.id) : [...h, r.id]))}
-              className={`flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs ${off ? "border-zinc-800 text-zinc-600 line-through" : "border-zinc-700 text-zinc-200 hover:border-zinc-500"}`}
+              className={`flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs ${off ? "border-zinc-800 text-zinc-400 line-through" : "border-zinc-700 text-zinc-200 hover:border-zinc-500"}`}
             >
               <span aria-hidden className="h-2 w-2 rounded-xs" style={{ background: color.get(r.id), opacity: off ? 0.3 : 1 }} />
               {r.name}
@@ -103,21 +103,21 @@ export function CompareView({ runs, keys }: { runs: Run[]; keys: string[] }) {
       <section aria-labelledby="cmp-params">
         <div className="mb-2 flex items-center justify-between">
           <h2 id="cmp-params" className="text-sm font-medium text-zinc-100">
-            Parameters {allParams ? "" : <span className="font-normal text-zinc-500">· only those that differ ({rows.length})</span>}
+            Parameters {allParams ? "" : <span className="font-normal text-zinc-400">· only those that differ ({rows.length})</span>}
           </h2>
           <button type="button" aria-pressed={allParams} onClick={() => setAllParams(!allParams)} className={toggleBtn(allParams)}>
             Show all
           </button>
         </div>
         {rows.length === 0 ? (
-          <p className="text-xs text-zinc-500">All parameters are identical.</p>
+          <p className="text-xs text-zinc-400">All parameters are identical.</p>
         ) : (
           <RunMatrix runs={runs} color={color}>
             {rows.map((row) => (
               <tr key={row.key} className={row.differs ? "bg-amber-950/20" : ""}>
                 <th scope="row" className={`${td} text-left font-mono text-xs font-normal ${row.differs ? "text-amber-200" : "text-zinc-400"}`}>{row.key}</th>
                 {row.values.map((v, i) => (
-                  <td key={i} className={`${td} max-w-56 truncate font-mono text-xs ${v === undefined ? "text-zinc-600" : row.differs ? "text-zinc-100" : "text-zinc-400"}`} title={paramText(v)}>
+                  <td key={i} className={`${td} max-w-56 truncate font-mono text-xs ${v === undefined ? "text-zinc-400" : row.differs ? "text-zinc-100" : "text-zinc-400"}`} title={paramText(v)}>
                     {typeof v === "number" ? formatMetric(v) : paramText(v)}
                   </td>
                 ))}
@@ -129,7 +129,7 @@ export function CompareView({ runs, keys }: { runs: Run[]; keys: string[] }) {
 
       <section aria-labelledby="cmp-metrics">
         <h2 id="cmp-metrics" className="mb-2 text-sm font-medium text-zinc-100">
-          Final metrics <span className="font-normal text-zinc-500">· ★ best (lower is better for loss, error, perplexity, rmse, time)</span>
+          Final metrics <span className="font-normal text-zinc-400">· ★ best (lower is better for loss, error, perplexity, rmse, time)</span>
         </h2>
         <RunMatrix runs={runs} color={color}>
           {metricKeys.map((k) => {
@@ -138,10 +138,10 @@ export function CompareView({ runs, keys }: { runs: Run[]; keys: string[] }) {
             return (
               <tr key={k}>
                 <th scope="row" className={`${td} text-left font-mono text-xs font-normal text-zinc-400`}>
-                  {k} <span className="text-zinc-600">{lowerIsBetter(k) ? "↓" : "↑"}</span>
+                  {k} <span className="text-zinc-400">{lowerIsBetter(k) ? "↓" : "↑"}</span>
                 </th>
                 {values.map((v, i) => (
-                  <td key={i} className={`${td} font-mono text-xs tabular-nums ${i === best ? "font-semibold text-emerald-300" : v === undefined ? "text-zinc-600" : "text-zinc-300"}`}>
+                  <td key={i} className={`${td} font-mono text-xs tabular-nums ${i === best ? "font-semibold text-emerald-300" : v === undefined ? "text-zinc-400" : "text-zinc-300"}`}>
                     {v === undefined ? "—" : formatMetric(v)}
                     {i === best && <span aria-label="best"> ★</span>}
                   </td>

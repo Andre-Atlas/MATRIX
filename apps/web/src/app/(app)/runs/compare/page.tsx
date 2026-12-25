@@ -37,7 +37,7 @@ export default async function ComparePage({ searchParams }: { searchParams: SP }
 
   return (
     <div>
-      <nav aria-label="Breadcrumb" className="mb-1 text-xs text-zinc-500">
+      <nav aria-label="Breadcrumb" className="mb-1 text-xs text-zinc-400">
         <Link href="/runs" className="hover:text-zinc-200">Runs</Link>
       </nav>
       <PageHeader title="Compare runs" subtitle={`${runs.length} runs · overlaid curves, parameter diff and final metrics`} />

@@ -76,6 +76,14 @@ class Ctx:
 
     # --- project and clients -------------------------------------------------------------------------
 
+    def _free_old_runs(self) -> None:
+        listed = self.http.get("/api/v1/projects", headers=self.session_headers())
+        items = listed.json().get("items", []) if listed.status_code == 200 else []
+        for item in items:
+            project = item.get("project", {})
+            if str(project.get("name", "")).startswith("verify-scope-") and item.get("role") == "owner":
+                self.http.delete(f"/api/v1/projects/{project['id']}", headers=self.session_headers())
+
     def project(self) -> str:
         """Log in and create this run's own project (once). Everything else works inside it."""
         if self.project_id:
@@ -90,6 +98,10 @@ class Ctx:
         self.token = login.json()["token"]
         name = f"verify-scope-{int(time.time())}"
         created = self.http.post("/api/v1/projects", headers=self.session_headers(), json={"name": name})
+        if created.status_code == 403 and "project_limit_reached" in created.text:
+            # a user owns at most 5 projects: free the ones earlier runs of this script made (named verify-scope-*)
+            self._free_old_runs()
+            created = self.http.post("/api/v1/projects", headers=self.session_headers(), json={"name": name})
         if created.status_code != 201:
             raise StepFailed(f"não criou o projeto (HTTP {created.status_code}: {created.text[:160]})")
         self.project_id = created.json()["project"]["id"]
@@ -223,6 +235,11 @@ _TINY_SFT = [
 ]
 
 
+FINETUNE_ITERS = 150
+BENCHMARK_LIMIT = 20
+BENCHMARK_WAIT_S = 1500.0
+
+
 def step_c3_finetune(ctx: Ctx) -> str:
     base = ctx.finetune_base
     if not base:
@@ -232,12 +249,14 @@ def step_c3_finetune(ctx: Ctx) -> str:
         )
     if not Path(base).is_dir():
         raise StepFailed(f"MATRIX_FINETUNE_BASE não é uma pasta: {base}")
+    sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
     try:
         from matrix_sdk.integrations import mlx as mx_mlx
     except Exception as exc:  # noqa: BLE001 - the SDK says what to install
         raise StepFailed(f"MLX indisponível: {str(exc)[:200]}") from None
     ctx.project()
     work = Path(tempfile.mkdtemp(prefix="verify-scope-sft-"))
+    keep = False
     try:
         data = work / "data"
         data.mkdir()
@@ -245,22 +264,36 @@ def step_c3_finetune(ctx: Ctx) -> str:
         for name, part in (("train", rows), ("valid", rows[:2]), ("test", rows[:2])):
             (data / f"{name}.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in part) + "\n")
         os.environ["MATRIX_API_KEY"], os.environ["MATRIX_ENDPOINT"] = ctx.api_key or "", ctx.endpoint
+        from matrix_sdk import tracking
+
+        # sampling every second: a short run would end before the default 10 s sample and carry no Metal telemetry
+        run = tracking.start_run(name="verify-scope-ft", tags=["mlx", "verify-scope"], system_interval=1.0)
         result = mx_mlx.finetune(
-            model=base, data=str(data), adapter_path=str(work / "adapter"), iters=20, batch_size=1,
-            lora_parameters={"rank": 4}, register_as="verify-scope-ft",
+            run=run, model=base, data=str(data), adapter_path=str(work / "adapter"), iters=FINETUNE_ITERS, batch_size=2,
+            num_layers=8, steps_per_report=10, steps_per_eval=50, val_batches=2, save_every=1000, max_seq_length=128,
+            lora_parameters={"rank": 8}, register_as="verify-scope-ft",
         )
+        run.finish()
+        ctx.state["finetune"] = {"base": base, "adapter": str(result.adapter_path), "work": str(work)}
+        keep = True
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        if not keep:
+            shutil.rmtree(work, ignore_errors=True)
     run_id = getattr(result, "run_id", None) or (result.get("run_id") if isinstance(result, dict) else None)
     if not run_id:
         raise StepFailed("o fine-tune terminou sem run")
     keys = ctx.http.get(f"/api/v1/runs/{run_id}/metric-keys", headers=ctx.key_headers())
-    names = set(keys.json().get("keys", keys.json())) if keys.status_code == 200 else set()
-    missing = [k for k in ("train/loss", "mlx/peak_memory_gb") if k not in {str(n) for n in names}]
+    listed = keys.json().get("keys", []) if keys.status_code == 200 else []
+    names = {str(n.get("key") if isinstance(n, dict) else n) for n in listed}
+    missing = [k for k in ("train/loss", "val/loss", "mlx/peak_memory_gb") if k not in names]
+    if not any(n.startswith("sys/") and ("metal" in n or "gpu" in n) for n in names):
+        missing.append("sys/metal.* ou sys/gpu.* (telemetria do Metal)")
     if missing:
-        raise StepFailed(f"run {run_id} sem as curvas/telemetria esperadas: {', '.join(missing)}")
+        raise StepFailed(f"run {run_id} sem as curvas/telemetria esperadas: {', '.join(missing)} (tem: {', '.join(sorted(names))[:300]})")
     ctx.state.setdefault("data_made", []).append("run de fine-tune")
-    return f"run {run_id} com curva de perda e memória do Metal"
+    ctx.state["finetune"]["run_id"] = run_id
+    metal = sorted(n for n in names if n.startswith("sys/") and ("metal" in n or "gpu" in n))
+    return f"run {run_id}: {FINETUNE_ITERS} iterações LoRA, curvas train/val loss e mlx/peak_memory_gb, telemetria {', '.join(metal[:4])}"
 
 
 def _stand_in_models() -> tuple[str, str]:
@@ -282,28 +315,44 @@ def _ensure_versions(ctx: Ctx) -> dict[str, Any]:
         return ctx.state["versions"]
     if shutil.which("ollama") is None:
         raise StepFailed("o comando `ollama` não está no PATH deste computador")
-    base_tag, _ = _stand_in_models()
+    real = ctx.state.get("finetune")
+    base_tag = _stand_in_models()[0] if not real else str(real["base"])
     client = ctx.sdk()
-    name = f"verify-scope-{int(time.time())}"
-    versions: dict[str, Any] = {"name": name, "tags": {}}
+    name = os.environ.get("MATRIX_SCOPE_MODEL_NAME") or f"verify-scope-{int(time.time())}"
+    versions: dict[str, Any] = {"name": name, "tags": {}, "real": bool(real)}
     work = Path(tempfile.mkdtemp(prefix="verify-scope-models-"))
     try:
         for n, system in ((1, "Responda em português, em uma frase curta."), (2, "Responda em inglês, em uma frase.")):
             folder = work / f"v{n}"
             folder.mkdir()
-            (folder / "Modelfile").write_text(f'FROM {base_tag}\nSYSTEM "{system}"\n')
+            if real and n == 1:  # the base model, as it was before the fine-tune
+                (folder / "Modelfile").write_text(f"FROM {real['base']}\n")
+            elif real:  # the fine-tune: the adapter fused into the base, in the format Ollama imports
+                sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
+                from matrix_sdk.integrations import mlx as mx_mlx
+
+                export = mx_mlx.export_for_ollama(
+                    real["adapter"], tag=f"{name}:v2", out_dir=str(Path(real["work"]) / "ollama"), base_model=real["base"]
+                )
+                (folder / "Modelfile").write_text(export.modelfile.read_text())
+            else:
+                (folder / "Modelfile").write_text(f'FROM {base_tag}\nSYSTEM "{system}"\n')
             tag = f"{name}:v{n}"
             made = subprocess.run(
-                ["ollama", "create", tag, "-f", str(folder / "Modelfile")], check=False, capture_output=True, text=True, timeout=300
+                ["ollama", "create", tag, "-f", str(folder / "Modelfile")], check=False, capture_output=True, text=True, timeout=900
             )
             if made.returncode != 0:
                 raise StepFailed(f"ollama create {tag} falhou: {made.stderr.strip()[:160]}")
             versions["tags"][n] = tag
-            logged = client.registry.log_model(str(folder), name, base_model=base_tag)
+            logged = client.registry.log_model(
+                str(folder), name, base_model=base_tag, run_id=(real or {}).get("run_id") if n == 2 else None
+            )
             versions["model_id"] = logged.get("model_id") or logged["model"]["id"]
             versions.setdefault("created", []).append(tag)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        if real:  # Ollama keeps its own copy of the imported weights
+            shutil.rmtree(real["work"], ignore_errors=True)
     ctx.state["versions"] = versions
     ctx.state.setdefault("data_made", []).append("duas versões de modelo")
     return versions
@@ -388,9 +437,48 @@ def step_c3_evaluate(ctx: Ctx) -> str:
     ctx.state["scores"] = scores
     ctx.state.setdefault("data_made", []).append("avaliações reais")
     return (
-        f"juiz LLM real, nada simulado; correção v1={scores[1]:.2f} (base de teste) "
-        f"contra v2={scores[2]:.2f} (ajustado de teste)"
+        f"juiz LLM real, nada simulado; correção v1={scores[1]:.2f} (modelo base) "
+        f"contra v2={scores[2]:.2f} (versão 2, a ajustada quando há fine-tune)"
     )
+
+
+def step_c3_benchmark(ctx: Ctx) -> str:
+    """Real benchmark of the base and of the fine-tune, on the own fixtures, by the `lm_eval` engine. That engine
+    is installed only on the host (docs/local.md): the job waits in the queue for `matrix-worker` run on the host,
+    and with none the step times out saying so; nothing is simulated in its place."""
+    versions = _ensure_versions(ctx)
+    client = ctx.sdk()
+    for n, tag in versions["tags"].items():
+        client.registry.serve(versions["model_id"], int(n), tag)
+    scores: dict[int, dict[str, float]] = {}
+    for n in (1, 2):
+        handle = client.registry.evaluate(versions["model_id"], n, tasks=None, limit=BENCHMARK_LIMIT, name=f"verify-scope bench v{n}")
+        if not handle.get("benchmark_run_id"):
+            raise StepFailed(f"a versão {n} não gerou benchmark: {handle}")
+        try:
+            state = _wait_evaluation(client, handle, timeout=BENCHMARK_WAIT_S)
+        except StepFailed:
+            raise StepFailed(
+                f"o benchmark da v{n} não terminou em {BENCHMARK_WAIT_S} s: o motor `lm_eval` só existe no worker do host "
+                "(`make worker-host` com `uv sync --extra engines`); o compose deixa o job na fila"
+            ) from None
+        bench = state.get("benchmark") or {}
+        if bench.get("status") != "completed":
+            raise StepFailed(f"benchmark da v{n}: {bench.get('status')} {str(bench.get('error') or bench.get('waiting_reason') or '')[:160]}")
+        results = bench.get("task_results") or []
+        if not results:
+            raise StepFailed(f"benchmark da v{n} terminou sem resultado por tarefa")
+        simulated = [r["task_name"] for r in results if r.get("simulated")]
+        if simulated:
+            raise StepFailed(f"benchmark da v{n} saiu simulado em: {', '.join(simulated)}")
+        scores[n] = {r["task_name"]: r.get("primary_score") for r in results}
+    ctx.state["benchmark"] = scores
+    ctx.state.setdefault("data_made", []).append("benchmarks reais")
+
+    def show(d: dict[str, Any]) -> str:
+        return ", ".join(f"{k} {v:.2f}" if isinstance(v, (int, float)) else f"{k} -" for k, v in d.items())
+
+    return f"lm_eval real, fixtures próprias, nada simulado; base: {show(scores[1])}; ajustado: {show(scores[2])}"
 
 
 def step_c3_champion(ctx: Ctx) -> str:
@@ -471,6 +559,7 @@ STEPS: list[tuple[str, str, Callable[[Ctx], str]]] = [
     ("c3.finetune-mlx", "3", step_c3_finetune),
     ("c3.registro-e-serving", "3", step_c3_register_and_serve),
     ("c3.avaliacao-real", "3", step_c3_evaluate),
+    ("c3.benchmark-real", "3", step_c3_benchmark),
     ("c3.champion-pelo-gateway", "3", step_c3_champion),
     ("c2.varredura-com-dados", "2", step_c2_with_data),
     ("c6.egress-e-provedores", "6", step_c6_egress),

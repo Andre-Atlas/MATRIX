@@ -125,7 +125,7 @@ verify-local:
 # Roteiro do escopo (S1, ciclo 11; docs/local.md): MATRIX_EMAIL e MATRIX_PASSWORD no ambiente; SCOPE_ARGS="--only <passo>".
 # MATRIX_FINETUNE_BASE (pasta MLX local) liga o passo de fine-tune; sem ela ele sai como FALHOU, nada é baixado.
 verify-scope:
-	uv run --project server --with opentelemetry-exporter-otlp-proto-http --with psutil python scripts/verify_scope.py $(SCOPE_ARGS)
+	uv run --project server --with opentelemetry-exporter-otlp-proto-http --with psutil --with 'mlx>=0.32' --with 'mlx-lm[train]>=0.32' python scripts/verify_scope.py $(SCOPE_ARGS)
 
 # Backup e restauração da stack do compose (Ciclo 7 H1; docs/local.md, "Backup e restauração").
 # make backup [BACKUP=pasta-nova]; make restore BACKUP=pasta CONFIRM=1 [ALLOW_REMOTE_DOCKER=1]; make backup-verify BACKUP=pasta [LIVE=1]

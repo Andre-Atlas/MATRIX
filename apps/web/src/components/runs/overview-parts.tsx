@@ -18,19 +18,19 @@ export function PackageList({ packages }: { packages: string[] }) {
       </div>
       <p className="sr-only" aria-live="polite">{shown.length} packages shown</p>
       {shown.length ? (
-        <ul className="max-h-64 overflow-auto font-mono text-xs leading-5 text-zinc-300">
+        <ul tabIndex={0} aria-label="Installed packages" className="max-h-64 overflow-auto font-mono text-xs leading-5 text-zinc-300">
           {shown.map((p) => {
             const [name, ver] = p.split("==");
             return (
               <li key={p} className="flex justify-between gap-3 px-1 hover:bg-zinc-800/50">
                 <span className="truncate">{name}</span>
-                <span className="text-zinc-500">{ver ?? ""}</span>
+                <span className="text-zinc-400">{ver ?? ""}</span>
               </li>
             );
           })}
         </ul>
       ) : (
-        <p className="text-xs text-zinc-500">No package matches “{q}”.</p>
+        <p className="text-xs text-zinc-400">No package matches “{q}”.</p>
       )}
     </div>
   );

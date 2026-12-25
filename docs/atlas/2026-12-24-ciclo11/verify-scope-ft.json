@@ -1,0 +1,61 @@
+{
+ "project": "verify-scope-1798179493",
+ "steps": [
+  {
+   "name": "c2.varredura-projeto-novo",
+   "criterion": "2",
+   "ok": true,
+   "seconds": 1.3,
+   "detail": "34 rotas, nenhuma simulada, num projeto novo"
+  },
+  {
+   "name": "c3.finetune-mlx",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 10.1,
+   "detail": "run f963c5a5ce7e4450a1aac90c7253b585: 150 iterações LoRA, curvas train/val loss e mlx/peak_memory_gb, telemetria sys/gpu.0.memory_alloc_mb, sys/gpu.0.memory_used_mb, sys/gpu.0.renderer_utilization, sys/gpu.0.tiler_utilization"
+  },
+  {
+   "name": "c3.registro-e-serving",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 3.5,
+   "detail": "modelo matrix-qwen3-ft: v1 e v2 registradas e ligadas a matrix-qwen3-ft:v1, matrix-qwen3-ft:v2"
+  },
+  {
+   "name": "c3.avaliacao-real",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 25.2,
+   "detail": "juiz LLM real, nada simulado; correção v1=0.50 (modelo base) contra v2=1.00 (versão 2, a ajustada quando há fine-tune)"
+  },
+  {
+   "name": "c3.benchmark-real",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 40.3,
+   "detail": "lm_eval real, fixtures próprias, nada simulado; base: bbh 0.00, gsm8k 0.00, ifeval 0.33, mmlu_pro 0.00; ajustado: bbh 0.00, gsm8k 0.00, ifeval 0.58, mmlu_pro 0.00"
+  },
+  {
+   "name": "c3.champion-pelo-gateway",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 0.6,
+   "detail": "champion=v1 respondeu por matrix-qwen3-ft:v1; trocado para v2, a próxima chamada foi para matrix-qwen3-ft:v2"
+  },
+  {
+   "name": "c2.varredura-com-dados",
+   "criterion": "2",
+   "ok": true,
+   "seconds": 0.5,
+   "detail": "34 rotas, nenhuma simulada, com dados (run de fine-tune, duas versões de modelo, avaliações reais, benchmarks reais, chamadas pelo @champion)"
+  },
+  {
+   "name": "c6.egress-e-provedores",
+   "criterion": "6",
+   "ok": true,
+   "seconds": 0.0,
+   "detail": "2 chamadas do gateway sem provedor pago; 2 destinos de egress auditados, todos privados"
+  }
+ ]
+}

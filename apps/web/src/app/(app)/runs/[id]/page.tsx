@@ -56,7 +56,7 @@ export default async function RunPage({ params, searchParams }: Props) {
 
   return (
     <div>
-      <nav aria-label="Breadcrumb" className="mb-1 text-xs text-zinc-500">
+      <nav aria-label="Breadcrumb" className="mb-1 text-xs text-zinc-400">
         <Link href="/runs" className="hover:text-zinc-200">Runs</Link>
         {run.group && (
           <>
@@ -112,7 +112,7 @@ export default async function RunPage({ params, searchParams }: Props) {
 function Section({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
   return (
     <section className={`${panel} p-3 ${className}`} aria-label={title}>
-      <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">{title}</h2>
+      <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-zinc-400">{title}</h2>
       {children}
     </section>
   );
@@ -142,31 +142,33 @@ function Overview({ run, keys, artifacts }: { run: Run; keys: MetricKeyStat[]; a
               ))}
             </dl>
           ) : (
-            <p className="text-xs text-zinc-500">No parameters logged.</p>
+            <p className="text-xs text-zinc-400">No parameters logged.</p>
           )}
         </Section>
         <div className="space-y-3">
           <Section title="Git">
             {run.git ? (
+              <>
               <dl className="space-y-1 text-xs">
-                <div className="flex justify-between gap-2"><dt className="text-zinc-500">commit</dt><dd className="font-mono text-zinc-200" title={run.git.commit ?? ""}>{shortCommit(run.git.commit)}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-zinc-500">branch</dt><dd className="truncate font-mono text-zinc-200">{run.git.branch ?? "—"}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-zinc-400">commit</dt><dd className="font-mono text-zinc-200" title={run.git.commit ?? ""}>{shortCommit(run.git.commit)}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-zinc-400">branch</dt><dd className="truncate font-mono text-zinc-200">{run.git.branch ?? "—"}</dd></div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-zinc-500">working tree</dt>
+                  <dt className="text-zinc-400">working tree</dt>
                   <dd>{run.git.dirty === null ? "—" : run.git.dirty ? <span className="rounded-sm border border-amber-800/60 bg-amber-950/40 px-1.5 text-[11px] text-amber-300">dirty</span> : <span className="text-zinc-300">clean</span>}</dd>
                 </div>
-                {run.git.remote && <div className="truncate font-mono text-[11px] text-zinc-500" title={run.git.remote}>{run.git.remote}</div>}
               </dl>
+              {run.git.remote && <div className="mt-1 truncate font-mono text-[11px] text-zinc-400" title={run.git.remote}>{run.git.remote}</div>}
+            </>
             ) : (
-              <p className="text-xs text-zinc-500">Not captured.</p>
+              <p className="text-xs text-zinc-400">Not captured.</p>
             )}
           </Section>
           <Section title="Linked">
             <div className="flex flex-col gap-1 text-xs">
-              {run.dataset_version_id ? <FutureLink label="dataset" value={run.dataset_version_id} /> : <span className="text-zinc-600">no dataset version</span>}
+              {run.dataset_version_id ? <FutureLink label="dataset" value={run.dataset_version_id} /> : <span className="text-zinc-400">no dataset version</span>}
               {run.sweep_id && <FutureLink label="sweep" value={run.sweep_id} />}
               {run.parent_run_id && (
-                <span className="inline-flex gap-1.5"><span className="text-zinc-500">parent</span><Link href={`/runs/${encodeURIComponent(run.parent_run_id)}`} className="font-mono text-emerald-300 hover:underline">{run.parent_run_id}</Link></span>
+                <span className="inline-flex gap-1.5"><span className="text-zinc-400">parent</span><Link href={`/runs/${encodeURIComponent(run.parent_run_id)}`} className="font-mono text-emerald-300 hover:underline">{run.parent_run_id}</Link></span>
               )}
               {model && <FutureLink label="model" value={model.name} />}
             </div>
@@ -187,28 +189,28 @@ function Overview({ run, keys, artifacts }: { run: Run; keys: MetricKeyStat[]; a
                       <td className={`${td} text-zinc-400`}>{formatMetric(k.min)}</td>
                       <td className={`${td} text-zinc-400`}>{formatMetric(k.max)}</td>
                       <td className={`${td} text-zinc-400`}>{k.last_step}</td>
-                      <td className={`${td} text-zinc-500`}>{k.count}</td>
+                      <td className={`${td} text-zinc-400`}>{k.count}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <p className="text-xs text-zinc-500">No metrics logged yet.</p>
+            <p className="text-xs text-zinc-400">No metrics logged yet.</p>
           )}
         </Section>
         <Section title="Environment">
           {run.env ? (
             <div className="space-y-2 text-xs">
               <dl className="space-y-1">
-                <div className="flex justify-between gap-2"><dt className="text-zinc-500">python</dt><dd className="font-mono text-zinc-200">{run.env.python ?? "—"}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-zinc-500">host</dt><dd className="font-mono text-zinc-200">{run.env.hostname ?? "—"}</dd></div>
-                <div className="truncate font-mono text-[11px] text-zinc-500" title={run.env.platform ?? ""}>{run.env.platform}</div>
+                <div className="flex justify-between gap-2"><dt className="text-zinc-400">python</dt><dd className="font-mono text-zinc-200">{run.env.python ?? "—"}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-zinc-400">host</dt><dd className="font-mono text-zinc-200">{run.env.hostname ?? "—"}</dd></div>
               </dl>
+              <div className="truncate font-mono text-[11px] text-zinc-400" title={run.env.platform ?? ""}>{run.env.platform}</div>
               <PackageList packages={run.env.packages} />
             </div>
           ) : (
-            <p className="text-xs text-zinc-500">Not captured.</p>
+            <p className="text-xs text-zinc-400">Not captured.</p>
           )}
         </Section>
       </div>
@@ -231,7 +233,7 @@ function Artifacts({ items }: { items: RunArtifact[] }) {
               <td className={td}><span className="rounded-sm border border-zinc-700 px-1.5 text-[11px] text-zinc-300">{a.kind}</span></td>
               <td className={`${td} font-mono text-xs text-zinc-400`}>{a.artifact.media_type}</td>
               <td className={`${td} font-mono text-xs tabular-nums text-zinc-300`}>{formatBytes(a.artifact.size)}</td>
-              <td className={`${td} font-mono text-xs text-zinc-500`} title={a.artifact.sha256}>{a.artifact.sha256.slice(0, 12)}…</td>
+              <td className={`${td} font-mono text-xs text-zinc-400`} title={a.artifact.sha256}>{a.artifact.sha256.slice(0, 12)}…</td>
               <td className={`${td} font-mono text-xs text-zinc-400`}>{formatTimestamp(a.artifact.created_at)}</td>
               <td className={td}>
                 <a href={`/api/proxy/artifacts/${encodeURIComponent(a.artifact.id)}/download`} download className="text-xs text-emerald-300 hover:underline" aria-label={`Download ${a.name}`}>

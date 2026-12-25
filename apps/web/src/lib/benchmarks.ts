@@ -339,8 +339,10 @@ export function polarToCartesian(
   angleInRadians: number,
 ): { x: number; y: number } {
   return {
-    x: centerX + radius * Math.sin(angleInRadians),
-    y: centerY - radius * Math.cos(angleInRadians),
+    // rounded: the server (Node) and the browser can differ in the last digits of sin/cos, and a text
+    // attribute that differs by one digit fails hydration (React #418)
+    x: Math.round((centerX + radius * Math.sin(angleInRadians)) * 100) / 100,
+    y: Math.round((centerY - radius * Math.cos(angleInRadians)) * 100) / 100,
   };
 }
 

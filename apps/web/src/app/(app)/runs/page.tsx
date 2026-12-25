@@ -89,7 +89,7 @@ export default async function RunsPage({ searchParams }: { searchParams: SP }) {
                 Next page →
               </Link>
             ) : (
-              <span className="text-zinc-600">End of list</span>
+              <span className="text-zinc-400">End of list</span>
             )}
           </nav>
         </>

@@ -42,7 +42,7 @@ export function RunsTable({ runs, now, sortHeaders }: { runs: Run[]; now: number
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs text-zinc-500" aria-live="polite">
+        <div className="flex items-center gap-2 text-xs text-zinc-400" aria-live="polite">
           {selected.length ? `${selected.length} selected` : "Select 2–20 runs to compare"}
           {selected.length > 0 && (
             <button type="button" onClick={() => setSelected([])} className="text-zinc-400 hover:text-zinc-100">
@@ -65,7 +65,7 @@ export function RunsTable({ runs, now, sortHeaders }: { runs: Run[]; now: number
               Compare ({selected.length})
             </Link>
           ) : (
-            <button type="button" disabled className="h-7 cursor-not-allowed rounded-sm border border-zinc-800 px-3 text-xs text-zinc-500">
+            <button type="button" disabled className="h-7 cursor-not-allowed rounded-sm border border-zinc-800 px-3 text-xs text-zinc-400">
               Compare
             </button>
           )}
@@ -127,7 +127,7 @@ export function RunsTable({ runs, now, sortHeaders }: { runs: Run[]; now: number
                       {r.name}
                     </Link>
                   </td>
-                  <td className={`${td} max-w-48 truncate text-xs text-zinc-400`}>{r.group ?? <span className="text-zinc-600">—</span>}</td>
+                  <td className={`${td} max-w-48 truncate text-xs text-zinc-400`}>{r.group ?? <span className="text-zinc-400">—</span>}</td>
                   <td className={td}>
                     <TagChips tags={r.tags} max={2} />
                   </td>
@@ -137,13 +137,13 @@ export function RunsTable({ runs, now, sortHeaders }: { runs: Run[]; now: number
                     const v = flat[i][k];
                     return (
                       <td key={`p-${k}`} className={`${td} max-w-40 truncate font-mono text-xs text-zinc-300`} title={paramText(v)}>
-                        {v === undefined ? <span className="text-zinc-600">—</span> : typeof v === "number" ? formatMetric(v) : paramText(v)}
+                        {v === undefined ? <span className="text-zinc-400">—</span> : typeof v === "number" ? formatMetric(v) : paramText(v)}
                       </td>
                     );
                   })}
                   {cols.metrics.map((k) => (
                     <td key={`m-${k}`} className={`${td} font-mono text-xs tabular-nums text-zinc-200`}>
-                      {k in r.summary ? formatMetric(r.summary[k]) : <span className="text-zinc-600">—</span>}
+                      {k in r.summary ? formatMetric(r.summary[k]) : <span className="text-zinc-400">—</span>}
                     </td>
                   ))}
                 </tr>
@@ -159,8 +159,8 @@ export function RunsTable({ runs, now, sortHeaders }: { runs: Run[]; now: number
 function ColumnGroup({ title, keys, chosen, onToggle }: { title: string; keys: string[]; chosen: string[]; onToggle: (k: string) => void }) {
   return (
     <fieldset className="mb-2">
-      <legend className="mb-1 text-[11px] uppercase tracking-wider text-zinc-500">{title}</legend>
-      {keys.length === 0 && <p className="text-xs text-zinc-600">None on this page</p>}
+      <legend className="mb-1 text-[11px] uppercase tracking-wider text-zinc-400">{title}</legend>
+      {keys.length === 0 && <p className="text-xs text-zinc-400">None on this page</p>}
       {keys.map((k) => (
         <label key={k} className="flex items-center gap-2 rounded-sm px-1 py-0.5 font-mono text-xs text-zinc-300 hover:bg-zinc-800">
           <input type="checkbox" checked={chosen.includes(k)} onChange={() => onToggle(k)} className="accent-emerald-500" />
