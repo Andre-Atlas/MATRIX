@@ -142,6 +142,7 @@ class CallTrace:
     _ab: tuple[str, str] | None = None
     _attempts: list[tuple[int, str, str, str]] = field(default_factory=list)
     _cache: str | None = None
+    _cache_similarity: float | None = None
     _finished: bool = False
 
     def __post_init__(self) -> None:
@@ -172,8 +173,9 @@ class CallTrace:
         """The A/B route and the arm that took the call (G1, ciclo 11)."""
         self._ab = (route_name, arm)
 
-    def cache(self, status: str) -> None:
+    def cache(self, status: str, similarity: float | None = None) -> None:
         self._cache = status
+        self._cache_similarity = similarity
 
     def finish(
         self,
@@ -228,6 +230,8 @@ class CallTrace:
         }
         if self._cache is not None:
             attrs["matrix.gateway.cache"] = self._cache
+            if self._cache_similarity is not None:
+                attrs["matrix.gateway.cache_similarity"] = self._cache_similarity
         if error_status:
             attrs["http.status_code"] = int(error_status)
         if self.virtual_key is not None:

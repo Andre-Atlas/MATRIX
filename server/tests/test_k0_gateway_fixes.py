@@ -254,15 +254,15 @@ def test_one_project_cannot_push_out_the_others_entries():
 
 
 def test_semantic_cache_keeps_the_casing_but_collapses_whitespace():
-    cache = GatewayCache(enable_semantic_cache=True)
+    cache = GatewayCache(enable_normalized_cache=True)
     cache.set(model="m", messages=[{"role": "user", "content": "List the IDs"}], temperature=0.0,
               response={"a": "upper"}, project_id="p")  # fmt: skip
     assert cache.get(model="m", messages=[{"role": "user", "content": "list the ids"}], temperature=0.0,
                      project_id="p") is None  # fmt: skip
     assert cache.get(model="m", messages=[{"role": "user", "content": "  List   the IDs "}], temperature=0.0,
                      project_id="p") == {"a": "upper"}  # fmt: skip
-    a = compute_cache_key("m", [{"role": "user", "content": "ABC"}], 0.0, semantic=True)
-    b = compute_cache_key("m", [{"role": "user", "content": "abc"}], 0.0, semantic=True)
+    a = compute_cache_key("m", [{"role": "user", "content": "ABC"}], 0.0, normalized=True)
+    b = compute_cache_key("m", [{"role": "user", "content": "abc"}], 0.0, normalized=True)
     assert a != b
 
 

@@ -137,3 +137,7 @@ class GatewayVirtualKey(Base):
     trace_mode: Mapped[str] = mapped_column(
         String(16), nullable=False, default="full", server_default=text("'full'")
     )
+    # G2, ciclo 11: `off` (no cache), `exact` (exact and normalized prompt cache) or `semantic` (plus embedding match).
+    cache_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="exact", server_default=text("'exact'")
+    )

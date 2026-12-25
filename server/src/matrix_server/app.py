@@ -42,6 +42,7 @@ from matrix_server.api import (
 )
 from matrix_server.config import Settings, example_secret_warnings, get_settings
 from matrix_server.gateway.router import GatewayRouter
+from matrix_server.gateway.semantic_cache import SemanticCache, ollama_embedder
 from matrix_server.gateway.tracing import GatewayTracer
 from matrix_server.hooks import install_api_hooks
 from matrix_server.ingest.queue import SpanQueue
@@ -177,7 +178,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.span_store = build_span_store(settings)
     app.state.otlp_queue = build_otlp_queue(settings, app.state.span_store)
     app.state.metric_store = build_metric_store(settings)
-    app.state.gateway_router = GatewayRouter(tracer=build_gateway_tracer(settings, app.state.span_store))
+    app.state.gateway_router = GatewayRouter(
+        tracer=build_gateway_tracer(settings, app.state.span_store),
+        semantic_cache=(
+            SemanticCache(
+                embedder=ollama_embedder(app.state.session_factory), threshold=settings.gateway_semantic_threshold
+            )
+            if settings.gateway_semantic_enabled  # off means off, also for keys that were already set to semantic
+            else None
+        ),
+    )
 
     install_api_hooks(
         app.state.session_factory,

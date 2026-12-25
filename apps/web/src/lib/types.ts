@@ -989,7 +989,7 @@ export type GatewayRoutingRule = {
   primary_provider: string;
   primary_model: string;
   fallback_chain: FallbackNode[];
-  semantic_cache_enabled: boolean;
+  normalized_cache_enabled: boolean;
   cache_similarity_threshold: number; // e.g. 0.92
   rate_limit_rpm: number;
   retry_count: number;

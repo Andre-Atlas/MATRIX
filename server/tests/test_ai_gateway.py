@@ -271,7 +271,7 @@ def test_gateway_cache_ttl_expiration():
 
 
 def test_gateway_cache_semantic_matching():
-    cache = GatewayCache(enable_semantic_cache=True)
+    cache = GatewayCache(enable_normalized_cache=True)
     model = "gpt-4o"
 
     orig_messages = [{"role": "user", "content": "Tell me a joke about robots."}]

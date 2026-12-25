@@ -22,10 +22,10 @@ MSG = [{"role": "user", "content": "same prompt"}]
         ({}, {"max_tokens": 10}),
     ],
 )
-@pytest.mark.parametrize("semantic", [False, True])
-def test_different_params_give_different_keys(a, b, semantic):
-    ka = compute_cache_key("m", MSG, 0.0, semantic=semantic, project_id="p", params=a)
-    kb = compute_cache_key("m", MSG, 0.0, semantic=semantic, project_id="p", params=b)
+@pytest.mark.parametrize("normalized", [False, True])
+def test_different_params_give_different_keys(a, b, normalized):
+    ka = compute_cache_key("m", MSG, 0.0, normalized=normalized, project_id="p", params=a)
+    kb = compute_cache_key("m", MSG, 0.0, normalized=normalized, project_id="p", params=b)
     assert ka != kb
 
 
@@ -81,7 +81,7 @@ def _tool_conversation(arguments: str, call_id: str = "call_1", name: str = "loo
     ]
 
 
-@pytest.mark.parametrize("semantic", [False, True])
+@pytest.mark.parametrize("normalized", [False, True])
 @pytest.mark.parametrize(
     "other",
     [
@@ -90,10 +90,10 @@ def _tool_conversation(arguments: str, call_id: str = "call_1", name: str = "loo
         _tool_conversation('{"q": "a"}', name="search"),  # other tool name
     ],
 )
-def test_message_fields_that_change_the_answer_are_part_of_the_key(other, semantic):
+def test_message_fields_that_change_the_answer_are_part_of_the_key(other, normalized):
     """R3-security-2: tool_calls, tool_call_id and name reach the provider, so they must split the key."""
-    base = compute_cache_key("m", _tool_conversation('{"q": "a"}'), 0.0, semantic=semantic, project_id="p")
-    assert compute_cache_key("m", other, 0.0, semantic=semantic, project_id="p") != base
+    base = compute_cache_key("m", _tool_conversation('{"q": "a"}'), 0.0, normalized=normalized, project_id="p")
+    assert compute_cache_key("m", other, 0.0, normalized=normalized, project_id="p") != base
 
 
 def test_plain_messages_keep_the_historical_key_and_none_fields_are_ignored():

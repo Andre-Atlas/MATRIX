@@ -211,6 +211,8 @@ class VirtualKeyCreate(BaseModel):
     expires_at: datetime | None = None
     # X1, ciclo 10: what the automatic trace keeps of this key's calls.
     trace_mode: Literal["full", "metadata", "off"] = "full"
+    # G2, ciclo 11: `off`, `exact` (default) or `semantic` (embedding match; opt-in, see docs/semantic-cache.md).
+    cache_mode: Literal["off", "exact", "semantic"] = "exact"
 
     @field_validator("allowed_models")
     @classmethod
@@ -222,10 +224,23 @@ class VirtualKeyCreate(BaseModel):
         return v
 
 
+SEMANTIC_OFF_DETAIL = (
+    "cache_mode 'semantic' is switched off on this server: with the local all-minilm no similarity threshold avoided "
+    "every wrong hit on the Portuguese test pairs (docs/semantic-cache.md). An operator who accepts that can set "
+    "MATRIX_GATEWAY_SEMANTIC_ENABLED=true."
+)
+
+
+def _require_semantic_enabled(request: Request, cache_mode: str | None) -> None:
+    if cache_mode == "semantic" and not request.app.state.settings.gateway_semantic_enabled:
+        raise HTTPException(status_code=422, detail=SEMANTIC_OFF_DETAIL)
+
+
 class VirtualKeyUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    trace_mode: Literal["full", "metadata", "off"]
+    trace_mode: Literal["full", "metadata", "off"] | None = None
+    cache_mode: Literal["off", "exact", "semantic"] | None = None
 
 
 class RouteArmIn(BaseModel):
@@ -418,7 +433,7 @@ class GatewayRoutingRuleItem(BaseModel):
     primary_provider: str
     primary_model: str
     fallback_chain: list[str]
-    semantic_cache_enabled: bool
+    normalized_cache_enabled: bool
     cache_similarity_threshold: float
     rate_limit_rpm: int
     retry_count: int
@@ -633,6 +648,7 @@ def create_virtual_key(
     if expires is not None and expires <= utcnow():
         raise HTTPException(status_code=422, detail="expires_at must be in the future")
     try:
+        _require_semantic_enabled(request, payload.cache_mode)
         row, secret = virtual_keys.issue_virtual_key(
             db,
             principal.project_id,
@@ -645,6 +661,7 @@ def create_virtual_key(
             allowed_models=payload.allowed_models,
             expires_at=expires,
             trace_mode=payload.trace_mode,
+            cache_mode=payload.cache_mode,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -664,19 +681,30 @@ def create_virtual_key(
 def update_virtual_key(
     key_id: str, payload: VirtualKeyUpdate, request: Request, principal: AdminAuth, db: DbSession
 ) -> dict[str, Any]:
-    """Change a key's `trace_mode` (X1, ciclo 10): `full`, `metadata` or `off`. Revoked keys too (harmless)."""
+    """Change a key's `trace_mode` (X1, ciclo 10: `full`, `metadata` or `off`) and/or `cache_mode` (G2, ciclo 11:
+    `off`, `exact` or `semantic`). Revoked keys too (harmless)."""
+    if payload.trace_mode is None and payload.cache_mode is None:
+        raise HTTPException(status_code=422, detail="send trace_mode and/or cache_mode")
+    _require_semantic_enabled(request, payload.cache_mode)
     row = virtual_keys.get_virtual_key(db, principal.project_id, key_id)
     if row is None:
         raise HTTPException(status_code=404, detail="key not found")
-    before = row.trace_mode or "full"
-    if virtual_keys.set_trace_mode(db, row, payload.trace_mode):
+    changes: dict[str, Any] = {}
+    if payload.trace_mode is not None:
+        before = row.trace_mode or "full"
+        if virtual_keys.set_trace_mode(db, row, payload.trace_mode):
+            changes["trace_mode"] = {"from": before, "to": payload.trace_mode}
+    if payload.cache_mode is not None:
+        before = row.cache_mode or "exact"
+        if virtual_keys.set_cache_mode(db, row, payload.cache_mode):
+            changes["cache_mode"] = {"from": before, "to": payload.cache_mode}
+    if changes:
         audit.record(
             db,
             action="gateway_key.update",
             project_id=principal.project_id,
             target=row.id,
-            detail={"prefix": row.prefix, "trace_mode": {"from": before, "to": payload.trace_mode},
-                    **request_detail(request)},
+            detail={"prefix": row.prefix, **changes, **request_detail(request)},
             **_actor(principal),
         )
     return {"key": virtual_keys.key_out(row)}

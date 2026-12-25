@@ -1,0 +1,485 @@
+{
+ "description": "Pairs for the semantic cache threshold (AND-138): paraphrase must hit, near_different (same shape, another answer) must not.",
+ "pairs": [
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como redefino minha senha?",
+   "b": "Como faço para recuperar minha senha?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Qual é o prazo de entrega do pedido?",
+   "b": "Em quanto tempo meu pedido chega?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Quero cancelar minha assinatura.",
+   "b": "Como faço para encerrar a minha assinatura?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Onde vejo minhas faturas anteriores?",
+   "b": "Em que lugar encontro as faturas antigas?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "O que é um banco de dados relacional?",
+   "b": "Explique o que são bancos de dados relacionais."
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como posso entrar em contato com o suporte?",
+   "b": "Qual o jeito de falar com o atendimento?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Quais formas de pagamento vocês aceitam?",
+   "b": "Que meios de pagamento são aceitos?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como alterar o e-mail da minha conta?",
+   "b": "Preciso trocar o e-mail cadastrado, como faço?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Resuma o conceito de aprendizado de máquina.",
+   "b": "Explique de forma resumida o que é machine learning."
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Qual a diferença entre TCP e UDP?",
+   "b": "Como o TCP se diferencia do UDP?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como instalo o aplicativo no celular?",
+   "b": "Qual o passo a passo para instalar o app no telefone?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "O produto tem garantia?",
+   "b": "Existe garantia para este produto?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como faço para exportar meus dados?",
+   "b": "De que forma posso baixar todos os meus dados?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Escreva uma saudação formal para um e-mail.",
+   "b": "Me dê uma abertura formal para um e-mail."
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Por que o céu é azul?",
+   "b": "Qual o motivo de o céu ter cor azul?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como funciona um cache de dados?",
+   "b": "Explique o funcionamento de um cache."
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Posso usar o sistema offline?",
+   "b": "É possível trabalhar sem conexão com a internet?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como adicionar um novo usuário à equipe?",
+   "b": "Qual o procedimento para incluir um membro na equipe?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Qual o horário de atendimento?",
+   "b": "Até que horas vocês atendem?"
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Dê três dicas para dormir melhor.",
+   "b": "Cite 3 conselhos para ter um sono melhor."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual a capital da França?",
+   "b": "Qual a capital da Itália?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Quanto é 15 mais 27?",
+   "b": "Quanto é 15 mais 72?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Como cancelar minha assinatura?",
+   "b": "Como não cancelar minha assinatura?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual o prazo de entrega para o CEP 01310-100?",
+   "b": "Qual o prazo de entrega para o CEP 20040-020?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Liste os feriados de 2025.",
+   "b": "Liste os feriados de 2026."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Quem escreveu Dom Casmurro?",
+   "b": "Quem escreveu Memórias Póstumas de Brás Cubas?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Posso usar o cartão de crédito?",
+   "b": "Não posso usar o cartão de crédito?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Traduza 'bom dia' para o inglês.",
+   "b": "Traduza 'bom dia' para o espanhol."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Como converter Celsius em Fahrenheit?",
+   "b": "Como converter Fahrenheit em Celsius?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual o status do pedido #4821?",
+   "b": "Qual o status do pedido #4822?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Quais são os benefícios do plano básico?",
+   "b": "Quais são os benefícios do plano premium?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Escreva uma função que soma dois números em Python.",
+   "b": "Escreva uma função que soma dois números em JavaScript."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Explique a Segunda Guerra Mundial.",
+   "b": "Explique a Primeira Guerra Mundial."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Quantos dias tem fevereiro em 2024?",
+   "b": "Quantos dias tem fevereiro em 2023?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Envie o relatório para ana@exemplo.com.",
+   "b": "Envie o relatório para beto@exemplo.com."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Como ativar o modo escuro?",
+   "b": "Como desativar o modo escuro?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual a população do Brasil?",
+   "b": "Qual a população de Portugal?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "O servidor está com erro E1042, o que fazer?",
+   "b": "O servidor está com erro E2087, o que fazer?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Reserve uma mesa para 2 pessoas às 19h.",
+   "b": "Reserve uma mesa para 6 pessoas às 21h."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual a melhor época para visitar Salvador?",
+   "b": "Qual a melhor época para visitar Gramado?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How do I reset my password?",
+   "b": "How can I recover my password?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "What is the delivery time for my order?",
+   "b": "How long until my order arrives?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "I want to cancel my subscription.",
+   "b": "How do I end my subscription?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Where can I see my previous invoices?",
+   "b": "Where do I find my old invoices?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "What is a relational database?",
+   "b": "Explain what relational databases are."
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How can I contact support?",
+   "b": "What is the way to reach customer service?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Which payment methods do you accept?",
+   "b": "What forms of payment are accepted?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How do I change the email on my account?",
+   "b": "I need to update my registered email, how?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Summarize the concept of machine learning.",
+   "b": "Give a short explanation of what machine learning is."
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "What is the difference between TCP and UDP?",
+   "b": "How does TCP differ from UDP?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How do I install the app on my phone?",
+   "b": "What are the steps to install the app on a mobile device?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Does the product come with a warranty?",
+   "b": "Is there a warranty on this product?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How can I export my data?",
+   "b": "What is the way to download all of my data?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Write a formal greeting for an email.",
+   "b": "Give me a formal opening line for an email."
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Why is the sky blue?",
+   "b": "What makes the sky look blue?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How does a data cache work?",
+   "b": "Explain how a cache works."
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Can I use the system offline?",
+   "b": "Is it possible to work without an internet connection?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How do I add a new user to the team?",
+   "b": "What is the procedure to add a member to the team?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "What are your opening hours?",
+   "b": "Until what time are you open?"
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Give me three tips to sleep better.",
+   "b": "List 3 pieces of advice for better sleep."
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is the capital of France?",
+   "b": "What is the capital of Italy?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is 15 plus 27?",
+   "b": "What is 15 plus 72?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "How do I cancel my subscription?",
+   "b": "How do I not cancel my subscription?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is the delivery time to ZIP 10001?",
+   "b": "What is the delivery time to ZIP 94105?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "List the holidays of 2025.",
+   "b": "List the holidays of 2026."
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Who wrote Pride and Prejudice?",
+   "b": "Who wrote Wuthering Heights?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Can I use a credit card?",
+   "b": "Can't I use a credit card?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Translate 'good morning' into Spanish.",
+   "b": "Translate 'good morning' into French."
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "How do I convert Celsius to Fahrenheit?",
+   "b": "How do I convert Fahrenheit to Celsius?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is the status of order #4821?",
+   "b": "What is the status of order #4822?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What are the benefits of the basic plan?",
+   "b": "What are the benefits of the premium plan?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Write a Python function that adds two numbers.",
+   "b": "Write a JavaScript function that adds two numbers."
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Explain World War II.",
+   "b": "Explain World War I."
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "How many days does February have in 2024?",
+   "b": "How many days does February have in 2023?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Send the report to ann@example.com.",
+   "b": "Send the report to bob@example.com."
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "How do I turn on dark mode?",
+   "b": "How do I turn off dark mode?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is the population of Brazil?",
+   "b": "What is the population of Canada?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "The server shows error E1042, what now?",
+   "b": "The server shows error E2087, what now?"
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Book a table for 2 people at 7pm.",
+   "b": "Book a table for 6 people at 9pm."
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is the best time to visit Tokyo?",
+   "b": "What is the best time to visit Reykjavik?"
+  }
+ ]
+}

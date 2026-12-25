@@ -30,6 +30,7 @@ from typing import Any
 from sqlalchemy import case, or_, select, update
 from sqlalchemy.orm import Session
 
+from matrix_server.gateway.cache import CACHE_MODES
 from matrix_server.gateway.models import GatewayVirtualKey
 from matrix_server.gateway.tracing import TRACE_MODES
 from matrix_server.storage.db import as_utc, utcnow
@@ -82,6 +83,7 @@ class VirtualKeyContext:
     spent_tokens: int
     allowed_models: tuple[str, ...] | None
     trace_mode: str = "full"  # X1, ciclo 10: full, metadata or off (`gateway.tracing`)
+    cache_mode: str = "exact"  # G2, ciclo 11: off, exact or semantic (`gateway.cache`)
 
     @property
     def rate_scope(self) -> str:
@@ -115,6 +117,7 @@ def _context(row: GatewayVirtualKey) -> VirtualKeyContext:
         spent_tokens=int(row.spent_tokens or 0),
         allowed_models=tuple(row.allowed_models) if row.allowed_models is not None else None,
         trace_mode=row.trace_mode or "full",
+        cache_mode=row.cache_mode or "exact",
     )
 
 
@@ -140,9 +143,12 @@ def issue_virtual_key(
     allowed_models: Iterable[str] | None = None,
     expires_at: datetime | None = None,
     trace_mode: str = "full",
+    cache_mode: str = "exact",
 ) -> tuple[GatewayVirtualKey, str]:
     if trace_mode not in TRACE_MODES:
         raise ValueError(f"trace_mode must be one of {', '.join(TRACE_MODES)}")
+    if cache_mode not in CACHE_MODES:
+        raise ValueError(f"cache_mode must be one of {', '.join(CACHE_MODES)}")
     prefix, plaintext = generate_virtual_key()
     row = GatewayVirtualKey(
         project_id=project_id,
@@ -160,6 +166,7 @@ def issue_virtual_key(
         allowed_models=normalize_models(allowed_models),
         expires_at=expires_at,
         trace_mode=trace_mode,
+        cache_mode=cache_mode,
     )
     session.add(row)
     session.flush()
@@ -198,6 +205,17 @@ def set_trace_mode(session: Session, row: GatewayVirtualKey, trace_mode: str) ->
     if (row.trace_mode or "full") == trace_mode:
         return False
     row.trace_mode = trace_mode
+    session.flush()
+    return True
+
+
+def set_cache_mode(session: Session, row: GatewayVirtualKey, cache_mode: str) -> bool:
+    """Change how the gateway caches the key's calls (G2, ciclo 11); False when unchanged."""
+    if cache_mode not in CACHE_MODES:
+        raise ValueError(f"cache_mode must be one of {', '.join(CACHE_MODES)}")
+    if (row.cache_mode or "exact") == cache_mode:
+        return False
+    row.cache_mode = cache_mode
     session.flush()
     return True
 
@@ -376,4 +394,5 @@ def key_out(row: GatewayVirtualKey) -> dict[str, Any]:
         },
         "allowed_models": row.allowed_models,
         "trace_mode": row.trace_mode or "full",
+        "cache_mode": row.cache_mode or "exact",
     }
