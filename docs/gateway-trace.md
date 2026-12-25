@@ -42,8 +42,8 @@ curl -s http://localhost:8000/api/v1/gateway/chat/completions \
 ## Conteúdo e redação
 
 O conteúdo das mensagens passa pela mesma redação dos textos de modelo que o MATRIX grava
-(`safety.evaluator.redact_sensitive`): CPF, número de cartão, chaves de API e do MATRIX, chaves da AWS e senhas viram
-`[redacted:...]`. Partes que não são texto (imagem, áudio) não são copiadas, só contadas em
+(`safety.evaluator.redact_sensitive`): CPF (com ou sem pontos), número de cartão, chaves de API e do MATRIX, chaves da AWS, tokens do
+GitHub, JWT e senhas viram `[redacted:...]`, também no nome do modelo pedido e no das ferramentas. Partes que não são texto (imagem, áudio) não são copiadas, só contadas em
 `matrix.gateway.media_parts_not_copied`.
 
 Cada chave virtual escolhe o `trace_mode`:
@@ -51,13 +51,15 @@ Cada chave virtual escolhe o `trace_mode`:
 | Modo | O que grava |
 |---|---|
 | `full` (padrão) | o span com o conteúdo redigido |
-| `metadata` | o span sem conteúdo nenhum: nem mensagens, nem resposta |
+| `metadata` | o span sem conteúdo nenhum: nem mensagens, nem resposta, nem o texto de um erro do provedor, que pode citar o pedido (o status HTTP fica) |
 | `off` | nada |
 
 ```
 POST  /api/v1/gateway/keys          {"name": "app", "trace_mode": "metadata"}
 PATCH /api/v1/gateway/keys/{id}     {"trace_mode": "off"}    # admin do projeto; fica no log de auditoria
 ```
+
+O log de chamadas do gateway é outra tabela: ele não guarda mensagens, mas guarda o texto do erro em qualquer modo.
 
 Chamadas com sessão ou chave de projeto (sem chave virtual) usam `full`.
 
