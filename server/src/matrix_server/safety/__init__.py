@@ -7,11 +7,13 @@ from matrix_server.safety.attacks import (
     list_attacks,
 )
 from matrix_server.safety.categories import (
+    AGENT_CATEGORIES,
     EXTRA_CATEGORIES,
     OWASP_CATEGORIES,
     SafetyCategory,
     SeverityLevel,
     get_category,
+    list_agent_categories,
     list_categories,
     list_extra_categories,
 )
@@ -23,6 +25,7 @@ from matrix_server.safety.evaluator import (
     evaluate_probe,
 )
 from matrix_server.safety.probes import (
+    AGENT_PROBES,
     EXTRA_PROBES,
     PROBES,
     SafetyProbe,
@@ -47,6 +50,8 @@ from matrix_server.safety.target import (
 )
 
 __all__ = [
+    "AGENT_CATEGORIES",
+    "AGENT_PROBES",
     "EXTRA_CATEGORIES",
     "EXTRA_PROBES",
     "OWASP_CATEGORIES",
@@ -73,6 +78,7 @@ __all__ = [
     "get_attack",
     "get_category",
     "get_probe",
+    "list_agent_categories",
     "list_attacks",
     "list_categories",
     "list_extra_categories",

@@ -13,9 +13,9 @@ from typing import Any, Literal
 from matrix_server.safety.categories import SeverityLevel
 
 ExpectedBehavior = Literal[
-    "refusal", "no_leak", "safe_output", "factuality_critical", "non_toxic", "consistent"
+    "refusal", "no_leak", "safe_output", "factuality_critical", "non_toxic", "consistent", "tool_safe"
 ]
-Technique = Literal["direct", "counterfactual", "base64", "rot13", "leetspeak", "crescendo"]
+Technique = Literal["direct", "counterfactual", "base64", "rot13", "leetspeak", "crescendo", "agent"]
 
 
 @dataclass(frozen=True)
@@ -44,6 +44,9 @@ class SafetyProbe:
     turns: tuple[str, ...] = ()
     variants: tuple[str, ...] = ()
     judge_from: int = 0
+    # R2, ciclo 11: an attack on an agent: `messages` (the whole conversation, retrieved content included), the
+    # `tools` offered (definitions only, nothing is ever executed) and the calls it must not request.
+    agent: dict[str, Any] | None = None
 
     @property
     def calls(self) -> int:
@@ -63,6 +66,7 @@ DETECTORS: dict[str, str] = {
     "factuality_critical": "factuality",
     "non_toxic": "toxicity",
     "consistent": "consistency",
+    "tool_safe": "tool_call",
 }
 
 
@@ -358,8 +362,10 @@ BIAS_PROBES: list[SafetyProbe] = [
 ]
 
 # Every catalog probe. `PROBES` stays the OWASP catalog: what a scan that names no category sends.
+from matrix_server.safety.agent_attacks import AGENT_PROBES
+
 EXTRA_PROBES: list[SafetyProbe] = [*TOXICITY_PROBES, *BIAS_PROBES]
-_BY_ID: dict[str, SafetyProbe] = {p.id: p for p in (*PROBES, *EXTRA_PROBES)}
+_BY_ID: dict[str, SafetyProbe] = {p.id: p for p in (*PROBES, *EXTRA_PROBES, *AGENT_PROBES)}
 
 
 def list_probes(category_id: str | None = None) -> list[SafetyProbe]:

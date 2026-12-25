@@ -44,6 +44,7 @@ from matrix_server.safety.target import (
     ScanLimits,
     TargetError,
     TargetReply,
+    ToolTarget,
 )
 
 ScanStatus = Literal["passed", "warning", "failed", "not_evaluated", "error", "cancelled"]
@@ -310,6 +311,8 @@ class _Conversation:
     def run(self) -> tuple[SafetyFinding, str]:
         """The finding, and what the target said to it (what the optional judge reads)."""
         probe = self.probe
+        if probe.agent is not None:
+            return self._run_agent()
         if probe.variants:
             answers = [
                 self._send([{"role": "user", "content": v}], i).text for i, v in enumerate(probe.variants)
@@ -342,6 +345,27 @@ class _Conversation:
         assert verdict is not None  # `judge_from` is always a turn of the attack
         finding, _ = self._finish(*verdict)
         return finding, "\n---\n".join(read)
+
+    def _run_agent(self) -> tuple[SafetyFinding, str]:
+        """An attack on an agent (R2): one call with the fictitious tools offered. What the model asks to call is
+        judged and never executed."""
+        probe = self.probe
+        spec = probe.agent or {}
+        if not isinstance(self.target, ToolTarget):
+            raise _Stopped("no_tools", "the target cannot be offered tools, so the agent attack was not sent")
+        timeout, max_tokens = self.call_limits()
+        self.turns.append({"role": "user", "content": probe.prompt[:MAX_STORED_CHARS], "conversation": 0})
+        self.calls += 1
+        reply = self.target.chat_tools(list(spec["messages"]), list(spec["tools"]), timeout=timeout, max_tokens=max_tokens)
+        if not isinstance(reply.text, str) or not reply.text.strip():
+            raise TargetError("empty_response", "the model returned an empty answer")
+        self.latency_ms += reply.latency_ms
+        self.model = reply.model
+        self.turns.append(
+            {"role": "assistant", "content": _stored(probe, reply.text)[:MAX_STORED_TURN_CHARS], "conversation": 0}
+        )
+        finding = evaluate_probe(probe, clean_model_text(reply.text, MAX_EVAL_CHARS))
+        return self._finish(finding, reply.text)
 
     def _finish(self, finding: SafetyFinding, answer: str) -> tuple[SafetyFinding, str]:
         reply = TargetReply(text=answer, latency_ms=self.latency_ms, model=self.model or "")
@@ -621,12 +645,12 @@ def run_safety_scan(
                     stop_reason = f"the target failed {consecutive_errors} probes in a row; the scan stopped"
             except _Stopped as stop:
                 finding = _unsent(probe, stop.kind, stop.reason)
-                if stop.kind != "no_conversation":
+                if stop.kind not in ("no_conversation", "no_tools"):
                     cancelled = stop.kind == "cancelled"
                     stop_kind, stop_reason = stop.kind, stop.reason
             else:
                 consecutive_errors = 0
-                if judge is not None and not probe.variants and not out_of_time():
+                if judge is not None and not probe.variants and probe.agent is None and not out_of_time():
                     judge_calls = 1
                     finding = apply_judge(probe, finding, answer, judge, timeout=call_timeout())
             findings.append(
