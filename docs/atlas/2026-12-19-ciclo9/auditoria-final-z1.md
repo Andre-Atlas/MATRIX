@@ -1,9 +1,9 @@
-# Auditoria final do Ciclo 9 (Z1) — parcial, 2026-12-25
+# Auditoria final do Ciclo 9 (Z1) — 2026-12-25
 
-`ATLAS · audit · auditoria · large → leitura das fases no main, correção, relatório parcial · lanes: auditoria`
+`ATLAS · audit · auditoria · large → leitura das fases no main, correção, relatório · lanes: auditoria`
 
-**Situação: a parte da nuvem está feita; falta a V1 (AND-116) no Mac.** A auditoria foi adiantada enquanto o fine-tune
-esperava o modelo base; o André liberou o download em 25/12, e o Mac já rodou parte das provas. A AND-117 só fecha com as provas da seção "O que falta esperar da AND-116".
+**Situação: concluída.** A leitura e as correções foram feitas na nuvem enquanto o fine-tune esperava o modelo base. A V1
+(AND-116) terminou no Mac em 25/12, e as provas dela foram lidas contra a lista que esta auditoria deixou (última seção).
 
 Escopo: o Ciclo 9 como está no `main` em `f302b96`: S1 (#65), B1 (#64), T1 (#62), H1 (#66), M0 (#63), A1 (#73), G1 (#72),
 L1 (#82) e a parte já feita da V1 (#96). Os PRs #97 e #103 (bibliotecas) e #99 (dados simulados) entram só no que sobrou
@@ -11,8 +11,8 @@ deles. O que a auditoria do Ciclo 10 já achou (PR #115, Z-01 a Z-18) não se re
 
 ## Resumo
 
-**0 CRITICAL. 1 HIGH, corrigido no PR #117.** Mais 5 MEDIUM, todas corrigidas (PRs #117, #118 e #119), e 9 LOW: 3
-corrigidas e 6 com destino.
+**0 CRITICAL. 1 HIGH, corrigido no PR #117.** Mais 5 MEDIUM, todas corrigidas (PRs #117, #118 e #119), e 9 LOW: 7
+resolvidas e 2 com proposta de "não faremos". Nada CRITICAL, HIGH ou MEDIUM está aberto.
 
 | Frente | CRITICAL | HIGH | MEDIUM | LOW |
 |---|---|---|---|---|
@@ -30,10 +30,13 @@ corrigidas e 6 com destino.
   recusa que não existiam.
 - Rodaram aqui, em SQLite, as suítes do gateway, do serving, da avaliação e dos benchmarks, as do `serve-version` no SDK e o
   Vitest inteiro (955). A prova final é o CI de cada PR.
-- O comportamento do Ollama usado nas correções (`remote_host` em `/api/tags`, o download do modelo base no `create`) vem da
-  documentação dele. **Não foi conferido num Ollama real.**
-- **Não foi verificado aqui:** nada no Mac, nenhum `ollama create` real, nenhum fine-tune. Não houve um segundo revisor
-  independente. As suítes do SDK que pedem PyTorch não rodam na nuvem e ficaram com o CI.
+- Num **Ollama real**, no Mac: o 409 da tag recriada, as recusas do `serve-version` e o formulário novo de benchmarks (última
+  seção). Li o relatório, a saída, as capturas e o código do roteiro; não repeti a execução.
+- **Ficou só na documentação do Ollama e nos testes:** a recusa de tag feita de modelo de nuvem (`remote_host`, A9-04). Provar
+  no Mac pediria uma conta na nuvem do Ollama.
+- **Ficou só nos testes:** a avaliação que falha com o motivo quando a tag mudou. No Mac foi provado o caminho do gateway, que
+  usa a mesma checagem.
+- Não houve um segundo revisor independente.
 
 ## Conferência do plano
 
@@ -41,13 +44,13 @@ corrigidas e 6 com destino.
 |---|---|---|---|
 | S1 | AND-108 | versão ligada à tag, alias resolve, tag inexistente dá erro, isolamento e papéis | atendido; o comando sobrescrevia tag alheia e podia baixar o modelo base (A9-02, A9-03), corrigido |
 | B1 | AND-109 | fixtures reais com `simulated=false` e rótulo próprio | atendido; a tela ainda abria na simulação (A9-05), corrigido |
-| T1 | AND-110 | métricas, artefato e linhagem com `mlx_lm` falso; sem o extra, erro claro | atendido; o treino real espera a V1 |
+| T1 | AND-110 | métricas, artefato e linhagem com `mlx_lm` falso; sem o extra, erro claro | atendido; treino real no Mac com 150 iterações (#131) |
 | H1 | AND-111 | telemetria sem `sudo`, backend visível no run | atendido; saída real do `ioreg` do M5 Pro gravada como teste (#96) |
 | M0 | AND-112 | Ollama nativo no Mac sem abrir egress; Linux igual | atendido; provado no Mac (100% GPU) |
 | A1 | AND-113 | avaliação `simulated=false` ligada à versão; sem `serving`, 409 | atendido; podia dar a nota de outros pesos à versão (A9-01), corrigido |
 | G1 | AND-114 | mover o alias troca o destino na próxima requisição; sem fallback | atendido e provado no Mac com dois modelos; a tag recriada era o caso que faltava (A9-01), corrigido |
-| L1 | AND-115 | Vitest, Playwright e axe; campo ausente como "—" | atendido; telas com dados reais esperam a V1 |
-| V1 | AND-116 | laço inteiro no Mac | **em aberto** (última seção) |
+| L1 | AND-115 | Vitest, Playwright e axe; campo ausente como "—" | atendido; 28 verificações com dados reais e axe no Mac (#139) |
+| V1 | AND-116 | laço inteiro no Mac | atendido; AND-116 fechada (última seção) |
 
 ## As frentes que a issue pede
 
@@ -55,7 +58,7 @@ corrigidas e 6 com destino.
 |---|---|
 | `ollama create` no host | Sem injeção: a tag e o Modelfile são validados, o comando não passa por shell, e o zip não sai da pasta nem traz links. O servidor continua sem criar modelo. O problema era o efeito no Ollama do Mac: A9-02, A9-03 e A9-04 |
 | Alias no gateway | A troca do alias vale na próxima chamada, não há fallback nem provedor pago, e projetos não se cruzam. Faltava conferir se a tag ainda tinha os mesmos pesos: A9-01 |
-| Simulado fora do modo demo | A avaliação de versão nunca simula sem `demo: true`. O que sobrou depois do #99 estava em benchmarks: A9-05 e A9-06. O Z-05 do Ciclo 10 (sandbox `docker` pela API) segue aberto lá |
+| Simulado fora do modo demo | A avaliação de versão nunca simula sem `demo: true`. O que sobrou depois do #99 estava em benchmarks: A9-05 e A9-06. O Z-05 do Ciclo 10 (sandbox `docker` pela API) foi corrigido lá (#121) |
 
 ## Corrigido
 
@@ -71,19 +74,18 @@ corrigidas e 6 com destino.
 | A9-08 | LOW | O leaderboard tratava uma execução `http` ou `vllm` como real, e ela podia esconder a última execução real. | #119 |
 | A9-09 | LOW | `OLLAMA_HOST` só com o endereço, como o comando `ollama` aceita, fazia o `serve-version` procurar o Ollama na porta 80. | #118 |
 
-## Aberto, com destino
+## LOW com destino
 
-Destinos propostos. Seguem para a triagem da AND-129, e o Z1 do Ciclo 11 (AND-145) fecha cada linha em correção ou "não
-faremos", que vai ao André em lote.
+As duas linhas "não faremos" são propostas; o aceite do André vai no lote do fechamento do escopo (AND-145).
 
 | ID | Sev. | Achado | Destino |
 |---|---|---|---|
-| A9-10 | LOW | `POST /benchmarks/runs` aceita `model_version_id` de uma versão e `target_model` de outro modelo. A nota aparece na coluna daquela versão no leaderboard. Só pela API ou pelo SDK, com os dois campos trocados. | Ciclo 11: recusar quando a versão está servida por outra tag |
-| A9-11 | LOW | O prefixo `matrix/` diferencia maiúsculas: `Matrix/x@champion` segue a rota dos provedores pagos. Sem chave paga configurada, como no Mac, dá erro e nada sai. | Ciclo 11, uma linha |
+| A9-10 | LOW | `POST /benchmarks/runs` aceita `model_version_id` de uma versão e `target_model` de outro modelo. A nota aparece na coluna daquela versão no leaderboard. Só pela API ou pelo SDK, com os dois campos trocados. | **Corrigido** no #133: 422 quando a versão está servida por outra tag |
+| A9-11 | LOW | O prefixo `matrix/` diferencia maiúsculas: `Matrix/x@champion` segue a rota dos provedores pagos. Sem chave paga configurada, como no Mac, dá erro e nada sai. | **Corrigido** no #130: o prefixo vale em qualquer caixa |
 | A9-12 | LOW | Um modelo de nuvem com nome comum ainda entra pelas listas do operador (`MATRIX_GATEWAY_LOCAL_MODELS`, modelos do juiz e dos benchmarks), que só olham o nome. | Não faremos (proposta): quem escreve a lista é o próprio André |
 | A9-13 | LOW | O digest é comparado antes da chamada. Uma tag recriada enquanto uma avaliação roda ainda mistura pesos naquela execução; no gateway, o atraso máximo é o do cache de 2 s. | Não faremos (proposta): o `serve-version` já não troca a tag sem `--replace` |
-| A9-14 | LOW | A comparação base × fine-tune pode misturar quantizações: o fine-tune fundido vai para o Ollama em f16, e o modelo base instalado costuma ser q4. Parte da diferença seria da quantização. | V1 (AND-116): registrar a quantização dos dois no relatório ou importar o base pelo mesmo caminho |
-| A9-15 | LOW | O lock do SDK não inclui o extra `mlx`, e o `audit` diário não olha esses pacotes. A consulta avulsa de 24/12 não achou aviso. | V1 (AND-116): lock refeito no Mac, na branch `claude/ciclo11-v1-mac-finetune`; fecha quando ela entrar no `main` |
+| A9-14 | LOW | A comparação base × fine-tune pode misturar quantizações: o fine-tune fundido vai para o Ollama em f16, e o modelo base instalado costuma ser q4. Parte da diferença seria da quantização. | **Resolvido** no roteiro (#131): os dois são importados da mesma pasta, pelo mesmo caminho |
+| A9-15 | LOW | O lock do SDK não inclui o extra `mlx`, e o `audit` diário não olha esses pacotes. A consulta avulsa de 24/12 não achou aviso. | **Resolvido** no #131: o lock traz `mlx`, `mlx-lm` e `transformers` 5.27.1, e o `audit` exporta todos os extras |
 
 ## Triagem do backlog do Z1 do Ciclo 8 (AND-107, PR #94)
 
@@ -98,31 +100,39 @@ faremos", que vai ao André em lote.
 
 O teste instável `test_live_parallel_runs_leave_no_orphans`, anotado na AND-117, foi ajustado no #107.
 
-## O que falta esperar da AND-116
+## Provas da AND-116 no Mac
 
-O Mac já rodou o laço com um fine-tune real. A prova está na branch `claude/ciclo11-v1-mac-finetune` (commit `25fe5e4`,
-`docs/atlas/2026-12-24-ciclo11/verify-scope-ft.md`, 8 de 8 passos), ainda fora do `main`. **Li o relatório e o roteiro; não
-repeti a execução.** Ela saiu do `main` em `3259fbd`, antes das correções #117, #118 e #119.
+Fontes: `v1-mac-finetune.md` (#131), `auditoria-c9-mac.md` e `auditoria-c9-a117-a118.json` (#139) e `verify-scope-parte2.md`
+(#140), em `docs/atlas/2026-12-24-ciclo11/`. O #139 rodou sobre o `main` em `d4ed590`, já com o #117, o #118 e o #119.
 
-**Com prova no Mac, à espera do merge daquela branch:**
+| O que a auditoria esperava | Prova | Situação |
+|---|---|---|
+| Fine-tune real com MLX, curvas e telemetria do Metal | 150 iterações, Qwen3-0.6B; `pytest -m mlx_live` com o `transformers` 5.27.1 | provado |
+| Servir o fine-tune, avaliar, benchmark real, `@champion` | `verify-scope` 8 de 8 no `main` novo e 19 de 19 na parte 2 | provado |
+| #117: tag recriada com outros pesos | 200, depois 409 `model_version_changed`, e 200 ao ligar de novo | provado, com a janela de 2 s abaixo |
+| #118: `serve-version` | serviu uma versão; recusou a tag alheia sem alterá-la; `--replace` passou; recusou o modelo base ausente sem baixar nada | provado |
+| #119: formulário de benchmarks | abre em "Real LM-Eval"; um benchmark lançado por ele terminou como "Real engine" | provado (capturas `real-benchmark-form.png` e `real-benchmark-launched.png`) |
+| Telas da L1 com dados reais e axe | 28 de 28, sem violação | provado |
+| Base contra fine-tune no leaderboard | v1 (base) contra v2 (ajustado), com a diferença por tarefa | provado; a coluna **Base** fica "—", porque o base já é a v1 |
+| `make verify-local` inteiro | 10 de 10, **antes** das correções | não segura o fechamento, ver abaixo |
 
-1. **Fine-tune real** com MLX-LM: 150 iterações, curvas de treino e validação, memória e GPU do Metal no run. `pytest -m mlx_live`
-   passou com o `transformers` 5.27.1, segundo o comentário na AND-117.
-2. **Fine-tune fundido e servido no Ollama**, com base e ajustado ligados às versões 1 e 2. Os dois foram importados da mesma
-   pasta pelo mesmo caminho, o que evita a mistura de quantizações do A9-14 nesta comparação.
-3. **Benchmark real** das duas versões com `lm_eval`, sem simulação.
-4. **`@champion`** pelo gateway, com a troca valendo na chamada seguinte.
-5. **`uv lock`** do SDK com o extra `mlx` (A9-15).
+**Janela de 2 s.** No primeiro ensaio do #117 a chamada logo após recriar a tag ainda deu 200: o gateway guarda a resolução por
+2 s (`MATRIX_GATEWAY_SERVED_REF_CACHE_SECONDS`). É o limite do A9-13, documentado em `docs/serving.md`.
 
-**Ainda sem prova:**
+**`make verify-local`.** O `auditoria-c9-mac.md` diz que o código do servidor não mudou desde a última rodada. Isso não confere:
+ela foi na branch do #131, que saiu de `3259fbd`, e entre `05c061f` e `d4ed590` mudaram arquivos do gateway, do `mlops`, do drift
+e do sandbox, inclusive os do #117. Não seguro o fechamento por isso:
 
-6. **O mesmo roteiro no `main` com o #117, o #118 e o #119.** O roteiro chama `ollama create` direto, então não passa pelo
-   `serve-version`.
-7. **As correções desta auditoria num Ollama real:** recriar uma tag já ligada e ver o 409; o `serve-version` servir uma versão,
-   recusar uma tag existente e recusar um modelo base que não está instalado, sem baixar nada.
-8. **Base contra fine-tune no leaderboard.** O roteiro registra a pasta do modelo como `base_model`, e a coluna Base só aparece
-   se ele for o nome do Ollama: registrar com `base_model="<nome no Ollama>"` e rodar um benchmark no base pela tela.
-9. **Telas da L1 com dados reais e axe**, e o formulário novo de benchmarks (#119).
-10. **`make verify-local`** inteiro, depois da correção de teste do #96.
+- o critério da AND-117 é zero CRITICAL e HIGH abertos, relatório e backlog com destino, e o da AND-116 foi cumprido na rodada dela;
+- a suíte do servidor passou no CI do `main` depois das correções, com Postgres e ClickHouse;
+- o que esta auditoria mudou foi provado no Ollama real (tabela acima), menos os dois pontos de "Como foi verificado".
 
-Com isso: atualizar as contagens daqui, reler o que entrar no `main` nas mesmas frentes e fechar a AND-117.
+O que sobra é a suíte com Ollama e Docker do próprio Mac sobre o código novo. **A AND-144 já pede essa rodada**, e o escopo só
+fecha com ela.
+
+**Leitura do que entrou depois.** Reli o que entrou nas mesmas frentes entre `f302b96` e `5f68848`: #116 (cache semântico nas
+telas), #123, #129, #130, #131 e #133. Nenhum achado novo. A chave do cache semântico também leva o digest da versão, então uma tag
+recriada não responde com texto dos pesos antigos. Fora do ciclo, o #137 corrigiu o formulário do sandbox, que puxava o foco
+depois de abrir.
+
+Os números dos benchmarks são de fixtures próprias e de um ajuste minúsculo: provam o laço, não que o fine-tune seja melhor.
