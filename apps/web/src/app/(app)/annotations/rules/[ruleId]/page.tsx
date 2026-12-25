@@ -98,7 +98,7 @@ export default async function RuleDeliveriesPage({ params, searchParams }: { par
             <thead className="border-b border-zinc-800 bg-zinc-900/60">
               <tr>
                 <th className={th}>Status</th>
-                <th className={th}>Trace</th>
+                <th className={th}>Fired by</th>
                 <th className={th}>Why</th>
                 <th className={th}>Attempts</th>
                 <th className={th}>Last answer</th>
@@ -113,10 +113,18 @@ export default async function RuleDeliveriesPage({ params, searchParams }: { par
                     <DeliveryBadge status={d.status} />
                   </td>
                   <td className={td}>
-                    <Link href={`/traces/${encodeURIComponent(d.trace_id)}`} className="font-mono text-xs text-emerald-300 hover:underline">
-                      {d.trace_id.slice(0, 8)}
-                      <span className="sr-only"> (open trace)</span>
-                    </Link>
+                    {d.trace_id ? (
+                      <Link href={`/traces/${encodeURIComponent(d.trace_id)}`} className="font-mono text-xs text-emerald-300 hover:underline">
+                        {d.trace_id.slice(0, 8)}
+                        <span className="sr-only"> (open trace)</span>
+                      </Link>
+                    ) : d.drift_report_id ? (
+                      <span className="text-xs text-zinc-200">
+                        drift report <Mono>{d.drift_report_id.slice(0, 8)}</Mono>
+                      </span>
+                    ) : (
+                      "—"
+                    )}
                   </td>
                   <td className="max-w-72 px-3 py-1.5 text-xs text-zinc-200 wrap-anywhere">{d.reason || "—"}</td>
                   <td className="px-3 py-1.5 text-xs">

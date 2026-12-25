@@ -492,6 +492,8 @@ export type RuleCondition = {
   feedback?: "negative";
   min_latency_ms?: number;
   status?: "error";
+  /** A drift monitor (D2, ciclo 11); always alone in the condition. */
+  drift?: { monitor_id: string; min_share?: number };
 };
 export const RULE_OPS = ["<", "<=", ">", ">=", "=="] as const;
 export type RuleAction = "annotate" | "add_to_dataset" | "alert" | "webhook";

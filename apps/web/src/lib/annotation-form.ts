@@ -1,4 +1,5 @@
 // Pure helpers behind the annotation review form, rules and online-eval forms.
+import { formatPercent } from "./format";
 import { buildWebhook, emptyWebhookForm, type RuleWebhook, type WebhookForm } from "./rule-webhook";
 import { buildTree } from "./trace-tree";
 import type {
@@ -157,6 +158,7 @@ export function describeCondition(c: RuleCondition): string {
   if (c.feedback) return "negative user feedback";
   if (c.min_latency_ms !== undefined) return `latency ≥ ${c.min_latency_ms} ms`;
   if (c.status) return `status = ${c.status}`;
+  if (c.drift) return `drift in monitor ${c.drift.monitor_id.slice(0, 8)}${c.drift.min_share ? ` ≥ ${formatPercent(c.drift.min_share, 0)}` : ""}`;
   return "—";
 }
 

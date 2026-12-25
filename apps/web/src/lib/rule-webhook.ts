@@ -13,7 +13,9 @@ export type DeliveryAttempt = { attempt: number; at: string; status_code: number
 export type RuleDelivery = {
   id: string;
   rule_id: string;
-  trace_id: string;
+  /** Null on a drift rule, which fires on a report and not on a trace (D2, ciclo 11). */
+  trace_id: string | null;
+  drift_report_id?: string | null;
   reason: string;
   status: DeliveryStatus;
   attempts: number;

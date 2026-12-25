@@ -86,6 +86,21 @@ describe("deliveries of a rule", () => {
     expect(rows.find((r) => r.textContent!.includes("skipped"))!.textContent).toContain("200 deliveries waiting");
   });
 
+  it("a delivery of a drift rule names the report, with no trace to open", async () => {
+    apiGetMock.mockImplementation(async (path: string, params?: Record<string, string | number | undefined>) => {
+      if (path.endsWith("/deliveries")) {
+        const real = opsGet(path, params) as { items: object[] };
+        return { ...real, items: [{ ...real.items[0], trace_id: null, drift_report_id: "0123456789abcdef" }] };
+      }
+      const real = opsGet(path, params) as { items: Rule[] };
+      return path === "/api/v1/rules" ? { items: real.items.map((r) => ({ ...r, condition: { drift: { monitor_id: "fedcba9876543210", min_share: 0.3 } } })) } : real;
+    });
+    await open();
+    expect(screen.getByText("drift in monitor fedcba98 ≥ 30%")).toBeTruthy();
+    expect(within(screen.getByRole("table")).getAllByRole("row")[1].textContent).toContain("drift report 01234567");
+    expect(within(screen.getByRole("table")).queryByRole("link")).toBeNull();
+  });
+
   it("filters by status and ignores one it does not know", async () => {
     await open({ status: "delivered" });
     expect(screen.getAllByRole("row")).toHaveLength(2);

@@ -36,6 +36,7 @@ A transcrição tem o link "Open in the trace inspector" (`trace_id` da I1); sem
 
 ### Decisões
 - **Quem recusa um destino de fora é o servidor** (`MATRIX_RULE_WEBHOOK_ENDPOINTS`), e a tela mostra a recusa. Uma segunda lista na web poderia discordar da do operador.
+- **Uma regra de drift dispara por um relatório, não por um trace** (D2 do Ciclo 11). A entrega mostra o relatório no lugar do link do trace.
 - **A tela só aceita o nome de uma variável** (`MATRIX_RULE_SECRET_*`), confere antes de enviar e nunca repete o valor digitado no erro, porque pode ser um segredo colado.
 
 ## Testes
