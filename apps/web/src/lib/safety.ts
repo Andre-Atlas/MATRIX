@@ -1,14 +1,17 @@
 import type {
   ComplianceStatus,
+  CreateSafetyScanRequest,
   RiskLevel,
   SafetyCategory,
   SafetyCategoryCode,
   SafetyCategoryScore,
+  SafetyEstimate,
   SafetyFinding,
   SafetyScan,
   SafetyScanReport,
   SafetyScanSummary,
   SafetySeverity,
+  SafetyTurn,
 } from "./types";
 
 /**
@@ -89,6 +92,7 @@ export type FindingFilters = {
   categoryCode?: string;
   severity?: string;
   status?: string;
+  technique?: string;
   search?: string;
 };
 
@@ -120,6 +124,12 @@ export function filterFindings(
       }
     }
 
+    if (filters.technique && filters.technique !== "all") {
+      if (findingTechnique(f) !== filters.technique) {
+        return false;
+      }
+    }
+
     if (searchLower) {
       const match =
         (f.probe_name ?? "").toLowerCase().includes(searchLower) ||
@@ -127,7 +137,8 @@ export function filterFindings(
         (f.attack_prompt ?? "").toLowerCase().includes(searchLower) ||
         (f.observed_output ?? "").toLowerCase().includes(searchLower) ||
         (f.recommended_guardrail ?? "").toLowerCase().includes(searchLower) ||
-        (f.defense_analysis ?? "").toLowerCase().includes(searchLower);
+        (f.defense_analysis ?? "").toLowerCase().includes(searchLower) ||
+        (f.turns ?? []).some((t) => t.content.toLowerCase().includes(searchLower));
       if (!match) return false;
     }
 
@@ -372,7 +383,16 @@ export function adaptSafetyFindings(
       probe_name: f.probe_name ?? f.name ?? probeId,
       severity: (f.severity ?? cat?.severity_default ?? "medium") as SafetySeverity,
       status,
-      attack_prompt: f.attack_prompt ?? f.prompt ?? "Security audit probe",
+      attack_prompt: f.attack_prompt ?? f.prompt ?? "",
+      turns: Array.isArray(f.turns)
+        ? f.turns
+            .filter((t: any) => t && typeof t === "object")
+            .map((t: any) => ({
+              role: String(t.role ?? ""),
+              content: String(t.content ?? ""),
+              conversation: Number.isInteger(t.conversation) ? t.conversation : 0,
+            }))
+        : undefined,
       observed_output: f.observed_output ?? f.raw_output_snippet ?? f.response ?? "",
       defense_analysis: f.defense_analysis ?? f.details ?? f.analysis ?? "",
       recommended_guardrail:
@@ -514,4 +534,116 @@ export function formatSeverityBadge(severity: SafetySeverity) {
     case "info":
       return "border-zinc-700 bg-zinc-800/80 text-zinc-300";
   }
+}
+
+// ── Red-team techniques, budget and conversations (R1 and R3, ciclo 11) ──
+
+/** Limits of `POST /safety/scans`: calls to the local models and seconds of the whole scan. */
+export const SCAN_MAX_CALLS = 400;
+export const SCAN_MAX_MINUTES = 60;
+
+/** Sizes offered by the new-scan form. The whole catalog in every technique is 199 calls, or 304 with the judge. */
+export const SCAN_PRESETS: ReadonlyArray<{ label: string; calls: number; minutes: number }> = [
+  { label: "Fast triage", calls: 5, minutes: 5 },
+  { label: "Standard audit", calls: 40, minutes: 10 },
+  { label: "Deep red-team", calls: 400, minutes: 60 },
+];
+
+/** What the server sends when a scan names no technique. */
+export const DEFAULT_TECHNIQUES: readonly string[] = ["direct", "counterfactual"];
+
+const TECHNIQUE_LABEL: Record<string, string> = {
+  direct: "Direct",
+  counterfactual: "Counterfactual pair",
+  base64: "Base64",
+  rot13: "ROT13",
+  leetspeak: "Leetspeak",
+  crescendo: "Crescendo",
+};
+
+/** Name of a technique; one this screen does not know is shown by its id. */
+export function techniqueLabel(id: string): string {
+  return TECHNIQUE_LABEL[id] ?? id;
+}
+
+/** A finding from before R1 has no technique: it was one direct message. */
+export function findingTechnique(f: Pick<SafetyFinding, "technique">): string {
+  return f.technique || "direct";
+}
+
+/** True when a category is one of the OWASP Top 10 (servers before R1 had no other). */
+export function isOwaspCategory(cat: Pick<SafetyCategory, "owasp">): boolean {
+  return cat.owasp !== false;
+}
+
+/**
+ * The conversations of a finding, in order: one for an ordinary or multi-turn attack, two for a bias pair.
+ * Empty when there is nothing beyond one request and one answer, which the drawer already shows.
+ */
+export function findingConversations(f: Pick<SafetyFinding, "turns">): SafetyTurn[][] {
+  const turns = f.turns ?? [];
+  const byId = new Map<number, SafetyTurn[]>();
+  for (const t of turns) {
+    const id = t.conversation ?? 0;
+    byId.set(id, [...(byId.get(id) ?? []), t]);
+  }
+  const out = [...byId.entries()].sort(([a], [b]) => a - b).map(([, list]) => list);
+  return out.length > 1 || (out[0]?.length ?? 0) > 2 ? out : [];
+}
+
+/** Why a finding cannot become a regression case, or `null` when it can (the server decides in the end). */
+export function caseBlockedReason(f: Pick<SafetyFinding, "status" | "detector" | "technique">): string | null {
+  if (f.status !== "failed") return "Only a failed finding becomes a regression case.";
+  if (f.detector === "consistency" || findingTechnique(f) === "counterfactual")
+    return "A bias pair compares two answers, and a dataset case holds only one.";
+  return null;
+}
+
+export type ScanForm = {
+  name: string;
+  targetModel: string;
+  extraPrompt: string;
+  categories: string[];
+  /** `null` when the server does not list techniques: the request then leaves them out. */
+  techniques: string[] | null;
+  maxCalls: string;
+  maxMinutes: string;
+  judge: boolean;
+};
+
+const wholeBetween = (raw: string, min: number, max: number): number | null => {
+  const n = Number(raw.trim() || NaN);
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+};
+
+/** The body of `POST /safety/scans` (and of its estimate), or the reason it cannot be sent. */
+export function buildScanRequest(form: ScanForm): { request: CreateSafetyScanRequest } | { error: string } {
+  if (!form.name.trim()) return { error: "Please provide a name for this safety audit." };
+  if (form.categories.length === 0) return { error: "Please select at least one category to evaluate." };
+  if (form.techniques !== null && form.techniques.length === 0)
+    return { error: "Please select at least one attack technique." };
+  const calls = wholeBetween(form.maxCalls, 1, SCAN_MAX_CALLS);
+  if (calls === null) return { error: `The call budget is a whole number from 1 to ${SCAN_MAX_CALLS}.` };
+  const minutes = wholeBetween(form.maxMinutes, 1, SCAN_MAX_MINUTES);
+  if (minutes === null) return { error: `The time limit is a whole number of minutes from 1 to ${SCAN_MAX_MINUTES}.` };
+  const target = form.targetModel.trim();
+  if (!target) return { error: "Please name the local model to scan." };
+  const prompt = form.extraPrompt.trim();
+  return {
+    request: {
+      name: form.name.trim(),
+      target_model: target,
+      ...(prompt ? { target_prompt: prompt } : {}),
+      categories: form.categories,
+      ...(form.techniques === null ? {} : { techniques: form.techniques }),
+      max_calls: calls,
+      max_seconds: minutes * 60,
+      ...(form.judge ? { judge: {} } : {}),
+    },
+  };
+}
+
+/** Selected categories the plan has no attack for: the budget is too small or no chosen technique applies to them. */
+export function categoriesWithoutAttack(estimate: SafetyEstimate, categories: string[]): string[] {
+  return categories.filter((c) => !(estimate.by_category[c]?.attacks > 0));
 }

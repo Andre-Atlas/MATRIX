@@ -184,7 +184,9 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                   promptTokens + completionTokens;
                 const savedCost = log.saved_cost_usd ?? log.cost_saved_usd ?? 0;
                 const costUsd = log.cost_usd ?? 0;
-                const routeName = log.route_name ?? `${log.provider} Route`;
+                const routeName = log.route_arm
+                  ? `route/${log.route_name} → ${log.route_arm}`
+                  : (log.route_name ?? `${log.provider} Route`);
                 const reqId = log.request_id ?? log.id;
                 const isCacheHit = log.cache_hit ?? (log.status === "CACHE_HIT");
 

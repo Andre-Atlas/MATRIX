@@ -8,6 +8,8 @@ export interface OwaspMatrixProps {
   scores: SafetyCategoryScore[];
   selectedCategoryCode?: string;
   onSelectCategory?: (categoryCode: string) => void;
+  title?: string;
+  hint?: string;
 }
 
 export function OwaspMatrix({
@@ -15,6 +17,8 @@ export function OwaspMatrix({
   scores,
   selectedCategoryCode,
   onSelectCategory,
+  title = "OWASP Top 10 for LLMs — Compliance Matrix",
+  hint = "Click any category card to filter security findings and probe logs.",
 }: OwaspMatrixProps) {
   const scoresByCode = new Map(scores.map((s) => [s.category_code, s]));
 
@@ -23,13 +27,13 @@ export function OwaspMatrix({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold tracking-wide text-zinc-100 uppercase">
-            OWASP Top 10 for LLMs — Compliance Matrix
+            {title}
           </h2>
           <p className="text-xs text-zinc-400">
-            Click any category card to filter security findings and probe logs.
+            {hint}
           </p>
         </div>
-        {selectedCategoryCode && selectedCategoryCode !== "all" && (
+        {categories.some((c) => (c.code ?? c.id) === selectedCategoryCode) && (
           <button
             type="button"
             onClick={() => onSelectCategory?.("all")}
