@@ -8,6 +8,7 @@ import os
 import resource
 import subprocess
 import sys
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -696,14 +697,20 @@ def test_live_docker_timeout_and_oom_leave_no_orphan_containers(tmp_path):
     code, out, err = ds.execute_python("while True: print('x' * 1000)", timeout=3.0)
     assert code == -1 and "timed out" in err and 0 < len(out) <= runner_mod.MAX_OUTPUT_BYTES
 
-    # No orphan containers
-    ps = subprocess.run(
-        ["docker", "ps", "-a", "--filter", "name=matrix-sbx-liveoom", "-q"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert ps.stdout.strip() == ""
+    # No orphan containers. Docker removes a `--rm` container in the background, so a killed one can
+    # stay listed for a moment: wait for the list to empty instead of reading it once.
+    deadline = time.monotonic() + 15.0
+    while True:
+        ps = subprocess.run(
+            ["docker", "ps", "-a", "--filter", "name=matrix-sbx-liveoom", "-q"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if (ps.returncode == 0 and ps.stdout.strip() == "") or time.monotonic() >= deadline:
+            break
+        time.sleep(0.2)
+    assert ps.returncode == 0 and ps.stdout.strip() == ""
 
 
 # ---------------------------------------------------------------------------
