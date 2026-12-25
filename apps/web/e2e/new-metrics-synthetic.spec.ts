@@ -15,6 +15,8 @@ async function login(page: Page) {
 }
 
 async function noAxeViolations(page: Page) {
+  // After a soft navigation the document title is briefly empty; axe's document-title rule would race it.
+  await expect(page).toHaveTitle(/.+/);
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   const bad = violations.filter((v) => v.impact === "moderate" || v.impact === "serious" || v.impact === "critical");
   expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
