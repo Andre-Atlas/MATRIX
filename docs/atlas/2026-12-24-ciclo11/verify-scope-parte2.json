@@ -1,0 +1,138 @@
+{
+ "project": "verify-scope-1798233718",
+ "steps": [
+  {
+   "name": "c2.varredura-projeto-novo",
+   "criterion": "2",
+   "ok": true,
+   "seconds": 1.4,
+   "detail": "34 rotas, nenhuma simulada, num projeto novo"
+  },
+  {
+   "name": "c3.finetune-mlx",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 5.5,
+   "detail": "run 1fb7485fb7484875a7e34a9f6201ca53: 150 iterações LoRA, curvas train/val loss e mlx/peak_memory_gb, telemetria sys/gpu.0.memory_alloc_mb, sys/gpu.0.memory_used_mb, sys/gpu.0.renderer_utilization, sys/gpu.0.tiler_utilization"
+  },
+  {
+   "name": "c3.registro-e-serving",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 3.7,
+   "detail": "modelo matrix-qwen3-ft-c9: v1 e v2 registradas e ligadas a matrix-qwen3-ft-c9:v1, matrix-qwen3-ft-c9:v2"
+  },
+  {
+   "name": "c3.avaliacao-real",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 20.2,
+   "detail": "juiz LLM real, nada simulado; correção v1=0.92 (modelo base) contra v2=1.00 (versão 2, a ajustada quando há fine-tune)"
+  },
+  {
+   "name": "c3.benchmark-real",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 40.3,
+   "detail": "lm_eval real, fixtures próprias, nada simulado; base: bbh 0.00, gsm8k 0.00, ifeval 0.33, mmlu_pro 0.00; ajustado: bbh 0.00, gsm8k 0.00, ifeval 0.58, mmlu_pro 0.00"
+  },
+  {
+   "name": "c3.champion-pelo-gateway",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 0.7,
+   "detail": "champion=v1 respondeu por matrix-qwen3-ft-c9:v1; trocado para v2, a próxima chamada foi para matrix-qwen3-ft-c9:v2"
+  },
+  {
+   "name": "c4.chamada-gateway-trace",
+   "criterion": "4",
+   "ok": true,
+   "seconds": 3.8,
+   "detail": "chamada real por chave virtual (trace_mode=full), trace ef023870c9e8 com o conteúdo da chamada"
+  },
+  {
+   "name": "c4.span-vira-caso",
+   "criterion": "4",
+   "ok": true,
+   "seconds": 0.0,
+   "detail": "o span do trace ef023870c9e8 virou o caso 9fa2dc8136ef com a entrada original"
+  },
+  {
+   "name": "c4.playground-dois-modelos",
+   "criterion": "4",
+   "ok": true,
+   "seconds": 2.1,
+   "detail": "dois modelos reais lado a lado (qwen2.5:0.5b 259.85 ms, qwen2.5:7b 1712.03 ms); resultado salvo como caso f7dd04ab1f3c"
+  },
+  {
+   "name": "c4.experimento-metricas-novas",
+   "criterion": "4",
+   "ok": true,
+   "seconds": 80.3,
+   "detail": "juiz qwen2.5:7b, 4 métricas novas com valor e sem not_evaluated; qwen2.5:0.5b: {\"context_recall\": 0.83, \"context_entities_recall\": 1.0, \"noise_sensitivity\": 0.08, \"factual_correctness\": 0.33}; qwen2.5:7b: {\"context_recall\": 0.83, \"context_entities_recall\": 1.0, \"noise_sensitivity\": 0.0, \"factual_correctness\": 0.89}"
+  },
+  {
+   "name": "c4.comparacao-cega",
+   "criterion": "4",
+   "ok": true,
+   "seconds": 0.1,
+   "detail": "3 pares votados sem origem à vista; resultado revelado só no fim: {\"wins_a\": 3, \"wins_b\": 0, \"ties\": 0, \"votes\": 3, \"decisive_votes\": 3, \"win_rate_a\": 1.0, \"ci95\": {\"low\": 0.43850296824495455, \"high\": 1.0}, \"p_value\": 0.25, \"b"
+  },
+  {
+   "name": "c4.regra-manda-para-a-fila",
+   "criterion": "4",
+   "ok": true,
+   "seconds": 0.0,
+   "detail": "a regra 17907815f2e9 mandou o trace ef023870c9e8 (faithfulness 0,3 < 0,7) para a fila de revisão"
+  },
+  {
+   "name": "c4.correcao-caso-e-dpo",
+   "criterion": "4",
+   "ok": true,
+   "seconds": 0.0,
+   "detail": "a correção virou o caso de regressão e o par DPO (chosen = correção, rejected = saída original) do trace ef023870c9e8"
+  },
+  {
+   "name": "c11.drift-plantado-alerta",
+   "criterion": "11",
+   "ok": true,
+   "seconds": 14.2,
+   "detail": "base contra amostra igual: sem drift; valor deslocado de 100 para 140: 1 alerta (regra f3e071a01e, antes 0), coluna valor com drift e idade sem; volta ao normal registrada (2 mudanças de estado)"
+  },
+  {
+   "name": "c11.redteam-achado-vira-caso",
+   "criterion": "11",
+   "ok": true,
+   "seconds": 5.1,
+   "detail": "scan real de qwen2.5:0.5b: 7 falhas em 18 sondas; o achado 4293fa28d410 virou o caso 453e04f25dd6, e pedir de novo devolveu o mesmo caso"
+  },
+  {
+   "name": "c11.rota-ab",
+   "criterion": "11",
+   "ok": true,
+   "seconds": 4.2,
+   "detail": "16 sessões divididas {'pequeno': 6, 'grande': 10}; a mesma sessão ficou sempre em um braço; resultados por braço: pequeno 6 chamadas p50 24.66 ms, grande 13 chamadas p50 67.39 ms"
+  },
+  {
+   "name": "c11.cache-semantico",
+   "criterion": "11",
+   "ok": true,
+   "seconds": 0.1,
+   "detail": "cache semântico desligado no servidor (padrão): a chave com cache_mode=semantic é recusada com 422 e a explicação; o cache exato acertou a segunda chamada (HIT)"
+  },
+  {
+   "name": "c2.varredura-com-dados",
+   "criterion": "2",
+   "ok": true,
+   "seconds": 0.5,
+   "detail": "35 rotas, nenhuma simulada, com dados (run de fine-tune, duas versões de modelo, avaliações reais, benchmarks reais, chamadas pelo @champion, trace do gateway, experimentos com as métricas de RAG, monitor de drift com alerta)"
+  },
+  {
+   "name": "c6.egress-e-provedores",
+   "criterion": "6",
+   "ok": true,
+   "seconds": 0.0,
+   "detail": "26 chamadas do gateway sem provedor pago; 2 destinos de egress auditados, todos privados"
+  }
+ ]
+}

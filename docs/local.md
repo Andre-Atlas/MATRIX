@@ -308,7 +308,7 @@ Como os números são do servidor inteiro e a tela confere só o papel no projet
 
 ---
 
-### 2.x Roteiro do escopo (`make verify-scope`, parte 1)
+### 2.x Roteiro do escopo (`make verify-scope`)
 
 Prova pela API e pelo SDK os critérios de pronto do projeto, num projeto próprio (`verify-scope-<hora>`, criado pelo
 roteiro; nada de outros projetos é lido nem alterado). Espera o compose no ar com o Ollama nativo (§2.1 e `make up`).
@@ -335,10 +335,28 @@ safetensors das arquiteturas do motor MLX dele: **Qwen3 importa; Qwen2/2.5 falha
 | `c3.avaliacao-real` | 3 | avaliação da base e do ajustado com o juiz LLM real, nada simulado, nota de uma contra a outra |
 | `c3.benchmark-real` | 3 | `lm_eval` real (fixtures próprias, sem baixar dataset) para a base e o ajustado. **Precisa de um `matrix-worker` no host com o extra `engines`**: o worker do compose não tem `lm_eval`, e sem worker o passo sai como FALHOU com a instrução |
 | `c3.champion-pelo-gateway` | 3 | `matrix/<modelo>@champion` pelo gateway; trocar o alias troca o modelo que responde |
+| `c4.chamada-gateway-trace` | 4 | chamada real por chave virtual (`trace_mode=full`) a um modelo local, e o trace dela, com o conteúdo, aparece nos traces |
+| `c4.span-vira-caso` | 4 | o span desse trace vira caso de um golden dataset, com a entrada original |
+| `c4.playground-dois-modelos` | 4 | playground com dois modelos reais (o pequeno e o juiz `qwen2.5:7b`), nada simulado, e o resultado salvo como caso |
+| `c4.experimento-metricas-novas` | 4 | dois experimentos RAG (um por modelo) com `context_recall`, `context_entities_recall`, `noise_sensitivity` e `factual_correctness` julgadas pelo `qwen2.5:7b`: as quatro com valor, nenhuma `not_evaluated` |
+| `c4.comparacao-cega` | 4 | os dois experimentos numa comparação cega: o par mostrado ao avaliador não revela a origem, e o resultado só aparece ao fim. **Os votos são do próprio roteiro** (escolhe a resposta mais longa): ele prova o mecanismo, não o julgamento humano |
+| `c4.regra-manda-para-a-fila` | 4 | regra `faithfulness < 0,7` e uma nota 0,3 no trace mandam o trace para a fila de revisão |
+| `c4.correcao-caso-e-dpo` | 4 | concluir a revisão com uma saída corrigida cria o caso de regressão (`expected_output`) e o par DPO (`chosen` = correção, `rejected` = saída original) |
+| `c11.drift-plantado-alerta` | 11 | data set de 3 versões (base, amostra igual, coluna `valor` deslocada): monitor sem alerta com a amostra igual, exatamente um alerta com o drift plantado (coluna `valor` com drift, `idade` sem) e a volta ao normal registrada. **O worker que roda o drift tem de enxergar os arquivos do data set**: com um worker no host e outro no compose, deixe o do host só com os tipos que precisam dele (abaixo) |
+| `c11.redteam-achado-vira-caso` | 11 | scan de red-team contra o modelo pequeno com prompt de sistema; uma falha vira caso de regressão e repetir devolve o mesmo caso |
+| `c11.rota-ab` | 11 | rota A/B com dois braços de pesos iguais: 16 sessões usam os dois, a mesma sessão fica no mesmo braço e os resultados saem por braço |
+| `c11.cache-semantico` | 11 | com o padrão (cache semântico desligado no servidor) a chave `cache_mode=semantic` é recusada com 422 e o cache exato acerta a segunda chamada; com `MATRIX_GATEWAY_SEMANTIC_ENABLED=true`, a paráfrase acerta e o pedido com outro número não |
 | `c6.egress-e-provedores` | 6 | todo destino da auditoria de egress é endereço privado e nenhum log do gateway cita provedor pago ou simulação |
 
 O que não pôde rodar conta como FALHOU, nunca como pulado; o comando sai com 1 se algum passo falhou. Os modelos
-`verify-scope-*:v1/v2` criados no Ollama ficam lá (`ollama rm` para apagar). A parte 2 acrescenta o critério 4 e o ciclo 11.
+`verify-scope-*:v1/v2` criados no Ollama ficam lá (`ollama rm` para apagar).
+
+**Dois workers (compose e host).** O do compose lê os arquivos de data set e os do registry (volume do compose) e entrega
+webhooks (tem o segredo); o do host tem `lm_eval` e Docker. Cada um tem de ficar só com o que só ele faz, senão um job cai no
+worker errado (drift sem os arquivos, webhook com `secret_unset`, sandbox sem Docker). No `deploy/.env`:
+`MATRIX_WORKER_KINDS=artifacts.gc,benchmark.run,drift.report,drift.tick,experiment.run,judge.calibrate,mlops.evaluate,online_eval.score,project.purge_spans,runs.purge_metrics,runs.reaper,safety.scan,sweeps.importance,synthetic.generate,webhooks.deliver,webhooks.rule_deliver`;
+e no host `MATRIX_WORKER_KINDS=benchmark.run.lm_eval,mlops.evaluate.lm_eval,sandbox.run`, com `DOCKER_HOST=unix://$HOME/.docker/run/docker.sock`
+(o Docker Desktop do Mac não usa `/var/run/docker.sock`).
 
 ## 3. Tempos esperados em CPU
 
