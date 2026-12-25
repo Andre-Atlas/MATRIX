@@ -332,6 +332,7 @@ export function GatewayPlayground({ providers }: { providers: GatewayProviderSta
             {meta?.cache && (
               <span className="rounded-sm border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-zinc-300">
                 cache: {meta.cache}
+                {typeof meta.cache_similarity === "number" && ` (${(meta.cache_similarity * 100).toFixed(1)}% similar)`}
               </span>
             )}
             {Array.isArray(meta?.warnings) && meta.warnings.length > 0 && (

@@ -21,8 +21,11 @@ FRAGMENT = (
 )
 # Revision 0010 adds the L6 columns to `safety_scans` on top of T8 (0009).
 L6_FRAGMENT = FRAGMENT.with_name("l6_safety.py")
-# What revision 0022 (G1, ciclo 11) adds to `gateway_requests`: the 0009 fragment does not create it.
-LATER = {"ttft_ms", "route_name", "route_arm", "trace_id", "ix_gateway_requests_project_route_ts"}
+# What later revisions add to `gateway_requests`: the 0009 fragment does not create it.
+LATER = {
+    "ttft_ms", "route_name", "route_arm", "trace_id", "ix_gateway_requests_project_route_ts",  # 0022
+    "cache_similarity",  # 0028
+}
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 
 

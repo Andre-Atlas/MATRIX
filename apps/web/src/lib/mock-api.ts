@@ -22,7 +22,13 @@ import { blindGet, blindSend } from "./mock-blind-comparisons";
 import { calibrationGet, calibrationSend } from "./mock-calibration";
 import { driftGet, driftSend } from "./mock-drift";
 import { evalExportJsonl, evalGet, evalSend } from "./mock-evals";
-import { createMockGatewayKey, listMockGatewayKeys, revokeMockGatewayKey } from "./mock-gateway";
+import {
+  createMockGatewayKey,
+  listMockGatewayKeys,
+  mockCacheModeRefusal,
+  revokeMockGatewayKey,
+  updateMockGatewayKey,
+} from "./mock-gateway";
 import { gatewayRoutesGet, gatewayRoutesSend } from "./mock-gateway-routes";
 import { dataSetFileDownload, dataSetsGet, dataSetsSend } from "./mock-data-sets";
 import { mlopsGet, mlopsSend } from "./mock-mlops";
@@ -385,10 +391,18 @@ export async function mockFetch(
     }
     if (method === "POST" && cleanPath === "/api/v1/gateway/keys") {
       if (ctx) mockGate("POST", cleanPath, ctx);
-      return Response.json(
-        createMockGatewayKey((body && typeof body === "object" ? body : {}) as Record<string, unknown>),
-        { status: 201 },
-      );
+      const wanted = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+      const refused = mockCacheModeRefusal(wanted);
+      if (refused) return Response.json({ detail: refused }, { status: 422 });
+      return Response.json(createMockGatewayKey(wanted), { status: 201 });
+    }
+    if (method === "PATCH" && /^\/api\/v1\/gateway\/keys\/[^/]+$/.test(cleanPath)) {
+      if (ctx) mockGate("PATCH", cleanPath, ctx);
+      const wanted = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+      const refused = mockCacheModeRefusal(wanted);
+      if (refused) return Response.json({ detail: refused }, { status: 422 });
+      const key = updateMockGatewayKey(cleanPath.split("/").pop() ?? "", wanted);
+      return key ? Response.json({ key }) : Response.json({ detail: "key not found" }, { status: 404 });
     }
     if (method === "DELETE" && /^\/api\/v1\/gateway\/keys\/[^/]+$/.test(cleanPath)) {
       if (ctx) mockGate("DELETE", cleanPath, ctx);

@@ -842,6 +842,13 @@ class AnthropicProvider(BaseProvider):
             raise ProviderExecutionError(f"{self.name} error: {sanitized}") from exc
 
 
+def _cache_kind(hit: bool, similarity: float | None) -> str | None:
+    """`semantic` when the answer was of another prompt, close enough; `exact` when it was of the same one."""
+    if not hit:
+        return None
+    return "exact" if similarity is None else "semantic"
+
+
 @dataclass
 class GatewayRequestLog:
     id: str
@@ -862,6 +869,7 @@ class GatewayRequestLog:
     route_name: str | None = None
     route_arm: str | None = None
     trace_id: str | None = None
+    cache_similarity: float | None = None  # only a semantic cache hit has one
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -889,6 +897,8 @@ class GatewayRequestLog:
             "cost_usd": round(self.cost_usd, 6),
             "saved_cost_usd": round(self.cost_usd, 6) if self.status == "CACHE_HIT" else 0.0,
             "cache_hit": self.status == "CACHE_HIT",
+            "cache_kind": _cache_kind(self.status == "CACHE_HIT", self.cache_similarity),
+            "cache_score": self.cache_similarity,
             "fallback_triggered": self.status == "FALLBACK",
             "simulated": self.simulated,
             "error_sanitized": self.error_sanitized,
@@ -926,6 +936,8 @@ def _row_to_log_dict(row: GatewayRequest) -> dict[str, Any]:
         "cost_usd": round(row.cost_usd, 6),
         "saved_cost_usd": round(row.cost_usd, 6) if row.cache_hit else 0.0,
         "cache_hit": row.cache_hit,
+        "cache_kind": _cache_kind(row.cache_hit, row.cache_similarity),
+        "cache_score": row.cache_similarity,
         "fallback_triggered": row.status == "FALLBACK",
         "simulated": row.simulated,
         "error_sanitized": row.error_sanitized,
@@ -2000,6 +2012,7 @@ class GatewayRouter:
                 "total_tokens": tot_tokens,
                 "cost_usd": cost,
                 "simulated": was_simulated,
+                "cache_similarity": similarity,
                 **_route_log(pick, trace),
             }
             if trace is not None:
@@ -2705,6 +2718,7 @@ class GatewayRouter:
         route_name: str | None = None,
         route_arm: str | None = None,
         trace_id: str | None = None,
+        cache_similarity: float | None = None,
     ) -> GatewayRequestLog:
         now_dt = datetime.now(UTC)
         return GatewayRequestLog(
@@ -2726,6 +2740,7 @@ class GatewayRouter:
             route_name=route_name,
             route_arm=route_arm,
             trace_id=trace_id,
+            cache_similarity=cache_similarity,
         )
 
     @staticmethod
@@ -2749,6 +2764,7 @@ class GatewayRouter:
             route_name=log.route_name,
             route_arm=log.route_arm,
             trace_id=log.trace_id,
+            cache_similarity=log.cache_similarity,
         )
 
     def _remember_log(self, log: GatewayRequestLog) -> None:
