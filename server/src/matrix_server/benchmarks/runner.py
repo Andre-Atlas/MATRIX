@@ -377,13 +377,17 @@ def _execute_real_engine(
 
 def _served_model(factory: Callable[[], Session], run: BenchmarkRun) -> str | None:
     """The tag that serves the run's registry version when it is the run's `target_model` (A1), read now: a
-    binding cleared or moved since the run was queued is not called."""
+    binding cleared or moved since the run was queued is not called, nor a tag that holds other weights now."""
     if not run.model_version_id:
         return None
     from matrix_server.mlops.evaluation import served_model_for
+    from matrix_server.mlops.serving import ServingError
 
-    with factory() as db:
-        return served_model_for(db, run.project_id, run.model_version_id, run.target_model)
+    try:
+        with factory() as db:
+            return served_model_for(db, run.project_id, run.model_version_id, run.target_model)
+    except ServingError as exc:
+        raise EngineUnavailable(str(exc)) from exc
 
 
 LM_EVAL_JOB_SUFFIX = ".lm_eval"

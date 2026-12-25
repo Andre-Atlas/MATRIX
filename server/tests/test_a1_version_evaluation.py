@@ -372,3 +372,20 @@ def test_validation_roles_and_isolation(env):
     with env["factory"]() as db:
         assert db.scalars(select(BenchmarkRun)).first() is None
         assert db.scalars(select(Experiment)).first() is None
+
+
+def test_a_tag_recreated_with_other_weights_is_not_scored_as_the_version(env, fake_sandbox):
+    """Z1 of ciclo 9: the binding still names the tag, but `ollama create` over it changed the weights between the
+    binding and the run. Neither the benchmark nor the experiment calls it."""
+    client, member = env["client"], env["a"]["member"]
+    mid, _mv = _served_version(env)
+    out = _evaluate(env, mid, dataset_id=_golden(env), tasks=["humaneval"], limit=1).json()
+    env["ollama"].tags[0] = {"name": SERVED, "digest": "f" * 64}
+    _drain(env)
+
+    run = client.get(f"/api/v1/benchmarks/runs/{out['benchmark_run_id']}", headers=member).json()
+    assert run["status"] == "failed" and "other weights" in run["error"], run
+    exp = client.get(f"/api/v1/experiments/{out['experiment_id']}", headers=member).json()["experiment"]
+    assert exp["status"] in ("queued", "failed") and "other weights" in exp["error"], exp  # retried by the queue
+    called = env["ollama"].models_called("/api/chat") + env["ollama"].models_called("/v1/chat/completions")
+    assert SERVED not in called

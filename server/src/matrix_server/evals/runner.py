@@ -673,10 +673,13 @@ def resolve_variants(session: Session, exp: Experiment) -> list[ResolvedVariant]
 def _served_binding_holds(session: Session, project_id: str, model: dict[str, Any]) -> bool:
     """A version evaluation's variant (A1): its tag is still what the version serves, else the run stops."""
     from matrix_server.mlops.evaluation import served_model_for
+    from matrix_server.mlops.serving import ServingError
 
-    if model.get("provider") != "ollama" or served_model_for(
-        session, project_id, str(model["served_version_id"]), str(model.get("name") or "")
-    ) is None:
+    try:
+        tag = served_model_for(session, project_id, str(model["served_version_id"]), str(model.get("name") or ""))
+    except ServingError as exc:  # the tag was recreated with other weights, or is gone (Z1, ciclo 9)
+        raise ExperimentConfigError(str(exc)) from exc
+    if model.get("provider") != "ollama" or tag is None:
         raise ExperimentConfigError(
             "the model version this evaluation targets is no longer served by that model; bind it again and "
             "evaluate again"

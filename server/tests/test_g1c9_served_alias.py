@@ -313,3 +313,48 @@ def test_invalidation_runs_again_when_the_change_commits(env):
         assert served_ref_cache.get(env["pid_a"], "demo@champion") is not None
         s.commit()  # ...and the commit drops it
     assert served_ref_cache.get(env["pid_a"], "demo@champion") is None
+
+
+# --- the tag still holds the weights the version was bound to (Z1, ciclo 9) ---------------------------
+
+
+def _retag(srv: FakeLocalModelServer, tag: str, **row) -> None:
+    """What `ollama create <tag>` over an existing tag does: same name, other weights."""
+    srv.tags = [{**t, **row} if t["name"] == tag else t for t in srv.tags]
+    served_ref_cache.clear()  # the resolution's short cache has expired
+
+
+def test_a_tag_recreated_with_other_weights_is_not_called_as_the_old_version(env):
+    member, srv = env["a"]["member"], env["srv"]
+    mid = _champion(env)
+    assert _chat(env, member, "matrix/demo@champion").status_code == 200
+    _retag(srv, TAG_A, digest="c" * 64)
+
+    for extra in ({"temperature": 0.3}, {"stream": True}):
+        resp = _chat(env, member, "matrix/demo@champion", **extra)
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["detail"]["code"] == "model_version_changed"
+    emb = env["client"].post(EMBED, headers=member, json={"model": "matrix/demo@champion", "input": "hi"})
+    assert emb.status_code == 409 and emb.json()["detail"]["code"] == "model_version_changed"
+    assert _upstream_models(srv) == [TAG_A] and _upstream_models(srv, "/v1/embeddings") == []
+
+    # Binding the version again to what the tag holds now makes it callable, and the old answer is not reused.
+    _serve(env, env["a"], mid, 1, TAG_A)
+    again = _chat(env, member, "matrix/demo@champion")
+    assert again.status_code == 200, again.text
+    assert again.headers["x-matrix-cache"] == "MISS"
+    assert again.json()["x_matrix"]["served"]["digest"] == "c" * 64
+
+
+def test_a_tag_that_is_gone_or_became_a_cloud_model_is_not_called(env):
+    member, srv = env["a"]["member"], env["srv"]
+    _champion(env)
+    _retag(srv, TAG_A, remote_host="https://ollama.com:443", remote_model="gpt-oss:120b")
+    cloud = _chat(env, member, "matrix/demo@champion")
+    assert cloud.status_code == 409 and cloud.json()["detail"]["code"] == "model_version_changed", cloud.text
+
+    srv.tags = [t for t in srv.tags if t["name"] != TAG_A]
+    served_ref_cache.clear()
+    gone = _chat(env, member, "matrix/demo@champion")
+    assert gone.status_code == 409 and "does not exist" in gone.json()["detail"]["message"], gone.text
+    assert _upstream_models(srv) == []

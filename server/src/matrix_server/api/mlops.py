@@ -46,6 +46,7 @@ from matrix_server.mlops.serving import (
     check_ollama_tag,
     normalize_digest,
     resolve_served,
+    same_digest,
     validate_serving_model,
     version_serving,
 )
@@ -1394,9 +1395,7 @@ def put_model_version_serving(
     except ServingError as exc:
         raise HTTPException(status_code=_SERVING_STATUS[exc.code], detail=str(exc)) from exc
     expected = normalize_digest(body.digest)
-    if expected is not None and reported is not None and not (
-        reported.startswith(expected) or expected.startswith(reported)
-    ):
+    if not same_digest(reported, expected):
         raise HTTPException(
             status_code=409,
             detail=f"digest mismatch: the local Ollama reports '{reported[:12]}' for '{name}'",
