@@ -68,6 +68,7 @@ HTTPServer(("127.0.0.1", 9099), Hook).serve_forever()
 - **Uma por regra e trace** (ou por regra e relatório de drift). O mesmo trace não dispara a regra de novo. As tentativas repetem o mesmo corpo e o mesmo `delivery_id`. Para descartar repetição, use o `delivery_id` do corpo (`dedup_key` no `pagerduty`), que a assinatura cobre; o cabeçalho `X-Matrix-Delivery` ela não cobre.
 - **5 tentativas**, com espera de 2, 4, 8 e 16 segundos. Resposta fora de 2xx, timeout (5 s no total) e erro de conexão ou DNS são repetidos.
 - **Sem nova tentativa:** destino recusado (`egress:…`), redirecionamento e segredo ausente ou curto (`secret_unset`).
+- **Guardadas por 90 dias.** Depois disso a entrega terminada é apagada, e uma nota nova num trace tão antigo volta a disparar a regra.
 - **`skipped`:** o projeto já tinha 200 entregas na fila; o disparo fica registrado e não é enviado.
 
 O corpo da resposta do receptor nunca é gravado. Apagar a regra apaga as entregas dela.

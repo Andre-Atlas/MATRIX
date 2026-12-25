@@ -5,7 +5,8 @@
 and `ensure_reaper_scheduled` skips the enqueue when a reaper is already queued (at most one is
 ever queued). The first one is enqueued when a run is created (`POST /runs`); a reaper that fails
 for good re-arms the chain from its final-failure hook. Each run also deletes a batch of finished jobs
-past their retention (`storage.job_retention`, audit P-9) and queues the next run of a drift monitor left without one
+past their retention (`storage.job_retention`, audit P-9), the old deliveries of the rule webhooks
+(`rule_webhooks.purge_deliveries`, Z1 of the ciclo 10) and queues the next run of a drift monitor left without one
 (`drift.monitors.rearm_lost`, D2 of the ciclo 11).
 """
 
@@ -15,6 +16,7 @@ import logging
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from matrix_server import rule_webhooks
 from matrix_server.config import get_settings
 from matrix_server.drift import monitors
 from matrix_server.runs import service
@@ -63,6 +65,9 @@ def reap(session: Session, job: Job) -> None:
     purged = job_retention.purge_until_empty(session)  # P-9 and D1: the job table's retention rides on the reaper
     if purged:
         log.info("runs.reaper: %d finished job(s) past their retention deleted", purged)
+    purged = rule_webhooks.purge_deliveries(session)
+    if purged:
+        log.info("runs.reaper: %d rule webhook delivery(ies) past their retention deleted", purged)
 
 
 @on_final_failure(service.REAPER_KIND)
