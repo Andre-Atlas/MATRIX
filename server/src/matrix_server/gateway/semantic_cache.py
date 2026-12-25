@@ -16,8 +16,10 @@ What counts as a hit, all of it:
    message a plain user text of a sensible size. Streaming never reaches the cache.
 3. **Close enough.** Cosine similarity of the embedding of the last user message (the local `all-minilm` of
    Ollama) at or above the threshold. The threshold is measured, not guessed: `docs/semantic-cache.md`.
-4. **No guard trips.** Past the threshold, a different number or date, a different code, id, e-mail or URL, or
-   a different count of negations ("not", "não", "never", "sem"...) is never a hit (`guard_signature`).
+4. **No guard trips.** Past the threshold, a different number or date (or the same ones in another order), a
+   different code, id, e-mail or URL, a different symbol (`+`, `<`, `%`, `$`, an emoji), a different count of
+   negations ("not", "não", "never", "sem"...), the same words in another order, or a word that only differs by
+   its accents is never a hit (`guards_agree`).
 
 The embedding never holds the answer: it runs off the event loop under `TIMEOUT_SECONDS`, and any failure or
 slowness is a counted cache error that falls through to the normal call. After `FAILURES_BEFORE_PAUSE`
@@ -39,10 +41,11 @@ import math
 import re
 import threading
 import time
+import unicodedata
 from collections import Counter, OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from matrix_server.gateway.cache import _KEY_IGNORED_PARAMS, _canonical_params, _canonicalize_messages
 
@@ -72,11 +75,17 @@ _BLOCKING_PARAMS = frozenset({"tools", "tool_choice", "functions", "function_cal
 
 _NUMBER_RE = re.compile(r"\d+(?:[.,:/\-]\d+)*")
 _TOKEN_RE = re.compile(r"[\w@./:#\-+]+", re.UNICODE)
+_URL_RE = re.compile(r"\S*(?:://|\w\?\w)\S*")  # with its query: `?file=a` and `?file=b` are two pages
+_WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+_MINUS_RE = re.compile(r"[-\u2010-\u2015\u2212](?=\s?\d)")  # a minus or a dash right before a number
+# Punctuation that carries meaning like a symbol does. The quoting marks are category S too, but say nothing.
+_SYMBOL_PUNCTUATION = frozenset("%*/#&\\")
+_NOT_SYMBOLS = frozenset("`\u00b4\u00a8")
 _NEGATIONS = frozenset(
     {
         "not", "no", "never", "none", "nobody", "nothing", "neither", "nor", "without", "cannot", "dont", "doesnt",
         "didnt", "isnt", "arent", "wasnt", "werent", "wont", "wouldnt", "shouldnt", "cant", "couldnt", "hasnt",
-        "havent", "hadnt", "nowhere",
+        "havent", "hadnt", "nowhere", "aint", "mustnt", "neednt", "shant", "mightnt",
         "não", "nao", "nunca", "nenhum", "nenhuma", "ninguém", "ninguem", "nada", "sem", "jamais", "nem", "tampouco",
     }
 )
@@ -86,21 +95,67 @@ def _fold(text: str) -> str:
     return text.lower().replace("’", "'").replace("'", "")
 
 
-def guard_signature(text: str) -> tuple[tuple[str, ...], frozenset[str], tuple[tuple[str, int], ...]]:
-    """What two prompts must share besides closeness: the numbers and dates (sorted), the codes (tokens with
-    letters and digits, e-mails, URLs, `#ids`) and how many times each negation occurs."""
-    numbers = tuple(sorted(_NUMBER_RE.findall(text)))
-    codes = frozenset(
+class Guard(NamedTuple):
+    """What the embedding does not see, or sees too weakly to tell two prompts apart."""
+
+    numbers: tuple[str, ...]  # numbers and dates, in the order they appear: "10 to 5" is not "5 to 10"
+    codes: frozenset[str]  # tokens with letters and digits, e-mails, URLs, `#ids`
+    negations: tuple[tuple[str, int], ...]
+    symbols: tuple[str, ...]  # operators, currency, emoji, in order; the local model reads most as "unknown"
+    words: tuple[str, ...]
+
+
+def _strip_accents(word: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", word) if not unicodedata.combining(c))
+
+
+def _symbols(text: str) -> tuple[str, ...]:
+    minus = {m.start() for m in _MINUS_RE.finditer(text)}
+    return tuple(
+        "-" if i in minus else c
+        for i, c in enumerate(text)
+        if i in minus
+        or c in _SYMBOL_PUNCTUATION
+        or (unicodedata.category(c).startswith("S") and c not in _NOT_SYMBOLS)
+    )
+
+
+def guard_signature(text: str) -> Guard:
+    """What two prompts are compared by besides closeness (`guards_agree`)."""
+    text = unicodedata.normalize("NFC", text)
+    urls = _URL_RE.findall(text)
+    codes = {
         tok.lower().strip(".,;:!?)")
         for tok in _TOKEN_RE.findall(text)
         if (any(c.isdigit() for c in tok) and any(c.isalpha() for c in tok))
         or "@" in tok
-        or "://" in tok
         or tok.startswith("#")
+    }
+    words = tuple(_WORD_RE.findall(_fold(text)))
+    return Guard(
+        numbers=tuple(_NUMBER_RE.findall(text)),
+        codes=frozenset(codes | {u.rstrip(".,;:!?)") for u in urls}),  # a path is case-sensitive
+        negations=tuple(sorted(Counter(w for w in words if w in _NEGATIONS).items())),
+        symbols=_symbols(text),
+        words=words,
     )
-    words = re.findall(r"[^\W\d_]+", _fold(text), flags=re.UNICODE)
-    negations = tuple(sorted(Counter(w for w in words if w in _NEGATIONS).items()))
-    return numbers, codes, negations
+
+
+def guards_agree(a: Guard, b: Guard) -> bool:
+    """Whether nothing the embedding misses tells the two prompts apart. Errs on the side of a cache miss."""
+    if a[:4] != b[:4]:
+        return False
+    if a.words == b.words:
+        return True
+    if sorted(a.words) == sorted(b.words):
+        return False  # the same words in another order: "Celsius to Fahrenheit" and back
+    # The local model drops accents: "avô" and "avó", "pôde" and "pode" are one word to it. One-letter words are
+    # left out ("e" and "é", "a" and "à"): both appear in half of the prompts and would block nearly all of them.
+    ours, theirs = ({w for w in g.words if len(w) > 1} for g in (a, b))
+    return not (
+        {_strip_accents(w) for w in ours - theirs} & {_strip_accents(w) for w in theirs}
+        or {_strip_accents(w) for w in theirs - ours} & {_strip_accents(w) for w in ours}
+    )
 
 
 def _last_user_text(messages: list[Any]) -> str | None:
@@ -181,7 +236,7 @@ class SemanticMatch:
 class _Item:
     key: str  # the exact key of the answer in `GatewayCache`
     vector: Any  # array('f')
-    guard: tuple
+    guard: Guard
 
 
 @dataclass
@@ -189,7 +244,7 @@ class SemanticStats:
     hits: int = 0
     misses: int = 0
     errors: int = 0
-    guard_blocks: int = 0  # close enough, refused by a guard (numbers, codes, negations)
+    guard_blocks: int = 0  # close enough, refused by a guard (`guards_agree`)
     skipped: int = 0  # not eligible, or paused
 
 
@@ -253,7 +308,7 @@ class SemanticCache:
             sim = cosine(vector, item.vector)
             if sim < self.threshold or (best is not None and sim <= best.similarity):
                 continue
-            if item.guard != guard:
+            if not guards_agree(item.guard, guard):
                 blocked = True
                 continue
             if usable is not None and not usable(item.key):
