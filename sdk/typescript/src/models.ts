@@ -17,7 +17,7 @@ export interface EvaluateOptions {
   metrics?: MetricSpec[];
   /** Experiment prompt (default: a short instruction). Needs `datasetId`. */
   prompt?: PromptRef;
-  /** Samples per benchmark task (1 to 100). */
+  /** Samples per benchmark task (1 to 50). */
   limit?: number;
   name?: string;
   /** The labelled simulation: no model is called and every number is `simulated`. */

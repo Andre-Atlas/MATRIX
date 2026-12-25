@@ -318,7 +318,7 @@ def test_http_runner_host_outside_allowlist_fails_job_with_audit(env):
             "suite": "lm_eval",
             "tasks": ["gsm8k"],
             "runner_backend": "http",
-            "runner_config": {"endpoint_url": "http://unlisted.example.com/v1"},
+            "runner_config": {"allow_simulation": True, "endpoint_url": "http://unlisted.example.com/v1"},
             "target_model": "gpt-4o",
             "sync_exec": False,
         },
@@ -402,7 +402,7 @@ def test_http_runner_via_egress_client_against_fake_openai_server(env, monkeypat
                     "suite": "lm_eval",
                     "tasks": ["gsm8k"],
                     "runner_backend": "http",
-                    "runner_config": {
+                    "runner_config": {"allow_simulation": True,
                         "endpoint_url": "http://bench.example.test/v1",
                         "api_key_env": "MATRIX_BENCH_API_KEY_TEST",
                     },
@@ -653,7 +653,7 @@ def test_api_key_env_restricted_to_prefix_and_allowlist(env, monkeypatch):
                 "suite": "lm_eval",
                 "tasks": ["mmlu_pro"],
                 "runner_backend": "http",
-                "runner_config": {
+                "runner_config": {"allow_simulation": True,
                     "endpoint_url": "https://bench.example.com/v1",
                     "api_key_env": forbidden_env,
                 },
@@ -671,7 +671,7 @@ def test_api_key_env_restricted_to_prefix_and_allowlist(env, monkeypatch):
             "suite": "lm_eval",
             "tasks": ["mmlu_pro"],
             "runner_backend": "http",
-            "runner_config": {
+            "runner_config": {"allow_simulation": True,
                 "endpoint_url": "https://bench.example.com/v1",
                 "api_key_env": "MATRIX_BENCH_API_KEY_OPENAI",
             },
@@ -691,7 +691,7 @@ def test_api_key_env_restricted_to_prefix_and_allowlist(env, monkeypatch):
             "suite": "lm_eval",
             "tasks": ["mmlu_pro"],
             "runner_backend": "http",
-            "runner_config": {
+            "runner_config": {"allow_simulation": True,
                 "endpoint_url": "https://bench.example.com/v1",
                 "api_key_env": "CUSTOM_BENCH_KEY",
             },
@@ -709,7 +709,7 @@ def test_api_key_env_restricted_to_prefix_and_allowlist(env, monkeypatch):
             "suite": "lm_eval",
             "tasks": ["mmlu_pro"],
             "runner_backend": "http",
-            "runner_config": {
+            "runner_config": {"allow_simulation": True,
                 "endpoint_url": "https://bench.example.com/v1",
                 "api_key_env": "DATABASE_URL",
             },
@@ -737,7 +737,7 @@ def test_egress_checked_before_env_lookup_and_no_credential_oracle(env, monkeypa
             "suite": "lm_eval",
             "tasks": ["gsm8k"],
             "runner_backend": "http",
-            "runner_config": {
+            "runner_config": {"allow_simulation": True,
                 "endpoint_url": "http://unlisted-oracle.example.com/v1",
                 "api_key_env": "MATRIX_BENCH_API_KEY_MISSING",
             },
@@ -765,7 +765,7 @@ def test_egress_checked_before_env_lookup_and_no_credential_oracle(env, monkeypa
                 "suite": "lm_eval",
                 "tasks": ["gsm8k"],
                 "runner_backend": "http",
-                "runner_config": {
+                "runner_config": {"allow_simulation": True,
                     "endpoint_url": "http://allowed-oracle.example.test/v1",
                     "api_key_env": "MATRIX_BENCH_API_KEY_MISSING",
                 },
@@ -863,7 +863,7 @@ def test_sync_exec_engine_unavailable_and_egress_error_do_not_500(env):
             "suite": "lm_eval",
             "tasks": ["gsm8k"],
             "runner_backend": "http",
-            "runner_config": {"endpoint_url": "http://blocked.example.com/v1"},
+            "runner_config": {"allow_simulation": True, "endpoint_url": "http://blocked.example.com/v1"},
             "target_model": "gpt-4o",
             "sync_exec": True,
         },
@@ -955,7 +955,7 @@ def test_http_runner_timeout_bounded_concurrent_and_simulated_true(env, monkeypa
                 "suite": "lm_eval",
                 "tasks": ["mmlu_pro", "gpqa_diamond", "ifeval", "gsm8k"],
                 "runner_backend": "http",
-                "runner_config": {
+                "runner_config": {"allow_simulation": True,
                     "endpoint_url": "http://concurrent.example.test/v1",
                     "timeout_seconds": 3600,
                 },
@@ -978,3 +978,20 @@ def test_http_runner_timeout_bounded_concurrent_and_simulated_true(env, monkeypa
         egress.set_dialer_for_tests(None)
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize("backend", ["http", "vllm"])
+def test_backends_without_a_scorer_need_an_explicit_simulation(env, backend):
+    """Z1 of ciclo 9: these score the hash of the answer. Outside a simulation that was asked for, nothing runs."""
+    client, member = env["client"], env["member_token_a"]
+    body = {
+        "name": "looks-real", "suite": "lm_eval", "tasks": ["gsm8k"], "runner_backend": backend,
+        "runner_config": {"endpoint_url": "https://bench.example.com/v1"}, "target_model": "m",
+    }
+    for value in (None, False):
+        config = {**body["runner_config"], **({} if value is None else {"allow_simulation": value})}
+        refused = client.post("/api/v1/benchmarks/runs", headers=auth(member), json={**body, "runner_config": config})
+        assert refused.status_code == 422 and "simulated" in refused.json()["detail"], refused.text
+    asked = {**body, "runner_config": {**body["runner_config"], "allow_simulation": True}}
+    resp = client.post("/api/v1/benchmarks/runs", headers=auth(member), json=asked)
+    assert resp.status_code == 201 and resp.json()["simulated"] is True, resp.text

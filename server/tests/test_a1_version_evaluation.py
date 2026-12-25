@@ -33,6 +33,7 @@ from matrix_server import egress
 from matrix_server.app import create_app
 from matrix_server.benchmarks import code_engine
 from matrix_server.benchmarks.catalog import OWN_FIXTURE_LABEL
+from matrix_server.benchmarks.local_engine import MAX_SAMPLES
 from matrix_server.config import Settings
 from matrix_server.evals.providers import DEFAULT_LOCAL_JUDGE_MODEL
 from matrix_server.storage.models import ArtifactLineage, AuditLog, BenchmarkRun, Experiment
@@ -365,6 +366,7 @@ def test_validation_roles_and_isolation(env):
     assert _evaluate(env, mid, dataset_id=ds, metrics=[{"type": "nope"}]).status_code == 422
     assert _evaluate(env, mid, dataset_id=ds, prompt={"name": "missing", "version": 1}).status_code == 422
     assert _evaluate(env, mid, limit=0).status_code == 422
+    assert _evaluate(env, mid, limit=MAX_SAMPLES + 1).status_code == 422  # the engine refuses it: not queued to fail
     assert _evaluate(env, mid, unknown=True).status_code == 422
     assert _evaluate(env, mid, headers=env["a"]["viewer"]).status_code == 403
     assert _evaluate(env, mid, headers=env["b"]["member"]).status_code == 404

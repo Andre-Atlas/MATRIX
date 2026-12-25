@@ -279,6 +279,17 @@ def create_run(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    # AND-134 for the two backends without a scorer: they call an endpoint and score the hash of its answer, so the
+    # number is made up. Only a caller who asks for a simulation gets it (Z1, ciclo 9).
+    if body.runner_backend in ("http", "vllm") and body.runner_config.get("allow_simulation") is not True:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"runner_backend '{body.runner_backend}' has no dataset scorer: its scores would be simulated. Use the "
+                "real engine (omit runner_backend), or pass runner_config.allow_simulation: true for the labelled simulation"
+            ),
+        )
+
     # Anti-IDOR validation on tenant resources
     if body.model_version_id is not None:
         mv = db.scalars(

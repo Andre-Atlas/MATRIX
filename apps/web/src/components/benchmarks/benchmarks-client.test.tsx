@@ -250,3 +250,55 @@ describe("BenchmarksClient", () => {
     }
   });
 });
+
+describe("Launch Benchmark form (Z1, ciclo 9)", () => {
+  const CATALOG = [
+    { name: "gsm8k", suite: "lm_eval", real_engine: true },
+    { name: "humaneval", suite: "lm_eval", real_engine: true },
+    { name: "gpqa_diamond", suite: "lm_eval", real_engine: false },
+  ].map((t) => ({ ...MOCK_BENCHMARK_CATALOG[0], ...t })) as typeof MOCK_BENCHMARK_CATALOG;
+  const engine = { available: true, reason: null, approved_models: ["qwen2.5:1.5b"], tasks: ["gsm8k", "humaneval"], eval_modes: ["generate_until"] };
+  const engines = {
+    engines: { lm_eval: engine },
+    limits: { max_samples: 50, max_tokens: 256, max_request_timeout_seconds: 300, max_run_seconds: 3600, default_text_limit: 8, default_vision_limit: 4 },
+  };
+
+  function open(initialEngines: typeof engines) {
+    const post = vi.spyOn(proxyClient, "proxy").mockResolvedValue(MOCK_BENCHMARK_RUNS[0] as never);
+    render(<BenchmarksClient initialRuns={[]} initialCatalog={CATALOG} initialEngines={initialEngines} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "+ Launch Benchmark" })[0]);
+    return { post, dialog: screen.getByRole("dialog") };
+  }
+
+  it("runs the real engine by default and never lets it fall back to the simulator", async () => {
+    const { post, dialog } = open(engines);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Launch Run" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("POST", "benchmarks/runs", expect.anything()));
+    const body = post.mock.calls.find((c) => c[0] === "POST")![2] as Record<string, unknown>;
+    expect(body).toMatchObject({
+      runner_backend: "lm_eval", target_model: "qwen2.5:1.5b", tasks: ["gsm8k"], num_fewshot: 0,
+      runner_config: { require_real: true, limit: 8 },
+    });
+    post.mockRestore();
+  });
+
+  it("offers only the real engine and the demo, and keeps the real one selected when it is unavailable", async () => {
+    const reason = "lm-eval is not installed";
+    const { post, dialog } = open({ ...engines, engines: { lm_eval: { ...engine, available: false, reason: reason as never } } });
+    const select = within(dialog).getByLabelText("Inference Engine") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["lm_eval", "local_sim"]);
+    expect(select.value).toBe("lm_eval");
+    expect(within(dialog).getByText(/Nothing is simulated in its place/)).toBeTruthy();
+    expect((within(dialog).getByRole("checkbox", { name: /gpqa diamond/ }) as HTMLInputElement).disabled).toBe(true);
+
+    fireEvent.change(select, { target: { value: "local_sim" } });
+    expect(within(dialog).getByText(/No model is called/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /gpqa diamond/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Launch Run" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("POST", "benchmarks/runs", expect.anything()));
+    const body = post.mock.calls.find((c) => c[0] === "POST")![2] as Record<string, unknown>;
+    expect(body).toMatchObject({ runner_backend: "local_sim", tasks: ["gsm8k", "gpqa_diamond"] });
+    expect(String(body.name)).toMatch(/^\[demo\] /);
+    post.mockRestore();
+  });
+});
