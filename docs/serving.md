@@ -32,15 +32,19 @@ O comando:
 
 1. baixa o artefato da versão (com conferência de SHA-256) e o desempacota se for um zip (com proteção contra caminhos que saem da pasta e links);
 2. decide o que é: **adaptador** (`adapters.safetensors`, `adapter_model.safetensors`, `adapter_config.json`, um `.safetensors` solto, ou um `.gguf` quando a versão tem `lora_config`) vira `FROM <base>` + `ADAPTER <caminho>`; **modelo inteiro** (um `.gguf`, ou uma pasta com `config.json` e pesos, como um adaptador já fundido) vira `FROM <caminho>`;
-3. escreve o Modelfile e roda `ollama create <tag> -f Modelfile` no Mac;
-4. lê o digest da tag no Ollama do Mac (`GET /api/tags`, em `OLLAMA_HOST` ou `http://127.0.0.1:11434`) e liga a versão à tag pela API.
+3. antes de mexer no Ollama, olha o que já existe nele (`GET /api/tags`, em `OLLAMA_HOST` ou `http://127.0.0.1:11434`):
+   - uma tag que já existe e não é a desta versão **não é sobrescrita**, porque o `ollama create` troca os pesos sem avisar. Use outra `--tag`, ou `--replace` para trocar mesmo;
+   - o modelo base do adaptador **precisa estar instalado**, porque o `ollama create` baixaria o que falta. O comando para e diz o que falta, e nada é baixado sozinho;
+4. escreve o Modelfile e roda `ollama create <tag> -f Modelfile` no Mac;
+5. lê o digest da tag no Ollama do Mac e liga a versão à tag pela API.
 
 Opções:
 
 | Opção | Padrão |
 |---|---|
 | `--tag nome:v1` | `matrix-<nome do modelo>:v<versão>` |
-| `--base <modelo do Ollama>` | `lora_config.base_model` da versão, senão `base_model` do modelo registrado |
+| `--base <modelo do Ollama>` | o primeiro que estiver instalado entre `lora_config.base_model` da versão e `base_model` do modelo registrado. Um fine-tune com MLX grava ali um nome do Hugging Face ou uma pasta, que não é nome do Ollama: nesse caso, passe `--base` |
+| `--replace` | não sobrescreve uma tag que existe e não é a desta versão |
 | `--adapter` / `--full-model` | decidido pelos arquivos |
 | `--ollama <executável>` | `ollama` |
 | `--keep-files` | apaga o download e o Modelfile no fim |
