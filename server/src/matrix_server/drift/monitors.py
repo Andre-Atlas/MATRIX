@@ -31,8 +31,9 @@ log = logging.getLogger(__name__)
 TICK_JOB = "drift.tick"
 TICK_ATTEMPTS = 3
 MAX_MONITORS_PER_PROJECT = 50
-REPORTS_KEPT = 200  # per monitor; two days at the shortest interval
+REPORTS_KEPT = 200  # per monitor (two days at the shortest interval), and as many more that an alert links to
 ALERTED_REPORT_RETENTION = timedelta(days=90)  # a report an alert links to is kept this long
+STOPPED_MESSAGE = "the run was stopped before it ended"
 DRIFT, NORMAL = "drift", "normal"
 RECOVERED = "recovered"
 
@@ -52,7 +53,19 @@ def _lock_job(session: Session, job_id: str | None) -> Job | None:
     ).first()
 
 
+def _close_report(session: Session, monitor: DriftMonitor) -> None:
+    """The report of a run that will not go on (cancelled between two attempts, or whose worker died) stops waiting."""
+    session.execute(
+        update(DriftReport)
+        .where(DriftReport.id == monitor.job_id, DriftReport.monitor_id == monitor.id,
+               DriftReport.status.in_(("queued", "running")))
+        .values(status="failed", error=STOPPED_MESSAGE, finished_at=utcnow())
+        .execution_options(synchronize_session=False)
+    )
+
+
 def _enqueue(session: Session, monitor: DriftMonitor, delay: timedelta) -> None:
+    _close_report(session, monitor)
     job = jobs.enqueue(session, monitor.project_id, TICK_JOB, {"monitor_id": monitor.id}, delay=delay,
                        max_attempts=TICK_ATTEMPTS)
     monitor.job_id = job.id
@@ -70,7 +83,8 @@ def reschedule(session: Session, monitor: DriftMonitor, delay: timedelta = timed
 
 def cancel(session: Session, monitor: DriftMonitor) -> None:
     """Drop the queued run. One in progress finds the monitor off or gone when it ends. The caller holds `lock`."""
-    jobs.cancel_queued(_lock_job(session, monitor.job_id))
+    if jobs.cancel_queued(_lock_job(session, monitor.job_id)):
+        _close_report(session, monitor)
 
 
 def until_next(session: Session, monitor: DriftMonitor) -> timedelta:
@@ -121,8 +135,8 @@ def finish_run(
     summary: dict[str, Any] | None = None, result: dict[str, Any] | None = None, error: str | None = None,
 ) -> None:
     """Store the outcome of the run `job` (its report has the same id), update the state, fire the rules and queue the next
-    run, in the caller's transaction. `config` is the monitor's config when the run started: the outcome of an older one
-    says nothing about the monitor as it is now."""
+    run, in the caller's transaction. `config` is the monitor's config when the run started ({}: it did not get that far):
+    the outcome of an older one says nothing about the monitor as it is now, which then runs at once."""
     lock(session, monitor_id)
     _lock_job(session, job.id)
     monitor = session.scalars(
@@ -142,9 +156,10 @@ def finish_run(
     if stored.rowcount:  # a run that died before it could open its report has none
         monitor.last_report_id = job.id
     if monitor.enabled:
-        if summary is not None and monitor.config == config:
+        outdated = bool(config) and monitor.config != config
+        if summary is not None and not outdated:
             _apply(session, monitor, job.id, summary, now)
-        _enqueue(session, monitor, timedelta(minutes=monitor.every_minutes))
+        _enqueue(session, monitor, timedelta(0) if outdated else timedelta(minutes=monitor.every_minutes))
     session.flush()
     prune_reports(session, monitor, now)
 
@@ -183,20 +198,24 @@ def _apply(session: Session, monitor: DriftMonitor, report_id: str, summary: dic
 
 
 def prune_reports(session: Session, monitor: DriftMonitor, now: datetime) -> None:
-    """Keep the newest `REPORTS_KEPT` reports of the monitor, the one its state comes from and, for a while, those an alert
-    links to."""
-    oldest_kept = session.scalar(
+    """Keep the newest `REPORTS_KEPT` reports of the monitor, the one its state comes from and, for a while, as many of
+    those an alert links to."""
+    alerted = exists().where(Alert.drift_report_id == DriftReport.id)
+    nth = (
         select(DriftReport.created_at).where(DriftReport.monitor_id == monitor.id)
         .order_by(DriftReport.created_at.desc()).offset(REPORTS_KEPT - 1).limit(1)
     )
+    oldest_kept = session.scalar(nth)
     if oldest_kept is None:
         return
-    alerted = exists().where(Alert.drift_report_id == DriftReport.id)
+    alerted_from = now - ALERTED_REPORT_RETENTION
+    if (oldest_alerted := as_utc(session.scalar(nth.where(alerted)))) is not None:
+        alerted_from = max(alerted_from, oldest_alerted)
     session.execute(
         delete(DriftReport).where(
             DriftReport.monitor_id == monitor.id, DriftReport.created_at < oldest_kept,
             DriftReport.id.is_distinct_from(monitor.state_report_id),
-            or_(~alerted, DriftReport.created_at < now - ALERTED_REPORT_RETENTION),
+            or_(~alerted, DriftReport.created_at < alerted_from),
         ).execution_options(synchronize_session=False)
     )
 

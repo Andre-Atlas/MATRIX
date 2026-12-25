@@ -10,12 +10,13 @@ Assembled into revision 0026 (`versions/20261225_0026_ciclo11_d2.py`). Requires 
 
 `downgrade()` drops the tables and columns, so the monitors and their history are lost and their alerts lose the link.
 It deletes what 0025 cannot hold or would never run: the deliveries without a trace and the queued `drift.tick` jobs.
-The reports of the monitors stay as ordinary ones, and a rule with a `drift` condition stays but never fires.
+The reports of the monitors stay as ordinary ones (an unfinished one becomes `failed`), and a rule with a `drift` condition stays but never fires.
 `discarded()` counts the monitors, the events and those deliveries.
 
-Locks on PostgreSQL: adding a nullable column and dropping NOT NULL only touch the catalog. Each new foreign key is
-checked against its table, and the indexes and the unique constraint are built, under a lock that makes writers of
-`drift_reports`, `alerts` and `rule_webhook_deliveries` wait. The deploy migrates before the API and the worker start.
+Locks on PostgreSQL, held until the revision commits: ACCESS EXCLUSIVE on `drift_reports`, `alerts` and
+`rule_webhook_deliveries` (readers wait too) while each new foreign key is checked and the indexes and the unique
+constraint are built, and SHARE ROW EXCLUSIVE on `rules` for the foreign key of the events. No table is rewritten. The
+deploy migrates before the API and the worker start.
 """
 
 from __future__ import annotations
@@ -121,6 +122,10 @@ def downgrade() -> None:
         batch.drop_column("drift_report_id")
         batch.drop_column("drift_monitor_id")
 
+    op.execute(sa.text(
+        f"UPDATE {REPORTS} SET status = 'failed', error = 'the drift monitors were removed', "
+        "finished_at = CURRENT_TIMESTAMP WHERE monitor_id IS NOT NULL AND status IN ('queued', 'running')"
+    ))
     op.drop_index("ix_drift_reports_monitor_created", table_name=REPORTS)
     with op.batch_alter_table(REPORTS) as batch:
         batch.drop_constraint(FK_REPORT_MONITOR, type_="foreignkey")

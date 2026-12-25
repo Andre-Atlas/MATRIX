@@ -317,6 +317,7 @@ def delete_monitor(monitor_id: str, db: DbSession, principal: AdminAuth) -> Resp
     """Its reports go with it; its alerts stay, and the rules on it are turned off."""
     monitor = _locked_monitor(db, principal.project_id, monitor_id)
     monitors.cancel(db, monitor)
+    db.execute(select(DriftMonitor.id).where(DriftMonitor.id == monitor_id).with_for_update())
     monitors.disable_rules_of(db, monitor)
     db.delete(monitor)
     db.flush()

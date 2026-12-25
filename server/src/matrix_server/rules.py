@@ -68,6 +68,7 @@ def _drift(session: Session, project_id: str, raw: Any) -> dict[str, Any]:
         raise RuleError("drift.min_share must be between 0 and 1")
     found = "\x00" not in monitor_id and session.scalars(
         select(DriftMonitor.id).where(DriftMonitor.id == monitor_id, DriftMonitor.project_id == project_id)
+        .with_for_update(read=True, key_share=True)  # its deletion turns off the rules it sees: this one too
     ).first()
     if not found:
         raise RuleError("drift.monitor_id does not exist in this project")

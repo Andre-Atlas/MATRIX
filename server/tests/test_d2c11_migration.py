@@ -71,6 +71,7 @@ def _round_trip(url: str, caplog) -> None:
             "INSERT INTO drift_monitors (id, project_id, name, config, every_minutes, enabled, created_at, updated_at) "
             f"VALUES ('m1', 'p1', 'm', '{{}}', 60, true, {NOW}, {NOW})",
             _report("r2", ", monitor_id", ", 'm1'"),
+            _report("r3", ", monitor_id", ", 'm1'").replace("'done'", "'running'"),
             "INSERT INTO drift_monitor_events (id, project_id, monitor_id, rule_id, kind, share, report_id, created_at) "
             f"VALUES ('e1', 'p1', 'm1', 'ru1', 'drift', 0.5, 'r2', {NOW})",
             "INSERT INTO alerts (id, project_id, rule_id, drift_monitor_id, drift_report_id, message, created_at) "
@@ -88,7 +89,8 @@ def _round_trip(url: str, caplog) -> None:
             assert text in caplog.text
         assert db_revision(eng) == PREVIOUS
         assert not {"drift_monitors", "drift_monitor_events"} & set(sa.inspect(eng).get_table_names())
-        assert _rows(eng, "SELECT id FROM drift_reports ORDER BY id") == [("r1",), ("r2",)]
+        assert _rows(eng, "SELECT id, status FROM drift_reports ORDER BY id") == [
+            ("r1", "done"), ("r2", "done"), ("r3", "failed")]
         assert _rows(eng, "SELECT id FROM alerts ORDER BY id") == [("a1",), ("a2",)]
         assert _rows(eng, "SELECT id FROM rule_webhook_deliveries") == [("d1",)]
         assert _rows(eng, "SELECT id FROM jobs") == [("j2",)]

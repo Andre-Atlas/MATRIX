@@ -206,6 +206,9 @@ def _open_report(session: Session, job: Job, monitor: Any, config: dict[str, Any
     """The report of this run, `running` while it lasts. It has the job's id, so a second attempt finds the first one's."""
     values = {"config": config, "status": "running", "error": None, "started_at": utcnow(), "finished_at": None}
     with Session(bind=session.get_bind(), expire_on_commit=False) as side, side.begin():
+        ours = select(Job.id).where(Job.id == job.id, Job.status == "running", Job.attempts == job.attempts)
+        if side.scalar(ours.with_for_update()) is None:  # settled or taken over while this worker was asleep
+            raise JobLost
         # A monitor deleted meanwhile takes its reports with it: nothing to open.
         if side.scalar(select(DriftMonitor.id).where(DriftMonitor.id == monitor.id).with_for_update(read=True, key_share=True)) is None:
             return
@@ -242,10 +245,10 @@ def run_monitor(session: Session, job: Job) -> None:
             raise JobLost from exc
         error = storable_text(str(exc)[:1000])
         log.warning("drift monitor %s: a source cannot be used, no result this time", monitor.id)
-        if session.scalar(select(DriftReport.id).where(DriftReport.id == job.id)) is None:
-            session.rollback()
-            _open_report(session, job, monitor, monitor.config)
+        opened = session.scalar(select(DriftReport.id).where(DriftReport.id == job.id)) is not None
         session.rollback()
+        if not opened:
+            _open_report(session, job, monitor, monitor.config)
     except JobLost:
         session.rollback()
         log.warning("job %s: lease lost, drift monitor %s left to its current owner", job.id, monitor.id)

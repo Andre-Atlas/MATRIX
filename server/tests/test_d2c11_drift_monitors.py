@@ -346,6 +346,37 @@ def test_monitor_deleted_during_its_run(env, monitor, monkeypatch):
     assert env.alerts() == [] and env.count(DriftReport) == 0 and _open_ticks(env) == 0
 
 
+def test_worker_that_wakes_up_after_its_run_was_settled(env, monitor, monkeypatch):
+    """The computer slept past the lease on the last attempt: the report another worker closed stays closed."""
+    _now_traces(env, 200, seed=2)
+    real = drift_handlers._open_report
+
+    def asleep(session, job, *args):
+        past = utcnow() - timedelta(hours=1)
+        with env.factory() as s, s.begin():
+            s.execute(sa.update(Job).where(Job.id == job.id).values(
+                attempts=job.max_attempts, locked_at=past, lease_expires_at=past + timedelta(seconds=1)))
+        job.attempts = job.max_attempts
+        monkeypatch.setattr(drift_handlers, "_open_report", real)
+        runner.run_once(env.factory, "awake", kinds=["none"])
+        real(session, job, *args)
+
+    monkeypatch.setattr(drift_handlers, "_open_report", asleep)
+    assert env.tick()
+    assert env.count(DriftReport, DriftReport.status == "running") == 0
+    assert env.count(Job, Job.kind == monitors.TICK_JOB, Job.status == "failed") == 1 and _open_ticks(env) == 1
+
+
+def test_cancelled_between_two_attempts_closes_the_report(env, monitor, monkeypatch):
+    _now_traces(env, 200, seed=2)
+    monkeypatch.setattr(drift_handlers, "run_config", lambda *a: 1 / 0)
+    assert env.tick()
+    assert env.count(DriftReport, DriftReport.status == "queued") == 1
+    env.call("PATCH", f"{URL}/{monitor['id']}", 200, enabled=False)
+    (report,) = env.call("GET", f"{REPORTS}?monitor_id={monitor['id']}", 200)["items"]
+    assert (report["status"], report["error"]) == ("failed", monitors.STOPPED_MESSAGE)
+
+
 def test_config_changed_during_a_run_does_not_judge_the_new_one(env, monitor, monkeypatch):
     env.rule(monitor["id"])
     _now_traces(env, 900)
@@ -361,7 +392,8 @@ def test_config_changed_during_a_run_does_not_judge_the_new_one(env, monitor, mo
     monkeypatch.undo()
     seen = env.get(monitor["id"])
     assert seen["state"] is None and env.alerts() == [] and _open_ticks(env) == 1
-    assert env.tick() and len(env.alerts()) == 1
+    # The new one runs at once, not an interval later.
+    assert runner.run_once(env.factory, "w", kinds=[monitors.TICK_JOB]) and len(env.alerts()) == 1
 
 
 def test_turning_off_and_on_and_changing_the_interval(env, monitor):
@@ -470,6 +502,35 @@ def test_invalid_drift_rules(env, monitor, condition, actions, text):
 def test_rule_on_a_monitor_of_another_project(env, monitor):
     env.call("POST", "/api/v1/rules", 422, env.other["admin"], name="r", actions=["alert"],
              condition={"drift": {"monitor_id": monitor["id"]}})
+
+
+@pytest.mark.parametrize("env", ["postgres"], indirect=True)  # row locks
+def test_deleting_the_project_while_other_jobs_finish_does_not_deadlock(env):
+    """A handler writes its rows first and its job row last: `delete_project` must not hold the job and wait for them."""
+    with env.factory() as s, s.begin():
+        s.add(Alert(id="a1", project_id=env.project_id, message="m"))
+        job = jobs.enqueue(s, env.project_id, "online_eval.score", {}).id
+    handler = env.factory()
+    handler.execute(sa.update(Alert).values(message="n"))
+    failed: list[Exception] = []
+
+    def delete_project() -> None:
+        try:
+            with env.factory() as s, s.begin():
+                project_ops.delete_project(s, env.project_id)
+        except Exception as exc:  # noqa: BLE001 - asserted below
+            failed.append(exc)
+
+    thread = threading.Thread(target=delete_project)
+    thread.start()
+    thread.join(0.5)  # now it waits for the alert
+    assert thread.is_alive()
+    handler.execute(sa.text("SET LOCAL lock_timeout = '3s'"))
+    handler.execute(sa.update(Job).where(Job.id == job).values(status="done"))
+    handler.commit()
+    handler.close()
+    thread.join(20)
+    assert failed == [] and env.count(Alert) == 0
 
 
 def test_deleting_the_project_takes_everything(env, monitor):
