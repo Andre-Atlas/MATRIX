@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import json
 import os
+import time
 
 import httpx
 import pytest
@@ -337,10 +338,15 @@ def test_stream_falls_back_only_before_the_first_byte(env):
 def test_no_db_connection_is_checked_out_while_the_stream_is_open(env):
     application, client, pid, _oid, heads = env
     engine = application.state.db_engine
-    # The trace of the setup's calls (X1, ciclo 10) is written by a background thread with sessions of its own: let
-    # it finish first, or a checkout made before the listeners and returned after them reads as -1.
+    # The trace of the setup's calls (X1, ciclo 10) is written by a background thread with sessions of its own, and a
+    # request of the setup can return its connection just after its response: let both finish first, or a checkout made
+    # before the listeners and returned after them reads as -1.
     tracer = application.state.gateway_router.tracer
     assert tracer is None or tracer.drain(10.0)
+    checked_out = getattr(engine.pool, "checkedout", lambda: 0)
+    deadline = time.monotonic() + 10
+    while checked_out() and time.monotonic() < deadline:
+        time.sleep(0.01)
     out = {"n": 0}
     event.listen(engine, "checkout", lambda *a: out.__setitem__("n", out["n"] + 1))
     event.listen(engine, "checkin", lambda *a: out.__setitem__("n", out["n"] - 1))

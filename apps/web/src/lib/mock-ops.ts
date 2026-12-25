@@ -3,6 +3,7 @@
 import { ApiError } from "./api-error";
 import { evalGet, mockAddTraceToDataset } from "./mock-evals";
 import { mockDb } from "./mock-data";
+import { isMockMonitor } from "./mock-drift";
 import { extractVariables, isValidLabel, isValidPromptName, validateDraft } from "./prompt-template";
 import { originalOutput, rootSpan } from "./annotation-form";
 import {
@@ -203,6 +204,15 @@ function seed(now: number): Store {
       webhook: { url: "http://host.docker.internal:9099/matrix", secret_ref: "MATRIX_RULE_SECRET_DEFAULT", template: "generic" },
       created_at: iso(now - 2 * 24 * HOUR),
     },
+    {
+      id: "rule_drift",
+      name: "Drift in support traces",
+      enabled: true,
+      condition: { drift: { monitor_id: "dm_support", min_share: 0.25 } },
+      actions: ["alert"],
+      dataset_id: null,
+      created_at: iso(now - 9 * 24 * HOUR),
+    },
   ];
 
   const evals: OnlineEval[] = [
@@ -225,6 +235,8 @@ function seed(now: number): Store {
     { id: "alr_2", rule_id: "rule_low_faith", trace_id: pick(ok, 6), message: "Rule “Low faithfulness to queue”: faithfulness 0.31 < 0.5", created_at: iso(now - 9 * HOUR) },
     { id: "alr_3", rule_id: null, trace_id: pick(failed, 0), message: "Online eval “Faithfulness sample”: faithfulness 0.40 below threshold 0.7", created_at: iso(now - 22 * HOUR) },
     { id: "alr_4", rule_id: null, online_eval_id: "oe_faith", trace_id: null, message: "Online eval 'Faithfulness sample': the judge could not score 4 of 12 sampled spans in the last 24 h (33%, limit 20%)", created_at: iso(now - 40 * MIN) },
+    { id: "alr_5", rule_id: "rule_drift", trace_id: null, drift_monitor_id: "dm_support", drift_report_id: "dmr_support_0", resolved_at: null, message: "Rule 'Drift in support traces' fired: 3 of the 7 tested columns drifted", created_at: iso(now - 2 * HOUR) },
+    { id: "alr_6", rule_id: "rule_drift", trace_id: null, drift_monitor_id: "dm_support", drift_report_id: "dmr_support_5", resolved_at: iso(now - 98 * HOUR), message: "Rule 'Drift in support traces' fired: 2 of the 7 tested columns drifted", created_at: iso(now - 122 * HOUR) },
   ];
 
   const pairs: Pair[] = [
@@ -397,12 +409,20 @@ function validateRule(b: CreateRuleRequest): Omit<Rule, "id" | "created_at"> {
     if (c.status !== "error") bad('status must be "error"');
     cond.status = "error";
   }
-  if (!Object.keys(cond).length) bad("condition needs at least one of score_name, feedback, min_latency_ms, status");
+  if (c.drift !== undefined) {
+    const { monitor_id, min_share = 0 } = c.drift;
+    if (typeof min_share !== "number" || min_share < 0 || min_share > 1) bad("drift.min_share must be between 0 and 1");
+    if (!isMockMonitor(monitor_id)) bad("drift.monitor_id does not exist in this project");
+    if (Object.keys(cond).length) bad("a drift condition cannot be combined with others");
+    cond.drift = { monitor_id, min_share };
+  }
+  if (!Object.keys(cond).length) bad("condition needs at least one of score_name, feedback, min_latency_ms, status, drift");
   if (("score_name" in cond || "feedback" in cond) && ("min_latency_ms" in cond || "status" in cond))
     bad("score/feedback conditions cannot be combined with latency/status conditions");
   if (!Array.isArray(b.actions) || !b.actions.length || b.actions.some((a) => !RULE_ACTIONS.includes(a)))
     bad("actions must be a non-empty list of: annotate, add_to_dataset, alert, webhook");
   const actions = [...new Set(b.actions)];
+  if (cond.drift && actions.some((a) => a !== "alert" && a !== "webhook")) bad("a drift rule only takes the actions alert and webhook");
   if (actions.includes("add_to_dataset")) {
     if (!b.dataset_id) bad("add_to_dataset requires dataset_id");
     if (!evalNames().some((d) => d.id === b.dataset_id)) bad("dataset_id does not exist in this project");

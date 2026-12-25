@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { apiGet } from "@/lib/api";
+import type { DriftMonitor } from "@/lib/drift-monitors";
 import { formatTimestamp, truncate } from "@/lib/format";
 import type { Alert, AnnotationListItem, Dataset, ListResponse, OnlineEval, Rule } from "@/lib/types";
 import { EmptyState, Mono, PageHeader, Segmented, td, th } from "@/components/ui";
@@ -15,12 +17,17 @@ type SP = { status?: string; cursor?: string };
 export default async function AnnotationsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const status = sp.status === "done" ? "done" : "pending";
-  const [queue, rules, evals, datasets, alerts] = await Promise.all([
+  const [queue, rules, evals, datasets, alerts, monitors] = await Promise.all([
     apiGet<ListResponse<AnnotationListItem>>("/api/v1/annotations", { status, cursor: sp.cursor, limit: 25 }),
     apiGet<{ items: Rule[] }>("/api/v1/rules"),
     apiGet<{ items: OnlineEval[] }>("/api/v1/online-evals"),
     apiGet<ListResponse<Dataset>>("/api/v1/datasets"),
     apiGet<ListResponse<Alert>>("/api/v1/alerts", { limit: 100 }),
+    // Only the rules use them: without the list the page still works and shows the ids.
+    apiGet<{ items: DriftMonitor[] }>("/api/v1/drift/monitors").catch((e): { items: DriftMonitor[] } => {
+      unstable_rethrow(e);
+      return { items: [] };
+    }),
   ]);
   const notEvaluatedAlerts = recentEvalAlerts(alerts.items, Date.now());
 
@@ -114,7 +121,7 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
         </nav>
       )}
 
-      <RulesSection rules={rules.items} datasets={datasets.items} />
+      <RulesSection rules={rules.items} datasets={datasets.items} monitors={monitors.items.map(({ id, name }) => ({ id, name }))} />
       <OnlineEvalsSection evals={evals.items} alerts={notEvaluatedAlerts} />
     </div>
   );

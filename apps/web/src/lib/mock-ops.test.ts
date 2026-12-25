@@ -78,17 +78,21 @@ describe("mock annotations", () => {
 
 describe("mock rules, online evals, alerts", () => {
   it("seeds and mutates", () => {
-    expect((opsGet("/api/v1/rules") as { items: unknown[] }).items).toHaveLength(3);
+    expect((opsGet("/api/v1/rules") as { items: unknown[] }).items).toHaveLength(4);
     expect((opsGet("/api/v1/online-evals") as { items: unknown[] }).items).toHaveLength(1);
-    const alerts = (opsGet("/api/v1/alerts") as ListResponse<{ trace_id: string | null; online_eval_id?: string | null }>).items;
-    expect(alerts).toHaveLength(4);
-    // J3: an online eval's not-evaluated alert names the eval and no trace.
-    expect(alerts.filter((a) => a.trace_id === null).map((a) => a.online_eval_id)).toEqual(["oe_faith"]);
+    const alerts = (opsGet("/api/v1/alerts") as ListResponse<{ trace_id: string | null; online_eval_id?: string | null; drift_report_id?: string | null }>).items;
+    expect(alerts).toHaveLength(6);
+    // Without a trace: an online eval's not-evaluated alert names the eval (J3), a drift alert the report (D2).
+    expect(alerts.filter((a) => a.trace_id === null).map((a) => a.online_eval_id ?? a.drift_report_id)).toEqual(["oe_faith", "dmr_support_0", "dmr_support_5"]);
     const r = opsSend("POST", "/api/v1/rules", { name: "x", condition: { feedback: "negative" }, actions: ["alert"] }) as { id: string };
     expect(() => opsSend("POST", "/api/v1/rules", { name: "x", condition: { feedback: "negative", status: "error" }, actions: ["alert"] })).toThrow();
     expect(() => opsSend("POST", "/api/v1/rules", { name: "x", condition: { status: "error" }, actions: ["add_to_dataset"] })).toThrow();
+    const drift = { monitor_id: "dm_support" };
+    expect(() => opsSend("POST", "/api/v1/rules", { name: "x", condition: { drift, status: "error" }, actions: ["alert"] })).toThrow(/combined/);
+    expect(() => opsSend("POST", "/api/v1/rules", { name: "x", condition: { drift }, actions: ["annotate"] })).toThrow(/alert and webhook/);
+    expect(() => opsSend("POST", "/api/v1/rules", { name: "x", condition: { drift: { monitor_id: "nope" } }, actions: ["alert"] })).toThrow(/does not exist/);
     opsSend("DELETE", `/api/v1/rules/${r.id}`, undefined);
-    expect((opsGet("/api/v1/rules") as { items: unknown[] }).items).toHaveLength(3);
+    expect((opsGet("/api/v1/rules") as { items: unknown[] }).items).toHaveLength(4);
     expect(() => opsSend("POST", "/api/v1/online-evals", { name: "Faithfulness sample", metric: "faithfulness", sampling_rate: 0.5 })).toThrow();
     expect(() => opsSend("POST", "/api/v1/online-evals", { name: "n", metric: "faithfulness", sampling_rate: 2 })).toThrow();
   });

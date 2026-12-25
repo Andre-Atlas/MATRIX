@@ -55,6 +55,8 @@ const SCREENS = [
   ["/drift/dr_week", "43-drift-report", "Data quality"],
   ["/drift/dr_small", "44-drift-insufficient", "Insufficient data"],
   ["/drift/new", "45-drift-new", "New drift report"],
+  ["/drift/monitors/dm_support", "46-drift-monitor", "State changes"],
+  ["/drift/monitors/new", "47-drift-monitor-new", "New drift monitor"],
 ];
 
 // [lista, prefixo do link do primeiro item, nome do arquivo]: a tela de detalhe do primeiro item.

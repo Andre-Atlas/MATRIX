@@ -1,27 +1,12 @@
 import Link from "next/link";
-import { unstable_rethrow } from "next/navigation";
-import { apiGet } from "@/lib/api";
-import type { Dataset, DataSetsListResponse, ListResponse } from "@/lib/types";
+import { sourceLists } from "@/lib/drift-sources";
 import { PageHeader } from "@/components/ui";
 import { NewReportForm } from "@/components/drift/new-report-form";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewDriftReportPage() {
-  const warnings: string[] = [];
-  // One list that fails leaves the other sources usable.
-  const orEmpty = <T,>(what: string, items: Promise<{ items: T[] }>) =>
-    items
-      .then((r) => r.items)
-      .catch((e): T[] => {
-        unstable_rethrow(e);
-        warnings.push(`Could not list the ${what}.`);
-        return [];
-      });
-  const [dataSets, datasets] = await Promise.all([
-    orEmpty("data sets", apiGet<DataSetsListResponse>("/api/v1/data-sets", { limit: 200 })),
-    orEmpty("golden datasets", apiGet<ListResponse<Dataset>>("/api/v1/datasets")),
-  ]);
+  const { dataSets, datasets, warnings } = await sourceLists();
   return (
     <div>
       <nav aria-label="Breadcrumb" className="mb-1 text-xs text-zinc-400">

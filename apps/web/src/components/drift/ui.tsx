@@ -1,4 +1,5 @@
 import type { DriftVerdict } from "@/lib/drift";
+import type { DriftMonitor } from "@/lib/drift-monitors";
 
 const VERDICT: Record<DriftVerdict, { label: string; icon: string; cls: string }> = {
   drift: { label: "Drift", icon: "▲", cls: "border-amber-700/70 bg-amber-950/60 text-amber-200" },
@@ -29,3 +30,32 @@ export function VerdictBadge({ verdict }: { verdict: DriftVerdict | null | undef
 }
 
 export const verdictLabel = (verdict: DriftVerdict) => VERDICT[verdict]?.label ?? verdict;
+
+/** What the monitor says now. A monitor without a verdict has a state of its own, never "Normal". */
+export function MonitorStateBadge({ monitor }: { monitor: Pick<DriftMonitor, "state"> }) {
+  const [icon, label, cls] =
+    monitor.state === "drift"
+      ? [VERDICT.drift.icon, "Drift", VERDICT.drift.cls]
+      : monitor.state === "normal"
+        ? [VERDICT.no_drift.icon, "Normal", VERDICT.no_drift.cls]
+        : [VERDICT.insufficient_data.icon, "No verdict yet", VERDICT.insufficient_data.cls];
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 text-[11px] font-medium leading-4 ${cls}`}>
+      <span aria-hidden className="font-mono">
+        {icon}
+      </span>
+      {label}
+    </span>
+  );
+}
+
+/** Whether it runs by itself. */
+export function MonitorSwitch({ monitor }: { monitor: Pick<DriftMonitor, "enabled" | "running"> }) {
+  const text = !monitor.enabled ? "off" : monitor.running ? "running now" : "on";
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-zinc-300">
+      <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${!monitor.enabled ? "border border-zinc-400" : monitor.running ? "animate-pulse bg-sky-400" : "bg-emerald-400"}`} />
+      {text}
+    </span>
+  );
+}

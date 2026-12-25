@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { buildRuleRequest, describeCondition, emptyRuleForm, toggleAction, type ConditionKind, type RuleForm } from "@/lib/annotation-form";
+import { actionsFor, buildRuleRequest, changeKind, describeCondition, emptyRuleForm, toggleAction, type ConditionKind, type RuleForm } from "@/lib/annotation-form";
+import type { DriftMonitor } from "@/lib/drift-monitors";
 import { formatTimestamp } from "@/lib/format";
 import { proxy } from "@/lib/proxy-client";
 import { useCan } from "@/components/auth/role-context";
-import { RULE_ACTIONS, RULE_OPS, type Dataset, type Rule } from "@/lib/types";
+import { RULE_OPS, type Dataset, type Rule } from "@/lib/types";
 import { Mono, td, th } from "@/components/ui";
 import { field, label, primaryBtn } from "@/components/evals/ui";
 import { DeleteButton } from "./delete-button";
@@ -18,17 +19,21 @@ const KINDS: { value: ConditionKind; label: string }[] = [
   { value: "feedback", label: "Negative user feedback" },
   { value: "latency", label: "Latency at least" },
   { value: "error", label: "Trace status is error" },
+  { value: "drift", label: "Drift monitor finds drift" },
 ];
 
 const ACTION_HELP = { annotate: "Send to queue", add_to_dataset: "Add to dataset", alert: "Raise alert", webhook: "Call a local webhook" } as const;
 
-export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dataset[] }) {
+type Monitor = Pick<DriftMonitor, "id" | "name">;
+
+export function RulesSection({ rules, datasets, monitors = [] }: { rules: Rule[]; datasets: Dataset[]; monitors?: Monitor[] }) {
   const router = useRouter();
   const isAdmin = useCan("admin");
   const [form, setForm] = useState<RuleForm>(emptyRuleForm);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof RuleForm>(k: K, v: RuleForm[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const monitorNames = new Map(monitors.map((m) => [m.id, m.name]));
   const datasetName = (id: string | null) => datasets.find((d) => d.id === id)?.name ?? id;
 
   async function submit(e: React.FormEvent) {
@@ -53,7 +58,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
       <h2 id="rules-h" className="text-sm font-semibold text-zinc-100">
         Rules
       </h2>
-      <p className="mb-2 text-zinc-400">When a trace or score matches, queue it for review, save it as a regression case, raise an alert, or call a webhook on this machine.</p>
+      <p className="mb-2 text-zinc-400">When a trace or score matches, queue it for review, save it as a regression case, raise an alert, or call a webhook on this machine. A drift monitor can raise an alert or call the webhook.</p>
       {rules.length === 0 ? (
         <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-400">No rules yet. Create the first one below.</p>
       ) : (
@@ -79,7 +84,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
                     {!r.enabled && <span className="ml-2 text-xs text-zinc-400">disabled</span>}
                   </td>
                   <td className={td}>
-                    <Mono className="text-xs text-zinc-300">{describeCondition(r.condition)}</Mono>
+                    <Mono className="text-xs text-zinc-300">{describeCondition(r.condition, monitorNames)}</Mono>
                   </td>
                   <td className={td}>
                     <span className="flex items-center gap-1">
@@ -122,7 +127,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
           </label>
           <label className={label}>
             When
-            <select value={form.kind} onChange={(e) => set("kind", e.target.value as ConditionKind)} className={`${field} normal-case tracking-normal`}>
+            <select value={form.kind} onChange={(e) => setForm((f) => changeKind(f, e.target.value as ConditionKind))} className={`${field} normal-case tracking-normal`}>
               {KINDS.map((k) => (
                 <option key={k.value} value={k.value}>
                   {k.label}
@@ -152,6 +157,25 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
               </label>
             </>
           )}
+          {form.kind === "drift" && (
+            <>
+              <label className={label}>
+                Drift monitor
+                <select value={form.monitorId} onChange={(e) => set("monitorId", e.target.value)} className={`${field} max-w-72 normal-case tracking-normal`}>
+                  <option value="">Select monitor…</option>
+                  {monitors.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={label}>
+                Drifted columns, % (blank: any)
+                <input type="number" min={0} max={100} step="any" value={form.minSharePct} onChange={(e) => set("minSharePct", e.target.value)} className={`${field} w-24 font-mono tabular-nums`} />
+              </label>
+            </>
+          )}
           {form.kind === "latency" && (
             <label className={label}>
               Min latency (ms)
@@ -159,10 +183,19 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
             </label>
           )}
         </div>
+        {form.kind === "drift" && monitors.length === 0 && (
+          <p className="text-xs text-zinc-300">
+            There is no drift monitor to choose from.{" "}
+            <Link href="/drift/monitors/new" className="text-emerald-300 underline hover:text-emerald-200">
+              Create one
+            </Link>{" "}
+            first.
+          </p>
+        )}
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <legend className="sr-only">Actions</legend>
           <span className="text-[11px] uppercase tracking-wider text-zinc-400">Then</span>
-          {RULE_ACTIONS.map((a) => (
+          {actionsFor(form.kind).map((a) => (
             <label key={a} className="flex cursor-pointer items-center gap-1.5">
               <input type="checkbox" checked={form.actions.includes(a)} onChange={() => set("actions", toggleAction(form.actions, a))} className="accent-emerald-500" />
               {ACTION_HELP[a]}
