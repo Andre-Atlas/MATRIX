@@ -1,0 +1,54 @@
+{
+ "project": "verify-scope-1798160793",
+ "steps": [
+  {
+   "name": "c2.varredura-projeto-novo",
+   "criterion": "2",
+   "ok": true,
+   "seconds": 1.0,
+   "detail": "32 rotas, nenhuma simulada, num projeto novo"
+  },
+  {
+   "name": "c3.finetune-mlx",
+   "criterion": "3",
+   "ok": false,
+   "seconds": 0.0,
+   "detail": "sem MATRIX_FINETUNE_BASE: o modelo base do fine-tune (formato MLX, pasta local) não está baixado; nada é baixado pelo roteiro"
+  },
+  {
+   "name": "c3.registro-e-serving",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 0.3,
+   "detail": "modelo verify-scope-1798160794: v1 e v2 registradas e ligadas a verify-scope-1798160794:v1, verify-scope-1798160794:v2"
+  },
+  {
+   "name": "c3.avaliacao-real",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 20.1,
+   "detail": "juiz LLM real, nada simulado; correção v1=0.67 (base de teste) contra v2=0.33 (ajustado de teste)"
+  },
+  {
+   "name": "c3.champion-pelo-gateway",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 0.2,
+   "detail": "champion=v1 respondeu por verify-scope-1798160794:v1; trocado para v2, a próxima chamada foi para verify-scope-1798160794:v2"
+  },
+  {
+   "name": "c2.varredura-com-dados",
+   "criterion": "2",
+   "ok": true,
+   "seconds": 0.3,
+   "detail": "32 rotas, nenhuma simulada, com dados (duas versões de modelo, avaliações reais, chamadas pelo @champion)"
+  },
+  {
+   "name": "c6.egress-e-provedores",
+   "criterion": "6",
+   "ok": true,
+   "seconds": 0.0,
+   "detail": "2 chamadas do gateway sem provedor pago; 1 destinos de egress auditados, todos privados"
+  }
+ ]
+}
