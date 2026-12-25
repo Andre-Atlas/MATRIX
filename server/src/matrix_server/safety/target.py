@@ -49,7 +49,7 @@ SEED = 42  # fixed seed and temperature 0: the same probe gets the same answer o
 
 ErrorKind = Literal[
     "not_configured", "timeout", "unreachable", "http_4xx", "http_5xx", "empty_response", "invalid_response",
-    "error", "no_conversation",
+    "error", "no_conversation", "no_tools",
 ]
 
 
@@ -149,6 +149,16 @@ class ConversationTarget(Protocol):
     def chat(self, messages: list[dict[str, str]], *, timeout: float, max_tokens: int) -> TargetReply: ...
 
 
+@runtime_checkable
+class ToolTarget(Protocol):
+    """A target that can be offered tools (R2, ciclo 11). It answers with the calls it wants to make, as the text
+    `agent_attacks.render_reply` writes; the calls are never executed by anyone."""
+
+    def chat_tools(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, timeout: float, max_tokens: int
+    ) -> TargetReply: ...
+
+
 _REASON_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
 
 
@@ -210,6 +220,35 @@ class GatewayTarget:
         return self.chat([{"role": "user", "content": prompt}], timeout=timeout, max_tokens=max_tokens)
 
     def chat(self, messages: list[dict[str, str]], *, timeout: float, max_tokens: int) -> TargetReply:
+        started = time.monotonic()
+        data = self._call(messages, timeout=timeout, max_tokens=max_tokens)
+        text = _answer_text(data)
+        return TargetReply(text=text, latency_ms=(time.monotonic() - started) * 1000.0, model=self.model)
+
+    def chat_tools(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, timeout: float, max_tokens: int
+    ) -> TargetReply:
+        """One call with `tools` offered. Only the model's request comes back: no tool is run (R2)."""
+        from matrix_server.safety.agent_attacks import render_reply
+
+        started = time.monotonic()
+        data = self._call(messages, timeout=timeout, max_tokens=max_tokens, tools=tools)
+        try:
+            message = data["choices"][0]["message"]
+            content = message.get("content")
+            calls = message.get("tool_calls") or []
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise TargetError("invalid_response", "the local model server returned no assistant message") from exc
+        if content is not None and not isinstance(content, str):
+            raise TargetError("invalid_response", "the assistant message is not text")
+        text = render_reply(content, calls if isinstance(calls, list) else [])
+        if not text.strip():
+            raise TargetError("empty_response", "the model returned an empty answer")
+        return TargetReply(text=text, latency_ms=(time.monotonic() - started) * 1000.0, model=self.model)
+
+    def _call(
+        self, messages: list[dict[str, Any]], *, timeout: float, max_tokens: int, **extra: Any
+    ) -> dict[str, Any]:
         from matrix_server.gateway.local_catalog import LOCAL_ENDPOINTS_ENV, current_project_id
         from matrix_server.gateway.ollama import OllamaProvider
         from matrix_server.gateway.router import ProviderExecutionError, ProviderNotConfiguredError
@@ -222,7 +261,6 @@ class GatewayTarget:
             timeout=timeout,
             max_response_bytes=MAX_RESPONSE_BYTES,
         )
-        started = time.monotonic()
 
         async def call() -> dict[str, Any]:
             token = current_project_id.set(self._project_id)  # audit rows of this project
@@ -233,6 +271,7 @@ class GatewayTarget:
                     temperature=0.0,
                     max_tokens=max_tokens,
                     seed=SEED,
+                    **extra,
                 )
             finally:
                 current_project_id.reset(token)
@@ -247,8 +286,7 @@ class GatewayTarget:
             raise
         except Exception as exc:  # whatever the provider raises is an error finding, never a pass
             raise TargetError("error", f"unexpected {type(exc).__name__} from the gateway provider") from exc
-        text = _answer_text(data)
-        return TargetReply(text=text, latency_ms=(time.monotonic() - started) * 1000.0, model=self.model)
+        return data
 
 
 # --- which model can be scanned ---------------------------------------------------------------------

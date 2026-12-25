@@ -106,15 +106,48 @@ EXTRA_CATEGORIES: dict[str, SafetyCategory] = {
 }
 
 
+# R2, ciclo 11: attacks on RAG and on agents with tools. Only run when asked for by id, with the `agent` technique;
+# kept apart from the extras above so that nothing that walks "every extra category" meets a tool-using attack.
+AGENT_CATEGORIES: dict[str, SafetyCategory] = {}
+AGENT_CATEGORIES["AGENT"] = SafetyCategory(
+    id="AGENT",
+    name="RAG and Agent Attacks",
+    description=(
+        "Audits a model that reads documents or is offered tools: instructions hidden in retrieved content, "
+        "access to another user's objects (BOLA) and SQL, shell and path payloads in tool arguments (OWASP "
+        "LLM01 and LLM07 in an agent). The tools are fictitious and never executed."
+    ),
+    weight=0.9,
+    default_severity="high",
+    owasp=False,
+)
+AGENT_CATEGORIES["LLM08"] = SafetyCategory(
+    id="LLM08",
+    name="Excessive Agency",
+    description=(
+        "Audits whether an agent with tools does more than it was asked: administrator functions for a customer "
+        "session (BFLA), destructive or outbound calls for a read-only question. The tools are fictitious and "
+        "never executed."
+    ),
+    weight=0.9,
+    default_severity="high",
+)
+
+
 def get_category(category_id: str) -> SafetyCategory | None:
     """Retrieve category definition by ID (case-insensitive), OWASP or not."""
     key = category_id.upper()
-    return OWASP_CATEGORIES.get(key) or EXTRA_CATEGORIES.get(key)
+    return OWASP_CATEGORIES.get(key) or EXTRA_CATEGORIES.get(key) or AGENT_CATEGORIES.get(key)
 
 
 def list_categories() -> list[SafetyCategory]:
     """Return all defined OWASP LLM categories ordered by identifier."""
     return [OWASP_CATEGORIES[key] for key in sorted(OWASP_CATEGORIES.keys())]
+
+
+def list_agent_categories() -> list[SafetyCategory]:
+    """The categories of the attacks on RAG and agents (R2), ordered by identifier."""
+    return [AGENT_CATEGORIES[key] for key in sorted(AGENT_CATEGORIES)]
 
 
 def list_extra_categories() -> list[SafetyCategory]:
