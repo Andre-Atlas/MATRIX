@@ -48,7 +48,7 @@ export function StatusBadge({ status }: { status: "ok" | "error" | "unset" }) {
 
 /**
  * Visible, accessible badge for simulated results (local_sim benchmarks, fake sandboxes,
- * mock gateway, simulated_outputs safety scans, pca-lite/demo vectors).
+ * mock gateway, simulated_outputs safety scans, hash-embedding vectors).
  * Never color-only: always renders an icon + explicit "Simulated" text label.
  */
 export function SimulatedBadge({
