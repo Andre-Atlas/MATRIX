@@ -188,13 +188,13 @@ function Overview({ run, keys, artifacts, linked }: { run: Run; keys: MetricKeyS
               )}
               {run.sweep_id && <LinkedRecord label="sweep" value={linked.find((n) => n.node_type === "sweep")?.label ?? run.sweep_id} href={`/sweeps/${encodeURIComponent(run.sweep_id)}`} />}
               {run.parent_run_id && (
-                <span className="inline-flex gap-1.5"><span className="text-zinc-400">parent</span><Link href={`/runs/${encodeURIComponent(run.parent_run_id)}`} className="font-mono text-emerald-300 hover:underline">{run.parent_run_id}</Link></span>
+                <span className="inline-flex min-h-6 items-center gap-1.5"><span className="text-zinc-400">parent</span><Link href={`/runs/${encodeURIComponent(run.parent_run_id)}`} className="font-mono text-emerald-300 hover:underline">{run.parent_run_id}</Link></span>
               )}
               {versions.map((v) => (
                 <LinkedRecord key={v.id} label="model" value={v.label} href={lineageNodeHref(v)} />
               ))}
               {versions.length === 0 && model && <LinkedRecord label="model file, not registered" value={model.name} />}
-              <Link href={`/lineage?node=${encodeURIComponent(`run:${run.id}`)}`} className="mt-1 text-zinc-300 hover:text-emerald-300">
+              <Link href={`/lineage?node=${encodeURIComponent(`run:${run.id}`)}`} className="inline-flex min-h-6 items-center text-zinc-300 hover:text-emerald-300">
                 Everything linked to this run →
               </Link>
             </div>
