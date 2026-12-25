@@ -3,6 +3,7 @@ import { apiGet } from "@/lib/api";
 import { formatTimestamp } from "@/lib/format";
 import type { Dataset, ListResponse } from "@/lib/types";
 import { EmptyState, Mono, PageHeader, td, th } from "@/components/ui";
+import { secondaryBtn } from "@/components/evals/ui";
 import { CreateDatasetForm } from "@/components/evals/create-dataset-form";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,15 @@ export default async function DatasetsPage() {
   const data = await apiGet<ListResponse<Dataset>>("/api/v1/datasets");
   return (
     <div>
-      <PageHeader title="Datasets" subtitle="Golden cases for offline experiments and regression checks" />
+      <PageHeader
+        title="Datasets"
+        subtitle="Golden cases for offline experiments and regression checks"
+        actions={
+          <Link href="/datasets/synthetic" className={`${secondaryBtn} leading-7`}>
+            Generate synthetic
+          </Link>
+        }
+      />
       <CreateDatasetForm />
       {data.items.length === 0 ? (
         <EmptyState title="No datasets yet">

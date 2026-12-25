@@ -1,4 +1,5 @@
 import { ApiError } from "./api-error";
+import { MOCK_AGENT_TRACE_ID } from "./mock-data";
 import { mockLeaderboardRun, mockLeaderboardRuns } from "./mock-leaderboard";
 import type {
   BenchmarkCatalogResponse,
@@ -866,6 +867,7 @@ export const MOCK_SANDBOX_TRANSCRIPTS: Record<string, SandboxTaskTranscript[]> =
       project_id: "proj-default",
       sandbox_run_id: "sb-run-01",
       task_key: "task-refactor-01",
+      trace_id: MOCK_AGENT_TRACE_ID,
       status: "passed",
       score: 1.0,
       scorer_details: {

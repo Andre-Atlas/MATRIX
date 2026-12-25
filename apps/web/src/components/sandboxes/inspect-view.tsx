@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { formatDuration, formatPercent, formatScore, formatTokens } from "@/lib/format";
 import { diffLines, splitLines } from "@/lib/line-diff";
@@ -14,6 +15,30 @@ type InspectViewProps = {
 };
 
 type StepTabId = "stdout_stderr" | "files_diff" | "scorer_verdict";
+
+/** The same sample as a trace in the inspector (I1, AND-123): one span per model and tool call. */
+function TranscriptTrace({ transcript }: { transcript: SandboxTaskTranscript }) {
+  return (
+    <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+      <span>
+        Trace of <span className="font-mono text-zinc-300">{transcript.task_key}</span>
+      </span>
+      {transcript.trace_id ? (
+        <Link
+          href={`/traces/${encodeURIComponent(transcript.trace_id)}`}
+          className="inline-flex h-7 items-center rounded-sm border border-zinc-700 bg-zinc-800/60 px-2.5 text-zinc-200 hover:bg-zinc-700"
+        >
+          Open in the trace inspector
+        </Link>
+      ) : (
+        <>
+          <span aria-hidden>—</span>
+          <span className="sr-only">not recorded</span>
+        </>
+      )}
+    </p>
+  );
+}
 
 export function InspectView({
   run,
@@ -244,6 +269,8 @@ export function InspectView({
           ))}
         </div>
       )}
+
+      {!loadingTranscripts && activeTranscript && <TranscriptTrace transcript={activeTranscript} />}
 
       {loadingTranscripts ? (
         <div
