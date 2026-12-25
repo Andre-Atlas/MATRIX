@@ -27,6 +27,7 @@ import {
   type PromptVersion,
   type Rule,
 } from "./types";
+import type { RuleDelivery } from "./rule-webhook";
 
 type Pair = { prompt: string; chosen: string; rejected: string; trace_id: string; created_at: string };
 type PromptRec = { name: string; versions: Omit<PromptVersion, "labels">[]; labels: Record<string, number>; labelsTouchedAt?: number };
@@ -192,6 +193,16 @@ function seed(now: number): Store {
       dataset_id: "ds_rag_golden",
       created_at: iso(now - 4 * 24 * HOUR),
     },
+    {
+      id: "rule_slow_webhook",
+      name: "Slow traces call my receiver",
+      enabled: true,
+      condition: { min_latency_ms: 5000 },
+      actions: ["webhook"],
+      dataset_id: null,
+      webhook: { url: "http://host.docker.internal:9099/matrix", secret_ref: "MATRIX_RULE_SECRET_DEFAULT", template: "generic" },
+      created_at: iso(now - 2 * 24 * HOUR),
+    },
   ];
 
   const evals: OnlineEval[] = [
@@ -267,6 +278,21 @@ function page<T>(items: T[], params: Params): ListResponse<T> {
   return { items: items.slice(offset, offset + limit), next_cursor: offset + limit < items.length ? String(offset + limit) : null };
 }
 
+/** One delivery of each status for the seeded webhook rule; a rule made in the mock has none. */
+function mockDeliveries(rule: Rule, traces: string[]): RuleDelivery[] {
+  if (rule.id !== "rule_slow_webhook") return [];
+  const start = Date.parse(rule.created_at);
+  const at = (min: number) => iso(start + min * MIN);
+  const refused = [1, 2, 3, 4, 5].map((attempt) => ({ attempt, at: iso(start + 300 * MIN + 2 ** attempt * 1000), status_code: attempt === 1 ? 500 : null, error: attempt === 1 ? "http:500" : "egress:connection_error" }));
+  const base = { rule_id: rule.id, last_status_code: null, last_error: null, last_attempt_at: null, delivered_at: null, attempts: 0, attempt_log: [] };
+  return [
+    { ...base, id: "del_4", trace_id: traces[3], reason: "latency 8120 ms >= 5000 ms", status: "queued", created_at: at(400) },
+    { ...base, id: "del_3", trace_id: traces[2], reason: "latency 7010 ms >= 5000 ms", status: "failed", attempts: 5, attempt_log: refused, last_error: "egress:connection_error", created_at: at(300), last_attempt_at: refused[4].at },
+    { ...base, id: "del_2", trace_id: traces[1], reason: "latency 5400 ms >= 5000 ms", status: "skipped", last_error: "queue_full", created_at: at(200) },
+    { ...base, id: "del_1", trace_id: traces[0], reason: "latency 6300 ms >= 5000 ms", status: "delivered", attempts: 1, attempt_log: [{ attempt: 1, at: at(100), status_code: 204, error: null }], last_status_code: 204, created_at: at(100), last_attempt_at: at(100), delivered_at: at(100) },
+  ];
+}
+
 // ── GET ──────────────────────────────────────────────────────────────────────────────────
 
 export function opsGet(p: string, params: Params = {}): unknown {
@@ -304,6 +330,11 @@ export function opsGet(p: string, params: Params = {}): unknown {
     return a;
   }
   if (p === "/api/v1/rules") return { items: s.rules };
+  if ((m = /^\/api\/v1\/rules\/([^/]+)\/deliveries$/.exec(p))) {
+    const rule = s.rules.find((r) => r.id === m![1]);
+    if (!rule) throw new ApiError(404, "rule not found");
+    return page(mockDeliveries(rule, s.annotations.map((a) => a.trace_id)).filter((d) => !params.status || d.status === params.status), params);
+  }
   if (p === "/api/v1/online-evals") return { items: s.evals };
   if (p === "/api/v1/alerts") return page([...s.alerts].sort((a, b) => b.created_at.localeCompare(a.created_at)), params);
   return undefined;
@@ -372,13 +403,19 @@ function validateRule(b: CreateRuleRequest): Omit<Rule, "id" | "created_at"> {
   if (("score_name" in cond || "feedback" in cond) && ("min_latency_ms" in cond || "status" in cond))
     bad("score/feedback conditions cannot be combined with latency/status conditions");
   if (!Array.isArray(b.actions) || !b.actions.length || b.actions.some((a) => !RULE_ACTIONS.includes(a)))
-    bad("actions must be a non-empty list of: annotate, add_to_dataset, alert");
+    bad("actions must be a non-empty list of: annotate, add_to_dataset, alert, webhook");
   const actions = [...new Set(b.actions)];
   if (actions.includes("add_to_dataset")) {
     if (!b.dataset_id) bad("add_to_dataset requires dataset_id");
     if (!evalNames().some((d) => d.id === b.dataset_id)) bad("dataset_id does not exist in this project");
   }
-  return { name: b.name.trim(), enabled: b.enabled ?? true, condition: cond, actions, dataset_id: b.dataset_id || null };
+  if (actions.includes("webhook")) {
+    // The mock's operator allows the receiver of docs/rule-webhooks.md only.
+    if (!isObject(b.webhook)) bad("the webhook action requires webhook: {url, secret_ref, template}");
+    if (!/^http:\/\/(host\.docker\.internal|localhost|127\.0\.0\.1):9099(\/|$)/.test(b.webhook!.url))
+      bad("webhook.url must point to a local receiver listed by the operator in MATRIX_RULE_WEBHOOK_ENDPOINTS");
+  } else if (b.webhook) bad("webhook requires the webhook action");
+  return { name: b.name.trim(), enabled: b.enabled ?? true, condition: cond, actions, dataset_id: b.dataset_id || null, webhook: b.webhook ?? null };
 }
 
 function validateEval(s: Store, b: CreateOnlineEvalRequest): OnlineEval {
