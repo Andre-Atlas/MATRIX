@@ -480,6 +480,7 @@ class RequestLogItem(BaseModel):
     # G1, ciclo 11: the A/B route and arm of the call (`route` is the HTTP path)
     route_name: str | None = None
     route_arm: str | None = None
+    trace_id: str | None = None  # recorded on the calls of an A/B route
 
 
 class GatewayLogsResponse(BaseModel):
@@ -911,7 +912,8 @@ def get_gateway_logs(
     principal: ViewerAuth,
     gateway: Annotated[GatewayRouter, Depends(get_gateway)],
     limit: int = Query(default=50, ge=1, le=1000),
+    request_id: str | None = Query(default=None, max_length=64),
 ) -> dict[str, Any]:
-    """Returns recent project-scoped request audit logs."""
-    logs = gateway.get_logs(limit=limit, project_id=principal.project_id)
+    """Returns recent project-scoped request audit logs; with `request_id`, only that one (empty when unknown)."""
+    logs = gateway.get_logs(limit=limit, project_id=principal.project_id, request_id=request_id)
     return {"logs": logs, "total": len(logs)}

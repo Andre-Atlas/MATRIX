@@ -121,6 +121,8 @@ export function canReplay(span: Pick<Span, "kind" | "input_messages" | "input">)
 }
 
 export const spanPlaygroundHref = (traceId: string, spanId: string) => `/playground?${new URLSearchParams({ trace: traceId, span: spanId })}`;
+/** The same request on the models of an A/B route, side by side. */
+export const modelsPlaygroundHref = (models: string[]) => `/playground?${new URLSearchParams([...new Set(models)].map((m) => ["model", m]))}`;
 export const promptPlaygroundHref = (name: string, version: number) =>
   `/playground?${new URLSearchParams({ prompt: name, version: String(version) })}`;
 
@@ -182,7 +184,8 @@ export function registryOption(target: { model_name: string; alias: string; vers
 }
 
 /** First picks: the champion when there is one and a local model, at most two. The span's own model wins if it runs here. */
-export function defaultSelection(options: ModelOption[], spanModel?: string | null): string[] {
+export function defaultSelection(options: ModelOption[], spanModel?: string | null, asked: string[] = []): string[] {
+  if (asked.length > 0) return asked.map((m) => options.find((o) => o.model === m)?.key ?? `local:${m}`).slice(0, MAX_MODELS);
   const own = spanModel ? options.find((o) => o.model === spanModel) : undefined;
   const champion = options.find((o) => o.group === "registry" && o.model.endsWith("@champion"));
   const local = options.find((o) => o.group === "local");

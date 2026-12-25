@@ -9,6 +9,7 @@ import { DiffSummary, SideBySideDiff } from "@/components/prompts/diff-view";
 import { LabelMover } from "@/components/prompts/label-mover";
 import { LabelChip, NewLink, TemplateView, VariableChips, promptHref } from "@/components/prompts/ui";
 import { diffText } from "@/lib/line-diff";
+import { experimentsWithPromptHref } from "@/lib/entity-links";
 import { promptPlaygroundHref } from "@/lib/playground";
 import { field, secondaryBtn } from "@/components/evals/ui";
 
@@ -81,6 +82,9 @@ export default async function PromptPage({
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Link href={experimentsWithPromptHref(name)} className={`${secondaryBtn} leading-7`}>
+              Experiments with this prompt
+            </Link>
             <Link href={promptPlaygroundHref(name, selected.version)} className={`${secondaryBtn} leading-7`}>
               Run v{selected.version} in playground
             </Link>

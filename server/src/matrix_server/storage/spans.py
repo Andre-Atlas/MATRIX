@@ -53,6 +53,7 @@ class SpanStore(Protocol):
         name: str | None = None,
         status: str | None = None,
         kind: str | None = None,
+        model: str | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
         limit: int = 50,
@@ -243,6 +244,14 @@ class MemorySpanStore:
                 trace = self._data.setdefault(span.project_id, {}).setdefault(span.trace_id, {})
                 trace[span.span_id] = span
 
+    def _traces_with_model(self, project_id: str, model: str) -> set[str]:
+        with self._lock:
+            return {
+                trace_id
+                for trace_id, spans in self._data.get(project_id, {}).items()
+                if any(span.model == model for span in spans.values())
+            }
+
     def _summaries(self, project_id: str) -> list[TraceSummary]:
         with self._lock:
             traces = [list(t.values()) for t in self._data.get(project_id, {}).values()]
@@ -257,6 +266,7 @@ class MemorySpanStore:
         name: str | None = None,
         status: str | None = None,
         kind: str | None = None,
+        model: str | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
         limit: int = 50,
@@ -264,10 +274,12 @@ class MemorySpanStore:
     ) -> tuple[list[TraceSummary], str | None]:
         limit = _clamp_limit(limit)
         after = decode_cursor(cursor) if cursor else None
+        with_model = self._traces_with_model(project_id, model) if model is not None else None
         items = [
             s
             for s in self._summaries(project_id)
-            if _trace_matches(
+            if (with_model is None or s.trace_id in with_model)
+            and _trace_matches(
                 s,
                 session_id=session_id,
                 user_id=user_id,
@@ -768,6 +780,7 @@ SETTINGS index_granularity = 8192
         name: str | None = None,
         status: str | None = None,
         kind: str | None = None,
+        model: str | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
         limit: int = 50,
@@ -796,6 +809,15 @@ SETTINGS index_granularity = 8192
         if kind is not None:
             params["kind"] = kind
             having.append("root_kind = {kind:String}")
+        if model is not None:
+            params["model"] = model
+            # Any span of the trace called it, like the overview's calls per model. Pre-filtered in WHERE, so the
+            # aggregation reads only traces that can match; the HAVING then looks at the latest version of each span.
+            where.append(
+                f"trace_id IN (SELECT trace_id FROM {self.table}"
+                " WHERE project_id = {project_id:String} AND model = {model:String})"
+            )
+            having.append("countIf(model = {model:String}) > 0")
         if status is not None:
             if status not in ("ok", "error"):
                 return [], None

@@ -4,10 +4,11 @@ import { experimentProvenance, summaryMeta, summaryVariants } from "@/lib/eval-m
 import { formatTimestamp } from "@/lib/format";
 import { lowerIsBetter } from "@/lib/metric-details";
 import type { Dataset, ExperimentListItem, ExperimentSummary, ListResponse } from "@/lib/types";
-import { EmptyState, Mono, NotEvaluatedBadge, PageHeader, ScoreChips, td, th } from "@/components/ui";
+import { EmptyState, FilterNotice, Mono, NotEvaluatedBadge, PageHeader, ScoreChips, td, th } from "@/components/ui";
 import { ExperimentStatusBadge, JudgeBadge, PartialBadge, primaryBtn } from "@/components/evals/ui";
 import { StatusPoller } from "@/components/evals/status-poller";
 import { SectionTabs } from "@/components/section-tabs";
+import { promptHref } from "@/components/prompts/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +24,10 @@ function headline(summary: ExperimentSummary | null): Record<string, number> {
   return out;
 }
 
-export default async function ExperimentsPage() {
+export default async function ExperimentsPage({ searchParams }: { searchParams?: Promise<{ prompt?: string }> } = {}) {
+  const prompt = (await searchParams)?.prompt?.trim() || null;
   const [data, datasets] = await Promise.all([
-    apiGet<ListResponse<ExperimentListItem>>("/api/v1/experiments"),
+    apiGet<ListResponse<ExperimentListItem>>("/api/v1/experiments", { prompt: prompt ?? undefined }),
     apiGet<ListResponse<Dataset>>("/api/v1/datasets"),
   ]);
   const dsName = new Map(datasets.items.map((d) => [d.id, d.name]));
@@ -46,8 +48,16 @@ export default async function ExperimentsPage() {
           </div>
         }
       />
+      {prompt && (
+        <FilterNotice clearHref="/experiments" clearLabel="Show all experiments">
+          Experiments that run the prompt{" "}
+          <Link href={promptHref(prompt)} className="font-mono text-zinc-100 hover:underline">
+            {prompt}
+          </Link>
+        </FilterNotice>
+      )}
       {data.items.length === 0 ? (
-        <EmptyState title="No experiments yet">
+        <EmptyState title={prompt ? "No experiment runs this prompt yet" : "No experiments yet"}>
           Pick a dataset and define variants and metrics in{" "}
           <Link href="/experiments/new" className="text-emerald-300 hover:underline">
             New experiment

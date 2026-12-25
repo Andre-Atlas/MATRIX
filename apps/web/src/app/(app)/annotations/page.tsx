@@ -36,6 +36,9 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
         <Link href="/alerts/rules" className="text-xs text-zinc-400 hover:text-zinc-100">
           Rules that fill this queue →
         </Link>
+        <Link href="/judge" className="text-xs text-zinc-400 hover:text-zinc-100">
+          Does the judge agree with people? →
+        </Link>
       </div>
 
       {queue.items.length === 0 ? (

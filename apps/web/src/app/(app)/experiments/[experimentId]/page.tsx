@@ -32,6 +32,7 @@ import { Payload } from "@/components/trace/span-panel";
 import { CloseOnEscape } from "@/components/evals/close-on-escape";
 import { StatusPoller } from "@/components/evals/status-poller";
 import { MetricDetail } from "@/components/evals/metric-details";
+import { judgeCalibrationHref } from "@/lib/entity-links";
 import { RejudgeButton } from "@/components/evals/rejudge-button";
 import { VariantChart } from "@/components/evals/variant-chart";
 import {
@@ -546,6 +547,16 @@ export default async function ExperimentPage({
                   className="text-emerald-300 hover:underline"
                 >
                   {baseline?.name ?? experiment.baseline_experiment_id}
+                </Link>
+              </dd>
+            </div>
+          )}
+          {provenance?.kind === "llm" && (
+            <div className="flex items-baseline gap-1.5">
+              <dt className="text-zinc-400">Judge</dt>
+              <dd>
+                <Link href={judgeCalibrationHref(provenance.model)} className="text-emerald-300 hover:underline">
+                  How far to trust it
                 </Link>
               </dd>
             </div>

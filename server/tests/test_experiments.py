@@ -141,6 +141,21 @@ def test_validation_errors(env):
     assert _create(env, dataset_id=other_ds["id"]).status_code == 404
 
 
+def test_list_filters_by_the_prompt_a_variant_runs(env):
+    both = _create(env, name="both").json()["id"]
+    inline = {"inline": {"template": "Say {{question}}", "type": "text"}}
+    assert _create(env, name="inline-only", variants=_variants(inline)).status_code == 201
+
+    def ids(**params):
+        resp = env["client"].get("/api/v1/experiments", params=params, headers=env["auth"])
+        assert resp.status_code == 200, resp.text
+        return [e["id"] for e in resp.json()["items"]]
+
+    assert len(ids()) == 2
+    assert ids(prompt="qa") == [both]
+    assert ids(prompt="q") == [] and ids(prompt="nope") == []
+
+
 def test_end_to_end_matrix(env):
     resp = _create(env)
     assert resp.status_code == 201 and resp.json()["status"] == "queued"

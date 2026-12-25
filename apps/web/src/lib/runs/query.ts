@@ -29,6 +29,8 @@ export type RunFilters = {
   status: RunStatus | null;
   group: string | null;
   tag: string | null;
+  /** Id of a data-file version: the runs trained on it. */
+  dataset_version: string | null;
   q: string | null;
   sort: RunSort;
   cursor: string | null;
@@ -48,6 +50,7 @@ export function runFilters(sp: SP): RunFilters {
     status: isRunStatus(status) ? status : null,
     group: one(sp.group),
     tag: one(sp.tag),
+    dataset_version: one(sp.dataset_version),
     q: one(sp.q),
     sort: (RUN_SORTS as readonly string[]).includes(sort ?? "") ? (sort as RunSort) : "-started_at",
     cursor: one(sp.cursor),
@@ -60,6 +63,7 @@ export function runListParams(f: RunFilters, limit = 50): Record<string, string 
     status: f.status ?? undefined,
     group: f.group ?? undefined,
     tag: f.tag ?? undefined,
+    dataset_version_id: f.dataset_version ?? undefined,
     q: f.q ?? undefined,
     sort: f.sort,
     limit,
@@ -74,6 +78,7 @@ export function runsHref(f: RunFilters, change: Partial<RunFilters>): string {
   if (next.status) sp.set("status", next.status);
   if (next.group) sp.set("group", next.group);
   if (next.tag) sp.set("tag", next.tag);
+  if (next.dataset_version) sp.set("dataset_version", next.dataset_version);
   if (next.q) sp.set("q", next.q);
   if (next.sort !== "-started_at") sp.set("sort", next.sort);
   if (next.cursor) sp.set("cursor", next.cursor);

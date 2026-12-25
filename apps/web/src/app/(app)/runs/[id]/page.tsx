@@ -1,7 +1,10 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, unstable_rethrow } from "next/navigation";
 import { isDotParam } from "@/lib/path-segment";
 import { apiGet, isNotFound } from "@/lib/api";
+import { lineageNodeHref } from "@/lib/entity-links";
+import { adaptLineageGraph } from "@/lib/mlops";
+import type { LineageGraph, LineageNode } from "@/lib/types";
 import { flattenParams, paramText } from "@/lib/runs/params";
 import { formatBytes, formatMetric, runDuration, shortCommit } from "@/lib/runs/format";
 import { isSystemKey } from "@/lib/runs/keys";
@@ -13,7 +16,7 @@ import { ChartsTab } from "@/components/runs/charts-tab";
 import { SystemTab } from "@/components/runs/system-tab";
 import { ReportsView } from "@/components/runs/reports-view";
 import { PackageList, RunActions } from "@/components/runs/overview-parts";
-import { FutureLink, RunStatusBadge, TagChips, panel } from "@/components/runs/ui";
+import { LinkedRecord, RunStatusBadge, TagChips, panel } from "@/components/runs/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -37,17 +40,28 @@ async function load<T>(path: string): Promise<T> {
   }
 }
 
+/** One hop of lineage: the data, sweep and model versions of the run, with their names. The page works without it. */
+async function linkedRecords(runId: string): Promise<LineageNode[]> {
+  try {
+    return adaptLineageGraph(await apiGet<LineageGraph>("/api/v1/lineage", { node: `run:${runId}`, direction: "both", depth: 1 })).nodes;
+  } catch (e) {
+    unstable_rethrow(e);
+    return [];
+  }
+}
+
 export default async function RunPage({ params, searchParams }: Props) {
   const { id } = await params;
   if (isDotParam(id)) notFound(); // `.`/`..` would call another API path (Z1 do ciclo 5)
   const sp = await searchParams;
   const tab: Tab = (TABS.find((t) => t.id === sp.tab)?.id ?? "overview") as Tab;
   const base = `/api/v1/runs/${encodeURIComponent(id)}`;
-  const [run, keys, artifacts, reports] = await Promise.all([
+  const [run, keys, artifacts, reports, linked] = await Promise.all([
     load<Run>(base),
     tab === "charts" || tab === "system" || tab === "overview" ? load<{ keys: MetricKeyStat[] }>(`${base}/metric-keys`) : null,
     tab === "artifacts" || tab === "overview" ? load<{ items: RunArtifact[] }>(`${base}/artifacts`) : null,
     tab === "reports" ? load<{ items: Report[] }>(`${base}/reports`) : null,
+    tab === "overview" ? linkedRecords(id) : [],
   ]);
   const running = run.status === "running";
   // Live data: the poller refreshes this page; the client charts refetch when this key changes.
@@ -100,7 +114,7 @@ export default async function RunPage({ params, searchParams }: Props) {
         ))}
       </nav>
 
-      {tab === "overview" && <Overview run={run} keys={keys!.keys} artifacts={artifacts!.items} />}
+      {tab === "overview" && <Overview run={run} keys={keys!.keys} artifacts={artifacts!.items} linked={linked} />}
       {tab === "charts" && <ChartsTab key={run.id} runId={run.id} keys={keys!.keys.filter((k) => !isSystemKey(k.key))} refreshKey={refreshKey} />}
       {tab === "system" && <SystemTab key={run.id} runId={run.id} keys={keys!.keys} refreshKey={refreshKey} />}
       {tab === "artifacts" && <Artifacts items={artifacts!.items} />}
@@ -118,10 +132,12 @@ function Section({ title, children, className = "" }: { title: string; children:
   );
 }
 
-function Overview({ run, keys, artifacts }: { run: Run; keys: MetricKeyStat[]; artifacts: RunArtifact[] }) {
+function Overview({ run, keys, artifacts, linked }: { run: Run; keys: MetricKeyStat[]; artifacts: RunArtifact[]; linked: LineageNode[] }) {
   const params = Object.entries(flattenParams(run.params));
   const metrics = keys.filter((k) => !isSystemKey(k.key));
   const model = artifacts.find((a) => a.kind === "model");
+  const data = linked.find((n) => n.entity_id === run.dataset_version_id);
+  const versions = linked.filter((n) => n.node_type === "model_version");
   return (
     <div className="space-y-3">
       {run.status === "failed" && run.error && (
@@ -165,12 +181,22 @@ function Overview({ run, keys, artifacts }: { run: Run; keys: MetricKeyStat[]; a
           </Section>
           <Section title="Linked">
             <div className="flex flex-col gap-1 text-xs">
-              {run.dataset_version_id ? <FutureLink label="dataset" value={run.dataset_version_id} /> : <span className="text-zinc-400">no dataset version</span>}
-              {run.sweep_id && <FutureLink label="sweep" value={run.sweep_id} />}
+              {run.dataset_version_id ? (
+                <LinkedRecord label="data" value={data?.label ?? run.dataset_version_id} href={data && lineageNodeHref(data)} />
+              ) : (
+                <span className="text-zinc-400">no dataset version</span>
+              )}
+              {run.sweep_id && <LinkedRecord label="sweep" value={linked.find((n) => n.node_type === "sweep")?.label ?? run.sweep_id} href={`/sweeps/${encodeURIComponent(run.sweep_id)}`} />}
               {run.parent_run_id && (
                 <span className="inline-flex gap-1.5"><span className="text-zinc-400">parent</span><Link href={`/runs/${encodeURIComponent(run.parent_run_id)}`} className="font-mono text-emerald-300 hover:underline">{run.parent_run_id}</Link></span>
               )}
-              {model && <FutureLink label="model" value={model.name} />}
+              {versions.map((v) => (
+                <LinkedRecord key={v.id} label="model" value={v.label} href={lineageNodeHref(v)} />
+              ))}
+              {versions.length === 0 && model && <LinkedRecord label="model file, not registered" value={model.name} />}
+              <Link href={`/lineage?node=${encodeURIComponent(`run:${run.id}`)}`} className="mt-1 text-zinc-300 hover:text-emerald-300">
+                Everything linked to this run →
+              </Link>
             </div>
           </Section>
         </div>

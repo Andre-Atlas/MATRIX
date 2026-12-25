@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { KnowledgeGap, VectorCluster } from "@/lib/types";
 import { GAP_SEVERITY_NONE, filterKnowledgeGaps } from "@/lib/vectors";
 import { formatClock } from "@/lib/format";
+import { AddToDataset } from "@/components/evals/add-to-dataset";
 
 interface ClusterGapListProps {
   clusters: VectorCluster[];
@@ -342,6 +343,14 @@ export function ClusterGapList({
                     >
                       Ver no Projetor →
                     </button>
+                    {gap.query_text && (
+                      <AddToDataset
+                        item={{ input: { question: gap.query_text }, expected_output: null, context: [] }}
+                        label="Create golden case"
+                        dialogLabel={`Create a golden case for ${gap.missing_topic}`}
+                        hint="Save this question as a golden case. Write the expected answer in the dataset, so the next experiment measures it."
+                      />
+                    )}
                   </div>
                 </div>
               );
