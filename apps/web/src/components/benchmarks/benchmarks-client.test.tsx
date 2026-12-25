@@ -282,6 +282,14 @@ describe("Launch Benchmark form (Z1, ciclo 9)", () => {
     post.mockRestore();
   });
 
+  it("has tasks for the real engine in the demo catalog too, as the server's has", () => {
+    render(<BenchmarksClient initialRuns={[]} initialCatalog={MOCK_BENCHMARK_CATALOG} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "+ Launch Benchmark" })[0]);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Evaluation Tasks (4 selected)")).toBeTruthy(); // humaneval needs the sandbox
+    expect((within(dialog).getByRole("checkbox", { name: /gpqa diamond/ }) as HTMLInputElement).disabled).toBe(true);
+  });
+
   it("offers only the real engine and the demo, and keeps the real one selected when it is unavailable", async () => {
     const reason = "lm-eval is not installed";
     const { post, dialog } = open({ ...engines, engines: { lm_eval: { ...engine, available: false, reason: reason as never } } });
