@@ -340,6 +340,10 @@ safetensors das arquiteturas do motor MLX dele: **Qwen3 importa; Qwen2/2.5 falha
 O que não pôde rodar conta como FALHOU, nunca como pulado; o comando sai com 1 se algum passo falhou. Os modelos
 `verify-scope-*:v1/v2` criados no Ollama ficam lá (`ollama rm` para apagar). A parte 2 acrescenta o critério 4 e o ciclo 11.
 
+### 2.11 Benchmark e flame graph (antes e depois)
+
+Com a stack no ar e `web`, `api` e `worker` parados (ficam só os bancos), `make perf-baseline` mede o antes e confere o ruído da máquina; depois das mudanças, `make perf LABEL=depois` e `make perf-compare A=antes B=depois`. O script só cria e apaga o banco `matrix_perf`; os dados do dia a dia não são tocados. Plano, métricas e regra de ruído: [plano de medição](atlas/2026-12-25-otimizacao/plano-de-medicao.md). `make ui-map` lista as telas, as rotas de cada uma e as ligações entre as áreas do menu.
+
 ## 3. Tempos esperados em CPU
 
 Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade da rede e número de núcleos):

@@ -317,6 +317,20 @@ jobs:
           E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/a3-flows.spec.ts e2e/judge-calibration.spec.ts e2e/judge-provenance.spec.ts e2e/operations.spec.ts e2e/models-leaderboard.spec.ts e2e/blind-comparison.spec.ts e2e/playground.spec.ts e2e/new-metrics-synthetic.spec.ts e2e/redteam-routes.spec.ts --trace off
           node e2e/a3-a11y-shots.cjs http://127.0.0.1:3105 /tmp/a3-shots-ci
           E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/drift.spec.ts --trace off
+      # O benchmark do antes e depois só vale no Mac; aqui, uma rodada curta prova que a ferramenta mede todos os
+      # fluxos nos bancos reais e que a comparação sai.
+      - name: Benchmark tool check (short round, all flows; the numbers are not a baseline)
+        env:
+          MATRIX_PERF_DATABASE_URL: postgresql+psycopg://matrix:matrix@localhost:5432/matrix_perf
+          MATRIX_PERF_CLICKHOUSE_URL: http://localhost:8123
+        run: |
+          (cd sdk/typescript && npm ci)
+          perf() { uv run --project server --with opentelemetry-exporter-otlp-proto-http --with psutil python scripts/perf/bench.py --out /tmp/perf "$@"; }
+          perf medir --label ci-a --quick --rounds 1
+          perf medir --label ci-b --quick --rounds 1 --no-profile --skip-build
+          perf comparar ci-a ci-b
+          test -s /tmp/perf/ci-a/flame/matrix.html
+          cat /tmp/perf/ci-a/resultado.md >> "$GITHUB_STEP_SUMMARY"
 
   # U2 (Ciclo 6): on pull requests, full-page screenshots of the main screens built from the base and
   # from the pull request (mock mode, no services), compared pixel by pixel. Differences do not fail
