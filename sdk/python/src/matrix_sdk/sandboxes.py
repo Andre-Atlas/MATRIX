@@ -25,13 +25,16 @@ class SandboxesClient:
         name: str,
         solver_config: dict[str, Any],
         scorer_config: dict[str, Any],
-        runner_backend: str = "local_sandbox",
+        runner_backend: str = "docker",
         dataset_id: str | None = None,
         dataset_commit_id: str | None = None,
         sandbox_policy: dict[str, Any] | None = None,
         sync_exec: bool = False,
     ) -> dict[str, Any]:
-        """Create and enqueue an Inspect AI Sandbox evaluation run."""
+        """Create and enqueue a sandbox run.
+
+        `docker` (the server's default) executes the `steps` of `solver_config` and calls no model; `inspect` runs an
+        agent on the operator's local model."""
         body: dict[str, Any] = {
             "name": name,
             "runner_backend": runner_backend,

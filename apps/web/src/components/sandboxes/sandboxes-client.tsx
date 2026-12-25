@@ -240,7 +240,7 @@ export function SandboxesClient({
 
     // Active containers
     const activeDocker = runningList.filter((r) => r.runner_backend === "docker").length;
-    const activeK8s = runningList.filter((r) => r.runner_backend === "k8s").length;
+    const activeInspect = runningList.filter((r) => r.runner_backend === "inspect").length;
     const activeContainersTotal = runningList.length;
 
     return {
@@ -256,7 +256,7 @@ export function SandboxesClient({
       totalStepsCount,
       activeContainersTotal,
       activeDocker,
-      activeK8s,
+      activeInspect,
     };
   }, [runs, transcriptsByRun]);
 
@@ -395,7 +395,7 @@ export function SandboxesClient({
           </div>
           <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
             {kpis.activeContainersTotal > 0
-              ? `${kpis.activeDocker} Docker · ${kpis.activeK8s} K8s`
+              ? `${kpis.activeInspect} Inspect AI · ${kpis.activeDocker} Docker`
               : "Docker · K8s · Local ready"}
           </div>
         </div>
@@ -454,7 +454,6 @@ export function SandboxesClient({
               <option value="all">All Runtimes</option>
               <option value="inspect">Inspect AI</option>
               <option value="docker">Docker</option>
-              <option value="k8s">Kubernetes</option>
               <option value="local_sandbox">Local Sandbox</option>
             </select>
           </div>

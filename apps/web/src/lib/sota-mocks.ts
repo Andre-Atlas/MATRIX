@@ -1139,8 +1139,8 @@ export function createMockSandboxRun(req: CreateSandboxRunRequest): SandboxRun {
     id: `sb-run-${Date.now().toString(36)}`,
     project_id: "proj-default",
     name: req.name,
-    runner_backend: req.runner_backend || "local_sandbox",
-    simulated: (req.runner_backend || "local_sandbox") === "fake" || (req.runner_backend || "local_sandbox") === "local_sandbox",
+    runner_backend: req.runner_backend || "docker", // the API's default
+    simulated: true, // nothing ran: this is the demo
     dataset_id: req.dataset_id || null,
     dataset_commit_id: req.dataset_commit_id || null,
     solver_config: req.solver_config || {},

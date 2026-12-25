@@ -11,28 +11,37 @@ type NewSandboxModalProps = {
   onCreated: (newRun: SandboxRun) => void;
 };
 
+const FIELD =
+  "mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400";
+const LABEL = "block text-xs font-medium text-zinc-300";
+const SECTION = "rounded-md border border-zinc-800/80 bg-zinc-900/40 p-4";
+
+/** The scorers of the `inspect` backend (INSPECT_SCORERS in server/src/matrix_server/sandboxes/runner.py). */
+const SCORERS = [
+  { value: "includes", label: "includes (expected answer is in the output)" },
+  { value: "match", label: "match (output ends with the expected answer)" },
+  { value: "exact", label: "exact (same text, normalized)" },
+  { value: "regex", label: "regex (output matches a pattern)" },
+  { value: "llm_judge", label: "llm_judge (graded by the local model)" },
+] as const;
+type ScorerName = (typeof SCORERS)[number]["value"];
+
+/**
+ * Starts an `inspect` run: an agent on the operator's local model, in one container without network. It is the only
+ * backend a form can start, because `docker` needs the steps to run and comes from the API or the SDKs. The limits are
+ * the server's (`SandboxPolicy`, `validate_inspect_config`); the model is left out so the server uses the operator's.
+ */
 export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalProps) {
-  // Section 1: Dataset
   const [name, setName] = useState("");
-  const [datasetId, setDatasetId] = useState("ds-code-tasks");
-  const [runnerBackend, setRunnerBackend] = useState<"docker" | "inspect" | "k8s" | "local_sandbox">("docker");
-  const [networkMode, setNetworkMode] = useState<"none" | "restricted" | "bridge">("none");
+  const [prompt, setPrompt] = useState("");
+  const [expected, setExpected] = useState("");
+  const [maxTokens, setMaxTokens] = useState(256);
   const [cpus, setCpus] = useState(2);
   const [memoryMb, setMemoryMb] = useState(2048);
-  const [timeoutSeconds, setTimeoutSeconds] = useState(120);
-
-  // Section 2: Solver
-  const [solverStrategy, setSolverStrategy] = useState("react");
-  const [solverModel, setSolverModel] = useState("claude-3-5-sonnet");
-  const [inspectPrompt, setInspectPrompt] = useState("What is 2+2? Reply with only the number.");
-  const [inspectExpected, setInspectExpected] = useState("4");
-  const [maxSteps, setMaxSteps] = useState(15);
-  const [tokenLimit, setTokenLimit] = useState(8000);
-
-  // Section 3: Scorer
-  const [scorerType, setScorerType] = useState("unit_test");
-  const [scorerTarget, setScorerTarget] = useState("tests/test_refactor.py");
-  const [syncExec, setSyncExec] = useState(true);
+  const [timeoutSeconds, setTimeoutSeconds] = useState(600);
+  const [scorer, setScorer] = useState<ScorerName>("includes");
+  const [pattern, setPattern] = useState("");
+  const [rubric, setRubric] = useState("");
 
   // Status
   const [submitting, setSubmitting] = useState(false);
@@ -84,54 +93,44 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim()) {
-      setError("Please specify a sandbox run name.");
-      firstInputRef.current?.focus();
+    const missing = !name.trim()
+      ? "Please specify a sandbox run name."
+      : !prompt.trim()
+        ? "Please write the task prompt."
+        : scorer === "regex"
+          ? pattern.trim()
+            ? null
+            : "Please write the pattern the output must match."
+          : expected.trim()
+            ? null
+            : "Please write the expected answer.";
+    if (missing) {
+      setError(missing);
+      if (!name.trim()) firstInputRef.current?.focus();
       return;
     }
     setSubmitting(true);
     setError(null);
 
-    const isInspect = runnerBackend === "inspect";
     const payload: CreateSandboxRunRequest = {
       name: name.trim(),
-      runner_backend: runnerBackend,
-      dataset_id: isInspect ? null : datasetId.trim() || null,
-      solver_config: isInspect
-        ? {
-            tasks: [
-              {
-                task_key: "task-1",
-                prompt: inspectPrompt.trim() || "What is 2+2?",
-                expected_output: inspectExpected.trim() || "4",
-              },
-            ],
-            model: solverModel,
-            max_tokens: 256,
-          }
-        : {
-            strategy: solverStrategy,
-            model: solverModel,
-            max_steps: Number(maxSteps),
-            token_limit: Number(tokenLimit),
+      runner_backend: "inspect",
+      solver_config: {
+        tasks: [
+          {
+            task_key: "task-1",
+            prompt: prompt.trim(),
+            ...(expected.trim() ? { expected_output: expected.trim() } : {}),
           },
-      scorer_config: isInspect
-        ? {
-            name: scorerType,
-            ...(scorerType === "regex" ? { pattern: scorerTarget.trim() } : {}),
-            ...(scorerType === "llm_judge" && scorerTarget.trim() ? { rubric: scorerTarget.trim() } : {}),
-          }
-        : {
-            type: scorerType,
-            target: scorerTarget.trim(),
-          },
-      sandbox_policy: {
-        network_mode: isInspect ? "none" : networkMode,
-        timeout_seconds: Number(timeoutSeconds),
-        memory_mb: Number(memoryMb),
-        cpus: Number(cpus),
+        ],
+        max_tokens: maxTokens,
       },
-      sync_exec: syncExec,
+      scorer_config: {
+        name: scorer,
+        ...(scorer === "regex" ? { pattern: pattern.trim() } : {}),
+        ...(scorer === "llm_judge" && rubric.trim() ? { rubric: rubric.trim() } : {}),
+      },
+      sandbox_policy: { timeout_seconds: timeoutSeconds, memory_mb: memoryMb, cpus },
     };
 
     try {
@@ -166,7 +165,8 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
               New Sandbox Run
             </h2>
             <p className="mt-1 text-xs text-zinc-400">
-              Launch an isolated Inspect AI agent execution across Dataset, Solver, and Scorer.
+              Inspect AI runs the task on the local model, in a hardened container without network. Runs with your own
+              steps (the docker backend) start from the API or the SDKs.
             </p>
           </div>
           <button
@@ -181,52 +181,21 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
           </button>
         </div>
 
-        {/* Stepper / Modular Pipeline Indicator */}
-        <div aria-label="Pipeline Architecture" className="my-4 flex items-center justify-between rounded-md border border-zinc-800/80 bg-zinc-900/60 p-2.5 text-xs">
-          <div className="flex items-center gap-1.5 font-medium text-emerald-300">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-950 text-[11px] font-bold text-emerald-400 border border-emerald-800/80">
-              1
-            </span>
-            <span>Dataset & Policy</span>
-          </div>
-          <span aria-hidden="true" className="text-zinc-600 font-bold">
-            →
-          </span>
-          <div className="flex items-center gap-1.5 font-medium text-sky-300">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-950 text-[11px] font-bold text-sky-400 border border-sky-800/80">
-              2
-            </span>
-            <span>Solver Strategy</span>
-          </div>
-          <span aria-hidden="true" className="text-zinc-600 font-bold">
-            →
-          </span>
-          <div className="flex items-center gap-1.5 font-medium text-violet-300">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-violet-950 text-[11px] font-bold text-violet-400 border border-violet-800/80">
-              3
-            </span>
-            <span>Scorer & Verification</span>
-          </div>
-        </div>
-
         {error && (
           <div
             role="alert"
-            className="mb-4 rounded-md border border-red-800/70 bg-red-950/40 p-3 text-xs text-red-200"
+            className="my-4 rounded-md border border-red-800/70 bg-red-950/40 p-3 text-xs text-red-200"
           >
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Section 1: Dataset & Environment */}
-          <fieldset className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-4">
-            <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-emerald-400">
-              1. Dataset & Container Policy
-            </legend>
+          <fieldset className={SECTION}>
+            <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-emerald-400">1. Task</legend>
             <div className="mt-2 space-y-3">
               <div>
-                <label htmlFor="sb-run-name" className="block text-xs font-medium text-zinc-300">
+                <label htmlFor="sb-run-name" className={LABEL}>
                   Run Name <span className="text-emerald-400">*</span>
                 </label>
                 <input
@@ -234,277 +203,166 @@ export function NewSandboxModal({ open, onClose, onCreated }: NewSandboxModalPro
                   id="sb-run-name"
                   type="text"
                   required
-                  placeholder="e.g. Code Refactor Benchmark #4"
+                  maxLength={200}
+                  placeholder="e.g. Arithmetic check #4"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className={FIELD}
                 />
               </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="sb-dataset-id" className="block text-xs font-medium text-zinc-300">
-                    Dataset / Task Suite
-                  </label>
-                  <select
-                    id="sb-dataset-id"
-                    value={datasetId}
-                    onChange={(e) => setDatasetId(e.target.value)}
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  >
-                    <option value="ds-code-tasks">ds-code-tasks (Python Refactor & AST)</option>
-                    <option value="ds-scraper-tasks">ds-scraper-tasks (DOM & Selector Tests)</option>
-                    <option value="ds-sql-tasks">ds-sql-tasks (DB Migration & Schemas)</option>
-                    <option value="custom">Custom Task Suite</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="sb-runner-backend" className="block text-xs font-medium text-zinc-300">
-                    Runtime Backend
-                  </label>
-                  <select
-                    id="sb-runner-backend"
-                    value={runnerBackend}
-                    onChange={(e) => {
-                      const val = e.target.value as "docker" | "inspect" | "k8s" | "local_sandbox";
-                      setRunnerBackend(val);
-                      if (val === "inspect") {
-                        setNetworkMode("none");
-                        setSolverModel("qwen2.5:0.5b");
-                        setScorerType("includes");
-                        setScorerTarget("");
-                        setSyncExec(false);
-                        setTimeoutSeconds(600);
-                      }
-                    }}
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  >
-                    <option value="inspect">Inspect AI (Local Ollama + Hardened Docker)</option>
-                    <option value="docker">Docker (Containerized)</option>
-                    <option value="k8s">Kubernetes (Pod Sandbox)</option>
-                    <option value="local_sandbox">Local Process Sandbox</option>
-                  </select>
-                </div>
+              <div>
+                <label htmlFor="sb-prompt" className={LABEL}>
+                  Task Prompt <span className="text-emerald-400">*</span>
+                </label>
+                <textarea
+                  id="sb-prompt"
+                  required
+                  rows={3}
+                  placeholder="e.g. What is 17 + 25? Reply with only the number."
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  className={FIELD}
+                />
               </div>
+            </div>
+          </fieldset>
 
-              <div className="grid grid-cols-3 gap-3">
+          <fieldset className={SECTION}>
+            <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-violet-400">2. Scorer</legend>
+            <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="sb-scorer-type" className={LABEL}>
+                  Scorer
+                </label>
+                <select
+                  id="sb-scorer-type"
+                  value={scorer}
+                  onChange={(e) => setScorer(e.target.value as ScorerName)}
+                  className={FIELD}
+                >
+                  {SCORERS.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {scorer === "regex" ? (
                 <div>
-                  <label htmlFor="sb-network-mode" className="block text-xs font-medium text-zinc-300">
-                    Network
+                  <label htmlFor="sb-pattern" className={LABEL}>
+                    Pattern <span className="text-emerald-400">*</span>
                   </label>
-                  <select
-                    id="sb-network-mode"
-                    value={networkMode}
-                    onChange={(e) =>
-                      setNetworkMode(e.target.value as "none" | "restricted" | "bridge")
-                    }
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  >
-                    <option value="none">Isolated (None)</option>
-                    <option value="restricted">Restricted</option>
-                    <option value="bridge">Bridge</option>
-                  </select>
+                  <input
+                    id="sb-pattern"
+                    type="text"
+                    required
+                    maxLength={512}
+                    spellCheck={false}
+                    value={pattern}
+                    onChange={(e) => setPattern(e.target.value)}
+                    className={`${FIELD} font-mono`}
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="sb-expected" className={LABEL}>
+                    Expected Answer <span className="text-emerald-400">*</span>
+                  </label>
+                  <input
+                    id="sb-expected"
+                    type="text"
+                    required
+                    value={expected}
+                    onChange={(e) => setExpected(e.target.value)}
+                    className={FIELD}
+                  />
+                </div>
+              )}
+              {scorer === "llm_judge" && (
+                <div className="sm:col-span-2">
+                  <label htmlFor="sb-rubric" className={LABEL}>
+                    Rubric (optional)
+                  </label>
+                  <textarea
+                    id="sb-rubric"
+                    rows={2}
+                    maxLength={8000}
+                    value={rubric}
+                    onChange={(e) => setRubric(e.target.value)}
+                    className={FIELD}
+                  />
+                </div>
+              )}
+            </div>
+          </fieldset>
+
+          <fieldset className={SECTION}>
+            <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-sky-400">3. Limits</legend>
+            <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div>
+                  <label htmlFor="sb-max-tokens" className={LABEL}>
+                    Answer Tokens
+                  </label>
+                  <input
+                    id="sb-max-tokens"
+                    type="number"
+                    required
+                    min={1}
+                    max={2048}
+                    step={1}
+                    value={maxTokens}
+                    onChange={(e) => setMaxTokens(Number(e.target.value))}
+                    className={`${FIELD} font-mono`}
+                  />
                 </div>
                 <div>
-                  <label htmlFor="sb-cpus" className="block text-xs font-medium text-zinc-300">
+                  <label htmlFor="sb-cpus" className={LABEL}>
                     CPUs
                   </label>
                   <input
                     id="sb-cpus"
                     type="number"
+                    required
                     min={1}
-                    max={16}
+                    max={4}
+                    step={1}
                     value={cpus}
                     onChange={(e) => setCpus(Number(e.target.value))}
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className={`${FIELD} font-mono`}
                   />
                 </div>
                 <div>
-                  <label htmlFor="sb-memory-mb" className="block text-xs font-medium text-zinc-300">
+                  <label htmlFor="sb-memory-mb" className={LABEL}>
                     Memory (MB)
                   </label>
                   <input
                     id="sb-memory-mb"
                     type="number"
+                    required
                     min={512}
+                    max={8192}
                     step={256}
-                    max={16384}
                     value={memoryMb}
                     onChange={(e) => setMemoryMb(Number(e.target.value))}
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className={`${FIELD} font-mono`}
                   />
                 </div>
-              </div>
-            </div>
-          </fieldset>
-
-          {/* Section 2: Solver */}
-          <fieldset className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-4">
-            <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-sky-400">
-              2. Solver Strategy
-            </legend>
-            <div className="mt-2 space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="sb-solver-strategy" className="block text-xs font-medium text-zinc-300">
-                    Strategy Loop
-                  </label>
-                  <select
-                    id="sb-solver-strategy"
-                    value={solverStrategy}
-                    onChange={(e) => setSolverStrategy(e.target.value)}
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  >
-                    <option value="react">ReAct (Reason + Act)</option>
-                    <option value="plan_and_solve">Plan-and-Solve</option>
-                    <option value="multi_agent">Multi-Agent Handoff</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="sb-solver-model" className="block text-xs font-medium text-zinc-300">
-                    LLM / Agent Model
-                  </label>
-                  <select
-                    id="sb-solver-model"
-                    value={solverModel}
-                    onChange={(e) => setSolverModel(e.target.value)}
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  >
-                    <option value="qwen2.5:0.5b">qwen2.5:0.5b (Local Ollama)</option>
-                    <option value="claude-3-5-sonnet">claude-3-5-sonnet</option>
-                    <option value="gpt-4o">gpt-4o</option>
-                    <option value="claude-3-5-haiku">claude-3-5-haiku</option>
-                    <option value="qwen-2.5-coder-32b">qwen-2.5-coder-32b</option>
-                  </select>
-                </div>
-              </div>
-
-              {runnerBackend === "inspect" && (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="sb-inspect-prompt" className="block text-xs font-medium text-zinc-300">
-                      Task Prompt
-                    </label>
-                    <input
-                      id="sb-inspect-prompt"
-                      type="text"
-                      value={inspectPrompt}
-                      onChange={(e) => setInspectPrompt(e.target.value)}
-                      className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="sb-inspect-expected" className="block text-xs font-medium text-zinc-300">
-                      Expected Output
-                    </label>
-                    <input
-                      id="sb-inspect-expected"
-                      type="text"
-                      value={inspectExpected}
-                      onChange={(e) => setInspectExpected(e.target.value)}
-                      className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="sb-max-steps" className="block text-xs font-medium text-zinc-300">
-                    Max Steps
+                  <label htmlFor="sb-timeout" className={LABEL}>
+                    Timeout (s)
                   </label>
                   <input
-                    id="sb-max-steps"
+                    id="sb-timeout"
                     type="number"
+                    required
                     min={1}
-                    max={50}
-                    value={maxSteps}
-                    onChange={(e) => setMaxSteps(Number(e.target.value))}
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    max={3600}
+                    step={1}
+                    value={timeoutSeconds}
+                    onChange={(e) => setTimeoutSeconds(Number(e.target.value))}
+                    className={`${FIELD} font-mono`}
                   />
                 </div>
-                <div>
-                  <label htmlFor="sb-token-limit" className="block text-xs font-medium text-zinc-300">
-                    Token Budget Limit
-                  </label>
-                  <input
-                    id="sb-token-limit"
-                    type="number"
-                    min={500}
-                    step={500}
-                    max={64000}
-                    value={tokenLimit}
-                    onChange={(e) => setTokenLimit(Number(e.target.value))}
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  />
-                </div>
-              </div>
-            </div>
-          </fieldset>
-
-          {/* Section 3: Scorer */}
-          <fieldset className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-4">
-            <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-violet-400">
-              3. Scorer & Verification
-            </legend>
-            <div className="mt-2 space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="sb-scorer-type" className="block text-xs font-medium text-zinc-300">
-                    Verifier Type
-                  </label>
-                  <select
-                    id="sb-scorer-type"
-                    value={scorerType}
-                    onChange={(e) => setScorerType(e.target.value)}
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  >
-                    {runnerBackend === "inspect" ? (
-                      <>
-                        <option value="includes">includes (target contained)</option>
-                        <option value="match">match (target at end)</option>
-                        <option value="exact">exact (normalized equality)</option>
-                        <option value="regex">regex (bounded RE2-like)</option>
-                        <option value="llm_judge">llm_judge (local model QA)</option>
-                      </>
-                    ) : (
-                      <>
-                        <option value="unit_test">Unit Test Exit 0 (pytest)</option>
-                        <option value="json_schema">Filesystem &amp; Schema Assertion</option>
-                        <option value="llm_rubric">LLM-as-Judge Rubric</option>
-                      </>
-                    )}
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="sb-scorer-target" className="block text-xs font-medium text-zinc-300">
-                    Target Assertion Path / Test
-                  </label>
-                  <input
-                    id="sb-scorer-target"
-                    type="text"
-                    value={scorerTarget}
-                    onChange={(e) => setScorerTarget(e.target.value)}
-                    className="mt-1 w-full rounded-sm border border-zinc-700/80 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  id="sb-sync-exec"
-                  type="checkbox"
-                  checked={syncExec}
-                  onChange={(e) => setSyncExec(e.target.checked)}
-                  className="h-4 w-4 rounded-sm border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-400"
-                />
-                <label htmlFor="sb-sync-exec" className="text-xs text-zinc-300">
-                  Execute synchronously (wait for agent transcript and test verdict)
-                </label>
-              </div>
             </div>
           </fieldset>
 
