@@ -1,0 +1,33 @@
+{
+ "project": "verify-scope-1798177359",
+ "steps": [
+  {
+   "name": "c3.finetune-mlx",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 6.2,
+   "detail": "run a9ed2ba6f7be4ff58e888aaafea57470: 150 iterações LoRA, curvas train/val loss e mlx/peak_memory_gb, telemetria sys/gpu.0.memory_alloc_mb, sys/gpu.0.memory_used_mb, sys/gpu.0.renderer_utilization, sys/gpu.0.tiler_utilization"
+  },
+  {
+   "name": "c3.registro-e-serving",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 3.4,
+   "detail": "modelo verify-scope-1798177364: v1 e v2 registradas e ligadas a verify-scope-1798177364:v1, verify-scope-1798177364:v2"
+  },
+  {
+   "name": "c3.avaliacao-real",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 25.2,
+   "detail": "juiz LLM real, nada simulado; correção v1=0.75 (base de teste) contra v2=1.00 (ajustado de teste)"
+  },
+  {
+   "name": "c3.champion-pelo-gateway",
+   "criterion": "3",
+   "ok": true,
+   "seconds": 0.7,
+   "detail": "champion=v1 respondeu por verify-scope-1798177364:v1; trocado para v2, a próxima chamada foi para verify-scope-1798177364:v2"
+  }
+ ]
+}
