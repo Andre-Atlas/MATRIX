@@ -16,6 +16,8 @@ async function login(page: Page) {
 }
 
 async function noAxeViolations(page: Page) {
+  // After a click on a link the new page is drawn a moment before its title is.
+  await expect(page).toHaveTitle(/\S/);
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   const bad = violations.filter((v) => v.impact === "moderate" || v.impact === "serious" || v.impact === "critical");
   expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
@@ -123,8 +125,9 @@ test.describe("drift monitors (W1)", () => {
   test("a rule on a monitor, from the annotations page", async ({ page }) => {
     await page.goto("/annotations");
     const form = page.getByRole("form", { name: "Create rule" });
+    // By role: the text of a label around a select has its options in it too.
+    await form.getByRole("combobox", { name: "When", exact: true }).selectOption("drift");
     await form.getByLabel("Name", { exact: true }).fill("Any drift");
-    await form.getByLabel("When", { exact: true }).selectOption("drift");
     await expect(form.getByLabel("Raise alert")).toBeChecked();
     await expect(form.getByLabel("Send to queue")).toHaveCount(0);
     await form.getByRole("combobox", { name: "Drift monitor" }).selectOption("dm_support");
