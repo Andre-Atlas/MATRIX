@@ -4,7 +4,7 @@ Pedido do André (2026-12-25): "Após a finalização do escopo vamos criar um F
 
 Este documento diz como medir. Os achados estão em [`catalogo-de-achados.md`](catalogo-de-achados.md), o mapa das telas em [`mapa-de-telas.md`](mapa-de-telas.md) e a proposta de menus em [`proposta-de-menus.md`](proposta-de-menus.md).
 
-**Situação em 2026-12-25:** só preparo. Nenhuma otimização e nenhum menu mudou. O "antes" é medido no Mac depois que o escopo fechar (AND-145), para que as mudanças do Ciclo 11 não entrem na conta.
+**Situação em 2026-12-25:** só preparo. Nenhuma otimização e nenhum menu mudou. O André aprovou a proposta inteira de menus; ela também só entra depois do antes. O "antes" é medido no Mac depois que o escopo fechar (AND-145), para que as mudanças do Ciclo 11 não entrem na conta.
 
 ## 1. O comando do Mac
 
