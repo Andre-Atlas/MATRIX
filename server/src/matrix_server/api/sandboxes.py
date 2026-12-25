@@ -22,7 +22,9 @@ from matrix_server.api.ingest import run_hooks as run_ingest_hooks
 from matrix_server.auth import Principal, Role, require
 from matrix_server.sandboxes.inspect_engine import resolve_inspect_policy, validate_inspect_config
 from matrix_server.sandboxes.runner import (
+    NO_STEPS_ERROR,
     SandboxPolicyError,
+    has_steps,
     is_fake_backend_allowed,
     is_test_env,
     run_sandbox_job,
@@ -218,6 +220,15 @@ def _validate_task_shapes(solver_config: dict[str, Any]) -> None:
             raise bad(f"{label}.env must be an object of strings")
 
 
+def _require_steps(solver_config: dict[str, Any], *, from_dataset: bool) -> None:
+    """`docker` and `fake` call no model, so a run without steps has nothing to run (Z-05). Items of a
+    dataset bring no steps: such a run needs the steps or the command in `solver_config`."""
+    tasks = [] if from_dataset else solver_config.get("tasks") or []
+    if all(has_steps(solver_config, task.get("steps")) for task in tasks or [{}]):
+        return
+    raise HTTPException(status_code=422, detail=NO_STEPS_ERROR)
+
+
 def _require_test_commands(solver_config: dict[str, Any], scorer_config: dict[str, Any] | None) -> None:
     """Inline tasks scored by `unit_test` must bring something to run (audit F-3)."""
     scorer = scorer_config or {}
@@ -295,6 +306,8 @@ def create_sandbox_run(
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    if body.runner_backend != "inspect":
+        _require_steps(body.solver_config, from_dataset=bool(body.dataset_id))
     if body.runner_backend == "docker" and not body.dataset_id:
         _require_test_commands(body.solver_config, body.scorer_config)
 
