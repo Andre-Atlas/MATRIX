@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { buildRuleRequest, describeCondition, emptyRuleForm, toggleAction, type ConditionKind, type RuleForm } from "@/lib/annotation-form";
@@ -10,6 +11,7 @@ import { RULE_ACTIONS, RULE_OPS, type Dataset, type Rule } from "@/lib/types";
 import { Mono, td, th } from "@/components/ui";
 import { field, label, primaryBtn } from "@/components/evals/ui";
 import { DeleteButton } from "./delete-button";
+import { WebhookFields } from "./webhook-fields";
 
 const KINDS: { value: ConditionKind; label: string }[] = [
   { value: "score", label: "Score compares to value" },
@@ -18,7 +20,7 @@ const KINDS: { value: ConditionKind; label: string }[] = [
   { value: "error", label: "Trace status is error" },
 ];
 
-const ACTION_HELP = { annotate: "Send to queue", add_to_dataset: "Add to dataset", alert: "Raise alert" } as const;
+const ACTION_HELP = { annotate: "Send to queue", add_to_dataset: "Add to dataset", alert: "Raise alert", webhook: "Call a local webhook" } as const;
 
 export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dataset[] }) {
   const router = useRouter();
@@ -51,7 +53,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
       <h2 id="rules-h" className="text-sm font-semibold text-zinc-100">
         Rules
       </h2>
-      <p className="mb-2 text-zinc-400">When a trace or score matches, queue it for review, save it as a regression case, or raise an alert.</p>
+      <p className="mb-2 text-zinc-400">When a trace or score matches, queue it for review, save it as a regression case, raise an alert, or call a webhook on this machine.</p>
       {rules.length === 0 ? (
         <p className="mb-3 rounded-md border border-dashed border-zinc-800 px-4 py-5 text-center text-zinc-400">No rules yet. Create the first one below.</p>
       ) : (
@@ -80,12 +82,21 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
                     <Mono className="text-xs text-zinc-300">{describeCondition(r.condition)}</Mono>
                   </td>
                   <td className={td}>
-                    <span className="flex gap-1">
+                    <span className="flex items-center gap-1">
                       {r.actions.map((a) => (
                         <span key={a} className="rounded-sm bg-zinc-800/80 px-1.5 font-mono text-[11px] leading-5 text-zinc-300">
                           {a}
                         </span>
                       ))}
+                      {r.actions.includes("webhook") && (
+                        <Link
+                          href={`/annotations/rules/${encodeURIComponent(r.id)}`}
+                          aria-label={`Webhook deliveries of ${r.name}`}
+                          className="ml-1 text-xs text-emerald-300 hover:underline"
+                        >
+                          Deliveries
+                        </Link>
+                      )}
                     </span>
                   </td>
                   <td className={`${td} font-mono text-xs text-zinc-400`}>{r.dataset_id ? datasetName(r.dataset_id) : <span className="text-zinc-400">—</span>}</td>
@@ -171,6 +182,7 @@ export function RulesSection({ rules, datasets }: { rules: Rule[]; datasets: Dat
             </label>
           )}
         </fieldset>
+        {form.actions.includes("webhook") && <WebhookFields value={form.webhook} onChange={(webhook) => set("webhook", webhook)} />}
         {error && (
           <p role="alert" className="rounded-sm border border-red-900/70 bg-red-950/40 px-2.5 py-1.5 text-red-200">
             {error}

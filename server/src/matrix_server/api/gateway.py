@@ -314,6 +314,11 @@ class RouteArmScore(BaseModel):
     samples: int
 
 
+class RouteArmTrace(BaseModel):
+    trace_id: str
+    ts: datetime
+
+
 class RouteArmResults(BaseModel):
     arm: str
     model: str
@@ -339,6 +344,7 @@ class RouteArmResults(BaseModel):
     models: list[RouteArmModel]
     scores: list[RouteArmScore]
     simulated_scores: int
+    recent_traces: list[RouteArmTrace]
 
 
 class RouteResults(BaseModel):

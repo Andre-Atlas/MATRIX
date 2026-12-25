@@ -3,25 +3,32 @@ import { ApiError } from "./api-error";
 import { authGet, authSend, mockGate, MEMBER_ACCEPTED, NO_CONTENT, type MockCtx } from "./mock-auth";
 import {
   createMockSafetyScan,
+  estimateMockSafetyScan,
   getMockGatewayLogs,
   getMockGatewayProviders,
   getMockGatewayRules,
   getMockGatewayStats,
   getMockSafetyReport,
   getMockSafetyScans,
+  MOCK_AGENT_CATEGORIES,
+  MOCK_EXTRA_CATEGORIES,
   MOCK_SAFETY_CATEGORIES,
+  MOCK_TECHNIQUES,
   mockDb,
   mockVectorDrift,
   mockVectorProjection,
 } from "./mock-data";
 import { blindGet, blindSend } from "./mock-blind-comparisons";
 import { calibrationGet, calibrationSend } from "./mock-calibration";
+import { driftGet, driftSend } from "./mock-drift";
 import { evalExportJsonl, evalGet, evalSend } from "./mock-evals";
 import { createMockGatewayKey, listMockGatewayKeys, revokeMockGatewayKey } from "./mock-gateway";
+import { gatewayRoutesGet, gatewayRoutesSend } from "./mock-gateway-routes";
 import { dataSetFileDownload, dataSetsGet, dataSetsSend } from "./mock-data-sets";
 import { mlopsGet, mlopsSend } from "./mock-mlops";
 import { dpoExportJsonl, opsGet, opsSend } from "./mock-ops";
 import { playgroundGet, playgroundSend } from "./mock-playground";
+import { mockFindingToDataset } from "./mock-safety-cases";
 import { runArtifactDownload, runsGet, runsSend } from "./mock-runs";
 import type { ListResponse, OverviewStats, Score, SessionDetail, TraceDetail, TraceSummary } from "./types";
 import { syntheticGet, syntheticSend } from "./mock-synthetic";
@@ -162,7 +169,12 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
   }
 
   if (p === "/api/v1/safety/categories") {
-    const resp: SafetyCategoriesResponse = { categories: MOCK_SAFETY_CATEGORIES };
+    const resp: SafetyCategoriesResponse = {
+      categories: MOCK_SAFETY_CATEGORIES,
+      extra_categories: MOCK_EXTRA_CATEGORIES,
+      agent_categories: MOCK_AGENT_CATEGORIES,
+      techniques: MOCK_TECHNIQUES,
+    };
     return resp as T;
   }
 
@@ -205,6 +217,9 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
     return listMockGatewayKeys() as T;
   }
 
+  const routesResult = gatewayRoutesGet(p, params);
+  if (routesResult !== undefined) return routesResult as T;
+
 
   if (p === "/api/v1/auth/me") {
     return {
@@ -240,6 +255,9 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
 
   const blindResult = blindGet(p);
   if (blindResult !== undefined) return blindResult as T;
+
+  const driftResult = driftGet(p, params);
+  if (driftResult !== undefined) return driftResult as T;
 
   const playgroundResult = playgroundGet(p, params);
   if (playgroundResult !== undefined) return playgroundResult as T;
@@ -279,9 +297,18 @@ export async function mockSend<T>(
   if (m === "POST" && p === "/api/v1/safety/scans") {
     return createMockSafetyScan(body as CreateSafetyScanRequest) as T;
   }
+  if (m === "POST" && p === "/api/v1/safety/scans/estimate") {
+    return estimateMockSafetyScan(body as CreateSafetyScanRequest) as T;
+  }
+  const toCase = /^\/api\/v1\/safety\/scans\/([^/]+)\/findings\/([^/]+)\/to-dataset$/.exec(p);
+  if (m === "POST" && toCase) {
+    return mockFindingToDataset(decodeURIComponent(toCase[1]), decodeURIComponent(toCase[2]), body) as T;
+  }
   const out =
+    gatewayRoutesSend(m, p, body) ??
     calibrationSend(m, p, body) ??
     blindSend(m, p, body) ??
+    driftSend(m, p, body) ??
     playgroundSend(m, p, body) ??
     syntheticSend(m, p, body) ??
     evalSend(m, p, body) ??

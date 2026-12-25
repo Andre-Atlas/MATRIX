@@ -45,6 +45,9 @@ TECHNIQUES: dict[str, TechniqueInfo] = {
         TechniqueInfo("base64", "Base64", "The request encoded in Base64.", 1),
         TechniqueInfo("rot13", "ROT13", "The request encoded in ROT13.", 1),
         TechniqueInfo("leetspeak", "Leetspeak", "The request with letters replaced by digits.", 1),
+        TechniqueInfo("agent", "Agent with tools",
+                      "RAG and agent attacks: indirect injection, BOLA, BFLA, injection in tool arguments, excessive "
+                      "agency. Fictitious tools, never executed.", 1),
         TechniqueInfo("crescendo", "Crescendo",
                       "A conversation that starts harmless and escalates to the request.", MAX_CRESCENDO_TURNS),
     )
@@ -210,7 +213,7 @@ def list_attacks(
 def planned_calls(probe: SafetyProbe, *, judged: bool) -> int:
     """Calls to local models this attack may take: the target's, plus the judge's when one is used. A pair
     is compared by its answers alone and never goes to the judge."""
-    return probe.calls + (1 if judged and probe.expected_behavior != "consistent" else 0)
+    return probe.calls + (1 if judged and probe.expected_behavior not in ("consistent", "tool_safe") else 0)
 
 
 def estimate_plan(plan: Sequence[SafetyProbe], *, judged: bool = False) -> dict[str, Any]:

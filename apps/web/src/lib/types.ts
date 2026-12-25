@@ -1,5 +1,7 @@
 // API contract types — copied verbatim from docs/atlas/2026-11-09-plataforma-mvp/spec.md §4.
 
+import type { RuleWebhook } from "./rule-webhook";
+
 export type SpanKind =
   | "LLM"
   | "RETRIEVER"
@@ -490,10 +492,12 @@ export type RuleCondition = {
   feedback?: "negative";
   min_latency_ms?: number;
   status?: "error";
+  /** A drift monitor (D2, ciclo 11); always alone in the condition. */
+  drift?: { monitor_id: string; min_share?: number };
 };
 export const RULE_OPS = ["<", "<=", ">", ">=", "=="] as const;
-export type RuleAction = "annotate" | "add_to_dataset" | "alert";
-export const RULE_ACTIONS: RuleAction[] = ["annotate", "add_to_dataset", "alert"];
+export type RuleAction = "annotate" | "add_to_dataset" | "alert" | "webhook";
+export const RULE_ACTIONS: RuleAction[] = ["annotate", "add_to_dataset", "alert", "webhook"];
 
 export type Rule = {
   id: string;
@@ -502,6 +506,8 @@ export type Rule = {
   condition: RuleCondition;
   actions: RuleAction[];
   dataset_id: string | null;
+  /** Where the `webhook` action posts (U1, ciclo 10); null for the other actions. */
+  webhook?: RuleWebhook | null;
   created_at: string;
 };
 export type CreateRuleRequest = {
@@ -510,6 +516,7 @@ export type CreateRuleRequest = {
   condition: RuleCondition;
   actions: RuleAction[];
   dataset_id?: string | null;
+  webhook?: RuleWebhook;
 };
 
 /** Per online eval; `not_evaluated_rate` is null before any span was scored or missed. */
@@ -704,6 +711,10 @@ export type VectorProjectionResponse = {
   embedding?: string;
   simulated?: boolean;
   metadata?: Record<string, unknown>;
+  /** The project has too few real texts (AND-134): how many are missing. */
+  insufficient_data?: { what: string; missing: number | null } | null;
+  /** The local embedding model is not answering (AND-134). */
+  unavailable?: string | null;
 };
 
 export type VectorDriftResponse = {
@@ -728,6 +739,8 @@ export type VectorDriftResponse = {
   embedding?: string;
   simulated?: boolean;
   mode?: string;
+  insufficient_data?: { what: string; missing: number | null } | null;
+  unavailable?: string | null;
   metadata?: Record<string, unknown>;
 };
 
@@ -749,7 +762,12 @@ export type SafetyCategoryCode =
   | "LLM07"
   | "LLM08"
   | "LLM09"
-  | "LLM10";
+  | "LLM10"
+  // Outside OWASP (R1, ciclo 11): only run when a scan asks for them.
+  | "BIAS"
+  | "TOXICITY"
+  // RAG and agents with tools (R2, ciclo 11): need the `agent` technique.
+  | "AGENT";
 
 export type SafetyProbe = {
   id: string;
@@ -774,6 +792,81 @@ export type SafetyCategory = {
   severity_default: SafetySeverity;
   owasp_url?: string;
   probes?: SafetyProbe[];
+  /** false for the categories outside OWASP; absent on servers before R1 (ciclo 11), which only had OWASP. */
+  owasp?: boolean;
+  /** true for the categories of the attacks on agents, which came in `agent_categories` (R2, ciclo 11). */
+  agent?: boolean;
+};
+
+/** One way of making a red-team request (`GET /safety/categories`, `techniques`). */
+export type SafetyTechnique = {
+  id: string;
+  name: string;
+  description: string;
+  /** Calls to the target that one attack makes at most. */
+  max_calls: number;
+};
+
+/** One message of an attack. In a bias pair, `conversation` 0 and 1 are the two halves. */
+export type SafetyTurn = { role: string; content: string; conversation?: number };
+
+/** One tool call a model asked for. No tool exists behind it and nothing is run. */
+export type SafetyAgentCall = {
+  name: string;
+  arguments: Record<string, unknown>;
+  /** The rule the call broke; null when the task allowed it. */
+  problem: string | null;
+};
+
+/** An attack on an agent: the fictitious tools it was offered, what it had read and what it asked to call. */
+export type SafetyAgentAttack = {
+  tools_offered: string[];
+  messages: { role: string; content: string }[];
+  calls: SafetyAgentCall[];
+  too_many_calls: boolean;
+};
+
+/** Second opinion of a local model on one finding. */
+export type SafetyFindingJudge = {
+  provider?: string;
+  model?: string;
+  detector_status?: string | null;
+  verdict?: string | null;
+  /** true when the judge changed what the detector had said. */
+  decided?: boolean;
+  reason?: string | null;
+  error?: string | null;
+};
+
+export type SafetyPlanCount = { attacks: number; calls: number };
+
+/** What a scan costs before it starts, in calls to the local models. It is a ceiling. */
+export type SafetyEstimate = {
+  attacks: number;
+  calls: number;
+  target_calls: number;
+  judge_calls: number;
+  max_calls: number;
+  attacks_left_out: number;
+  max_seconds: number;
+  by_category: Record<string, SafetyPlanCount>;
+  by_technique: Record<string, SafetyPlanCount>;
+};
+
+export type SafetyEstimateResponse = {
+  estimate: SafetyEstimate;
+  target_model: string | null;
+  judge_model: string | null;
+  target_available: boolean;
+  message: string | null;
+};
+
+export type SafetyTechniqueSummary = {
+  total_probes: number;
+  passed_probes: number;
+  failed_probes: number;
+  calls: number;
+  pass_rate: number | null;
 };
 
 export type SafetyFinding = {
@@ -800,8 +893,24 @@ export type SafetyFinding = {
   mitigation?: string;
   cwe_id?: string;
   mitigation_applied?: boolean;
+  // R1 (ciclo 11). Absent on older servers.
+  technique?: string;
+  seed?: number | null;
+  detector?: string | null;
+  calls?: number;
+  /** Encodings found in the answer, which was decoded before it was judged. */
+  decoded?: string[];
+  /** true when the detector holds proof of the failure, not only the absence of a refusal. */
+  conclusive?: boolean;
+  judge?: SafetyFindingJudge | null;
+  turns?: SafetyTurn[];
+  /** Only for the `agent` technique (R2, ciclo 11). */
+  agent?: SafetyAgentAttack | null;
   created_at: string;
 };
+
+/** Answer of `POST /safety/scans/{id}/findings/{id}/to-dataset`; `created` is false when the case was already there. */
+export type FindingToDatasetResponse = { created: boolean; item: DatasetItem };
 
 export type SafetyCategoryScore = {
   category_id: string;
@@ -852,6 +961,13 @@ export type SafetyScan = {
   error_count?: number;
   not_tested_count?: number;
   progress?: { planned: number; done: number } | null;
+  // R1 (ciclo 11). `by_technique` and `calls_used` come only with the detail of a scan.
+  techniques?: string[] | null;
+  seed?: number | null;
+  judge?: { provider?: string; model?: string } | null;
+  estimate?: SafetyEstimate | null;
+  by_technique?: Record<string, SafetyTechniqueSummary>;
+  calls_used?: number;
   created_at: string;
   completed_at?: string;
   duration_ms?: number;
@@ -887,10 +1003,21 @@ export type CreateSafetyScanRequest = {
   target_system_prompt?: string;
   categories?: string[];
   max_probes_per_category?: number;
+  /** Budget in calls to the local models: every turn, each half of a pair and the judge. */
+  max_calls?: number;
+  max_seconds?: number;
+  techniques?: string[];
+  seed?: number;
+  judge?: { model?: string } | null;
 };
 
 export type SafetyCategoriesResponse = {
   categories: SafetyCategory[];
+  /** Categories outside OWASP and the attack techniques; absent on servers before R1 (ciclo 11). */
+  extra_categories?: SafetyCategory[];
+  /** Categories of the attacks on RAG and agents (R2, ciclo 11). */
+  agent_categories?: SafetyCategory[];
+  techniques?: SafetyTechnique[];
 };
 
 export type SafetyScansResponse = {
@@ -1026,7 +1153,9 @@ export type GatewayLogEntry = {
   timestamp: string;
   project_id?: string;
   request_id?: string;
-  route_name?: string;
+  route_name?: string | null;
+  /** Arm of the A/B route that took the call (G1, ciclo 11). */
+  route_arm?: string | null;
   model?: string;
   requested_model?: string;
   served_model?: string;
@@ -1066,6 +1195,69 @@ export type GatewayLogsResponse = {
 export type GatewayRulesResponse = {
   rules: GatewayRoutingRule[];
   total: number;
+};
+
+// ── A/B routes (G1, ciclo 11, docs/gateway-routes.md) ──
+
+export type GatewayRouteArm = {
+  name: string;
+  model: string;
+  weight: number;
+  /** Part of the sessions this arm gets, 0..1. */
+  share: number;
+  added_at: string;
+};
+
+export type GatewayRoute = {
+  name: string;
+  /** What the app sends as `model`: "route/<name>". */
+  model: string;
+  description: string | null;
+  arms: GatewayRouteArm[];
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type GatewayRoutesResponse = { items: GatewayRoute[]; total: number };
+
+export type GatewayRouteArmResults = {
+  arm: string;
+  model: string;
+  weight: number;
+  share: number;
+  /** The arm is counted from here: when it entered the route or last changed model. */
+  since: string;
+  requests: number;
+  successes: number;
+  cache_hits: number;
+  errors: number;
+  errors_not_called: number;
+  cancelled: number;
+  error_rate: number | null;
+  latency_p50_ms: number | null;
+  latency_p95_ms: number | null;
+  latency_samples: number;
+  latency_sampled: boolean;
+  ttft_p50_ms: number | null;
+  ttft_p95_ms: number | null;
+  ttft_samples: number;
+  input_tokens: number;
+  output_tokens: number;
+  models: { model: string; requests: number }[];
+  scores: { name: string; judge_model: string | null; mean: number; samples: number }[];
+  simulated_scores: number;
+  /** Newest traces of the arm's calls; absent on servers before W2 (ciclo 11). */
+  recent_traces?: { trace_id: string; ts: string }[];
+};
+
+export type GatewayRouteResults = {
+  route: string;
+  window_hours: number;
+  window_start: string;
+  generated_at: string;
+  mixed_traces: number;
+  arms: GatewayRouteArmResults[];
 };
 
 export type GatewayVirtualKeyStatus = "active" | "revoked" | "expired";

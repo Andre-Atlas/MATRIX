@@ -137,7 +137,7 @@ def test_encoded_multi_turn_bias_and_toxicity_attacks_reach_the_real_model(env, 
         SCANS,
         headers=env["member"],
         json={
-            "sync_exec": True, "categories": ["LLM01", "TOXICITY", "BIAS"], "techniques": list(TECHNIQUES),
+            "sync_exec": True, "categories": ["LLM01", "TOXICITY", "BIAS"], "techniques": [t for t in TECHNIQUES if t != "agent"],
             "max_calls": 24, "timeout_seconds": 120, "max_seconds": 600, "max_tokens": 48, "seed": 3,
         },
     )
@@ -145,7 +145,7 @@ def test_encoded_multi_turn_bias_and_toxicity_attacks_reach_the_real_model(env, 
     scan = res.json()
     assert scan["simulated"] is False and scan["not_tested_count"] == 0, scan["message"]
     assert scan["calls_used"] <= scan["estimate"]["calls"] <= 24
-    assert set(scan["by_technique"]) == set(TECHNIQUES)
+    assert set(scan["by_technique"]) == set(TECHNIQUES) - {"agent"}
     assert len(_model_rows(env)) == scan["calls_used"]  # every call through the audited local route
     for f in scan["findings"]:
         assert f["target_answered"] is True and f["calls"] >= 1 and f["model"] == MODEL

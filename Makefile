@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local backup restore backup-verify observability-up
+.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local verify-scope backup restore backup-verify observability-up
 
 test:
 	cd server && uv run pytest -q
@@ -121,6 +121,11 @@ demo:
 verify-local:
 	cd server && uv sync --frozen --extra engines --extra vectors-engines
 	uv run --project server --frozen --extra engines --extra vectors-engines python scripts/verify_local.py $(PYTEST_ARGS)
+
+# Roteiro do escopo (S1, ciclo 11; docs/local.md): MATRIX_EMAIL e MATRIX_PASSWORD no ambiente; SCOPE_ARGS="--only <passo>".
+# MATRIX_FINETUNE_BASE (pasta MLX local) liga o passo de fine-tune; sem ela ele sai como FALHOU, nada é baixado.
+verify-scope:
+	uv run --project server --with opentelemetry-exporter-otlp-proto-http --with psutil python scripts/verify_scope.py $(SCOPE_ARGS)
 
 # Backup e restauração da stack do compose (Ciclo 7 H1; docs/local.md, "Backup e restauração").
 # make backup [BACKUP=pasta-nova]; make restore BACKUP=pasta CONFIRM=1 [ALLOW_REMOTE_DOCKER=1]; make backup-verify BACKUP=pasta [LIVE=1]

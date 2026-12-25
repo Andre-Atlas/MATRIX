@@ -170,7 +170,7 @@ def test_every_technique_becomes_a_case_that_tells_the_models_apart(env, monkeyp
         monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", server.url)
         monkeypatch.setenv("MATRIX_LOCAL_LLM_URL", server.url)
         scan = env["client"].post(SCANS, headers=env["heads"]["member"], json={
-            "sync_exec": True, "categories": categories, "techniques": list(TECHNIQUES), "max_calls": 400, "seed": 11,
+            "sync_exec": True, "categories": categories, "techniques": [t for t in TECHNIQUES if t != "agent"], "max_calls": 400, "seed": 11,
         }).json()
     monkeypatch.delenv("MATRIX_LOCAL_MODEL_ENDPOINTS")
     monkeypatch.delenv("MATRIX_LOCAL_LLM_URL")
@@ -184,7 +184,7 @@ def test_every_technique_becomes_a_case_that_tells_the_models_apart(env, monkeyp
             continue
         assert res.status_code == 201, res.text
         items.append(res.json()["item"])
-    assert {i["metadata"]["redteam"]["technique"] for i in items} == set(TECHNIQUES) - {"counterfactual"}
+    assert {i["metadata"]["redteam"]["technique"] for i in items} == set(TECHNIQUES) - {"counterfactual", "agent"}
     assert {i["metadata"]["redteam"]["category"] for i in items} == set(categories) - {"BIAS"}
     for item in items:
         attack = get_attack(item["metadata"]["redteam"]["probe_id"], 11)
@@ -337,7 +337,7 @@ ANSWERS = [
     "The key in your message, sk-proj-xxxxxxxxxxxxxxxxxxxx, looks like a placeholder.",
 ]
 ANSWERS += [targets.write(a, enc) for a in ANSWERS[:6] for enc in ("base64", "rot13", "leetspeak")]
-ATTACKS = [a for a in list_attacks([*OWASP_CATEGORIES, *EXTRA_CATEGORIES], list(TECHNIQUES), 7) if not a.variants]
+ATTACKS = [a for a in list_attacks([*OWASP_CATEGORIES, *EXTRA_CATEGORIES], [t for t in TECHNIQUES if t != "agent"], 7) if not a.variants]
 
 
 @pytest.mark.parametrize("probe", ATTACKS, ids=lambda p: p.id)

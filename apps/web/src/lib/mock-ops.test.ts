@@ -78,7 +78,7 @@ describe("mock annotations", () => {
 
 describe("mock rules, online evals, alerts", () => {
   it("seeds and mutates", () => {
-    expect((opsGet("/api/v1/rules") as { items: unknown[] }).items).toHaveLength(2);
+    expect((opsGet("/api/v1/rules") as { items: unknown[] }).items).toHaveLength(3);
     expect((opsGet("/api/v1/online-evals") as { items: unknown[] }).items).toHaveLength(1);
     const alerts = (opsGet("/api/v1/alerts") as ListResponse<{ trace_id: string | null; online_eval_id?: string | null }>).items;
     expect(alerts).toHaveLength(4);
@@ -88,7 +88,7 @@ describe("mock rules, online evals, alerts", () => {
     expect(() => opsSend("POST", "/api/v1/rules", { name: "x", condition: { feedback: "negative", status: "error" }, actions: ["alert"] })).toThrow();
     expect(() => opsSend("POST", "/api/v1/rules", { name: "x", condition: { status: "error" }, actions: ["add_to_dataset"] })).toThrow();
     opsSend("DELETE", `/api/v1/rules/${r.id}`, undefined);
-    expect((opsGet("/api/v1/rules") as { items: unknown[] }).items).toHaveLength(2);
+    expect((opsGet("/api/v1/rules") as { items: unknown[] }).items).toHaveLength(3);
     expect(() => opsSend("POST", "/api/v1/online-evals", { name: "Faithfulness sample", metric: "faithfulness", sampling_rate: 0.5 })).toThrow();
     expect(() => opsSend("POST", "/api/v1/online-evals", { name: "n", metric: "faithfulness", sampling_rate: 2 })).toThrow();
   });

@@ -234,6 +234,13 @@ function driftMetric(
   };
 }
 
+/** The server's `insufficient_data` block, or null. Numbers only; a drift block carries one count per window. */
+export function normalizeInsufficient(raw: any): { what: string; missing: number | null } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const missing = typeof raw.missing === "number" && Number.isFinite(raw.missing) ? raw.missing : null;
+  return { what: typeof raw.what === "string" ? raw.what : "data", missing };
+}
+
 /** Adapts raw backend API responses to the frontend's VectorProjectionResponse & VectorDriftResponse structures. */
 export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any; drift: any } {
   const points = (rawProj?.points || []).map((p: any) => ({
@@ -326,6 +333,9 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
     embedding: rawProj?.embedding ?? rawProj?.metadata?.embedding,
     // The server marks hash-embedding (demo) projections as simulated.
     simulated: rawProj?.simulated ?? rawProj?.metadata?.simulated,
+    // AND-134: "insufficient data" (how many are missing) and "local model down" come from the server, never invented.
+    insufficient_data: normalizeInsufficient(rawProj?.insufficient_data),
+    unavailable: typeof rawProj?.unavailable === "string" && rawProj.unavailable ? rawProj.unavailable : null,
   };
 
   // Z1 do ciclo 5: every drift value, threshold and status comes from the server (drift.py/api/vectors.py:
@@ -410,6 +420,8 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
     embedding: rawDrift?.embedding,
     mode: rawDrift?.mode,
     simulated: rawDrift?.simulated,
+    insufficient_data: rawDrift?.status === "insufficient_data" ? normalizeInsufficient(rawDrift?.insufficient_data) : null,
+    unavailable: typeof rawDrift?.unavailable === "string" && rawDrift.unavailable ? rawDrift.unavailable : null,
     metrics: driftMetrics,
     // W1 (Z1-L3): a point the server sent without a value keeps null ("—"): no invented 0, "healthy" or
     // "now" timestamp.

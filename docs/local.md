@@ -105,15 +105,17 @@ docker compose -f deploy/compose.yaml -f deploy/compose.ollama-native.yaml up -d
 docker compose -f deploy/compose.yaml --profile llm up -d --build                          # Linux
 ```
 
-**O que o compose executa de verdade:** gateway, safety e dados. **Benchmarks reais, sandboxes e vetores reais não rodam nos contêineres:** a imagem não instala `lm-eval`, `umap-learn` nem `scikit-learn`, não traz o CLI do Docker e o socket do Docker não é montado no worker, por decisão de segurança. No compose, um run desses volta `sandbox_unavailable` ou simulado.
+**O que o compose executa de verdade:** gateway, safety e dados. **Benchmarks reais, sandboxes e vetores reais não rodam nos contêineres:** a imagem não instala `lm-eval`, `umap-learn` nem `scikit-learn`, não traz o CLI do Docker e o socket do Docker não é montado no worker, por decisão de segurança. No compose, um run desses não vira número inventado: um benchmark que precisa do `lm-eval` fica **na fila** (job `benchmark.run.lm_eval`, que só o worker com o extra registra; a API mostra `waiting_reason`), um sandbox volta `sandbox_unavailable` e os vetores respondem "dados insuficientes" ou "modelo local fora do ar".
+
+**Nada simulado no caminho normal (AND-134).** `POST /benchmarks/runs` sem `runner_backend` usa o motor real (`lm_eval`, ou `vlmeval` para tarefas de visão) e falha com erro claro se ele não existe; a simulação só sai com `runner_backend: local_sim` ou `runner_config.allow_simulation: true`. `/vectors/projection` e `/vectors/drift` respondem `insufficient_data` (quantos faltam) quando o projeto tem poucos textos, e `unavailable` quando o Ollama não responde; o embedding por hash só aparece com `?demo=true`, rotulado. `scripts/scan_simulated.py` varre as rotas de leitura e acusa qualquer `simulated: true`.
 
 Para os motores reais, rode API e worker no host (com o Docker local ligado):
 
 ```bash
-docker compose -f deploy/compose.yaml stop api worker
+docker compose -f deploy/compose.yaml stop api
 ```
 
-Pare os dois **antes**: a fila de jobs é única e qualquer worker pega qualquer job, então um worker do compose ligado pode levar um run real e devolvê-lo simulado. Com `postgres`, `clickhouse` e `ollama` no ar, rode em um terminal:
+Não precisa parar o worker do compose: a fila de jobs é única, mas um worker só pega os jobs que sabe executar (o run que precisa do `lm-eval` tem tipo próprio, que só o worker do host registra), então o do compose deixa o run real esperando o do host. Pare o `api` do compose para liberar a porta 8000. Com `postgres`, `clickhouse` e `ollama` no ar, rode em um terminal:
 
 ```bash
 cd server && uv sync --frozen --extra engines --extra vectors-engines
@@ -303,6 +305,30 @@ Os dados vêm do `/metrics` da API e do worker ([`docs/metrics.md`](metrics.md))
 Como os números são do servidor inteiro e a tela confere só o papel no projeto ativo, quem for `admin` ou `owner` de qualquer projeto os vê. Com `MATRIX_ALLOW_PROJECT_CREATION=true` (o padrão), qualquer usuário pode criar um projeto, virar `owner` e abrir a tela. No uso de uma pessoa só isso não muda nada; se outras pessoas tiverem conta, desligue a criação de projetos para que elas não vejam a tela.
 
 ---
+
+### 2.x Roteiro do escopo (`make verify-scope`, parte 1)
+
+Prova pela API e pelo SDK os critérios de pronto do projeto, num projeto próprio (`verify-scope-<hora>`, criado pelo
+roteiro; nada de outros projetos é lido nem alterado). Espera o compose no ar com o Ollama nativo (§2.1 e `make up`).
+
+```bash
+export MATRIX_EMAIL=...        # um usuário que possa criar projetos
+export MATRIX_PASSWORD=...     # só por variável de ambiente
+make verify-scope SCOPE_ARGS="--report docs/atlas/2026-12-24-ciclo11/verify-scope-parte1"
+make verify-scope SCOPE_ARGS="--only c6.egress-e-provedores"     # repete um passo
+```
+
+| Passo | Critério | O que prova |
+|---|---|---|
+| `c2.varredura-projeto-novo` / `c2.varredura-com-dados` | 2 | nenhuma rota de leitura responde `simulated=true`, num projeto novo e depois com os dados do critério 3 |
+| `c3.finetune-mlx` | 3 | fine-tune LoRA pelo MLX, com curva de perda e memória do Metal no run. Precisa de `MATRIX_FINETUNE_BASE` (pasta MLX local); **o roteiro não baixa nada** e sem a pasta o passo sai como FALHOU, com o motivo |
+| `c3.registro-e-serving` | 3 | duas versões no registry, ligadas a tags do Ollama criadas aqui a partir de um modelo pequeno já instalado (substitutas da base e do ajustado enquanto o fine-tune não roda) |
+| `c3.avaliacao-real` | 3 | avaliação das duas versões com o juiz LLM real, nada simulado, nota de uma contra a outra |
+| `c3.champion-pelo-gateway` | 3 | `matrix/<modelo>@champion` pelo gateway; trocar o alias troca o modelo que responde |
+| `c6.egress-e-provedores` | 6 | todo destino da auditoria de egress é endereço privado e nenhum log do gateway cita provedor pago ou simulação |
+
+O que não pôde rodar conta como FALHOU, nunca como pulado; o comando sai com 1 se algum passo falhou. Os modelos
+`verify-scope-*:v1/v2` criados no Ollama ficam lá (`ollama rm` para apagar). A parte 2 acrescenta o critério 4 e o ciclo 11.
 
 ## 3. Tempos esperados em CPU
 

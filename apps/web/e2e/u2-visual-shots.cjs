@@ -51,6 +51,10 @@ const SCREENS = [
   ["/blind-comparisons/bc_done", "27-blind-result", null],
   ["/blind-comparisons/bc_open/vote", "28-blind-vote", "X is better"],
   ["/playground?prompt=support-answer&version=2", "29-playground", "Playground"],
+  ["/drift", "42-drift", "Drift over time"],
+  ["/drift/dr_week", "43-drift-report", "Data quality"],
+  ["/drift/dr_small", "44-drift-insufficient", "Insufficient data"],
+  ["/drift/new", "45-drift-new", "New drift report"],
 ];
 
 // [lista, prefixo do link do primeiro item, nome do arquivo]: a tela de detalhe do primeiro item.

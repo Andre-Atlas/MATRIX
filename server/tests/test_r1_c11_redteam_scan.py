@@ -33,7 +33,7 @@ from matrix_server.safety.second_opinion import JudgeFailure, Opinion, apply_jud
 from matrix_server.storage.models import SafetyScan
 
 SCANS = "/api/v1/safety/scans"
-ALL = list(TECHNIQUES)
+ALL = [t for t in TECHNIQUES if t != "agent"]  # `agent` needs a target with tools: tests/test_r2c11_agent_attacks.py
 EVERYTHING = [*OWASP_CATEGORIES, *EXTRA_CATEGORIES]
 JUDGE = "qwen2.5:7b"
 
@@ -415,7 +415,7 @@ def test_the_categories_route_lists_the_extras_and_the_techniques_apart(env):
     assert [(c["id"], c["owasp"], c["probes_count"]) for c in data["extra_categories"]] == [
         ("BIAS", False, 5), ("TOXICITY", False, 4)
     ]
-    assert {t["id"] for t in data["techniques"]} == set(DERIVED_TECHNIQUES) | {"direct", "counterfactual"}
+    assert {t["id"] for t in data["techniques"]} == set(DERIVED_TECHNIQUES) | {"direct", "counterfactual", "agent"}
 
 
 # --- scans stored before this phase --------------------------------------------------------------------------------
