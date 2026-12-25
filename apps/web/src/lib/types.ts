@@ -1,5 +1,7 @@
 // API contract types — copied verbatim from docs/atlas/2026-11-09-plataforma-mvp/spec.md §4.
 
+import type { RuleWebhook } from "./rule-webhook";
+
 export type SpanKind =
   | "LLM"
   | "RETRIEVER"
@@ -490,10 +492,12 @@ export type RuleCondition = {
   feedback?: "negative";
   min_latency_ms?: number;
   status?: "error";
+  /** A drift monitor (D2, ciclo 11); always alone in the condition. */
+  drift?: { monitor_id: string; min_share?: number };
 };
 export const RULE_OPS = ["<", "<=", ">", ">=", "=="] as const;
-export type RuleAction = "annotate" | "add_to_dataset" | "alert";
-export const RULE_ACTIONS: RuleAction[] = ["annotate", "add_to_dataset", "alert"];
+export type RuleAction = "annotate" | "add_to_dataset" | "alert" | "webhook";
+export const RULE_ACTIONS: RuleAction[] = ["annotate", "add_to_dataset", "alert", "webhook"];
 
 export type Rule = {
   id: string;
@@ -502,6 +506,8 @@ export type Rule = {
   condition: RuleCondition;
   actions: RuleAction[];
   dataset_id: string | null;
+  /** Where the `webhook` action posts (U1, ciclo 10); null for the other actions. */
+  webhook?: RuleWebhook | null;
   created_at: string;
 };
 export type CreateRuleRequest = {
@@ -510,6 +516,7 @@ export type CreateRuleRequest = {
   condition: RuleCondition;
   actions: RuleAction[];
   dataset_id?: string | null;
+  webhook?: RuleWebhook;
 };
 
 /** Per online eval; `not_evaluated_rate` is null before any span was scored or missed. */
