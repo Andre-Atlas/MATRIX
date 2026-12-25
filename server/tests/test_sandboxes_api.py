@@ -32,6 +32,8 @@ from matrix_server.sandboxes.runner import (
 )
 from matrix_server.storage.models import SandboxRun
 
+ONE_STEP = {"steps": [{"tool_name": "bash", "tool_args": {"cmd": "echo hi"}}]}
+
 
 def _require_docker() -> None:
     if not is_docker_available():
@@ -145,6 +147,7 @@ def test_docker_dead_socket_fails_closed_without_host_execution(env, tmp_path, m
         json={
             "name": "dead-docker-run",
             "runner_backend": "docker",
+            "solver_config": ONE_STEP,
             "sync_exec": True,
         },
     )
@@ -530,7 +533,7 @@ def test_sync_exec_ignored_outside_test_env(env, monkeypatch):
     res = client.post(
         "/api/v1/sandboxes/runs",
         headers=env["member_a"],
-        json={"name": "prod-queued", "runner_backend": "docker", "sync_exec": True},
+        json={"name": "prod-queued", "runner_backend": "docker", "solver_config": ONE_STEP, "sync_exec": True},
     )
     assert res.status_code == 201
     # Must remain queued for worker rather than executing synchronously
@@ -579,7 +582,7 @@ def test_rbac_and_cancellation(env):
     create_res = client.post(
         "/api/v1/sandboxes/runs",
         headers=env["member_a"],
-        json={"name": "cancellation-test-run"},
+        json={"name": "cancellation-test-run", "solver_config": ONE_STEP},
     )
     assert create_res.status_code == 201
     run_id = create_res.json()["id"]
@@ -600,7 +603,7 @@ def test_multi_tenant_isolation(env):
     res_a = client.post(
         "/api/v1/sandboxes/runs",
         headers=env["member_a"],
-        json={"name": "project-a-private-run"},
+        json={"name": "project-a-private-run", "solver_config": ONE_STEP},
     )
     assert res_a.status_code == 201
     run_a_id = res_a.json()["id"]
@@ -628,7 +631,9 @@ def test_dataset_commit_ownership_is_enforced(env):
         s.add_all([ca, cb])
         s.commit()
         ca_id, cb_id = ca.id, cb.id
-    post = lambda body: client.post("/api/v1/sandboxes/runs", headers=env["member_a"], json={"name": "r", **body})
+    post = lambda body: client.post(
+        "/api/v1/sandboxes/runs", headers=env["member_a"], json={"name": "r", "solver_config": ONE_STEP, **body}
+    )
     foreign = post({"dataset_commit_id": cb_id})
     assert foreign.status_code == 404 and "commit" in foreign.json()["detail"]
     assert post({"dataset_commit_id": "0" * 32}).status_code == 404

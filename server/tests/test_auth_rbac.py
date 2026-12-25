@@ -116,7 +116,7 @@ def test_member_writes_viewer_and_read_key_cannot(env):
         ("/api/v1/runs", {"name": "r1"}),
         ("/api/v1/mlops/models", {"name": "m1"}),
         ("/api/v1/safety/scans", {"categories": ["LLM01"]}),
-        ("/api/v1/sandboxes/runs", {"name": "s1"}),
+        ("/api/v1/sandboxes/runs", {"name": "s1", "solver_config": {"command": "true"}}),
         ("/api/v1/gateway/chat/completions", {"messages": [{"role": "user", "content": "hi"}], "provider": "mock"}),
     ]
     for path, body in writes:

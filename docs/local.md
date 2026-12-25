@@ -204,6 +204,8 @@ Para executar sandboxes reais (`inspect` e `docker`) localmente:
 2. Garanta o Ollama de pé (`make llm-up llm-pull`) e `MATRIX_LOCAL_MODEL_ENDPOINTS=http://127.0.0.1:11434`.
 3. Suba o worker diretamente no host: `make worker-host` (ou `cd server && MATRIX_SANDBOX_IMAGES=python:3.12-slim,matrix-sandbox-inspect:0.3.293 uv run matrix-worker`).
 
+O `inspect` roda um agente com o modelo local. O `docker` não chama modelo: executa os passos que o pedido traz (`solver_config.steps`, `steps` de cada tarefa ou `solver_config.command`), e um pedido sem passos é recusado com 422.
+
 **Nota sobre OrbStack / LinuxKit no macOS:** mesmo com `--network none`, o kernel do LinuxKit/OrbStack pode expor interfaces virtuais inativas (`operstate` diferente de `up`) em `/sys/class/net` além de `lo`. Os testes de isolamento verificam que nenhuma interface além de `lo` esteja ativa (`operstate != 'down'`).
 
 ### 2.8 Backup e restauração (`make backup` / `make restore`)

@@ -3,7 +3,8 @@
 Implements the Dataset -> Solver -> Scorer evaluation pipeline with three backends:
 - `inspect`: a real Inspect AI evaluation inside one hardened container per run, with the model
   served by the operator's local model server through a stdio relay (`sandboxes/inspect_engine.py`).
-- `docker`: hardened per-step container execution of scripted steps (never falls back to the host).
+- `docker`: hardened per-step container execution of the steps the caller gives (never falls back to the host).
+  It calls no model: without steps there is nothing to run, and tokens count only when a step brings them.
 - `fake`: deterministic simulated execution allowed ONLY when `MATRIX_ENV` is `test` or `dev`.
 
 Policy limits are validated by `SandboxPolicy` (Pydantic): explicit `null`, zero, negative and
@@ -15,7 +16,6 @@ from __future__ import annotations
 
 import abc
 import hashlib
-import json
 import logging
 import os
 import re
@@ -51,7 +51,6 @@ log = logging.getLogger(__name__)
 
 MAX_OUTPUT_BYTES = 65536  # 64 KiB truncation
 DEFAULT_TIMEOUT_SECONDS = 30.0
-COST_PER_TOKEN_USD = 0.000003  # $3.00 per 1M tokens estimate
 DEFAULT_SANDBOX_IMAGE = "python:3.12-slim"
 MAX_CPUS = 4.0
 DEFAULT_MAX_STEPS = 30
@@ -804,6 +803,25 @@ def create_sandbox_engine(
 
 # --- Step Execution Helper -------------------------------------------------
 
+MAX_DECLARED_TOKENS = 10_000_000
+NO_STEPS_ERROR = (
+    "this backend runs the steps it is given and calls no model: give `steps` (in solver_config or in each task) or "
+    "solver_config.command, or use runner_backend='inspect' to run a local model"
+)
+
+
+def _declared_tokens(value: Any) -> int:
+    """Tokens the caller measured for a step (an agent replayed from outside). No step calls a model here, so
+    without them the count is 0, never an estimate from the text."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_DECLARED_TOKENS:
+        return 0
+    return value
+
+
+def has_steps(solver_config: dict[str, Any], task_steps: Any = None) -> bool:
+    """Whether a task has something to run: its own steps, the run's steps or the run's command."""
+    return bool(task_steps or solver_config.get("steps") or solver_config.get("command"))
+
 
 def execute_step(
     sandbox: SandboxEngine,
@@ -867,11 +885,6 @@ def execute_step(
 
     duration_ms = (time.perf_counter() - start_t) * 1000.0
 
-    in_text = f"{thought or ''} {tool_name} {json.dumps(tool_args)}"
-    out_text = f"{stdout} {stderr}"
-    input_tokens = tool_args.get("input_tokens") or max(1, len(in_text) // 4)
-    output_tokens = tool_args.get("output_tokens") or max(1, len(out_text) // 4)
-
     record: dict[str, Any] = {
         "step": step_idx,
         "thought": thought or f"Execute {tool_name}",
@@ -881,8 +894,8 @@ def execute_step(
         "stderr": _truncate_output(stderr),
         "exit_code": exit_code,
         "duration_ms": round(duration_ms, 2),
-        "input_tokens": int(input_tokens),
-        "output_tokens": int(output_tokens),
+        "input_tokens": _declared_tokens(tool_args.get("input_tokens")),
+        "output_tokens": _declared_tokens(tool_args.get("output_tokens")),
     }
     if exit_code == 137:
         record["oom"] = True
@@ -899,81 +912,24 @@ def run_solver(
     max_steps: int = 30,
     task_timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> list[dict[str, Any]]:
-    """Execute solver actions (react, plan_and_solve, custom) inside sandbox."""
-    solver_name = solver_config.get("name", "react")
+    """Execute the task's steps, else the run's steps, else the run's command, inside the sandbox. With none of
+    them the run is refused: nothing is made up in place of an agent."""
     configured_steps = task.steps or solver_config.get("steps") or []
-    executed_steps: list[dict[str, Any]] = []
-
-    if configured_steps:
-        for idx, step_spec in enumerate(configured_steps[:max_steps], start=1):
-            tool_name = step_spec.get("tool_name", "bash")
-            tool_args = step_spec.get("tool_args", {})
-            thought = step_spec.get("thought")
-            step_record = execute_step(
-                sandbox=sandbox,
-                step_idx=idx,
-                tool_name=tool_name,
-                tool_args=tool_args,
-                timeout=task_timeout,
-                thought=thought,
-            )
-            executed_steps.append(step_record)
-        return executed_steps
-
-    if solver_name == "react":
-        s1 = execute_step(
+    if not configured_steps and solver_config.get("command"):
+        configured_steps = [{"tool_name": "bash", "tool_args": {"cmd": solver_config["command"]}}]
+    if not configured_steps:
+        raise SandboxPolicyError(f"task {task.task_key!r} has no steps: {NO_STEPS_ERROR}")
+    return [
+        execute_step(
             sandbox=sandbox,
-            step_idx=1,
-            tool_name="bash",
-            tool_args={"cmd": "ls -la"},
+            step_idx=idx,
+            tool_name=step_spec.get("tool_name", "bash"),
+            tool_args=step_spec.get("tool_args", {}),
             timeout=task_timeout,
-            thought=f"Observe initial workspace for task: {task.task_key}",
+            thought=step_spec.get("thought"),
         )
-        executed_steps.append(s1)
-
-        solve_cmd = solver_config.get("command") or f"echo 'Resolved task {task.task_key}'"
-        s2 = execute_step(
-            sandbox=sandbox,
-            step_idx=2,
-            tool_name="bash",
-            tool_args={"cmd": solve_cmd},
-            timeout=task_timeout,
-            thought=f"Implement solution: {task.prompt or 'default'}",
-        )
-        executed_steps.append(s2)
-
-    elif solver_name == "plan_and_solve":
-        s1 = execute_step(
-            sandbox=sandbox,
-            step_idx=1,
-            tool_name="bash",
-            tool_args={"cmd": "echo 'Plan: 1. check env 2. run solution 3. verify'"},
-            timeout=task_timeout,
-            thought="Draft execution plan",
-        )
-        executed_steps.append(s1)
-        s2 = execute_step(
-            sandbox=sandbox,
-            step_idx=2,
-            tool_name="bash",
-            tool_args={"cmd": "echo 'Plan completed'"},
-            timeout=task_timeout,
-            thought="Execute plan steps",
-        )
-        executed_steps.append(s2)
-
-    else:
-        s1 = execute_step(
-            sandbox=sandbox,
-            step_idx=1,
-            tool_name="bash",
-            tool_args={"cmd": "echo 'Custom solver execution'"},
-            timeout=task_timeout,
-            thought="Custom solver step",
-        )
-        executed_steps.append(s1)
-
-    return executed_steps
+        for idx, step_spec in enumerate(configured_steps[:max_steps], start=1)
+    ]
 
 
 # --- Scorers ---------------------------------------------------------------
@@ -1428,7 +1384,6 @@ def run_sandbox_job(
 
     transcripts_created: list[SandboxTaskTranscript] = []
     total_tokens_accum = 0
-    total_cost_usd_accum = 0.0
     fatal_status: str | None = None
     fatal_error: str | None = None
 
@@ -1487,7 +1442,6 @@ def run_sandbox_job(
                 task_in_tokens = sum(s["input_tokens"] for s in steps)
                 task_out_tokens = sum(s["output_tokens"] for s in steps)
                 total_tokens_accum += task_in_tokens + task_out_tokens
-                total_cost_usd_accum += (task_in_tokens + task_out_tokens) * COST_PER_TOKEN_USD
 
                 trace_id = record_sample_trace(
                     span_store,
@@ -1571,5 +1525,5 @@ def run_sandbox_job(
                 "coverage": round(total / planned, 4) if planned else None,
             }
             run.total_tokens = total_tokens_accum
-            run.total_cost_usd = round(total_cost_usd_accum, 6)
+            run.total_cost_usd = 0.0  # no model is called by these backends
             run.finished_at = utcnow()

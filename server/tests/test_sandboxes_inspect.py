@@ -767,7 +767,7 @@ def test_api_rejects_null_limits_with_422(env):
 def test_legacy_null_limits_in_stored_rows_use_server_defaults(env, monkeypatch):
     """Rows written before L4 may hold explicit nulls: the worker must not crash on them."""
     monkeypatch.setenv("MATRIX_ENV", "test")
-    run_id = _run_row(env["factory"], env["project"], backend="fake",
+    run_id = _run_row(env["factory"], env["project"], backend="fake", solver_config={"command": "true"},
                       sandbox_policy={"task_timeout_seconds": None, "max_steps": None})
     run_sandbox_job(env["factory"], run_id)
     with env["factory"]() as s:
