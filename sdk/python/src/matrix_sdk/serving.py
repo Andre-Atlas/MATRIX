@@ -9,8 +9,11 @@ Ollama (ADR-016). Steps:
      `.safetensors`/`.gguf` file when the version has a `lora_config`) -> `FROM <base>` + `ADAPTER <path>`;
    - a whole model (a `.gguf` file, or a directory with `config.json` and weights, e.g. a fused adapter)
      -> `FROM <path>`;
-3. write the Modelfile and run `ollama create <tag> -f Modelfile` here;
-4. read the tag's digest from this machine's Ollama (`GET /api/tags`) and bind the version to the tag with
+3. look at this machine's Ollama (`GET /api/tags`) before touching it: a tag that already exists is not
+   overwritten unless this version is the one bound to it (or `replace=True`), and the base of an adapter must
+   already be there, because `ollama create` would download a missing one;
+4. write the Modelfile and run `ollama create <tag> -f Modelfile` here;
+5. read the tag's digest from this machine's Ollama and bind the version to the tag with
    `PUT /api/v1/models/{id}/versions/{v}/serving`; the server checks the tag on its own Ollama.
 
     matrix-serve-version <model id> <version> [--tag name:v1] [--base qwen2.5:0.5b]
@@ -101,9 +104,18 @@ def _check_base(base: str) -> str:
     clean = base.strip()
     if not clean or any(c in clean for c in "\r\n\"") or len(clean) > 500:
         raise MatrixError("base model must be one Ollama model name or path")
-    if clean.endswith(("-cloud", ":cloud")):
-        raise MatrixError("Ollama cloud models run outside this machine; use a local base model")
+    if _is_cloud_name(clean):
+        raise MatrixError(_CLOUD_BASE)
     return clean
+
+
+_CLOUD_BASE = "Ollama cloud models run outside this machine; use a local base model"
+
+
+def _is_cloud_name(name: str) -> bool:
+    """`gpt-oss:120b-cloud`, `foo:cloud`, `foo-cloud:latest`, in any case (same rule as the server's)."""
+    model, _, tag = name.lower().partition(":")
+    return model.endswith("-cloud") or tag == "cloud" or tag.endswith("-cloud")
 
 
 def _modelfile_path(path: Path) -> str:
@@ -156,22 +168,79 @@ def _run(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(list(cmd), capture_output=True, text=True, check=False)
 
 
-def ollama_digest(tag: str, *, host: str | None = None, transport: httpx.BaseTransport | None = None) -> str | None:
-    """Digest of `tag` on this machine's Ollama (`GET /api/tags`), or None if it is not listed."""
-    base = (host or os.environ.get("OLLAMA_HOST") or DEFAULT_OLLAMA_HOST).rstrip("/")
-    if "://" not in base:
-        base = f"http://{base}"
+def _ollama_url(host: str | None = None) -> str:
+    """Base URL of this machine's Ollama. `OLLAMA_HOST` may be only a host, as the `ollama` command takes it: port
+    11434 is implied, and a server that listens on every address (`0.0.0.0`) is reached on loopback."""
+    raw = (host or os.environ.get("OLLAMA_HOST") or DEFAULT_OLLAMA_HOST).strip().rstrip("/")
+    if "://" in raw:
+        return raw
+    url = httpx.URL(f"http://{raw}")
+    if url.host in ("0.0.0.0", "::"):
+        url = url.copy_with(host="127.0.0.1")
+    return str(url if url.port else url.copy_with(port=11434)).rstrip("/")
+
+
+def _canonical(name: str) -> str:
+    lowered = name.strip().lower()
+    return lowered if ":" in lowered.rsplit("/", 1)[-1] else f"{lowered}:latest"
+
+
+def ollama_models(
+    *, host: str | None = None, transport: httpx.BaseTransport | None = None
+) -> dict[str, dict[str, Any]]:
+    """What this machine's Ollama has (`GET /api/tags`), by canonical name."""
     with httpx.Client(timeout=10.0, trust_env=False, transport=transport) as http:
-        resp = http.get(f"{base}/api/tags")
+        resp = http.get(f"{_ollama_url(host)}/api/tags")
         resp.raise_for_status()
         rows = resp.json().get("models") or []
-    wanted = tag if ":" in tag.rsplit("/", 1)[-1] else f"{tag}:latest"
+    out: dict[str, dict[str, Any]] = {}
     for row in rows:
         name = (row.get("name") or row.get("model")) if isinstance(row, dict) else None
-        if isinstance(name, str) and name.lower() == wanted.lower():
-            digest = row.get("digest")
-            return str(digest) if digest else None
-    return None
+        if isinstance(name, str):
+            out[_canonical(name)] = row
+    return out
+
+
+def ollama_digest(tag: str, *, host: str | None = None, transport: httpx.BaseTransport | None = None) -> str | None:
+    """Digest of `tag` on this machine's Ollama (`GET /api/tags`), or None if it is not listed."""
+    digest = (ollama_models(host=host, transport=transport).get(_canonical(tag)) or {}).get("digest")
+    return str(digest) if digest else None
+
+
+def _is_path(name: str) -> bool:
+    return name.startswith(("/", "./", "../", "~"))
+
+
+def _check_tag_is_free(name: str, installed: dict[str, dict[str, Any]], bound: str | None) -> None:
+    """`ollama create` over an existing tag replaces its weights without a word: another version, another project's
+    model of the same name or the judge itself would silently become this one."""
+    if _canonical(name) in installed and (not bound or _canonical(bound) != _canonical(name)):
+        raise MatrixError(
+            f"'{name}' already exists on this machine's Ollama and this version is not the one bound to it: pick "
+            "another --tag, or pass --replace to overwrite it"
+        )
+
+
+def _pick_base(candidates: Sequence[str], installed: dict[str, dict[str, Any]], *, explicit: bool) -> str:
+    """The first candidate that is on this machine. `ollama create` downloads a missing base on its own, so a base
+    that is not here is refused; a path only counts when the operator typed it, never from the registry."""
+    for raw in candidates:
+        base = _check_base(raw)
+        if _is_path(base):
+            if explicit and Path(base).expanduser().exists():
+                return str(Path(base).expanduser())
+            continue
+        row = installed.get(_canonical(base))
+        if row is None:
+            continue
+        if row.get("remote_host") or row.get("remote_model"):
+            raise MatrixError(_CLOUD_BASE)
+        return base
+    shown = ", ".join(repr(c) for c in candidates)
+    raise MatrixError(
+        f"base model {shown} is not on this machine's Ollama, and `ollama create` would download it: pass --base with "
+        "the installed model the adapter was trained on (see `ollama list`), or `ollama pull` it yourself first"
+    )
 
 
 def serve_version(
@@ -186,10 +255,13 @@ def serve_version(
     ollama_host: str | None = None,
     workdir: str | os.PathLike[str] | None = None,
     keep_files: bool = False,
+    replace: bool = False,
     runner: Runner | None = None,
     ollama_transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
-    """Create the version's model on this machine's Ollama and bind the version to it. See the module doc."""
+    """Create the version's model on this machine's Ollama and bind the version to it. See the module doc.
+
+    `replace` allows overwriting a tag that exists and is not the one this version is bound to."""
     from .tracking import _resolve_client
 
     http_client, owns = _resolve_client(client)
@@ -201,14 +273,23 @@ def serve_version(
         if mv is None:
             mv = dict(http_client._request("GET", f"/api/v1/mlops/models/{_seg(model_id)}/versions/{int(version)}"))
         lora = mv.get("lora_config") or {}
-        base = base or lora.get("base_model") or model.get("base_model")
+        bases = [base] if base else [str(b) for b in (lora.get("base_model"), model.get("base_model")) if b]
         name = tag or default_tag(str(model.get("name") or model_id), version)
         if not TAG_RE.match(name):
             raise MatrixError(f"invalid Ollama tag {name!r} (lowercase name[:tag])")
+        installed = ollama_models(host=ollama_host, transport=ollama_transport)
+        if not replace:
+            _check_tag_is_free(name, installed, (mv.get("serving") or {}).get("model"))
 
         downloaded = http_client.registry.download(model_id, version=int(version), dest_dir=tmp)
         artifact = _safe_extract(downloaded, tmp / "unpacked") if zipfile.is_zipfile(downloaded) else downloaded
-        modelfile = build_modelfile(artifact, base=base, is_adapter=is_adapter, lora_hint=bool(lora))
+        modelfile = build_modelfile(
+            artifact, base=bases[0] if bases else None, is_adapter=is_adapter, lora_hint=bool(lora)
+        )
+        if modelfile.kind == "adapter":
+            picked = _pick_base(bases, installed, explicit=bool(base))
+            if picked != modelfile.base:
+                modelfile = build_modelfile(modelfile.source, base=picked, is_adapter=True)
         mf_path = tmp / "Modelfile"
         mf_path.write_text(modelfile.text, encoding="utf-8")
 
@@ -250,6 +331,7 @@ def _parser() -> argparse.ArgumentParser:
     kind.add_argument("--adapter", dest="is_adapter", action="store_true", default=None, help="artifact is an adapter")
     kind.add_argument("--full-model", dest="is_adapter", action="store_false", help="artifact is a whole model")
     p.add_argument("--ollama", default="ollama", help="ollama executable")
+    p.add_argument("--replace", action="store_true", help="overwrite a tag that exists and is not this version's")
     p.add_argument("--keep-files", action="store_true", help="keep the downloaded files and the Modelfile")
     return p
 
@@ -265,6 +347,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             is_adapter=args.is_adapter,
             ollama=args.ollama,
             keep_files=args.keep_files,
+            replace=args.replace,
         )
     except (MatrixError, httpx.HTTPError) as exc:
         detail = ""

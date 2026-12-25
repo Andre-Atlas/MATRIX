@@ -6,10 +6,13 @@ import { EmptyState, InlineErrorAlert, TableSkeleton } from "@/components/ui";
 import { extractGatewayErrorMessage, formatTokenCount, formatUSD } from "@/lib/gateway";
 import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
 import type {
+  GatewayCacheMode,
+  GatewaySemanticCacheState,
   GatewayVirtualKey,
   GatewayVirtualKeyCreateResponse,
   GatewayVirtualKeysResponse,
 } from "@/lib/types";
+import { CacheModeOptions, KeyCacheMode, SemanticCacheNote } from "./key-cache-mode";
 
 const KEY_STATUS_STYLE: Record<string, string> = {
   active: "border-emerald-700/70 bg-emerald-950/60 text-emerald-200",
@@ -46,6 +49,9 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
   const [budgetTokens, setBudgetTokens] = useState("");
   const [allowedModels, setAllowedModels] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
+  const [cacheMode, setCacheMode] = useState<GatewayCacheMode>("exact");
+  /** `null` on a server without the cache mode of a key: then nothing of it is shown or sent. */
+  const [semantic, setSemantic] = useState<GatewaySemanticCacheState | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -73,6 +79,7 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
       }
       const data = (await res.json()) as GatewayVirtualKeysResponse;
       setKeys(Array.isArray(data.items) ? data.items : []);
+      setSemantic(data.semantic_cache ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load virtual keys.");
     } finally {
@@ -130,6 +137,7 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
     if (bUsd !== null) payload.budget_usd = bUsd;
     if (bTok !== null) payload.budget_tokens = bTok;
     if (modelsList.length > 0) payload.allowed_models = modelsList;
+    if (semantic) payload.cache_mode = cacheMode;
     if (expiresAt.trim()) {
       const parsedDate = new Date(expiresAt.trim());
       if (Number.isNaN(parsedDate.getTime())) {
@@ -161,6 +169,7 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
       setBudgetTokens("");
       setAllowedModels("");
       setExpiresAt("");
+      setCacheMode("exact");
       setShowCreate(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Failed to create virtual key.");
@@ -355,7 +364,21 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
                 className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
               />
             </label>
+            {semantic && (
+              <label className="block space-y-1 text-xs">
+                <span className="text-zinc-300 font-medium">Cache Mode</span>
+                <select
+                  value={cacheMode}
+                  onChange={(e) => setCacheMode(e.target.value as GatewayCacheMode)}
+                  aria-describedby={`${formId}-cache`}
+                  className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                >
+                  <CacheModeOptions semantic={semantic} />
+                </select>
+              </label>
+            )}
           </div>
+          {semantic && <SemanticCacheNote semantic={semantic} id={`${formId}-cache`} />}
           <label className="block space-y-1 text-xs">
             <span className="text-zinc-300 font-medium">Allowed Models (comma-separated)</span>
             <input
@@ -413,90 +436,103 @@ export function VirtualKeysPanel({ availableModels = [] }: { availableModels?: s
           </button>
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto">
-          <table aria-label="Virtual keys" className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-zinc-800 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                <th scope="col" className="py-2.5 px-3">Name &amp; Prefix</th>
-                <th scope="col" className="py-2.5 px-3">Status</th>
-                <th scope="col" className="py-2.5 px-3">Limits</th>
-                <th scope="col" className="py-2.5 px-3">Usage</th>
-                <th scope="col" className="py-2.5 px-3">Allowed Models</th>
-                <th scope="col" className="py-2.5 px-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800/60">
-              {keys.map((k) => (
-                <tr key={k.id} className="hover:bg-zinc-800/30">
-                  <td className="py-2.5 px-3 align-middle">
-                    <div className="font-medium text-zinc-100">{k.name}</div>
-                    <div className="font-mono text-[11px] text-zinc-400">{k.display}</div>
-                  </td>
-                  <td className="py-2.5 px-3 align-middle">
-                    <span
-                      className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                        KEY_STATUS_STYLE[k.status] ?? "border-zinc-700 bg-zinc-900 text-zinc-300"
-                      }`}
-                    >
-                      {k.status}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 align-middle font-mono tabular-nums text-zinc-300">
-                    <div>
-                      RPM: {k.limits.rpm ?? "∞"} · TPM: {k.limits.tpm != null ? formatTokenCount(k.limits.tpm) : "∞"}
-                    </div>
-                    <div className="text-[11px] text-zinc-400">
-                      Tokens: {k.limits.budget_tokens != null ? formatTokenCount(k.limits.budget_tokens) : "∞"} · USD:{" "}
-                      {k.limits.budget_usd != null ? formatUSD(k.limits.budget_usd) : "∞"}
-                    </div>
-                  </td>
-                  <td className="py-2.5 px-3 align-middle font-mono tabular-nums text-zinc-300">
-                    <div>
-                      {formatTokenCount(k.usage.spent_tokens)} tok · {formatUSD(k.usage.spent_usd)}
-                    </div>
-                    <div className="text-[11px] text-zinc-400">{k.usage.requests} reqs</div>
-                  </td>
-                  <td className="py-2.5 px-3 align-middle font-mono text-[11px] text-zinc-300">
-                    {k.allowed_models && k.allowed_models.length > 0 ? k.allowed_models.join(", ") : "Any"}
-                  </td>
-                  <td className="py-2.5 px-3 align-middle text-right">
-                    {k.status === "active" && (
-                      confirmRevokeId === k.id ? (
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={revokingId === k.id}
-                            aria-label={`Confirm revoke virtual key ${k.name}`}
-                            onClick={() => void handleRevoke(k.id)}
-                            className="min-h-10 rounded-sm border border-red-700/80 bg-red-950/70 px-2.5 py-1 text-xs font-medium text-red-200 hover:bg-red-900/70 disabled:opacity-50"
-                          >
-                            {revokingId === k.id ? "Revoking..." : "Confirm Revoke"}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Cancel revoke virtual key ${k.name}`}
-                            onClick={() => setConfirmRevokeId(null)}
-                            className="min-h-10 rounded-sm border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          aria-label={`Revoke virtual key ${k.name}`}
-                          onClick={() => setConfirmRevokeId(k.id)}
-                          className="min-h-10 rounded-sm border border-zinc-700 px-3 py-1 text-xs text-red-300 hover:border-red-700/70 hover:bg-red-950/40"
-                        >
-                          Revoke
-                        </button>
-                      )
-                    )}
-                  </td>
+        <div className="space-y-3">
+          {semantic && !showCreate && <SemanticCacheNote semantic={semantic} />}
+          <div className="overflow-x-auto">
+            <table aria-label="Virtual keys" className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-zinc-800 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                  <th scope="col" className="py-2.5 px-3">Name &amp; Prefix</th>
+                  <th scope="col" className="py-2.5 px-3">Status</th>
+                  <th scope="col" className="py-2.5 px-3">Limits</th>
+                  <th scope="col" className="py-2.5 px-3">Usage</th>
+                  <th scope="col" className="py-2.5 px-3">Allowed Models</th>
+                  {semantic && <th scope="col" className="py-2.5 px-3">Cache</th>}
+                  <th scope="col" className="py-2.5 px-3 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-zinc-800/60">
+                {keys.map((k) => (
+                  <tr key={k.id} className="hover:bg-zinc-800/30">
+                    <td className="py-2.5 px-3 align-middle">
+                      <div className="font-medium text-zinc-100">{k.name}</div>
+                      <div className="font-mono text-[11px] text-zinc-400">{k.display}</div>
+                    </td>
+                    <td className="py-2.5 px-3 align-middle">
+                      <span
+                        className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                          KEY_STATUS_STYLE[k.status] ?? "border-zinc-700 bg-zinc-900 text-zinc-300"
+                        }`}
+                      >
+                        {k.status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 align-middle font-mono tabular-nums text-zinc-300">
+                      <div>
+                        RPM: {k.limits.rpm ?? "∞"} · TPM: {k.limits.tpm != null ? formatTokenCount(k.limits.tpm) : "∞"}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">
+                        Tokens: {k.limits.budget_tokens != null ? formatTokenCount(k.limits.budget_tokens) : "∞"} · USD:{" "}
+                        {k.limits.budget_usd != null ? formatUSD(k.limits.budget_usd) : "∞"}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 align-middle font-mono tabular-nums text-zinc-300">
+                      <div>
+                        {formatTokenCount(k.usage.spent_tokens)} tok · {formatUSD(k.usage.spent_usd)}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">{k.usage.requests} reqs</div>
+                    </td>
+                    <td className="py-2.5 px-3 align-middle font-mono text-[11px] text-zinc-300">
+                      {k.allowed_models && k.allowed_models.length > 0 ? k.allowed_models.join(", ") : "Any"}
+                    </td>
+                    {semantic && (
+                      <td className="py-2.5 px-3 align-middle text-zinc-300">
+                        <KeyCacheMode
+                          virtualKey={k}
+                          semantic={semantic}
+                          onSaved={(key) => setKeys((prev) => prev.map((x) => (x.id === key.id ? key : x)))}
+                        />
+                      </td>
+                    )}
+                    <td className="py-2.5 px-3 align-middle text-right">
+                      {k.status === "active" && (
+                        confirmRevokeId === k.id ? (
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={revokingId === k.id}
+                              aria-label={`Confirm revoke virtual key ${k.name}`}
+                              onClick={() => void handleRevoke(k.id)}
+                              className="min-h-10 rounded-sm border border-red-700/80 bg-red-950/70 px-2.5 py-1 text-xs font-medium text-red-200 hover:bg-red-900/70 disabled:opacity-50"
+                            >
+                              {revokingId === k.id ? "Revoking..." : "Confirm Revoke"}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Cancel revoke virtual key ${k.name}`}
+                              onClick={() => setConfirmRevokeId(null)}
+                              className="min-h-10 rounded-sm border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`Revoke virtual key ${k.name}`}
+                            onClick={() => setConfirmRevokeId(k.id)}
+                            className="min-h-10 rounded-sm border border-zinc-700 px-3 py-1 text-xs text-red-300 hover:border-red-700/70 hover:bg-red-950/40"
+                          >
+                            Revoke
+                          </button>
+                        )
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </section>

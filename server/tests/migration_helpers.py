@@ -13,7 +13,7 @@ from alembic.config import Config
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
 PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
-HEAD = "0027"
+HEAD = "0028"
 
 
 def _load_fragment(name: str):
@@ -34,6 +34,7 @@ LATER_COLUMN_FRAGMENTS = (
     "x1_gateway_trace",  # 0019: gateway_virtual_keys.trace_mode
     "g1_ab_routes",  # 0022: gateway_requests.route_name and others, gateway_routes
     "g2c11_cache_mode",  # 0027: gateway_virtual_keys.cache_mode
+    "w2c11_cache_similarity",  # 0028: gateway_requests.cache_similarity
 )
 
 

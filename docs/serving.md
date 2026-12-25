@@ -32,15 +32,19 @@ O comando:
 
 1. baixa o artefato da versão (com conferência de SHA-256) e o desempacota se for um zip (com proteção contra caminhos que saem da pasta e links);
 2. decide o que é: **adaptador** (`adapters.safetensors`, `adapter_model.safetensors`, `adapter_config.json`, um `.safetensors` solto, ou um `.gguf` quando a versão tem `lora_config`) vira `FROM <base>` + `ADAPTER <caminho>`; **modelo inteiro** (um `.gguf`, ou uma pasta com `config.json` e pesos, como um adaptador já fundido) vira `FROM <caminho>`;
-3. escreve o Modelfile e roda `ollama create <tag> -f Modelfile` no Mac;
-4. lê o digest da tag no Ollama do Mac (`GET /api/tags`, em `OLLAMA_HOST` ou `http://127.0.0.1:11434`) e liga a versão à tag pela API.
+3. antes de mexer no Ollama, olha o que já existe nele (`GET /api/tags`, em `OLLAMA_HOST` ou `http://127.0.0.1:11434`):
+   - uma tag que já existe e não é a desta versão **não é sobrescrita**, porque o `ollama create` troca os pesos sem avisar. Use outra `--tag`, ou `--replace` para trocar mesmo;
+   - o modelo base do adaptador **precisa estar instalado**, porque o `ollama create` baixaria o que falta. O comando para e diz o que falta, e nada é baixado sozinho;
+4. escreve o Modelfile e roda `ollama create <tag> -f Modelfile` no Mac;
+5. lê o digest da tag no Ollama do Mac e liga a versão à tag pela API.
 
 Opções:
 
 | Opção | Padrão |
 |---|---|
 | `--tag nome:v1` | `matrix-<nome do modelo>:v<versão>` |
-| `--base <modelo do Ollama>` | `lora_config.base_model` da versão, senão `base_model` do modelo registrado |
+| `--base <modelo do Ollama>` | o primeiro que estiver instalado entre `lora_config.base_model` da versão e `base_model` do modelo registrado. Um fine-tune com MLX grava ali um nome do Hugging Face ou uma pasta, que não é nome do Ollama: nesse caso, passe `--base` |
+| `--replace` | não sobrescreve uma tag que existe e não é a desta versão |
 | `--adapter` / `--full-model` | decidido pelos arquivos |
 | `--ollama <executável>` | `ollama` |
 | `--keep-files` | apaga o download e o Modelfile no fim |
@@ -61,6 +65,7 @@ Na ligação, o servidor confere a tag pelo Ollama que o operador listou em `MAT
 
 - **422** se a tag não existe no Ollama local (a mensagem diz como criá-la), se o nome é inválido ou se é um modelo de nuvem do Ollama (`…-cloud`), que mandaria os prompts para fora do Mac;
 - **409** se o `digest` enviado não bate com o que o Ollama do servidor informa (o servidor está olhando outro Ollama, ou a tag foi recriada);
+- **422** também se a tag foi criada a partir de um modelo de nuvem do Ollama: o nome é comum, mas o Ollama informa `remote_host`, e os prompts sairiam do Mac;
 - **503** se nenhum servidor de modelos local está configurado ou ele não responde.
 
 Na resolução: **404** se o modelo, o alias ou a versão não existe no projeto; **409** se a versão apontada não está servida. Nunca cai para outra versão.
@@ -135,9 +140,10 @@ Promover outra versão a `@champion` (`PUT /api/v1/models/{id}/aliases/champion`
 - Vale para chat (com e sem `stream`) e para embeddings. `matrix/<modelo>@3` fixa uma versão.
 - **Só o provedor local:** uma referência nunca vai para um provedor pago; `provider` diferente de `ollama` dá **400** `served_ref_local_only`.
 - **Sem fallback:** modelo, alias ou versão que não existe no projeto dá **404** `model_ref_not_found`; versão que não está servida dá **409** `model_version_not_served`; nome malformado (`matrix/x` sem `@`) dá **400** `invalid_model_ref`. Nada é chamado nesses casos.
+- **Tag recriada:** uma tag é só um nome. Se ela foi recriada com outros pesos depois da ligação (ou apagada), a versão ligada a ela responde **409** `model_version_changed`, em vez de responder com o modelo novo como se fosse a versão antiga. O gateway compara o digest a cada resolução fora do cache; o benchmark e o experimento da avaliação comparam ao começar. Para voltar a chamar, rode `serve-version` de novo, com uma tag só dessa versão.
 - A ligação da versão é a autorização: a tag servida não precisa estar em `MATRIX_GATEWAY_LOCAL_MODELS`, porque um membro do projeto a ligou depois de o servidor conferir que ela existe no Ollama local. Modelos `*-cloud` continuam recusados.
 - A resposta diz o que foi chamado: `x_matrix.served` (`ref`, `model_name`, `version`, `alias`, `model`, `digest`) e os cabeçalhos `x-matrix-served-version` e `x-matrix-served-model`. O log do gateway guarda a tag que respondeu.
-- O cache de respostas do gateway usa a tag, então a resposta guardada da versão antiga não volta depois da troca.
+- O cache de respostas do gateway usa a tag e o digest, então a resposta guardada da versão antiga não volta depois da troca do alias nem de recriar a tag.
 - Chave virtual com `allowed_models` pode listar a própria referência (`"matrix/minha-lora@champion"`) ou a tag (`"ollama/<tag>"`).
 - **Cache de resolução:** curto, por projeto (`MATRIX_GATEWAY_SERVED_REF_CACHE_SECONDS`, padrão 2 s, `0` desliga). Qualquer mudança de alias, de ligação ou a remoção de um modelo limpa o cache do projeto na hora e de novo quando a mudança é gravada; uma resolução lida antes da mudança nunca é guardada depois dela. A API roda um processo só, então a troca vale na próxima requisição; com vários processos, o prazo do cache limita o atraso dos outros.
 

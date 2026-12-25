@@ -1073,6 +1073,8 @@ export type GatewayStats = {
 /** `cache` block of `GET /gateway/stats`: project-wide (cache hits are logged under provider `cache`). */
 export type GatewayCacheStats = {
   hits: number;
+  /** Of `hits`, the ones that got the answer of a similar prompt; the rest are exact. Absent on older servers. */
+  semantic_hits?: number;
   requests: number;
   hit_rate: number | null;
   latency_p50_ms: number | null;
@@ -1178,7 +1180,10 @@ export type GatewayLogEntry = {
   cost_usd?: number;
   saved_cost_usd?: number;
   cost_saved_usd?: number;
+  /** How close the prompt was, only on a semantic hit. */
   cache_score?: number | null;
+  /** Which match answered a cache hit; null when the cache did not answer. */
+  cache_kind?: "exact" | "semantic" | null;
   error_message?: string | null;
   client_ip?: string;
   simulated?: boolean;
@@ -1290,11 +1295,21 @@ export type GatewayVirtualKey = {
     requests: number;
   };
   allowed_models: string[] | null;
+  /** Absent on servers before G2 (ciclo 11), where every key was `exact`. */
+  cache_mode?: GatewayCacheMode;
 };
+
+/** `exact`: the same prompt. `semantic`: also a prompt close enough to a stored one. */
+export type GatewayCacheMode = "off" | "exact" | "semantic";
+
+/** Whether this server takes `cache_mode: semantic`; `reason` says why not. */
+export type GatewaySemanticCacheState = { enabled: boolean; threshold: number; reason: string | null };
 
 export type GatewayVirtualKeysResponse = {
   items: GatewayVirtualKey[];
   total: number;
+  /** Absent on servers that do not have the cache mode of a key. */
+  semantic_cache?: GatewaySemanticCacheState;
 };
 
 export type GatewayVirtualKeyCreateResponse = {

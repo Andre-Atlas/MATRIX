@@ -158,6 +158,18 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
               />
             </div>
           )}
+          {cache?.semantic_hits != null && cache.hits > 0 && (
+            <dl className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
+              <div className="flex gap-1.5">
+                <dt>Exatos</dt>
+                <dd className="font-mono text-zinc-200">{(cache.hits - cache.semantic_hits).toLocaleString("pt-BR")}</dd>
+              </div>
+              <div className="flex gap-1.5">
+                <dt>Semânticos</dt>
+                <dd className="font-mono text-zinc-200">{cache.semantic_hits.toLocaleString("pt-BR")}</dd>
+              </div>
+            </dl>
+          )}
           <div className="mt-2 text-xs text-zinc-400">
             Latência do cache:{" "}
             {cacheP50 ? (

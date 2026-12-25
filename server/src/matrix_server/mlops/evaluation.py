@@ -17,7 +17,8 @@ the labelled demo mode (`demo: true`).
 The served tag is not in the operator's list of approved models (`MATRIX_LOCAL_BENCHMARK_MODELS`, the judge's
 list): it is approved here because the version is bound to it in this project, and the binding was checked on the
 local Ollama when it was made (S1). The engines check the binding again when they run (`served_model_for`), so a
-binding cleared or moved in between is not called.
+binding cleared or moved in between is not called, and neither is a tag that was recreated with other weights
+since (`check_served_weights`, Z1): its score would be recorded as this version's.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from matrix_server.benchmarks.catalog import OWN_FIXTURE_LABEL, TASK_CATALOG
 from matrix_server.benchmarks.local_engine import MAX_SAMPLES
+from matrix_server.mlops.serving import check_served_weights
 from matrix_server.storage.models import ModelVersion
 
 # Harness tasks on the own fixtures (B1). `humaneval` (code_mini) is real too but needs the Docker sandbox, so
@@ -79,7 +81,8 @@ def served_model_for(db: Session, project_id: str, model_version_id: str | None,
     """The served tag of `model_version_id` when it is `model` (Ollama names, `:latest` implied), else None.
 
     The engines call this when they run, so the approval of a served tag holds only while the version is
-    still bound to it in this project."""
+    still bound to it in this project. `ServingError("changed")` when the local Ollama says the tag now holds
+    other weights than the ones bound."""
     if not model_version_id or not model:
         return None
     mv = db.scalars(
@@ -87,7 +90,10 @@ def served_model_for(db: Session, project_id: str, model_version_id: str | None,
     ).first()
     if mv is None or mv.serving_provider != "ollama" or not mv.serving_model:
         return None
-    return mv.serving_model if _norm(mv.serving_model) == _norm(model) else None
+    if _norm(mv.serving_model) != _norm(model):
+        return None
+    check_served_weights(mv.serving_model, mv.serving_digest, project_id=project_id)
+    return mv.serving_model
 
 
 def _norm(name: str) -> str:

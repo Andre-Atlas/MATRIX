@@ -63,7 +63,7 @@ def test_build_modelfile_for_each_artifact_shape(tmp_path: Path) -> None:
 
     with pytest.raises(MatrixError, match="pass the base model"):
         serving.build_modelfile(adapter, base=None, is_adapter=None)
-    for bad in ("qwen\nSYSTEM evil", 'qw"en', "gpt-oss:120b-cloud", "  "):
+    for bad in ("qwen\nSYSTEM evil", 'qw"en', "gpt-oss:120b-cloud", "gpt-oss:120b-Cloud", "big-cloud:latest", "  "):
         with pytest.raises(MatrixError):
             serving.build_modelfile(adapter, base=bad, is_adapter=None)
 
@@ -132,11 +132,15 @@ def test_safe_extract_refuses_escapes_and_links(tmp_path: Path) -> None:
 class _Fakes:
     """MATRIX server (registry + download) and the operator's Ollama, both as MockTransports."""
 
-    def __init__(self, artifact: bytes, *, lora: dict[str, Any] | None) -> None:
+    def __init__(
+        self, artifact: bytes, *, lora: dict[str, Any] | None, base_model: str | None = None, bound: str | None = None
+    ) -> None:
         self.artifact = artifact
         self.lora = lora
         self.calls: list[tuple[str, str, Any]] = []
-        self.ollama_models: list[dict[str, Any]] = []
+        self.base_model = base_model
+        self.serving = {"provider": "ollama", "model": bound} if bound else None
+        self.ollama_models: list[dict[str, Any]] = [{"name": "qwen2.5:0.5b", "digest": "0" * 64}]
         self.commands: list[list[str]] = []
         self.create_rc = 0
 
@@ -146,8 +150,8 @@ class _Fakes:
         self.calls.append((m, p, body))
         if m == "GET" and p == "/api/v1/mlops/models/mod_1":
             return httpx.Response(200, json={
-                "id": "mod_1", "name": "Demo LoRA", "base_model": None, "aliases": {},
-                "versions": [{"version": 1, "lora_config": self.lora}],
+                "id": "mod_1", "name": "Demo LoRA", "base_model": self.base_model, "aliases": {},
+                "versions": [{"version": 1, "lora_config": self.lora, "serving": self.serving}],
             })
         if m == "GET" and p == "/api/v1/models/mod_1/versions/1/files":
             sha = hashlib.sha256(self.artifact).hexdigest()
@@ -167,6 +171,7 @@ class _Fakes:
         modelfile = Path(cmd[cmd.index("-f") + 1]).read_text()
         self.modelfile = modelfile
         if self.create_rc == 0:
+            self.ollama_models = [m for m in self.ollama_models if m["name"] != cmd[2]]
             self.ollama_models.append({"name": cmd[2], "digest": DIGEST})
         return subprocess.CompletedProcess(cmd, self.create_rc, stdout="", stderr="Error: invalid adapter")
 
@@ -204,6 +209,84 @@ def test_serve_version_refuses_a_bad_tag_before_downloading(tmp_path: Path) -> N
     with pytest.raises(MatrixError, match="invalid Ollama tag"):
         serving.serve_version("mod_1", 1, tag="Bad Tag", client=_client(fakes.server), runner=fakes.runner, workdir=tmp_path)
     assert not fakes.commands
+
+
+def _serve(fakes: _Fakes, tmp_path: Path, **kw: Any) -> dict[str, Any]:
+    return serving.serve_version(
+        "mod_1", 1, client=_client(fakes.server), runner=fakes.runner,
+        ollama_transport=httpx.MockTransport(fakes.ollama), workdir=tmp_path, **kw,
+    )
+
+
+ADAPTER = {"adapters.safetensors": b"w", "adapter_config.json": b"{}"}
+
+
+def test_serve_version_does_not_overwrite_a_tag_of_something_else(tmp_path: Path) -> None:
+    """Z1 of ciclo 9: `ollama create` replaces an existing tag without a word. The default tag has only the model's
+    name and version, so the same name in another project gives the same tag; a typo could even hit the judge."""
+    for tag in ("matrix-demo-lora:v1", "QWEN2.5:7b"):
+        fakes = _Fakes(_zip(ADAPTER), lora={"base_model": "qwen2.5:0.5b"})
+        fakes.ollama_models.append({"name": tag, "digest": "7" * 64})
+        with pytest.raises(MatrixError, match="already exists.*--replace"):
+            _serve(fakes, tmp_path, tag=None if tag.startswith("matrix-") else tag.lower())
+        assert not fakes.commands and not [c for c in fakes.calls if c[0] == "PUT" or "download" in c[1]]
+
+    # Serving the same version again (its own tag) and an explicit `replace` still work.
+    own = _Fakes(_zip(ADAPTER), lora={"base_model": "qwen2.5:0.5b"}, bound="matrix-demo-lora:v1")
+    own.ollama_models.append({"name": "matrix-demo-lora:v1", "digest": "7" * 64})
+    assert _serve(own, tmp_path)["digest"] == DIGEST
+    forced = _Fakes(_zip(ADAPTER), lora={"base_model": "qwen2.5:0.5b"})
+    forced.ollama_models.append({"name": "matrix-demo-lora:v1", "digest": "7" * 64})
+    assert _serve(forced, tmp_path, replace=True)["digest"] == DIGEST
+
+
+def test_serve_version_never_makes_ollama_download_the_base(tmp_path: Path) -> None:
+    """The MLX run records the base it trained on (a Hugging Face id or a local folder), which is no Ollama name:
+    `ollama create` would go and pull it. The first recorded base that is installed is used, else it stops."""
+    mlx = {"base_model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit"}
+    fakes = _Fakes(_zip(ADAPTER), lora=mlx)
+    with pytest.raises(MatrixError, match="would download it"):
+        _serve(fakes, tmp_path)
+    with pytest.raises(MatrixError, match="would download it"):
+        _serve(fakes, tmp_path, base="llama3.2:1b")
+    assert not fakes.commands
+
+    installed = _Fakes(_zip(ADAPTER), lora=mlx, base_model="qwen2.5:0.5b")
+    assert _serve(installed, tmp_path)["base"] == "qwen2.5:0.5b"
+    assert installed.modelfile.startswith("FROM qwen2.5:0.5b\nADAPTER ")
+
+    # A folder recorded in the registry is not read from this machine; one the operator types is.
+    folder = tmp_path / "base-model"
+    folder.mkdir()
+    with pytest.raises(MatrixError, match="would download it"):
+        _serve(_Fakes(_zip(ADAPTER), lora={"base_model": str(folder)}), tmp_path)
+    assert _serve(_Fakes(_zip(ADAPTER), lora=None), tmp_path, base=str(folder))["base"] == str(folder)
+
+
+def test_serve_version_refuses_a_base_that_runs_in_the_ollama_cloud(tmp_path: Path) -> None:
+    fakes = _Fakes(_zip(ADAPTER), lora={"base_model": "mine:v1"})
+    fakes.ollama_models.append({"name": "mine:v1", "digest": "1" * 64, "remote_host": "https://ollama.com:443"})
+    with pytest.raises(MatrixError, match="outside this machine"):
+        _serve(fakes, tmp_path)
+    assert not fakes.commands
+
+
+@pytest.mark.parametrize(
+    ("value", "url"),
+    [
+        (None, "http://127.0.0.1:11434"),
+        ("127.0.0.1", "http://127.0.0.1:11434"),
+        ("0.0.0.0", "http://127.0.0.1:11434"),
+        ("0.0.0.0:11500", "http://127.0.0.1:11500"),
+        ("localhost:11434", "http://localhost:11434"),
+        ("http://127.0.0.1:11434/", "http://127.0.0.1:11434"),
+    ],
+)
+def test_ollama_host_as_the_ollama_command_takes_it(monkeypatch, value: str | None, url: str) -> None:
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    if value is not None:
+        monkeypatch.setenv("OLLAMA_HOST", value)
+    assert serving._ollama_url() == url
 
 
 def test_main_reports_errors(monkeypatch, capsys) -> None:

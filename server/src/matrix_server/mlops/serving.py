@@ -9,6 +9,10 @@ on their own machine (SDK, `matrix_sdk.serving.serve_version`), which builds the
 `ollama create` there and then calls the binding API. The server only checks that the tag exists, through
 the inference routes ADR-016 already allows (`GET /api/tags`, `POST /api/show`), with `local_model_client`.
 
+A tag is only a name: `ollama create` over it leaves the same name with other weights, and a version still bound
+to it would answer (and be scored) as the old one. `check_served_weights` compares the digest Ollama reports now
+with the one of the binding; the gateway and the real evaluation refuse to call the tag when they differ (Z1).
+
 `resolve_served(db, project_id, "name@alias")` turns a registry reference into the tag to call; the gateway
 (G1) and the real evaluation (A1) build on it.
 """
@@ -32,6 +36,7 @@ SERVING_PROVIDERS = frozenset({"ollama"})
 SERVING_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$")
 DIGEST_RE = re.compile(r"^(?:sha256:)?[0-9a-f]{12,64}$")
 _PROBE_TIMEOUT_SECONDS = 10.0
+_RECHECK_TIMEOUT_SECONDS = 3.0  # before a call: a server too busy to list its models is left to the call itself
 _MAX_LISTING_BYTES = 5_000_000
 _REF_TARGET_RE = re.compile(r"^[A-Za-z0-9_-]{1,50}$")
 
@@ -90,11 +95,20 @@ def validate_serving_model(provider: str, model: str) -> str:
     return name
 
 
-def check_ollama_tag(model: str, *, project_id: str | None = None, session_factory=None) -> str | None:
+def same_digest(a: str | None, b: str | None) -> bool:
+    """Whether two digests name the same weights; an abbreviated one matches the full one, an unknown one anything."""
+    left, right = normalize_digest(a), normalize_digest(b)
+    return not left or not right or left.startswith(right) or right.startswith(left)
+
+
+def check_ollama_tag(
+    model: str, *, project_id: str | None = None, session_factory=None, timeout: float = _PROBE_TIMEOUT_SECONDS
+) -> str | None:
     """Digest of `model` on the configured local Ollama, or `ServingError`.
 
     `GET /api/tags` first (it carries the digest); if the server does not list models that way,
-    `POST /api/show` only proves the tag exists. Both are inference routes ADR-016 allows.
+    `POST /api/show` only proves the tag exists. Both are inference routes ADR-016 allows. A tag made from
+    an Ollama cloud model has an ordinary name, but its prompts go to `remote_host`: refused.
     """
     base = resolve_local_model_base_url()
     if base is None:
@@ -106,7 +120,7 @@ def check_ollama_tag(model: str, *, project_id: str | None = None, session_facto
         purpose="model",
         project_id=project_id,
         session_factory=session_factory,
-        timeout=_PROBE_TIMEOUT_SECONDS,
+        timeout=timeout,
         max_response_bytes=_MAX_LISTING_BYTES,
     )
     wanted = normalize_tag(model)
@@ -124,6 +138,7 @@ def check_ollama_tag(model: str, *, project_id: str | None = None, session_facto
                 continue
             name = row.get("name") or row.get("model")
             if isinstance(name, str) and normalize_tag(name) == wanted:
+                _refuse_remote(model, row)
                 digest = row.get("digest")
                 return normalize_digest(digest) if isinstance(digest, str) and DIGEST_RE.match(digest) else None
         raise ServingError("not_found", _missing_message(model))
@@ -135,7 +150,42 @@ def check_ollama_tag(model: str, *, project_id: str | None = None, session_facto
         raise ServingError("not_found", _missing_message(model))
     if not show.is_success:
         raise ServingError("unavailable", f"local model server answered HTTP {show.status_code} to /api/show")
+    try:
+        shown = show.json()
+    except ValueError:
+        shown = None
+    if isinstance(shown, dict):
+        _refuse_remote(model, shown)
     return None
+
+
+def _refuse_remote(model: str, info: dict[str, Any]) -> None:
+    if info.get("remote_host") or info.get("remote_model"):
+        raise ServingError(
+            "invalid",
+            f"model '{model[:80]}' was made from an Ollama cloud model: it runs outside this machine and cannot be served",
+        )
+
+
+def check_served_weights(model: str, digest: str | None, *, project_id: str | None = None) -> None:
+    """`ServingError("changed")` when `model` no longer holds the weights a version was bound to (`digest`).
+
+    Called right before the tag is used. Without a digest in the binding (a server that lists none) there is
+    nothing to compare. If the model server does not answer, the call that follows reports it."""
+    if not digest:
+        return
+    try:
+        reported = check_ollama_tag(model, project_id=project_id, timeout=_RECHECK_TIMEOUT_SECONDS)
+    except ServingError as exc:
+        if exc.code == "unavailable":
+            return
+        raise ServingError("changed", str(exc)) from exc
+    if not same_digest(reported, digest):
+        raise ServingError(
+            "changed",
+            f"'{model[:80]}' on the local Ollama now holds other weights ({(reported or '')[:12]}) than the version was "
+            f"bound to ({(normalize_digest(digest) or '')[:12]}); serve the version again, under a tag of its own",
+        )
 
 
 def _missing_message(model: str) -> str:
@@ -222,10 +272,12 @@ __all__ = [
     "ServedTarget",
     "ServingError",
     "check_ollama_tag",
+    "check_served_weights",
     "normalize_digest",
     "normalize_tag",
     "parse_ref",
     "resolve_served",
+    "same_digest",
     "validate_serving_model",
     "version_serving",
 ]

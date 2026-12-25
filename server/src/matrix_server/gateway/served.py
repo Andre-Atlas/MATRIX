@@ -11,6 +11,9 @@ calls on the next request, with no code change.
 - The binding is the authorization: the served tag does not need to be in `MATRIX_GATEWAY_LOCAL_MODELS`
   (a project member bound it after the server checked it exists on the local Ollama), but it is checked
   again here (name shape, never an Ollama `*-cloud` model).
+- The tag must still hold the weights the version was bound to: its digest on the local Ollama is compared
+  on every resolution that is not cached, and a tag recreated since (or gone) is 409, never answered as the
+  old version (Z1, ciclo 9).
 - Resolutions are cached for a short time per project (`MATRIX_GATEWAY_SERVED_REF_CACHE_SECONDS`,
   default 2 s, 0 turns the cache off). Any change to an alias, a serving binding or a model of the
   project empties that project's entries, right away and again when the change commits; a resolution
@@ -31,6 +34,7 @@ from sqlalchemy.orm import Session
 from matrix_server.mlops.serving import (
     ServedTarget,
     ServingError,
+    check_served_weights,
     parse_ref,
     resolve_served,
     validate_serving_model,
@@ -132,7 +136,8 @@ def resolve_served_ref(session_factory: Callable[[], Session], project_id: str, 
     """`matrix/<name>@<alias>` -> the served target in `project_id`, or `ServingError`.
 
     Codes: `invalid` (malformed reference), `not_found` (model, alias or version missing in this project),
-    `not_served` (the version has no binding, or its binding is not a local model this gateway may call).
+    `not_served` (the version has no binding, or its binding is not a local model this gateway may call),
+    `changed` (the tag does not hold the weights the version was bound to any more).
     """
     name, target = parse_ref(model[len(SERVED_REF_PREFIX) :])
     key = f"{name}@{target.lower()}"
@@ -148,6 +153,7 @@ def resolve_served_ref(session_factory: Callable[[], Session], project_id: str, 
         raise ServingError(
             "not_served", f"version {resolved.version} of '{resolved.model_name}' is not bound to a local model"
         ) from exc
+    check_served_weights(resolved.model, resolved.digest, project_id=project_id)
     served_ref_cache.put(project_id, key, resolved, generation, _cache_seconds())
     return resolved
 

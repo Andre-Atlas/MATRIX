@@ -1,11 +1,13 @@
 import type {
   CircuitBreakerState,
+  GatewayCacheMode,
   GatewayLogEntry,
   GatewayLogStatus,
   GatewayProviderHealth,
   GatewayProviderStatus,
   GatewayRoute,
   GatewayRouteResults,
+  GatewaySemanticCacheState,
   GatewayStats,
 } from "./types";
 
@@ -249,10 +251,23 @@ export function computeGatewayStatsFromLogs(logs: GatewayLogEntry[]): Partial<Ga
   };
 }
 
+const CACHE_MODE_LABEL: Record<GatewayCacheMode, string> = { exact: "Exact", off: "Off", semantic: "Semantic" };
+
+export function cacheModeLabel(mode: GatewayCacheMode): string {
+  return CACHE_MODE_LABEL[mode] ?? mode;
+}
+
+/** What to warn about a key whose mode is not what happens; `null` when they agree. */
+export function cacheModeEffect(mode: GatewayCacheMode, semantic: GatewaySemanticCacheState): string | null {
+  return mode === "semantic" && !semantic.enabled ? "Works as Exact while the semantic cache is off on this server." : null;
+}
+
 export type GatewayXMatrixMeta = {
   simulated?: boolean;
   provider?: string;
   cache?: string;
+  /** Only on a semantic hit. */
+  cache_similarity?: number;
   usage_estimated?: boolean;
   warnings?: string[];
 };

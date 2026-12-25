@@ -361,3 +361,16 @@ def test_admin_serve_version_without_the_sdk(monkeypatch, capsys):
         cli.admin(["serve-version", "m1", "2"])
     assert exc.value.code == 1
     assert "needs the matrix-sdk package" in capsys.readouterr().err
+
+
+def test_a_tag_made_from_an_ollama_cloud_model_is_refused(env):
+    """Z1 of ciclo 9: `ollama create mine:v1` FROM a cloud model has an innocent name, but its prompts go to
+    `remote_host`."""
+    client, member = env["client"], env["a"]["member"]
+    mid = client.post("/api/v1/mlops/models", headers=member, json={"name": "cloudy"}).json()["id"]
+    assert client.post(f"/api/v1/mlops/models/{mid}/versions", headers=member, json={}).status_code == 201
+    env["ollama"].models.append(
+        {"name": "mine:v1", "digest": "e" * 64, "remote_model": "gpt-oss:120b", "remote_host": "https://ollama.com:443"}
+    )
+    resp = client.put(f"/api/v1/models/{mid}/versions/1/serving", headers=member, json={"model": "mine:v1"})
+    assert resp.status_code == 422 and "outside this machine" in resp.json()["detail"], resp.text
