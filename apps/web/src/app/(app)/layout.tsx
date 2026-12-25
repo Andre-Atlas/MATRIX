@@ -28,6 +28,7 @@ const NAV = [
   { href: "/benchmarks", label: "Benchmarks" },
   { href: "/sandboxes", label: "Sandboxes" },
   { href: "/vectors", label: "Vector Space" },
+  { href: "/drift", label: "Drift" },
   { href: "/safety", label: "Safety & OWASP" },
   { href: "/gateway", label: "AI Gateway" },
   { href: "/annotations", label: "Annotations" },

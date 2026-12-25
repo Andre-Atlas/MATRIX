@@ -19,6 +19,7 @@ import {
 } from "./mock-data";
 import { blindGet, blindSend } from "./mock-blind-comparisons";
 import { calibrationGet, calibrationSend } from "./mock-calibration";
+import { driftGet, driftSend } from "./mock-drift";
 import { evalExportJsonl, evalGet, evalSend } from "./mock-evals";
 import { createMockGatewayKey, listMockGatewayKeys, revokeMockGatewayKey } from "./mock-gateway";
 import { gatewayRoutesGet, gatewayRoutesSend } from "./mock-gateway-routes";
@@ -253,6 +254,9 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
   const blindResult = blindGet(p);
   if (blindResult !== undefined) return blindResult as T;
 
+  const driftResult = driftGet(p, params);
+  if (driftResult !== undefined) return driftResult as T;
+
   const playgroundResult = playgroundGet(p, params);
   if (playgroundResult !== undefined) return playgroundResult as T;
 
@@ -302,6 +306,7 @@ export async function mockSend<T>(
     gatewayRoutesSend(m, p, body) ??
     calibrationSend(m, p, body) ??
     blindSend(m, p, body) ??
+    driftSend(m, p, body) ??
     playgroundSend(m, p, body) ??
     syntheticSend(m, p, body) ??
     evalSend(m, p, body) ??
