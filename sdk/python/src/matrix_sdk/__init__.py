@@ -1,10 +1,11 @@
-from . import data_sets
+from . import data_sets, drift
 from .benchmarks import BenchmarksClient
 from .blind import BlindComparison, BlindComparisonsClient, BlindPair
 from .calibration import Calibration, CalibrationsClient
 from .client import MatrixClient, MatrixError, init
 from .data_sets import DataSetsClient
 from .datasets import DatasetsClient
+from .drift import DriftClient, DriftColumn, DriftReport
 from .experiments import (
     Experiment,
     ExperimentDetail,
@@ -50,6 +51,9 @@ __all__ = [
     "CalibrationsClient",
     "DataSetsClient",
     "DatasetsClient",
+    "DriftClient",
+    "DriftColumn",
+    "DriftReport",
     "Experiment",
     "ExperimentDetail",
     "ExperimentsClient",
@@ -73,6 +77,7 @@ __all__ = [
     "current_run",
     "current_trace_id",
     "data_sets",
+    "drift",
     "finish",
     "init",
     "lineage",

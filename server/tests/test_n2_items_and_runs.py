@@ -166,6 +166,7 @@ METRICS = [{"type": "tool_call_accuracy"},
 
 
 def test_experiment_sends_the_history_scores_the_calls_and_rejudges_them(env, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("MATRIX_JUDGE_PROVIDER", "fake")  # the assertions below are about the simulated judge; with Ollama up (make verify-local) the default judge is real
     agent = Agent([call("weather", city="Natal")])
     monkeypatch.setitem(providers._PROVIDERS, "agent", lambda **_: agent)
     ds = _dataset(env, ITEM)
