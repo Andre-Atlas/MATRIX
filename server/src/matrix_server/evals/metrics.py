@@ -24,6 +24,7 @@ from matrix_server import metrics as platform_metrics
 from matrix_server.evals.budget import JudgeCancelled, JudgeTimeout, check_budget, expired
 from matrix_server.evals.judge import Judge, JudgeParseError, sanitize_judge_text
 from matrix_server.evals.providers import Embedder
+from matrix_server.patterns import compile_pattern
 
 __all__ = [
     "METRIC_TYPES",
@@ -473,8 +474,8 @@ class Regex(Metric):
     def validate(self) -> None:
         self._str_param("pattern", required=True, max_len=MAX_REGEX_PATTERN)
         try:
-            self._rx = regex.compile(self.params["pattern"])
-        except regex.error as exc:
+            self._rx = compile_pattern(self.params["pattern"])
+        except ValueError as exc:
             raise ValueError(f"regex: invalid pattern: {exc}") from None
 
     def evaluate(self, case: EvalCase, deps: EvalDeps | None = None) -> MetricResult:
@@ -537,8 +538,8 @@ def _check_schema_keywords(node: Any, depth: int = 0) -> None:
                 if len(value) > MAX_REGEX_PATTERN:
                     raise ValueError("is_json: schema pattern is too long")
                 try:
-                    regex.compile(value)
-                except regex.error as exc:
+                    compile_pattern(value)
+                except ValueError as exc:
                     raise ValueError(f"is_json: invalid schema pattern: {exc}") from None
             _check_schema_keywords(value, depth + 1)
     elif isinstance(node, list):
