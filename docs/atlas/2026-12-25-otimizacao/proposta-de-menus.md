@@ -1,6 +1,6 @@
 # Proposta de menus e ligações
 
-**Proposta, não aplicada.** Espera o André ver e decidir. O levantamento está em [`mapa-de-telas.md`](mapa-de-telas.md).
+**Aprovada pelo André em 2026-12-25, 19h21 (horário de São Paulo): "Proposta inteira".** Vale tudo o que está aqui: grupos, ligações, telas juntas e nomes. Os PRs ficam prontos e testados, mas só entram no `main` depois que o Mac medir o antes (AND-146), para a medição sair com os menus de hoje. O levantamento está em [`mapa-de-telas.md`](mapa-de-telas.md).
 
 ## O problema em números
 
@@ -98,4 +98,4 @@ Cliques contados a partir da tela de origem. "Sem link" quer dizer voltar ao men
 
 Cada passo é um PR, com a contagem de `make ui-map` antes e depois.
 
-**Escolha do André:** a proposta inteira (recomendada) ou só o passo 1 e as ligações, sem juntar telas.
+**Escolha do André:** a proposta inteira. A outra opção era só agrupar e ligar, sem juntar telas.
