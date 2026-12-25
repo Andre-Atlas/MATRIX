@@ -218,6 +218,7 @@ describe("SOTA Mock API Handlers", () => {
     );
     expect(transcripts.items.length).toBeGreaterThanOrEqual(1);
 
+    expect(transcripts.items[0]).not.toHaveProperty("steps"); // as in the API: only the detail has them
     const taskKey = transcripts.items[0].task_key;
     const transcript = await mockGet<SandboxTaskTranscript>(
       `/api/v1/sandboxes/runs/${runId}/transcripts/${taskKey}`,

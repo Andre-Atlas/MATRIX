@@ -13,6 +13,7 @@ import { NewSandboxModal } from "./new-sandbox-modal";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("SandboxesClient", () => {
@@ -101,6 +102,85 @@ describe("SandboxesClient", () => {
     expect(within(alert).getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
+  describe("steps of a task, with the API's shapes (the list brings only a summary)", () => {
+    const run = MOCK_SANDBOX_RUNS.find((r) => r.id === "sb-run-01")!;
+    const full = MOCK_SANDBOX_TRANSCRIPTS["sb-run-01"][0];
+    const summary = (task_key: string) => {
+      const { steps: _s, scorer_details: _d, verified_artifacts: _a, project_id: _p, ...rest } = full;
+      return { ...rest, id: task_key, task_key };
+    };
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+    it("fetches the detail of the selected task, once each, and shows its steps", async () => {
+      const fetchMock = vi.fn(async (url: RequestInfo | URL) =>
+        json({ ...full, task_key: String(url).endsWith("/b%20c") ? "a/b c" : "first" }));
+      vi.stubGlobal("fetch", fetchMock);
+      render(
+        <SandboxesClient
+          initialRuns={[run]}
+          initialTranscripts={[summary("first"), summary("a/b c")]}
+          initialSelectedRunId={run.id}
+        />,
+      );
+      expect(screen.getByRole("status", { name: "Loading task transcript" })).toBeTruthy();
+      expect(await screen.findByRole("region", { name: "Steps Timeline navigation" })).toBeTruthy();
+      expect(screen.queryByText("No transcript steps recorded yet.")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: /^a\/b c/ }));
+      expect(await screen.findByRole("region", { name: "Steps Timeline navigation" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /^first/ }));
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+        "/api/proxy/sandboxes/runs/sb-run-01/transcripts/first",
+        "/api/proxy/sandboxes/runs/sb-run-01/transcripts/a/b%20c",
+      ]);
+    });
+
+    it("opens the task of the link, and another run at its own first task", async () => {
+      const fetchMock = vi.fn(async (url: RequestInfo | URL) =>
+        json(String(url).endsWith("/transcripts") ? [summary("x"), summary("y")] : full));
+      vi.stubGlobal("fetch", fetchMock);
+      const other = { ...run, id: "sb-run-other", name: "Other run" };
+      const props = {
+        initialRuns: [run, other],
+        initialTranscripts: [summary("first"), summary("second")],
+        initialSelectedRunId: run.id,
+      };
+      const { unmount } = render(<SandboxesClient {...props} initialTaskKey="second" />);
+      expect(screen.getByRole("button", { name: /^second/ }).getAttribute("aria-pressed")).toBe("true");
+      await vi.waitFor(() => expect(String(fetchMock.mock.calls[0][0])).toContain("/transcripts/second"));
+
+      fireEvent.click(screen.getByRole("button", { name: "Inspect run sb-run-other" }));
+      expect((await screen.findByRole("button", { name: /^x/ })).getAttribute("aria-pressed")).toBe("true");
+      unmount();
+
+      render(<SandboxesClient {...props} initialTaskKey="gone" />);
+      expect(screen.getByRole("button", { name: /^first/ }).getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("says so when the detail fails, and loads it on retry", async () => {
+      const fetchMock = vi.fn().mockResolvedValueOnce(json({ detail: "database is away" }, 503)).mockResolvedValue(json(full));
+      vi.stubGlobal("fetch", fetchMock);
+      render(
+        <SandboxesClient initialRuns={[run]} initialTranscripts={[summary(full.task_key)]} initialSelectedRunId={run.id} />,
+      );
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("database is away");
+      expect(screen.queryByText("No transcript steps recorded yet.")).toBeNull();
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      expect(await screen.findByRole("region", { name: "Steps Timeline navigation" })).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("a task without steps says there are none", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => json({ ...full, steps: null })));
+      render(
+        <SandboxesClient initialRuns={[run]} initialTranscripts={[summary(full.task_key)]} initialSelectedRunId={run.id} />,
+      );
+      expect(await screen.findByText("No transcript steps recorded yet.")).toBeTruthy();
+    });
+  });
+
   it("opens New Sandbox Run modal on + New Sandbox Run button click and closes with Escape", () => {
     render(<SandboxesClient initialRuns={MOCK_SANDBOX_RUNS} />);
 
@@ -112,10 +192,10 @@ describe("SandboxesClient", () => {
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(within(dialog).getByText("New Sandbox Run")).toBeTruthy();
 
-    // 3 modular pipeline sections
-    expect(within(dialog).getByText("1. Dataset & Container Policy")).toBeTruthy();
-    expect(within(dialog).getByText("2. Solver Strategy")).toBeTruthy();
-    expect(within(dialog).getByText("3. Scorer & Verification")).toBeTruthy();
+    // 3 sections
+    expect(within(dialog).getByText("1. Task")).toBeTruthy();
+    expect(within(dialog).getByText("2. Scorer")).toBeTruthy();
+    expect(within(dialog).getByText("3. Limits")).toBeTruthy();
 
     // Close on Escape
     fireEvent.keyDown(window, { key: "Escape" });
@@ -252,5 +332,75 @@ describe("NewSandboxModal", () => {
     expect(within(dialog).getByRole("alert").textContent).toContain(
       "Please specify a sandbox run name",
     );
+  });
+
+  const open = () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        return new Response(JSON.stringify({ id: "r1", name: "r" }), { status: 201 });
+      }),
+    );
+    const onCreated = vi.fn();
+    render(<NewSandboxModal open={true} onClose={vi.fn()} onCreated={onCreated} />);
+    const dialog = screen.getByRole("dialog");
+    const fill = (label: RegExp, value: string) =>
+      fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+    const submit = () => fireEvent.submit(dialog.querySelector("form")!);
+    return { calls, onCreated, dialog, fill, submit };
+  };
+
+  // The same bodies are posted to the real API in server/tests/test_z1c10_sandbox_form_payload.py.
+  it("sends only what the API accepts: an inspect run on the operator's model", async () => {
+    const { calls, onCreated, fill, submit } = open();
+    fill(/Run Name/, " sum ");
+    fill(/Task Prompt/, "What is 17 + 25?");
+    fill(/Expected Answer/, "42");
+    submit();
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain("sandboxes/runs");
+    expect(calls[0].body).toEqual({
+      name: "sum",
+      runner_backend: "inspect",
+      solver_config: {
+        tasks: [{ task_key: "task-1", prompt: "What is 17 + 25?", expected_output: "42" }],
+        max_tokens: 256,
+      },
+      scorer_config: { name: "includes" },
+      sandbox_policy: { timeout_seconds: 600, memory_mb: 2048, cpus: 2 },
+    });
+  });
+
+  it("asks for a pattern with regex and takes a rubric with llm_judge", async () => {
+    const { calls, onCreated, dialog, fill, submit } = open();
+    fill(/Run Name/, "r");
+    fill(/Task Prompt/, "Say ok");
+    fill(/^Scorer$/, "regex");
+    expect(within(dialog).queryByLabelText(/Expected Answer/)).toBeNull();
+    submit();
+    expect(within(dialog).getByRole("alert").textContent).toContain("pattern");
+    expect(calls).toHaveLength(0);
+    fill(/Pattern/, "^ok$");
+    submit();
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    expect(calls[0].body.scorer_config).toEqual({ name: "regex", pattern: "^ok$" });
+    expect(calls[0].body.solver_config).toEqual({ tasks: [{ task_key: "task-1", prompt: "Say ok" }], max_tokens: 256 });
+
+    fill(/^Scorer$/, "llm_judge");
+    fill(/Expected Answer/, "ok");
+    fill(/Rubric/, "Accept any case.");
+    submit();
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(2));
+    expect(calls[1].body.scorer_config).toEqual({ name: "llm_judge", rubric: "Accept any case." });
+  });
+
+  it("offers no invented dataset, refused backend or paid model", () => {
+    const { dialog } = open();
+    const options = [...dialog.querySelectorAll("option")].map((o) => o.getAttribute("value"));
+    expect(options).toEqual(["includes", "match", "exact", "regex", "llm_judge"]);
+    expect(dialog.textContent).not.toMatch(/ds-code|kubernetes|claude|gpt/i);
   });
 });

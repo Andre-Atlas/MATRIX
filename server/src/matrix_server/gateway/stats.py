@@ -94,7 +94,7 @@ def _rate(num: int, den: int) -> float | None:
 
 def _empty_group() -> dict[str, Any]:
     return {
-        "n": 0, "ok": 0, "err": 0, "cancelled": 0, "sim": 0, "hits": 0,
+        "n": 0, "ok": 0, "err": 0, "cancelled": 0, "sim": 0, "hits": 0, "sem": 0,
         "tok_hit": 0, "cost_hit": 0.0, "cost_paid": 0.0, "lat_sum": 0.0, "fallback_24h": 0, "direct": 0,
         "att": 0, "att_sim": 0,  # failed cascade attempts: per-provider metrics only
     }  # fmt: skip
@@ -145,6 +145,7 @@ def _collect_sql(gateway: GatewayRouter, project_id: str, start: datetime, now: 
             func.sum(GatewayRequest.latency_ms),
             func.sum(case((and_(GatewayRequest.status == "FALLBACK", GatewayRequest.ts >= cutoff_24h), 1), else_=0)),
             func.sum(case((direct, 1), else_=0)),
+            func.count(GatewayRequest.cache_similarity),  # non-null only on a semantic hit
         )
         .where(*base)
         .group_by(GatewayRequest.provider)
@@ -156,7 +157,7 @@ def _collect_sql(gateway: GatewayRouter, project_id: str, start: datetime, now: 
             g = _empty_group()
             keys = (
                 "n", "ok", "err", "cancelled", "sim", "hits", "tok_hit", "cost_hit", "cost_paid", "lat_sum",
-                "fallback_24h", "direct",
+                "fallback_24h", "direct", "sem",
             )  # fmt: skip
             for key, val in zip(keys, row[1:], strict=True):
                 g[key] = val or 0
@@ -216,6 +217,7 @@ def _collect_memory(gateway: GatewayRouter, project_id: str, start: datetime, no
         g["sim"] += 1 if log.simulated else 0
         hit = log.status == "CACHE_HIT"
         g["hits"] += 1 if hit else 0
+        g["sem"] += 1 if log.cache_similarity is not None else 0
         if hit:
             g["tok_hit"] += log.total_tokens
             g["cost_hit"] += log.cost_usd
@@ -293,6 +295,7 @@ def _build(raw: dict[str, Any], window_hours: int, start: datetime, now: datetim
         "provider_errors_scope": PROVIDER_ERRORS_SCOPE,
         "cache": {
             "hits": tot["hits"],
+            "semantic_hits": int(tot["sem"]),  # answered with the answer of a similar prompt; the rest are exact
             "requests": tot["n"],
             "hit_rate": _rate(tot["hits"], tot["n"]),
             "latency_p50_ms": _r(percentile(cache_lat, 0.50)),

@@ -30,6 +30,15 @@ describe("GatewayMetrics", () => {
     expect(screen.getByText(/Nenhuma chamada nas últimas 24h/)).toBeTruthy();
   });
 
+  it("separates semantic hits from exact ones, and says nothing when the server does not", () => {
+    const cache = { ...EMPTY.cache!, hits: 7, requests: 10, hit_rate: 0.7 };
+    const { rerender } = render(<GatewayMetrics stats={{ ...EMPTY, total_requests: 10, cache: { ...cache, semantic_hits: 2 } }} />);
+    expect(screen.getByText("Exatos").nextElementSibling?.textContent).toBe("5");
+    expect(screen.getByText("Semânticos").nextElementSibling?.textContent).toBe("2");
+    rerender(<GatewayMetrics stats={{ ...EMPTY, total_requests: 10, cache }} />);
+    expect(screen.queryByText("Semânticos")).toBeNull();
+  });
+
   it("marks a window that mixes real and simulated calls", () => {
     render(<GatewayMetrics stats={{ ...EMPTY, total_requests: 10, simulated_requests: 4, latency_p50_ms: 100, latency_p99_ms: 300, avg_latency_ms: 120 }} />);
     expect(screen.getByText("Real + simulado")).toBeTruthy();

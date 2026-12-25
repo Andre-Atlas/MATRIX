@@ -5,6 +5,7 @@ contexts, nothing extracted) and how the experiment runner stores them (details,
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,7 +16,7 @@ from matrix_server.evals import metrics_rag
 from matrix_server.evals import runner as eval_runner
 from matrix_server.evals.judge import HeuristicJudge
 from matrix_server.evals.metrics import METRIC_TYPES, EvalCase, EvalDeps, build_metric, evaluate_case
-from matrix_server.evals.metrics_rag import extract_entities, f_beta
+from matrix_server.evals.metrics_rag import MAX_CONTEXTS, extract_entities, f_beta
 
 RAG_TYPES = ("context_recall", "context_entities_recall", "noise_sensitivity", "factual_correctness")
 
@@ -176,6 +177,26 @@ def test_context_entities_recall_is_bounded():
 # ---------------------------------------------------------------- noise sensitivity
 
 
+@pytest.mark.parametrize("text", ["a-" * 25_000, "Ana, " * 10_000, "a.a+" * 12_500, ("\n" * 200 + "xAna ") * 243])
+def test_entity_extraction_stays_fast_on_odd_texts(text):
+    """The first of these took half a minute of a worker (audit Z-13)."""
+    t0 = time.perf_counter()
+    extract_entities(text)
+    assert time.perf_counter() - t0 < 3
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Issue AND-118 and X9Z", [("code", "and-118"), ("code", "x9z")]),
+        ("the CPF-RG pair", [("code", "cpf"), ("code", "rg")]),
+        ("we met Ana_Souza at 9-5", [("name", "ana"), ("name", "souza"), ("value", "9"), ("value", "5")]),
+    ],
+)
+def test_codes_and_acronyms(text, expected):
+    assert [(e["kind"], e["key"]) for e in extract_entities(text)] == expected
+
+
 def _noise_judge() -> ScriptJudge:
     # C1 relevant, C2 irrelevant. o1 correct; o2 wrong and in C1; o3 wrong and only in C2; o4 wrong, nowhere.
     return ScriptJudge(
@@ -195,6 +216,14 @@ def test_noise_sensitivity_relevant_mode_exact():
     assert r.details["relevance"] == [1, 0] and r.details["mode"] == "relevant"
     assert r.details["lower_is_better"] is True and "lower is better" in r.reason
     assert not any(c[0] == "verify" and c[2] == ("C2",) for c in judge.calls)  # irrelevant side not needed
+
+
+def test_noise_sensitivity_says_when_contexts_were_left_out():  # audit Z-14
+    few = build_metric({"type": "noise_sensitivity"}).evaluate(rag_case(), EvalDeps(judge=_noise_judge()))
+    assert "contexts_total" not in few.details
+    case = rag_case(contexts=[*rag_case().contexts, *(f"extra {i}" for i in range(MAX_CONTEXTS))])
+    many = build_metric({"type": "noise_sensitivity"}).evaluate(case, EvalDeps(judge=_noise_judge()))
+    assert many.details["contexts_total"] == len(case.contexts) > MAX_CONTEXTS == len(many.details["relevance"])
 
 
 def test_noise_sensitivity_irrelevant_mode_exact():

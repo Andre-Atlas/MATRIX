@@ -107,7 +107,7 @@ docker compose -f deploy/compose.yaml --profile llm up -d --build               
 
 **O que o compose executa de verdade:** gateway, safety e dados. **Benchmarks reais, sandboxes e vetores reais não rodam nos contêineres:** a imagem não instala `lm-eval`, `umap-learn` nem `scikit-learn`, não traz o CLI do Docker e o socket do Docker não é montado no worker, por decisão de segurança. No compose, um run desses não vira número inventado: um benchmark que precisa do `lm-eval` fica **na fila** (job `benchmark.run.lm_eval`, que só o worker com o extra registra; a API mostra `waiting_reason`), um sandbox volta `sandbox_unavailable` e os vetores respondem "dados insuficientes" ou "modelo local fora do ar".
 
-**Nada simulado no caminho normal (AND-134).** `POST /benchmarks/runs` sem `runner_backend` usa o motor real (`lm_eval`, ou `vlmeval` para tarefas de visão) e falha com erro claro se ele não existe; a simulação só sai com `runner_backend: local_sim` ou `runner_config.allow_simulation: true`. `/vectors/projection` e `/vectors/drift` respondem `insufficient_data` (quantos faltam) quando o projeto tem poucos textos, e `unavailable` quando o Ollama não responde; o embedding por hash só aparece com `?demo=true`, rotulado. `scripts/scan_simulated.py` varre as rotas de leitura e acusa qualquer `simulated: true`.
+**Nada simulado no caminho normal (AND-134).** `POST /benchmarks/runs` sem `runner_backend` usa o motor real (`lm_eval`, ou `vlmeval` para tarefas de visão) e falha com erro claro se ele não existe; a simulação só sai com `runner_backend: local_sim` ou `runner_config.allow_simulation: true`. Os backends `http` e `vllm` não têm quem corrija as respostas (a nota sai do hash), então também pedem `allow_simulation: true`. Na web, **Launch Benchmark** abre no motor real, e a simulação só roda na opção "Demo". `/vectors/projection` e `/vectors/drift` respondem `insufficient_data` (quantos faltam) quando o projeto tem poucos textos, e `unavailable` quando o Ollama não responde; o embedding por hash só aparece com `?demo=true`, rotulado. `scripts/scan_simulated.py` varre as rotas de leitura e acusa qualquer `simulated: true`.
 
 Para os motores reais, rode API e worker no host (com o Docker local ligado):
 
@@ -203,6 +203,8 @@ Para executar sandboxes reais (`inspect` e `docker`) localmente:
 1. Construa a imagem endurecida do Inspect: `make sandbox-image` (atrás de proxy com CA própria: `make sandbox-image SANDBOX_BUILD_CA=/caminho/ca.crt`).
 2. Garanta o Ollama de pé (`make llm-up llm-pull`) e `MATRIX_LOCAL_MODEL_ENDPOINTS=http://127.0.0.1:11434`.
 3. Suba o worker diretamente no host: `make worker-host` (ou `cd server && MATRIX_SANDBOX_IMAGES=python:3.12-slim,matrix-sandbox-inspect:0.3.293 uv run matrix-worker`).
+
+O `inspect` roda um agente com o modelo local. O `docker` não chama modelo: executa os passos que o pedido traz (`solver_config.steps`, `steps` de cada tarefa ou `solver_config.command`), e um pedido sem passos é recusado com 422.
 
 **Nota sobre OrbStack / LinuxKit no macOS:** mesmo com `--network none`, o kernel do LinuxKit/OrbStack pode expor interfaces virtuais inativas (`operstate` diferente de `up`) em `/sys/class/net` além de `lo`. Os testes de isolamento verificam que nenhuma interface além de `lo` esteja ativa (`operstate != 'down'`).
 

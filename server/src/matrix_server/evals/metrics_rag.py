@@ -46,7 +46,7 @@ __all__ = [
 # turn one case into hundreds of calls (the local 7b judge does ~0.4 req/s). Above the cap only the first
 # statements are verified and `details.statements_total` says how many there were.
 MAX_STATEMENTS = 30
-# Noise sensitivity asks the judge once per retrieved context.
+# Noise sensitivity asks the judge once per retrieved context; above the cap `details.contexts_total` says how many.
 MAX_CONTEXTS = 30
 # Entity extraction is regex over plain text: bounded input and output.
 MAX_ENTITY_TEXT = 50_000
@@ -139,11 +139,11 @@ _DATE_RXES = (
     # December 19, 2026 / December 19
     (re.compile(rf"\b({_MONTH_ALT})\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?\b", re.IGNORECASE), "month_d_y"),
 )
-_EMAIL_RX = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b", re.UNICODE)
-# A code: letters and digits mixed in one token (AND-118, X9Z, 4F2A), or an all-caps acronym (CPF, PIX).
-_CODE_RX = re.compile(
-    r"\b(?=[\w-]*\d)(?=[\w-]*[^\W\d_])[^\W_]+(?:[-_][^\W_]+)*\b|\b[A-Z]{2,}\b", re.UNICODE
-)
+_EMAIL_RX = re.compile(r"\b[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+\b", re.UNICODE)
+# A code: letters and digits mixed in one token (AND-118, X9Z, 4F2A), or an all-caps acronym (CPF, PIX). The token is
+# read once and looked at afterwards: a lookahead per hyphen made a long run of `a-a-a-` take half a minute.
+_TOKEN_RX = re.compile(r"(?<!\w)[^\W_]+(?:[-_][^\W_]+)*(?!\w)", re.UNICODE)
+_ACRONYM_RX = re.compile(r"\b[A-Z]{2,}\b")
 # A value: optional currency, digits with separators, optional percent.
 _NUMBER_RX = re.compile(r"(?:R\$|US\$|\$|€|£)?\s?(\d+(?:[.,]\d+)*)(\s?%)?")
 # A proper name: a run of capitalized words, connectors allowed inside (São Paulo, Banco do Brasil).
@@ -201,6 +201,18 @@ def _date_key(match: re.Match[str], form: str) -> str:
     return f"{y or '?'}-{int(m):02d}-{int(d):02d}"
 
 
+def _codes(text: str) -> list[tuple[int, int, str]]:
+    """`(start, end, token)` of each code and acronym, in order of appearance."""
+    out: list[tuple[int, int, str]] = []
+    for m in _TOKEN_RX.finditer(text):
+        token = m.group(0)
+        if any(c.isdecimal() for c in token) and any(c.isalpha() for c in token):
+            out.append((m.start(), m.end(), token))
+        else:
+            out.extend((m.start() + a.start(), m.start() + a.end(), a.group(0)) for a in _ACRONYM_RX.finditer(token))
+    return out
+
+
 def _mask(text: str, start: int, end: int) -> str:
     return text[:start] + " " * (end - start) + text[end:]
 
@@ -230,12 +242,9 @@ def extract_entities(text: str) -> list[dict[str, str]]:
     for m in _EMAIL_RX.finditer(work):
         add(m.start(), m.group(0), "email", m.group(0).casefold())
         work = _mask(work, m.start(), m.end())
-    for m in _CODE_RX.finditer(work):
-        token = m.group(0)
-        if token.isdigit():
-            continue
-        add(m.start(), token, "code", _fold(token))
-        work = _mask(work, m.start(), m.end())
+    for start, end, token in _codes(work):
+        add(start, token, "code", _fold(token))
+        work = _mask(work, start, end)
     for m in _NUMBER_RX.finditer(work):
         key = _number_key(m.group(1))
         if key is None:
@@ -254,7 +263,7 @@ def extract_entities(text: str) -> list[dict[str, str]]:
             words = words[:-1]
         if not words:
             continue
-        lead = work[: m.start()]
+        lead = work[max(0, m.start() - 200) : m.start()]  # enough to see how the sentence starts
         at_sentence_start = start == m.start() and bool(_SENTENCE_START_RX.search(lead))
         if at_sentence_start and len(words) == 1:
             continue
@@ -389,6 +398,7 @@ class NoiseSensitivity(Metric):
             "statements": rows,
             "lower_is_better": True,
             **extra,
+            **({"contexts_total": len(case.contexts)} if len(case.contexts) > MAX_CONTEXTS else {}),
         })
 
 

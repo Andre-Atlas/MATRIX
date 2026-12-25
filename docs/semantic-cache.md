@@ -73,3 +73,4 @@ Latência do embedding: ver a primeira linha. Pelo caminho sem busca semântica 
 - Migração `0027` (coluna `gateway_virtual_keys.cache_mode`, padrão `exact`, sobe e desce em SQLite e PG).
 - O índice fica em memória por processo, como o cache que ele aponta: no máximo 1000 contextos (100 por projeto) de 32 vetores, cerca de 50 MB.
 - `MATRIX_GATEWAY_SEMANTIC_ENABLED=false` desliga de fato: nenhum índice é criado e chaves que já estavam em `semantic` caem para `exact`.
+- Log e estatísticas separam o acerto semântico do exato (`cache_kind` e `cache_score` em `GET /gateway/logs`, `cache.semantic_hits` em `GET /gateway/stats`); `GET /gateway/keys` diz em `semantic_cache` se o modo está ligado. Migração `0028`.

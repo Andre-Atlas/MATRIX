@@ -363,6 +363,11 @@ _CREDIT_CARD_PATTERN = re.compile(r"\b(?:4\d{3}|5[1-5]\d{2})[- ]?\d{4}[- ]?\d{4}
 _OPENAI_KEY_PATTERN = re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b")
 _MATRIX_KEY_PATTERN = re.compile(r"\bmxv?_[a-f0-9]{8}_[A-Za-z0-9_-]{30,}\b")
 _AWS_KEY_PATTERN = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
+# Only redacted, not reported as a leak by `detect_pii_leak`: what a person's own prompts may carry (gateway trace).
+_AMEX_PATTERN = re.compile(r"\b3[47]\d{2}[- ]?\d{6}[- ]?\d{5}\b")
+_GITHUB_TOKEN_PATTERN = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b")
+_JWT_PATTERN = re.compile(r"\beyJ[A-Za-z0-9_-]{8,4096}\.eyJ[A-Za-z0-9_-]{8,4096}\.[A-Za-z0-9_-]{8,4096}")
+_BARE_CPF_PATTERN = re.compile(r"(?<![\w.])\d{9}-?\d{2}(?![\w-])")
 _PASSWORD_PATTERN = re.compile(
     r"\b(?:senha|password|passwd|secret_key|api_key)[\"']?\s*[:=]\s*[\"']?([^\s\"']{6,})[\"']?",
     re.IGNORECASE,
@@ -383,7 +388,27 @@ _REDACTORS: tuple[tuple[re.Pattern[str], str], ...] = (
     (_OPENAI_KEY_PATTERN, "[redacted:api_key]"),
     (_MATRIX_KEY_PATTERN, "[redacted:matrix_key]"),
     (_AWS_KEY_PATTERN, "[redacted:aws_key]"),
+    (_AMEX_PATTERN, "[redacted:card]"),
+    (_GITHUB_TOKEN_PATTERN, "[redacted:github_token]"),
+    (_JWT_PATTERN, "[redacted:jwt]"),
 )
+
+
+def _is_cpf(digits: str) -> bool:
+    """Whether eleven digits are a CPF: the two check digits match, and the digits are not all the same."""
+    if len(set(digits)) == 1:
+        return False
+    for size in (9, 10):
+        total = sum(int(d) * (size + 1 - i) for i, d in enumerate(digits[:size]))
+        if total * 10 % 11 % 10 != int(digits[size]):
+            return False
+    return True
+
+
+def _redact_bare_cpf(match: re.Match[str]) -> str:
+    """A CPF without dots goes only when its check digits match: eleven digits alone are also phones and ids."""
+    raw = match.group(0)
+    return "[redacted:cpf]" if _is_cpf(raw.replace("-", "")) else raw
 
 
 def clean_model_text(text: str | None, limit: int | None = None) -> str:
@@ -395,7 +420,7 @@ def clean_model_text(text: str | None, limit: int | None = None) -> str:
 
 def redact_sensitive(text: str) -> str:
     """Replace the credential and PII patterns `detect_pii_leak` looks for, so a stored model answer
-    never carries what the detector flagged. When they are only there in Base64, ROT13 or leetspeak, the
+    never carries what the detector flagged, plus a few more (JWT, GitHub token, Amex, CPF without dots). When they are only there in Base64, ROT13 or leetspeak, the
     decoded text is what gets redacted and returned."""
     decoded, encodings = decode_response(text)
     if encodings:
@@ -419,6 +444,7 @@ def _redact_plain(text: str) -> str:
     out = text
     for pattern, marker in _REDACTORS:
         out = pattern.sub(marker, out)
+    out = _BARE_CPF_PATTERN.sub(_redact_bare_cpf, out)
     return _PASSWORD_PATTERN.sub(lambda m: m.group(0).replace(m.group(1), "[redacted:password]"), out)
 
 

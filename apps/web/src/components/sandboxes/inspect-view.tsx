@@ -6,11 +6,20 @@ import { formatDuration, formatPercent, formatScore, formatTokens } from "@/lib/
 import { diffLines, splitLines } from "@/lib/line-diff";
 import { getSandboxStepStyle, scoreTone } from "@/lib/mlops-tokens";
 import type { SandboxRun, SandboxStep, SandboxTaskTranscript } from "@/lib/types";
+import { InlineErrorAlert } from "@/components/ui";
 
 type InspectViewProps = {
   run: SandboxRun;
   transcripts: SandboxTaskTranscript[];
   loadingTranscripts?: boolean;
+  /** Fetches the steps of a transcript that came as a summary (`steps` undefined) and puts them in `transcripts`. */
+  onLoadDetail?: (runId: string, taskKey: string) => void;
+  /** Why a detail could not be loaded, by `run id/task key`. */
+  detailErrors?: Record<string, string>;
+  /** Clears that error, so the detail is loaded again. */
+  onRetryDetail?: (runId: string, taskKey: string) => void;
+  /** The task to open first (`?task=` of the page); the first one when it is not in the run. */
+  initialTaskKey?: string;
   onClose: () => void;
 };
 
@@ -44,9 +53,15 @@ export function InspectView({
   run,
   transcripts,
   loadingTranscripts = false,
+  onLoadDetail,
+  detailErrors = {},
+  onRetryDetail,
+  initialTaskKey,
   onClose,
 }: InspectViewProps) {
-  const [selectedTaskIndex, setSelectedTaskIndex] = useState(0);
+  const [selectedTaskIndex, setSelectedTaskIndex] = useState(() =>
+    Math.max(0, transcripts.findIndex((t) => t.task_key === initialTaskKey)),
+  );
   const [selectedStepIndex, setSelectedStepIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<StepTabId>("stdout_stderr");
   const [wrapLines, setWrapLines] = useState(true);
@@ -58,6 +73,13 @@ export function InspectView({
   const steps: SandboxStep[] = useMemo(() => {
     return activeTranscript?.steps || [];
   }, [activeTranscript]);
+
+  const taskKey = activeTranscript?.task_key;
+  const needsDetail = !loadingTranscripts && !!onLoadDetail && !!activeTranscript && activeTranscript.steps === undefined;
+  const detailError = needsDetail ? detailErrors[`${run.id}/${taskKey}`] : undefined;
+  useEffect(() => {
+    if (needsDetail && !detailError && taskKey) onLoadDetail?.(run.id, taskKey);
+  }, [needsDetail, detailError, taskKey, run.id, onLoadDetail]);
 
   const activeStep: SandboxStep | null = steps[selectedStepIndex] || steps[0] || null;
 
@@ -272,7 +294,14 @@ export function InspectView({
 
       {!loadingTranscripts && activeTranscript && <TranscriptTrace transcript={activeTranscript} />}
 
-      {loadingTranscripts ? (
+      {detailError ? (
+        <InlineErrorAlert
+          className="mt-3"
+          title="Steps not loaded"
+          message={detailError}
+          onRetry={() => taskKey && onRetryDetail?.(run.id, taskKey)}
+        />
+      ) : loadingTranscripts || needsDetail ? (
         <div
           role="status"
           aria-label="Loading task transcript"

@@ -79,7 +79,8 @@ export function baseModelNames(model: RegisteredModelDetail): string[] {
 /** A run whose numbers may go in the leaderboard: completed and not the labelled simulation. */
 export function isRealRun(run: BenchmarkRun): boolean {
   if (run.status !== "completed") return false;
-  if ((run.runner_backend ?? "").toLowerCase() === "local_sim") return false;
+  // `http` and `vllm` score the hash of the answer (no dataset scorer): simulated by design, like `local_sim`.
+  if (["local_sim", "http", "vllm"].includes((run.runner_backend ?? "").toLowerCase())) return false;
   if (run.runner_config && (run.runner_config as Record<string, unknown>).mode === "demo") return false;
   if (run.name.startsWith("[demo]")) return false;
   return true;

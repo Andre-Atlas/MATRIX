@@ -88,6 +88,23 @@ test.describe("red-team and A/B routes (W2, ciclo 11)", () => {
     await expect(page.locator("#main")).toBeVisible();
   });
 
+  test("the cache mode of a key, with the semantic one off on the server", async ({ page }) => {
+    await page.goto("/gateway");
+    await page.getByRole("tab", { name: "Virtual Keys" }).click();
+    await expect(page.getByText("The semantic cache is off on this server.", { exact: true })).toBeVisible();
+    const mode = page.getByRole("combobox", { name: "Cache mode of playground-local" });
+    await expect(mode.getByRole("option", { name: /^Semantic/ })).toBeDisabled();
+    await expect(page.getByRole("row", { name: /faq-bot/ })).toContainText("Works as Exact");
+    await noAxeViolations(page);
+    await mode.selectOption("off");
+    await page.getByRole("button", { name: "Save cache mode of playground-local" }).click();
+    await expect(page.getByText("Cache mode of playground-local saved: Off.")).toBeAttached();
+    await expect(mode).toBeFocused();
+    await mode.selectOption("exact");
+    await page.getByRole("button", { name: "Save cache mode of playground-local" }).click();
+    await expect(page.getByText("Cache mode of playground-local saved: Exact.")).toBeAttached();
+  });
+
   test("create, edit and delete a route", async ({ page }) => {
     await page.goto("/gateway");
     await page.getByRole("tab", { name: "Rotas A/B" }).click();

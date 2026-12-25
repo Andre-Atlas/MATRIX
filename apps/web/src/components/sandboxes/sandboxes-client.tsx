@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDuration, formatPercent, formatTimestamp, formatTokens } from "@/lib/format";
 import { PRIMARY_BTN_CLASS, scoreTone } from "@/lib/mlops-tokens";
 import { proxy } from "@/lib/proxy-client";
@@ -33,6 +33,7 @@ export function SandboxesClient({
   initialSelectedRunId = null,
   initialError = null,
   initialTranscriptError = null,
+  initialTaskKey,
 }: SandboxesClientProps) {
   const [runs, setRuns] = useState<SandboxRun[]>(initialRuns);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(
@@ -97,6 +98,30 @@ export function SandboxesClient({
       setLoadingTranscripts(false);
     }
   };
+
+  // The list brings only the summary of each sample: its steps, scorer details and artifacts come from the detail.
+  const [detailErrors, setDetailErrors] = useState<Record<string, string>>({});
+  const loadTranscriptDetail = useCallback(async (runId: string, taskKey: string) => {
+    try {
+      const path = taskKey.split("/").map(encodeURIComponent).join("/");
+      const detail = await proxy<SandboxTaskTranscript>(
+        "GET",
+        `sandboxes/runs/${encodeURIComponent(runId)}/transcripts/${path}`,
+      );
+      setTranscriptsByRun((prev) => ({
+        ...prev,
+        [runId]: (prev[runId] ?? []).map((t) =>
+          t.task_key === taskKey ? { ...t, ...detail, steps: detail.steps ?? [] } : t,
+        ),
+      }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to load the steps of this task.";
+      setDetailErrors((prev) => ({ ...prev, [`${runId}/${taskKey}`]: message }));
+    }
+  }, []);
+  const retryTranscriptDetail = useCallback((runId: string, taskKey: string) => {
+    setDetailErrors(({ [`${runId}/${taskKey}`]: _cleared, ...rest }) => rest); // the panel then loads it again
+  }, []);
 
   // Poll queued/running runs every 2s
   const activeRunIds = useMemo(
@@ -216,7 +241,7 @@ export function SandboxesClient({
 
     // Active containers
     const activeDocker = runningList.filter((r) => r.runner_backend === "docker").length;
-    const activeK8s = runningList.filter((r) => r.runner_backend === "k8s").length;
+    const activeInspect = runningList.filter((r) => r.runner_backend === "inspect").length;
     const activeContainersTotal = runningList.length;
 
     return {
@@ -232,7 +257,7 @@ export function SandboxesClient({
       totalStepsCount,
       activeContainersTotal,
       activeDocker,
-      activeK8s,
+      activeInspect,
     };
   }, [runs, transcriptsByRun]);
 
@@ -371,7 +396,7 @@ export function SandboxesClient({
           </div>
           <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
             {kpis.activeContainersTotal > 0
-              ? `${kpis.activeDocker} Docker · ${kpis.activeK8s} K8s`
+              ? `${kpis.activeInspect} Inspect AI · ${kpis.activeDocker} Docker`
               : "Docker · K8s · Local ready"}
           </div>
         </div>
@@ -430,7 +455,6 @@ export function SandboxesClient({
               <option value="all">All Runtimes</option>
               <option value="inspect">Inspect AI</option>
               <option value="docker">Docker</option>
-              <option value="k8s">Kubernetes</option>
               <option value="local_sandbox">Local Sandbox</option>
             </select>
           </div>
@@ -748,9 +772,14 @@ export function SandboxesClient({
             />
           )}
           <InspectView
+            key={selectedRun.id} // another run starts at its own first task and step
             run={selectedRun}
+            initialTaskKey={selectedRun.id === initialSelectedRunId ? initialTaskKey : undefined}
             transcripts={activeTranscripts}
             loadingTranscripts={loadingTranscripts}
+            detailErrors={detailErrors}
+            onLoadDetail={loadTranscriptDetail}
+            onRetryDetail={retryTranscriptDetail}
             onClose={() => setSelectedRunId(null)}
           />
         </div>

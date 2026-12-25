@@ -36,7 +36,18 @@ function page<T>(items: T[], params: Params = {}): ListResponse<T> {
 
 // ── 1. Benchmark Catalog (LM-Eval & VLMEvalKit) ───────────────────────────
 
-export const MOCK_BENCHMARK_CATALOG: BenchmarkCatalogTask[] = [
+/** Tasks the server's real engines run on an own fixture (`REAL_ENGINE_FIXTURES` in `benchmarks/catalog.py`): the
+ *  catalog of the demo says so too, or the launch form would offer nothing to its default engine. */
+const REAL_FIXTURES: Record<string, string> = {
+  gsm8k: "gsm8k_mini",
+  pope: "pope_mini",
+  ifeval: "ifeval_mini",
+  mmlu_pro: "mcq_mini",
+  bbh: "bbh_mini",
+  humaneval: "code_mini",
+};
+
+const MOCK_TASKS: BenchmarkCatalogTask[] = [
   // LM-Eval (Text & Code)
   {
     name: "mmlu_pro",
@@ -183,6 +194,12 @@ export const MOCK_BENCHMARK_CATALOG: BenchmarkCatalogTask[] = [
     description: "ViDoRe visual document retrieval and embedding benchmark",
   },
 ];
+
+export const MOCK_BENCHMARK_CATALOG: BenchmarkCatalogTask[] = MOCK_TASKS.map((t) => ({
+  ...t,
+  real_engine: t.name in REAL_FIXTURES,
+  real_fixture: REAL_FIXTURES[t.name] ?? null,
+}));
 
 export function getMockBenchmarkCatalog(suite?: string): BenchmarkCatalogTask[] {
   if (!suite) return MOCK_BENCHMARK_CATALOG;
@@ -1119,8 +1136,11 @@ export function getMockSandboxRun(id: string): SandboxRun | undefined {
   return sandboxRunsState.find((r) => r.id === id);
 }
 
+/** Summaries, like the API's list: steps, scorer details and artifacts come only from the detail. */
 export function getMockSandboxTranscripts(runId: string): SandboxTaskTranscript[] {
-  return MOCK_SANDBOX_TRANSCRIPTS[runId] || [];
+  return (MOCK_SANDBOX_TRANSCRIPTS[runId] || []).map(
+    ({ project_id: _p, steps: _s, scorer_details: _d, verified_artifacts: _a, ...summary }) => summary,
+  );
 }
 
 export function getMockSandboxTranscript(
@@ -1136,8 +1156,8 @@ export function createMockSandboxRun(req: CreateSandboxRunRequest): SandboxRun {
     id: `sb-run-${Date.now().toString(36)}`,
     project_id: "proj-default",
     name: req.name,
-    runner_backend: req.runner_backend || "local_sandbox",
-    simulated: (req.runner_backend || "local_sandbox") === "fake" || (req.runner_backend || "local_sandbox") === "local_sandbox",
+    runner_backend: req.runner_backend || "docker", // the API's default
+    simulated: true, // nothing ran: this is the demo
     dataset_id: req.dataset_id || null,
     dataset_commit_id: req.dataset_commit_id || null,
     solver_config: req.solver_config || {},

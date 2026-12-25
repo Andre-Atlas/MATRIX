@@ -17,11 +17,13 @@ traces. Agora cada amostra também vira **um trace** no projeto da execução, g
   horário (`events`, no máximo 100 por amostra, texto cortado em 2000 caracteres). Um quadro antigo, sem `events`, vira um
   único span `LLM` com as mensagens guardadas.
 - **Engines `docker` e `fake`:** cada passo do solver vira um span `TOOL`, em sequência, com `matrix.sandbox.step`,
-  `exit_code` e tokens estimados do passo. Passo com `exit_code` diferente de zero marca o span como erro.
+  `exit_code` e os tokens que o próprio passo trouxer (`tool_args.input_tokens` e `output_tokens`, para repetir um agente
+  de fora); sem eles o valor é zero, nunca uma estimativa. Passo com `exit_code` diferente de zero marca o span como erro.
 - **Execução falsa (`fake`, só CI e dev):** o trace é rotulado: nome `... (simulated)`, provedor `simulated` e
   `matrix.simulated=true` em todos os spans.
 - Tokens ficam só nos spans `LLM` (ou `TOOL` nos passos), nunca na raiz: o total do trace bate com o da transcrição.
-  Custo é sempre zero (modelo local, ADR-016).
+  Custo é sempre zero (modelo local, ADR-016; os engines `docker` e `fake` não chamam modelo). Execuções `docker`
+  gravadas antes de 2026-12-25 têm tokens estimados pelo tamanho do texto e um custo calculado sobre eles: ignore os dois.
 
 ## Limites e privacidade
 
