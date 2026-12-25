@@ -40,6 +40,7 @@ from matrix_server.storage import jobs
 from matrix_server.storage.db import utcnow
 from matrix_server.storage.models import DatasetCommitItem, Job, JudgeCalibration
 from matrix_server.workers.context import JobLost, lost_event
+from matrix_server.workers.ownership import set_status
 from matrix_server.workers.runner import on_final_failure, register
 
 log = logging.getLogger(__name__)
@@ -163,18 +164,6 @@ def run_calibration(session: Session, cal: JudgeCalibration,
     session.flush()
 
 
-def _side_session(session: Session) -> Session:
-    return Session(bind=session.get_bind(), expire_on_commit=False)
-
-
-def _set_status(session: Session, calibration_id: str, **values: object) -> None:
-    with _side_session(session) as side, side.begin():
-        cal = side.get(JudgeCalibration, calibration_id)
-        if cal is not None:
-            for key, value in values.items():
-                setattr(cal, key, value)
-
-
 def _safe_error(exc: Exception) -> str:
     if isinstance(exc, (CalibrationConfigError, ExperimentConfigError)):
         return str(exc)[:1000]
@@ -197,7 +186,8 @@ def run_judge_calibration(session: Session, job: Job) -> None:
     if status == "done":
         log.info("job %s: judge calibration %s already done", job.id, cal_id)
         return
-    _set_status(session, cal_id, status="running", started_at=utcnow(), error=None)
+    if not set_status(session, job, JudgeCalibration, cal_id, status="running", started_at=utcnow(), error=None):
+        raise JobLost  # claimed by another worker, or finished, since the read above
     used: list[Any] = []
     try:
         cal = session.get(JudgeCalibration, cal_id, populate_existing=True)
@@ -215,9 +205,8 @@ def run_judge_calibration(session: Session, job: Job) -> None:
         if used:  # the judge was called before the failure: its audit row survives the rollback (J3)
             record_judge_calls_aside(session, job.project_id, used[0], job_kind=CALIBRATE_JOB,
                                      target=f"judge_calibration:{cal_id}")
-        _set_status(
-            session,
-            cal_id,
+        set_status(
+            session, job, JudgeCalibration, cal_id,
             status="failed" if final else "queued",
             error=_safe_error(exc),
             finished_at=utcnow() if final else None,

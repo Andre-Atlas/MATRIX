@@ -35,6 +35,7 @@ from matrix_server.synthetic.generator import (
 )
 from matrix_server.synthetic.sources import SourceError, build_generator, load_texts
 from matrix_server.workers.context import JobLost, lost_event
+from matrix_server.workers.ownership import set_status
 from matrix_server.workers.runner import on_final_failure, register
 
 log = logging.getLogger(__name__)
@@ -210,18 +211,6 @@ def run_synthetic(session: Session, job: SyntheticJob, *, max_items: int | None 
     return result
 
 
-def _side_session(session: Session) -> Session:
-    return Session(bind=session.get_bind(), expire_on_commit=False)
-
-
-def _set_status(session: Session, synthetic_id: str, **values: object) -> None:
-    with _side_session(session) as side, side.begin():
-        row = side.get(SyntheticJob, synthetic_id)
-        if row is not None:
-            for key, value in values.items():
-                setattr(row, key, value)
-
-
 def _safe_error(exc: Exception) -> str:
     if isinstance(exc, SyntheticConfigError):
         return str(exc)[:1000]
@@ -255,7 +244,8 @@ def run_synthetic_job(session: Session, job: Job) -> None:
     if status in ("done", "failed"):
         log.info("job %s: synthetic job %s already %s", job.id, row_id, status)
         return
-    _set_status(session, row_id, status="running", started_at=utcnow(), error=None)
+    if not set_status(session, job, SyntheticJob, row_id, status="running", started_at=utcnow(), error=None):
+        raise JobLost  # claimed by another worker, or finished, since the read above
     try:
         row = session.get(SyntheticJob, row_id, populate_existing=True)
         run_synthetic(session, row, max_items=(job.payload or {}).get("max_items") or _max_items())
@@ -268,8 +258,8 @@ def run_synthetic_job(session: Session, job: Job) -> None:
         permanent = isinstance(exc, SyntheticConfigError)
         final = permanent or job.attempts >= job.max_attempts
         log.error("synthetic job %s failed (attempt %d): %s", row_id, job.attempts, type(exc).__name__)
-        _set_status(session, row_id, status="failed" if final else "queued", error=_safe_error(exc),
-                    finished_at=utcnow() if final else None)
+        set_status(session, job, SyntheticJob, row_id, status="failed" if final else "queued", error=_safe_error(exc),
+                   finished_at=utcnow() if final else None)
         raise
 
 
