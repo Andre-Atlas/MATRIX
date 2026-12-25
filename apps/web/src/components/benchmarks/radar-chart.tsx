@@ -161,9 +161,7 @@ export function BenchmarkVisualComparison({
               viewBox={`0 0 ${size} ${size}`}
               className="overflow-visible"
             >
-              <title id={chartTitleId}>
-                Benchmark Radar Chart: {modelNames}
-              </title>
+              <title id={chartTitleId}>{`Benchmark Radar Chart: ${modelNames}`}</title>
               <desc id={chartDescId}>
                 Radar polygon comparison for {selectedRuns.length} models across {tasks.length} tasks: {taskList}.
               </desc>
@@ -321,9 +319,7 @@ export function BenchmarkVisualComparison({
               viewBox={`0 0 ${barChartWidth} ${barChartHeight}`}
               className="overflow-visible"
             >
-              <title id={chartTitleId}>
-                Grouped Bar Chart Benchmark Comparison: {modelNames}
-              </title>
+              <title id={chartTitleId}>{`Grouped Bar Chart Benchmark Comparison: ${modelNames}`}</title>
               <desc id={chartDescId}>
                 Grouped bar chart comparing {selectedRuns.length} models across {tasks.length} benchmark tasks.
               </desc>

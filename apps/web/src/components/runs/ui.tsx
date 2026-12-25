@@ -19,7 +19,7 @@ export function RunStatusBadge({ status }: { status: RunStatus }) {
 }
 
 export function TagChips({ tags, max = 3 }: { tags: string[]; max?: number }) {
-  if (!tags.length) return <span className="text-zinc-600">—</span>;
+  if (!tags.length) return <span className="text-zinc-400">—</span>;
   return (
     <span className="flex flex-nowrap gap-1">
       {tags.slice(0, max).map((t) => (
@@ -27,7 +27,7 @@ export function TagChips({ tags, max = 3 }: { tags: string[]; max?: number }) {
           {t}
         </span>
       ))}
-      {tags.length > max && <span className="text-[11px] text-zinc-500" title={tags.slice(max).join(", ")}>+{tags.length - max}</span>}
+      {tags.length > max && <span className="text-[11px] text-zinc-400" title={tags.slice(max).join(", ")}>+{tags.length - max}</span>}
     </span>
   );
 }
@@ -36,7 +36,7 @@ export function TagChips({ tags, max = 3 }: { tags: string[]; max?: number }) {
 export function FutureLink({ label, value }: { label: string; value: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span className="text-zinc-500">{label}</span>
+      <span className="text-zinc-400">{label}</span>
       <span
         role="link"
         aria-disabled="true"

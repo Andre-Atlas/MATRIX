@@ -60,7 +60,7 @@ export function Chart({
         <Canvas height={height} {...rest} />
       </div>
       {table && (
-        <details className="mt-1 px-1 text-[11px] text-zinc-500">
+        <details className="mt-1 px-1 text-[11px] text-zinc-400">
           <summary className="cursor-pointer select-none hover:text-zinc-300">Data table</summary>
           <div className="mt-1 max-h-56 overflow-auto">
             {(table.note || rows.length < table.rows.length) && (

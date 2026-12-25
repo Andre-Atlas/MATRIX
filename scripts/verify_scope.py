@@ -344,7 +344,9 @@ def _ensure_versions(ctx: Ctx) -> dict[str, Any]:
             if made.returncode != 0:
                 raise StepFailed(f"ollama create {tag} falhou: {made.stderr.strip()[:160]}")
             versions["tags"][n] = tag
-            logged = client.registry.log_model(str(folder), name, base_model=base_tag)
+            logged = client.registry.log_model(
+                str(folder), name, base_model=base_tag, run_id=(real or {}).get("run_id") if n == 2 else None
+            )
             versions["model_id"] = logged.get("model_id") or logged["model"]["id"]
             versions.setdefault("created", []).append(tag)
     finally:

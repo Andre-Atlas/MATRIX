@@ -44,7 +44,7 @@ export function ChartControls({ settings, onChange, extra }: { settings: ChartSe
         ))}
       </div>
       {extra}
-      <span className="text-zinc-500">Drag the box-zoom icon to zoom; scroll to zoom the step axis.</span>
+      <span className="text-zinc-400">Drag the box-zoom icon to zoom; scroll to zoom the step axis.</span>
     </div>
   );
 }
@@ -94,8 +94,8 @@ export function ChartsTab({ runId, keys, refreshKey }: { runId: string; keys: Me
       {data &&
         groups.map((g) => (
           <section key={g.prefix || "_"} aria-labelledby={`grp-${g.prefix || "none"}`}>
-            <h2 id={`grp-${g.prefix || "none"}`} className="mb-2 font-mono text-xs uppercase tracking-wider text-zinc-500">
-              {g.prefix ? `${g.prefix}/` : "other"} <span className="text-zinc-600">· {g.keys.length}</span>
+            <h2 id={`grp-${g.prefix || "none"}`} className="mb-2 font-mono text-xs uppercase tracking-wider text-zinc-400">
+              {g.prefix ? `${g.prefix}/` : "other"} <span className="text-zinc-400">· {g.keys.length}</span>
             </h2>
             {stored.combine ? (
               <MetricLineChart title={`${g.prefix || "other"} (${g.keys.length} keys)`} lines={g.keys.map((k) => ({ name: k, data: data[k] ?? { steps: [], values: [], ts: [] } }))} settings={memoSettings} group={`run-${runId}`} height={280} />

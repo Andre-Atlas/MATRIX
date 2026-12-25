@@ -49,7 +49,7 @@ export function SystemTab({ runId, keys, refreshKey }: { runId: string; keys: Me
   return (
     <div className="space-y-5">
       <section aria-labelledby="sys-host">
-        <h2 id="sys-host" className="mb-2 font-mono text-xs uppercase tracking-wider text-zinc-500">Host</h2>
+        <h2 id="sys-host" className="mb-2 font-mono text-xs uppercase tracking-wider text-zinc-400">Host</h2>
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           {host.map((p) => (
             <div key={p.title}>
@@ -60,7 +60,7 @@ export function SystemTab({ runId, keys, refreshKey }: { runId: string; keys: Me
       </section>
       {sys.gpus.map((g) => (
         <section key={g.index} aria-labelledby={`gpu-${g.index}`}>
-          <h2 id={`gpu-${g.index}`} className="mb-2 font-mono text-xs uppercase tracking-wider text-zinc-500">GPU {g.index}</h2>
+          <h2 id={`gpu-${g.index}`} className="mb-2 font-mono text-xs uppercase tracking-wider text-zinc-400">GPU {g.index}</h2>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-4">
             {(Object.keys(GPU_LABEL) as GpuMetric[])
               .filter((m) => g.keys[m])

@@ -21,7 +21,7 @@ function qs(sp: SP, extra: Record<string, string | undefined> = {}): string {
 }
 
 const input =
-  "h-7 rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-zinc-100 placeholder:text-zinc-600 hover:border-zinc-600";
+  "h-7 rounded-sm border border-zinc-700 bg-zinc-900 px-2 text-zinc-100 placeholder:text-zinc-400 hover:border-zinc-600";
 
 async function TraceList({ sp }: { sp: SP }) {
   const data = await apiGet<ListResponse<TraceSummary>>("/api/v1/traces", {
@@ -69,7 +69,7 @@ async function TraceList({ sp }: { sp: SP }) {
                       {t.name}
                     </Link>
                     {t.input_preview && (
-                      <div className="truncate text-xs text-zinc-500" title={t.input_preview}>
+                      <div className="truncate text-xs text-zinc-400" title={t.input_preview}>
                         {truncate(t.input_preview, 64)}
                       </div>
                     )}
@@ -88,7 +88,7 @@ async function TraceList({ sp }: { sp: SP }) {
                   </td>
                   <td className={`${td} text-right`}>
                     <Mono className="text-zinc-300">
-                      {formatTokens(t.input_tokens)} <span className="text-zinc-600">/</span>{" "}
+                      {formatTokens(t.input_tokens)} <span className="text-zinc-400">/</span>{" "}
                       {formatTokens(t.output_tokens)}
                     </Mono>
                   </td>
@@ -105,7 +105,7 @@ async function TraceList({ sp }: { sp: SP }) {
                         {truncate(t.session_id, 18)}
                       </Link>
                     ) : (
-                      <span className="text-zinc-600">—</span>
+                      <span className="text-zinc-400">—</span>
                     )}
                   </td>
                   <td className={td}>
@@ -149,11 +149,11 @@ export default async function TracesPage({ searchParams }: { searchParams: Promi
       <PageHeader title="Traces" subtitle="Most recent first" />
 
       <form method="get" role="search" aria-label="Filter traces" className="mb-3 flex flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-500">
+        <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-400">
           Name
           <input name="name" defaultValue={sp.name} placeholder="support-agent" className={`${input} w-44`} />
         </label>
-        <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-500">
+        <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-400">
           Status
           <select name="status" defaultValue={sp.status ?? ""} className={input}>
             <option value="">any</option>
@@ -161,7 +161,7 @@ export default async function TracesPage({ searchParams }: { searchParams: Promi
             <option value="error">error</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-500">
+        <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-400">
           Root kind
           <select name="kind" defaultValue={sp.kind ?? ""} className={input}>
             <option value="">any</option>
@@ -172,7 +172,7 @@ export default async function TracesPage({ searchParams }: { searchParams: Promi
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-500">
+        <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-400">
           Session
           <input
             name="session_id"
