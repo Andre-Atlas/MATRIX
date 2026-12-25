@@ -53,6 +53,8 @@ from matrix_server.gateway.local_catalog import (
 from matrix_server.gateway.models import GatewayRequest
 from matrix_server.gateway.rate_limiter import GatewayRateLimiter
 from matrix_server.gateway.routes import RouteError, RoutePick, draw, is_route_ref
+from matrix_server.gateway.semantic_cache import SemanticCache, eligible_text
+from matrix_server.gateway.semantic_cache import context_key as semantic_context_key
 from matrix_server.gateway.served import is_served_ref, resolve_served_ref, served_info
 from matrix_server.gateway.streaming import (
     GatewayStream,
@@ -1021,6 +1023,8 @@ class GatewayRouter:
     session_factory: sessionmaker[Session] | None = None
     # X1, ciclo 10: automatic trace of every chat call (None = no tracing; `create_app` builds one).
     tracer: GatewayTracer | None = None
+    # G2, ciclo 11: embedding match of the prompt cache, only for keys with `cache_mode: semantic` (None = never).
+    semantic_cache: SemanticCache | None = None
 
     max_tokens_cap: int = 8192
     max_n_cap: int = 4
@@ -1766,7 +1770,7 @@ class GatewayRouter:
         trace_parent: TraceParent | None = None,
         sticky_key: str | None = None,
         **kwargs: Any,
-    ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
+    ) -> tuple[dict[str, Any], Literal["HIT", "MISS", "SEMANTIC"], str]:
         """Routes a chat completion request through validation, rate limiter, cache, and providers.
 
         Returns: `(completion_response, cache_status, provider_used)`.
@@ -1791,7 +1795,7 @@ class GatewayRouter:
                 trace.finish(error_status=status, error_message=message)
             raise
         if trace is not None:
-            trace.cache(cache_status)
+            trace.cache(cache_status, (result.get("x_matrix") or {}).get("cache_similarity"))
             trace.served((result.get("x_matrix") or {}).get("served"))
             trace.finish(output_text=completion_text(result), output_tool_calls=_tool_calls(result))
             result = {**result, "x_matrix": {**(result.get("x_matrix") or {}), "trace": _trace_ids(trace)}}
@@ -1842,7 +1846,7 @@ class GatewayRouter:
         trace_parent: TraceParent | None,
         sticky_key: str | None,
         kwargs: dict[str, Any],
-    ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
+    ) -> tuple[dict[str, Any], Literal["HIT", "MISS", "SEMANTIC"], str]:
         # 0. Streaming & Caps validation
         if stream:
             raise HTTPException(
@@ -1916,7 +1920,7 @@ class GatewayRouter:
         windows: _Windows,
         trace: CallTrace | None = None,
         pick: RoutePick | None = None,
-    ) -> tuple[dict[str, Any], Literal["HIT", "MISS"], str]:
+    ) -> tuple[dict[str, Any], Literal["HIT", "MISS", "SEMANTIC"], str]:
         req_start = time.monotonic()
         if provider:
             cache_model_key = f"{provider}:{log_model}"
@@ -1927,14 +1931,43 @@ class GatewayRouter:
 
         # 2. Per-project Cache Lookup. `max_tokens`, `stop`, `seed`, `tools`... change the answer: part of the key (S-5).
         cache_params = {"max_tokens": max_tokens, **kwargs}
-        cached = self.cache.get(
-            model=cache_model_key,
-            messages=messages,
-            temperature=temperature,
-            project_id=project_id,
-            params=cache_params,
-            accept=self._cache_filter(virtual_key, candidates),
-        )
+        cache_mode = getattr(virtual_key, "cache_mode", None) or "exact"  # G2: off, exact (default) or semantic
+        accept = self._cache_filter(virtual_key, candidates)
+        cached = None
+        hit_kind: Literal["HIT", "SEMANTIC"] = "HIT"
+        similarity: float | None = None
+        embedding: tuple[float, ...] | None = None
+        sem_text: str | None = None
+        sem_ctx: str | None = None
+        if cache_mode != "off":
+            cached = self.cache.get(
+                model=cache_model_key,
+                messages=messages,
+                temperature=temperature,
+                project_id=project_id,
+                params=cache_params,
+                accept=accept,
+            )
+        if cached is None and cache_mode == "semantic" and self.semantic_cache is not None:
+            sem = self.semantic_cache
+            sem_text = eligible_text(messages, temperature, cache_params)
+            if sem_text is None:
+                sem.stats.skipped += 1
+            else:
+                sem_ctx = semantic_context_key(
+                    project_id, cache_model_key, messages, temperature, cache_params,
+                    scope=f"{getattr(virtual_key, 'id', '')}|{kwargs.get('user', '')}",
+                )
+                embedding = await sem.embed(sem_text, project_id)  # a failure is a counted cache error, never a 5xx
+                if embedding is not None:
+                    match = sem.find(
+                        project_id, sem_ctx, embedding, sem_text,
+                        usable=lambda k: self.cache.get_by_key(k, project_id, accept, count=False) is not None,
+                    )
+                    if match is not None:
+                        cached = self.cache.get_by_key(match.key, project_id, accept)
+                        if cached is not None:
+                            hit_kind, similarity = "SEMANTIC", match.similarity
         if cached is not None:
             latency_ms = max(0.1, (time.monotonic() - req_start) * 1000.0)
             self._latencies.append(latency_ms)
@@ -1949,8 +1982,10 @@ class GatewayRouter:
             cached["x_matrix"] = {
                 "simulated": was_simulated,
                 "provider": "cache",
-                "cache": "HIT",
+                "cache": hit_kind,
             }
+            if similarity is not None:
+                cached["x_matrix"]["cache_similarity"] = similarity
 
             # Reconcile tokens to 0 for cache hit (counts against RPM, zero new tokens, no spend), and the log row
             hit_log = {
@@ -1970,7 +2005,7 @@ class GatewayRouter:
             if trace is not None:
                 trace.record(hit_log)
             await self._settle(project_id, windows, est_tokens, 0, virtual_key, charge=False, log=hit_log)
-            return cached, "HIT", "cache"
+            return cached, hit_kind, "cache"
 
         # 3. Provider Dispatch with Cascading Fallback (or explicit provider)
         not_configured_errors: list[ProviderNotConfiguredError] = []
@@ -2075,9 +2110,9 @@ class GatewayRouter:
                 x_matrix["warnings"] = warnings
             response["x_matrix"] = x_matrix
 
-            # Store in project-isolated cache
+            # Store in project-isolated cache (`cache_mode: off` keys neither read nor write it)
             try:
-                self.cache.set(
+                stored_key = None if cache_mode == "off" else self.cache.set(
                     model=cache_model_key,
                     messages=messages,
                     temperature=temperature,
@@ -2089,6 +2124,8 @@ class GatewayRouter:
                     origin_provider=provider_name,
                     origin_model=upstream_model,
                 )
+                if stored_key is not None and embedding is not None and sem_text and sem_ctx and self.semantic_cache:
+                    self.semantic_cache.add(project_id, sem_ctx, embedding, sem_text, stored_key)
             except Exception:  # noqa: BLE001 - a cache that cannot store is not a failed call
                 _log.exception("gateway: the answer could not be stored in the cache")
 
@@ -2994,7 +3031,7 @@ class GatewayRouter:
                 "primary_provider": "openai",
                 "primary_model": "gpt-4o",
                 "fallback_chain": ["anthropic/claude-3-5-sonnet-20241022"],
-                "semantic_cache_enabled": self.cache.enable_semantic_cache,
+                "normalized_cache_enabled": self.cache.enable_normalized_cache,
                 "cache_similarity_threshold": 0.95,
                 "rate_limit_rpm": rpm_limit,
                 "retry_count": 2,
@@ -3012,7 +3049,7 @@ class GatewayRouter:
                 "primary_provider": "anthropic",
                 "primary_model": "claude-3-5-sonnet-20241022",
                 "fallback_chain": ["openai/gpt-4o"],
-                "semantic_cache_enabled": self.cache.enable_semantic_cache,
+                "normalized_cache_enabled": self.cache.enable_normalized_cache,
                 "cache_similarity_threshold": 0.95,
                 "rate_limit_rpm": rpm_limit,
                 "retry_count": 2,
@@ -3030,7 +3067,7 @@ class GatewayRouter:
                 "primary_provider": "ollama",
                 "primary_model": get_local_model_settings().local_chat_model,
                 "fallback_chain": [],
-                "semantic_cache_enabled": self.cache.enable_semantic_cache,
+                "normalized_cache_enabled": self.cache.enable_normalized_cache,
                 "cache_similarity_threshold": 0.95,
                 "rate_limit_rpm": rpm_limit,
                 "retry_count": 0,

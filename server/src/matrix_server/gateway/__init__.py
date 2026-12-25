@@ -2,7 +2,7 @@
 
 Components:
 - CircuitBreaker: Provider failure isolation with CLOSED/OPEN/HALF_OPEN transitions
-- GatewayCache: Project-isolated exact and semantic prompt caching with token and USD cost tracking
+- GatewayCache: Project-isolated exact and normalized prompt caching (the embedding match is `semantic_cache.py`, opt-in per key) with token and USD cost tracking
 - GatewayRateLimiter: Shared DB-backed fixed-60s RPM and TPM quotas per project
 - GatewayRouter: OpenAI-compatible router with explicit mock policy, allowlist, caps, and DB audit log
 - GatewayRateWindow / GatewayRequest: SQLAlchemy models for shared worker state

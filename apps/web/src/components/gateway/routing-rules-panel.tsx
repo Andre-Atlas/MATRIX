@@ -44,10 +44,10 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
                 <span className="rounded-sm bg-sky-950/60 border border-sky-800/60 px-2 py-0.5 text-xs font-mono text-sky-300">
                   {rule.match_pattern}
                 </span>
-                {rule.semantic_cache_enabled ? (
+                {rule.normalized_cache_enabled ? (
                   <span className="inline-flex items-center gap-1 rounded-sm bg-emerald-950/50 border border-emerald-800/60 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    Cache Semântico (&ge; {Math.round(rule.cache_similarity_threshold * 100)}%)
+                    Cache normalizado (&ge; {Math.round(rule.cache_similarity_threshold * 100)}%)
                   </span>
                 ) : (
                   <span className="rounded-sm bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">

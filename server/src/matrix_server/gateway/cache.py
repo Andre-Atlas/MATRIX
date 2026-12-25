@@ -1,4 +1,4 @@
-"""Gateway Prompt Cache with Exact and Semantic hashing and cost tracking (MATRIX Gateway Layer 2).
+"""Gateway Prompt Cache with exact and normalized hashing and cost tracking (MATRIX Gateway Layer 2).
 
 Note: Prompt cache storage is in-memory per worker process (by design in T8; Redis/shared cache
 is deferred). Every cache key and telemetry counter is strictly isolated by `project_id`.
@@ -6,7 +6,7 @@ is deferred). Every cache key and telemetry counter is strictly isolated by `pro
 Features:
 - Deterministic SHA-256 hash key of (project_id, model, messages, temperature, params), where `params`
   are the other request parameters that change the answer (`max_tokens`, `stop`, `seed`, `tools`, ...; S-5)
-- Semantic prompt key (scoped to project_id) that only collapses whitespace: casing is kept, since a
+- Normalized prompt key (scoped to project_id) that only collapses whitespace: casing is kept, since a
   prompt in other case can ask for another answer (Z1-L15)
 - Per-entry TTL; LRU eviction in O(1) with a per-project cap under the global one, so one project
   cannot push the others' entries out (Z1-L11)
@@ -32,6 +32,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from matrix_server.pricing import compute_cost
+
+# G2: what a virtual key allows of the prompt cache. `exact` (the default, what every key did before) is the exact and
+# whitespace-normalized match; `semantic` adds the embedding match; `off` skips the cache entirely.
+CACHE_MODES: tuple[str, ...] = ("off", "exact", "semantic")
 
 
 def _message_fields(m: Any) -> dict[str, Any]:
@@ -62,7 +66,7 @@ def _canonicalize_messages(messages: list[dict[str, Any]] | list[Any]) -> list[d
 
 
 def _normalize_text(text: str) -> str:
-    """Collapses whitespace for semantic prompt lookup. Casing is kept: "List the IDs" and "list the
+    """Collapses whitespace for the normalized prompt lookup. Casing is kept: "List the IDs" and "list the
     ids" (or a code or a name) can need different answers (Z1-L15)."""
     return re.sub(r"\s+", " ", text).strip()
 
@@ -81,7 +85,7 @@ def compute_cache_key(
     model: str,
     messages: list[dict[str, Any]] | list[Any],
     temperature: float,
-    semantic: bool = False,
+    normalized: bool = False,
     project_id: str = "",
     params: dict[str, Any] | None = None,
 ) -> str:
@@ -89,7 +93,7 @@ def compute_cache_key(
     norm_model = model.strip().lower()
     canonical_msgs = _canonicalize_messages(messages)
 
-    if semantic:
+    if normalized:
         processed_msgs = [
             {**m, "content": _normalize_text(m["content"])}  # only the text is normalized
             for m in canonical_msgs
@@ -116,7 +120,7 @@ def compute_cache_key(
 @dataclass
 class CacheEntry:
     key: str
-    semantic_key: str
+    normalized_key: str
     project_id: str
     response: dict[str, Any]
     model: str
@@ -164,12 +168,12 @@ class GatewayCache:
     max_entries_per_project: int = 2_000
     max_bytes: int = 256 * 1024 * 1024
     max_bytes_per_project: int = 64 * 1024 * 1024
-    enable_semantic_cache: bool = True
+    enable_normalized_cache: bool = True
 
     # Both in least-recently-used order (oldest first): a hit or a set moves the entry to the end.
     _entries: OrderedDict[str, CacheEntry] = field(default_factory=OrderedDict)
     _project_keys: dict[str, OrderedDict[str, None]] = field(default_factory=dict)
-    _semantic_index: dict[str, str] = field(default_factory=dict)  # semantic_key -> primary_key
+    _normalized_index: dict[str, str] = field(default_factory=dict)  # normalized_key -> primary_key
     _project_stats: dict[str, _ProjectCacheCounters] = field(default_factory=dict)
     _project_bytes: dict[str, int] = field(default_factory=dict)
     _bytes: int = 0
@@ -210,16 +214,16 @@ class GatewayCache:
         params: dict[str, Any] | None = None,
         accept: EntryFilter | None = None,
     ) -> dict[str, Any] | None:
-        """Looks up a cached response by exact SHA-256 hash or semantic prompt hash (scoped by project_id).
+        """Looks up a cached response by exact SHA-256 hash or normalized prompt hash (scoped by project_id).
 
         An entry that `accept` refuses is a miss for this caller and stays cached for the others."""
         now = time.monotonic()
-        exact_key = compute_cache_key(model, messages, temperature, semantic=False, project_id=project_id, params=params)
+        exact_key = compute_cache_key(model, messages, temperature, normalized=False, project_id=project_id, params=params)
 
         # Hashing a large prompt is CPU work: both keys are computed before taking the lock (audit R-5).
-        sem_key = (
-            compute_cache_key(model, messages, temperature, semantic=True, project_id=project_id, params=params)
-            if self.enable_semantic_cache
+        norm_key = (
+            compute_cache_key(model, messages, temperature, normalized=True, project_id=project_id, params=params)
+            if self.enable_normalized_cache
             else None
         )
 
@@ -229,9 +233,9 @@ class GatewayCache:
             # 1. Try exact match
             entry = self._entries.get(exact_key)
 
-            # 2. If no exact match and semantic caching enabled, try semantic key
-            if entry is None and sem_key is not None:
-                mapped_key = self._semantic_index.get(sem_key)
+            # 2. If no exact match and the normalized cache is enabled, try the normalized key
+            if entry is None and norm_key is not None:
+                mapped_key = self._normalized_index.get(norm_key)
                 if mapped_key:
                     candidate = self._entries.get(mapped_key)
                     if candidate is not None and candidate.project_id == project_id:
@@ -256,6 +260,36 @@ class GatewayCache:
             self._misses += 1
             proj_counters.misses += 1
             return None
+
+    def get_by_key(
+        self, key: str, project_id: str, accept: EntryFilter | None = None, *, count: bool = True
+    ) -> dict[str, Any] | None:
+        """The live entry stored under `key` for `project_id` (the semantic cache finds its candidates by
+        embedding and reads them here, so TTL, eviction, the model filter and the counters stay in one place).
+        None when it is gone, expired, of another project or refused by `accept`; a refusal is not a miss
+        of the caller's lookup, which `get` already counted."""
+        now = time.monotonic()
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None or entry.project_id != project_id:
+                return None
+            if entry.expires_at <= now:
+                self._evict_entry(key)
+                return None
+            if accept is not None and not accept(entry):
+                return None
+            self._touch(entry)
+            if count:
+                counters = self._project_stats.setdefault(project_id, _ProjectCacheCounters())
+                self._misses = max(0, self._misses - 1)  # `get` counted this lookup as a miss; it is a hit
+                counters.misses = max(0, counters.misses - 1)
+                self._hits += 1
+                self._tokens_saved += entry.total_tokens
+                self._cost_saved_usd += entry.cost_usd
+                counters.hits += 1
+                counters.tokens_saved += entry.total_tokens
+                counters.cost_saved_usd += entry.cost_usd
+            return copy.deepcopy(entry.response)
 
     def set(
         self,
@@ -294,8 +328,8 @@ class GatewayCache:
 
         cost_usd = compute_cost(model, input_tokens=p_tokens, output_tokens=c_tokens)
 
-        exact_key = compute_cache_key(model, messages, temperature, semantic=False, project_id=project_id, params=params)
-        sem_key = compute_cache_key(model, messages, temperature, semantic=True, project_id=project_id, params=params)
+        exact_key = compute_cache_key(model, messages, temperature, normalized=False, project_id=project_id, params=params)
+        norm_key = compute_cache_key(model, messages, temperature, normalized=True, project_id=project_id, params=params)
         size = entry_size_bytes(response)  # serializing a large answer is CPU work: outside the lock
 
         with self._lock:
@@ -306,7 +340,7 @@ class GatewayCache:
 
             entry = CacheEntry(
                 key=exact_key,
-                semantic_key=sem_key,
+                normalized_key=norm_key,
                 project_id=project_id,
                 response=copy.deepcopy(response),
                 model=model,
@@ -325,8 +359,8 @@ class GatewayCache:
             self._bytes += size
             self._project_bytes[project_id] = self._project_bytes.get(project_id, 0) + size
             self._project_keys.setdefault(project_id, OrderedDict())[exact_key] = None
-            if self.enable_semantic_cache:
-                self._semantic_index[sem_key] = exact_key
+            if self.enable_normalized_cache:
+                self._normalized_index[norm_key] = exact_key
 
         return exact_key
 
@@ -342,9 +376,9 @@ class GatewayCache:
         entry = self._entries.pop(key, None)
         if entry is None:
             return
-        # Only drop the semantic mapping if it still points here: a newer entry may own that semantic key.
-        if self._semantic_index.get(entry.semantic_key) == key:
-            self._semantic_index.pop(entry.semantic_key, None)
+        # Only drop the normalized mapping if it still points here: a newer entry may own that key.
+        if self._normalized_index.get(entry.normalized_key) == key:
+            self._normalized_index.pop(entry.normalized_key, None)
         keys = self._project_keys.get(entry.project_id)
         if keys is not None:
             keys.pop(key, None)
@@ -381,11 +415,11 @@ class GatewayCache:
             self._evict_entry(next(iter(self._entries)))
 
     def clear(self) -> None:
-        """Clears all cached entries and semantic indexes."""
+        """Clears all cached entries and normalized indexes."""
         with self._lock:
             self._entries.clear()
             self._project_keys.clear()
-            self._semantic_index.clear()
+            self._normalized_index.clear()
             self._project_bytes.clear()
             self._bytes = 0
 

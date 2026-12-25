@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     # Automatic trace of gateway chat calls (X1, ciclo 10; docs/gateway-trace.md): one LLM span per call in the
     # caller's project, written by a background thread. A virtual key can turn its own off (`trace_mode`).
     gateway_trace: bool = True
+    # G2, ciclo 11: cosine threshold of the semantic cache (opt-in per virtual key); measured, see docs/semantic-cache.md.
+    gateway_semantic_threshold: float = Field(default=0.95, ge=0.0, le=1.0)
+    # OFF until a threshold is shown safe: with the local all-minilm no threshold avoided every wrong hit on the
+    # Portuguese pairs (docs/semantic-cache.md), so a key cannot ask for `cache_mode: semantic` unless the operator
+    # turns this on knowing that.
+    gateway_semantic_enabled: bool = False
     gateway_trace_max_pending: int = Field(default=10_000, ge=1)
 
     # Training runs (contract G1): caps on accepted metric point writes per run and per key.

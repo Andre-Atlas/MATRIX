@@ -136,6 +136,9 @@ services:
       # Automatic trace of gateway chat calls (X1, ciclo 10; docs/gateway-trace.md): one LLM span per call.
       MATRIX_GATEWAY_TRACE: ${MATRIX_GATEWAY_TRACE:-true}
       MATRIX_GATEWAY_TRACE_MAX_PENDING: ${MATRIX_GATEWAY_TRACE_MAX_PENDING:-10000}
+      # G2: semantic cache stays off until an operator accepts its measured limits (docs/semantic-cache.md)
+      MATRIX_GATEWAY_SEMANTIC_ENABLED: ${MATRIX_GATEWAY_SEMANTIC_ENABLED:-false}
+      MATRIX_GATEWAY_SEMANTIC_THRESHOLD: ${MATRIX_GATEWAY_SEMANTIC_THRESHOLD:-0.95}
       # Prometheus /metrics of the API and the worker (M1, ciclo 7; docs/metrics.md). Empty = off.
       MATRIX_METRICS_TOKEN: ${MATRIX_METRICS_TOKEN:-}
       # Sandbox images the API accepts (first = default of the docker backend). The second is the Inspect
