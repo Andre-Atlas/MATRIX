@@ -135,6 +135,7 @@ _SERVED_REF_ERRORS: dict[str, tuple[int, str]] = {
     "invalid": (400, "invalid_model_ref"),
     "not_found": (404, "model_ref_not_found"),
     "not_served": (409, "model_version_not_served"),
+    "changed": (409, "model_version_changed"),
 }
 
 
@@ -1903,6 +1904,7 @@ class GatewayRouter:
                 windows=windows,
                 trace=trace,
                 pick=target.pick,
+                served_digest=target.served.digest if target.served is not None else None,
             )
         except BaseException:
             # F-13: cancelled (or broken) between admission and the provider's answer
@@ -1932,6 +1934,7 @@ class GatewayRouter:
         windows: _Windows,
         trace: CallTrace | None = None,
         pick: RoutePick | None = None,
+        served_digest: str | None = None,
     ) -> tuple[dict[str, Any], Literal["HIT", "MISS", "SEMANTIC"], str]:
         req_start = time.monotonic()
         if provider:
@@ -1940,6 +1943,8 @@ class GatewayRouter:
             cache_model_key = f"ollama:{log_model}"
         else:
             cache_model_key = model
+        if served_digest:  # a tag recreated with other weights must not answer with the old ones' cached text (Z1)
+            cache_model_key = f"{cache_model_key}@{served_digest}"
 
         # 2. Per-project Cache Lookup. `max_tokens`, `stop`, `seed`, `tools`... change the answer: part of the key (S-5).
         cache_params = {"max_tokens": max_tokens, **kwargs}
