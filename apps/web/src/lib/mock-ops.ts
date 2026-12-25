@@ -3,6 +3,7 @@
 import { ApiError } from "./api-error";
 import { evalGet, mockAddTraceToDataset } from "./mock-evals";
 import { mockDb } from "./mock-data";
+import { isMockMonitor } from "./mock-drift";
 import { extractVariables, isValidLabel, isValidPromptName, validateDraft } from "./prompt-template";
 import { originalOutput, rootSpan } from "./annotation-form";
 import {
@@ -203,6 +204,15 @@ function seed(now: number): Store {
       webhook: { url: "http://host.docker.internal:9099/matrix", secret_ref: "MATRIX_RULE_SECRET_DEFAULT", template: "generic" },
       created_at: iso(now - 2 * 24 * HOUR),
     },
+    {
+      id: "rule_drift",
+      name: "Drift in support traces",
+      enabled: true,
+      condition: { drift: { monitor_id: "dm_support", min_share: 0.25 } },
+      actions: ["alert"],
+      dataset_id: null,
+      created_at: iso(now - 9 * 24 * HOUR),
+    },
   ];
 
   const evals: OnlineEval[] = [
@@ -399,12 +409,20 @@ function validateRule(b: CreateRuleRequest): Omit<Rule, "id" | "created_at"> {
     if (c.status !== "error") bad('status must be "error"');
     cond.status = "error";
   }
-  if (!Object.keys(cond).length) bad("condition needs at least one of score_name, feedback, min_latency_ms, status");
+  if (c.drift !== undefined) {
+    const { monitor_id, min_share = 0 } = c.drift;
+    if (typeof min_share !== "number" || min_share < 0 || min_share > 1) bad("drift.min_share must be between 0 and 1");
+    if (!isMockMonitor(monitor_id)) bad("drift.monitor_id does not exist in this project");
+    if (Object.keys(cond).length) bad("a drift condition cannot be combined with others");
+    cond.drift = { monitor_id, min_share };
+  }
+  if (!Object.keys(cond).length) bad("condition needs at least one of score_name, feedback, min_latency_ms, status, drift");
   if (("score_name" in cond || "feedback" in cond) && ("min_latency_ms" in cond || "status" in cond))
     bad("score/feedback conditions cannot be combined with latency/status conditions");
   if (!Array.isArray(b.actions) || !b.actions.length || b.actions.some((a) => !RULE_ACTIONS.includes(a)))
     bad("actions must be a non-empty list of: annotate, add_to_dataset, alert, webhook");
   const actions = [...new Set(b.actions)];
+  if (cond.drift && actions.some((a) => a !== "alert" && a !== "webhook")) bad("a drift rule only takes the actions alert and webhook");
   if (actions.includes("add_to_dataset")) {
     if (!b.dataset_id) bad("add_to_dataset requires dataset_id");
     if (!evalNames().some((d) => d.id === b.dataset_id)) bad("dataset_id does not exist in this project");

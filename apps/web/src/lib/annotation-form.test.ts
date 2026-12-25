@@ -4,6 +4,7 @@ import {
   buildOnlineEvalRequest,
   buildRuleRequest,
   buildScores,
+  changeKind,
   describeCondition,
   emptyOnlineEvalForm,
   emptyRuleForm,
@@ -110,6 +111,21 @@ describe("rule form", () => {
     expect(toggleAction(["annotate", "alert"], "annotate")).toEqual(["alert"]);
     expect(describeCondition({ score_name: "f", op: "<", value: 0.5 })).toBe("score f < 0.5");
     expect(describeCondition({ status: "error" })).toBe("status = error");
+    const drift = { monitor_id: "0123456789ab", min_share: 0.25 };
+    expect(describeCondition({ drift })).toBe("drift in monitor 01234567 ≥ 25%");
+    expect(describeCondition({ drift }, new Map([["0123456789ab", "Support"]]))).toBe("drift in monitor Support ≥ 25%");
+  });
+
+  it("gives a drift rule only the actions that need no trace", () => {
+    const f = { ...emptyRuleForm(), name: "x" };
+    const drift = changeKind(f, "drift");
+    expect(drift.actions).toEqual(["alert"]);
+    expect(changeKind({ ...f, actions: ["annotate", "webhook"] }, "drift").actions).toEqual(["webhook"]);
+    expect(changeKind(drift, "error").actions).toEqual(["alert"]);
+    expect(buildRuleRequest(drift).error).toMatch(/monitor/);
+    expect(buildRuleRequest({ ...drift, monitorId: "m", minSharePct: "101" }).error).toMatch(/0–100%/);
+    expect(buildRuleRequest({ ...drift, monitorId: "m" }).body?.condition).toEqual({ drift: { monitor_id: "m" } });
+    expect(buildRuleRequest({ ...drift, monitorId: "m", minSharePct: "25" }).body?.condition).toEqual({ drift: { monitor_id: "m", min_share: 0.25 } });
   });
 });
 

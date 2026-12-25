@@ -400,6 +400,8 @@ function monitorOut(m: Mon): DriftMonitor {
 
 const findMonitor = (id: string) => store().monitors.find((m) => m.id === decodeURIComponent(id)) ?? bad("drift monitor not found", 404);
 
+export const isMockMonitor = (id: string) => store().monitors.some((m) => m.id === id);
+
 const listed = ({ columns: _c, text: _t, quality: _q, warnings: _w, ...r }: Rec): DriftReport => r;
 
 export function driftGet(p: string, params: Params): unknown {

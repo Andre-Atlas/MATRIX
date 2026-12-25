@@ -34,6 +34,7 @@ import AlertsPage from "@/app/(app)/alerts/page";
 import DriftPage from "@/app/(app)/drift/page";
 import DriftReportPage from "@/app/(app)/drift/[reportId]/page";
 import DriftMonitorPage from "@/app/(app)/drift/monitors/[monitorId]/page";
+import { RulesSection } from "@/components/annotations/rules-section";
 import { NewMonitorForm } from "./new-monitor-form";
 
 const names = { "/api/v1/rules": { items: [{ id: "rule_drift", name: "Drift in support traces" }] }, "/api/v1/datasets": { items: [{ id: "ds_rag_golden", name: "rag-golden" }] } };
@@ -162,6 +163,28 @@ describe("new monitor", () => {
     render(<NewMonitorForm dataSets={[]} datasets={[]} />);
     expect(screen.queryByRole("form")).toBeNull();
     expect(screen.getByText(/needs the admin role/)).toBeTruthy();
+  });
+});
+
+describe("a rule on a monitor", () => {
+  it("is alone in the condition, offers only alert and webhook, and sends the share as a fraction", async () => {
+    proxyMock.mockResolvedValue({});
+    render(<RulesSection rules={[]} datasets={[]} monitors={[{ id: "dm_support", name: "Support traces" }]} />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Drift" } });
+    fireEvent.change(screen.getByLabelText("When"), { target: { value: "drift" } });
+    expect(screen.queryByLabelText("Send to queue")).toBeNull();
+    expect((screen.getByLabelText("Raise alert") as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByLabelText("Drift monitor"), { target: { value: "dm_support" } });
+    fireEvent.change(screen.getByLabelText(/^Drifted columns/), { target: { value: "50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create rule" }));
+    await waitFor(() => expect(proxyMock).toHaveBeenCalled());
+    expect(proxyMock.mock.calls[0]).toEqual(["POST", "rules", { name: "Drift", enabled: true, condition: { drift: { monitor_id: "dm_support", min_share: 0.5 } }, actions: ["alert"] }]);
+  });
+
+  it("sends you to create a monitor when there is none", () => {
+    render(<RulesSection rules={[]} datasets={[]} />);
+    fireEvent.change(screen.getByLabelText("When"), { target: { value: "drift" } });
+    expect(screen.getByRole("link", { name: "Create one" }).getAttribute("href")).toBe("/drift/monitors/new");
   });
 });
 

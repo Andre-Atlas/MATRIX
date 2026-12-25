@@ -120,6 +120,19 @@ test.describe("drift monitors (W1)", () => {
     await page.waitForURL(/\/drift\/dmr_support_\d$/);
   });
 
+  test("a rule on a monitor, from the annotations page", async ({ page }) => {
+    await page.goto("/annotations");
+    const form = page.getByRole("form", { name: "Create rule" });
+    await form.getByLabel("Name", { exact: true }).fill("Any drift");
+    await form.getByLabel("When", { exact: true }).selectOption("drift");
+    await expect(form.getByLabel("Raise alert")).toBeChecked();
+    await expect(form.getByLabel("Send to queue")).toHaveCount(0);
+    await form.getByRole("combobox", { name: "Drift monitor" }).selectOption("dm_support");
+    await noAxeViolations(page);
+    await form.getByRole("button", { name: "Create rule" }).click();
+    await expect(page.getByText("drift in monitor Support traces, day by day", { exact: true })).toBeVisible();
+  });
+
   test("create a monitor, wait for its first run, turn it off and delete it", async ({ page }) => {
     await page.goto("/drift");
     await page.getByRole("link", { name: "New monitor" }).click();
