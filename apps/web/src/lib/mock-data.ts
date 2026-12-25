@@ -831,12 +831,15 @@ export function mockVectorDrift(_params?: Record<string, string | number | undef
 // ── Safety & OWASP Top 10 Mock Data & Handlers ──
 export {
   MOCK_SAFETY_CATEGORIES,
+  MOCK_EXTRA_CATEGORIES,
+  MOCK_TECHNIQUES,
   MOCK_PROBES,
   MOCK_FINDINGS,
   MOCK_SAFETY_SCANS,
   getMockSafetyScans,
   getMockSafetyReport,
   createMockSafetyScan,
+  estimateMockSafetyScan,
 } from "./mock-safety";
 
 // ── AI Gateway & Proxy (Trilha D) Mock Data & Handlers ──

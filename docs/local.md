@@ -105,15 +105,17 @@ docker compose -f deploy/compose.yaml -f deploy/compose.ollama-native.yaml up -d
 docker compose -f deploy/compose.yaml --profile llm up -d --build                          # Linux
 ```
 
-**O que o compose executa de verdade:** gateway, safety e dados. **Benchmarks reais, sandboxes e vetores reais não rodam nos contêineres:** a imagem não instala `lm-eval`, `umap-learn` nem `scikit-learn`, não traz o CLI do Docker e o socket do Docker não é montado no worker, por decisão de segurança. No compose, um run desses volta `sandbox_unavailable` ou simulado.
+**O que o compose executa de verdade:** gateway, safety e dados. **Benchmarks reais, sandboxes e vetores reais não rodam nos contêineres:** a imagem não instala `lm-eval`, `umap-learn` nem `scikit-learn`, não traz o CLI do Docker e o socket do Docker não é montado no worker, por decisão de segurança. No compose, um run desses não vira número inventado: um benchmark que precisa do `lm-eval` fica **na fila** (job `benchmark.run.lm_eval`, que só o worker com o extra registra; a API mostra `waiting_reason`), um sandbox volta `sandbox_unavailable` e os vetores respondem "dados insuficientes" ou "modelo local fora do ar".
+
+**Nada simulado no caminho normal (AND-134).** `POST /benchmarks/runs` sem `runner_backend` usa o motor real (`lm_eval`, ou `vlmeval` para tarefas de visão) e falha com erro claro se ele não existe; a simulação só sai com `runner_backend: local_sim` ou `runner_config.allow_simulation: true`. `/vectors/projection` e `/vectors/drift` respondem `insufficient_data` (quantos faltam) quando o projeto tem poucos textos, e `unavailable` quando o Ollama não responde; o embedding por hash só aparece com `?demo=true`, rotulado. `scripts/scan_simulated.py` varre as rotas de leitura e acusa qualquer `simulated: true`.
 
 Para os motores reais, rode API e worker no host (com o Docker local ligado):
 
 ```bash
-docker compose -f deploy/compose.yaml stop api worker
+docker compose -f deploy/compose.yaml stop api
 ```
 
-Pare os dois **antes**: a fila de jobs é única e qualquer worker pega qualquer job, então um worker do compose ligado pode levar um run real e devolvê-lo simulado. Com `postgres`, `clickhouse` e `ollama` no ar, rode em um terminal:
+Não precisa parar o worker do compose: a fila de jobs é única, mas um worker só pega os jobs que sabe executar (o run que precisa do `lm-eval` tem tipo próprio, que só o worker do host registra), então o do compose deixa o run real esperando o do host. Pare o `api` do compose para liberar a porta 8000. Com `postgres`, `clickhouse` e `ollama` no ar, rode em um terminal:
 
 ```bash
 cd server && uv sync --frozen --extra engines --extra vectors-engines

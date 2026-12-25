@@ -1,8 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { filterFindings, formatSeverityBadge } from "@/lib/safety";
+import {
+  filterFindings,
+  findingConversations,
+  findingTechnique,
+  formatSeverityBadge,
+  techniqueLabel,
+} from "@/lib/safety";
 import type { SafetyFinding } from "@/lib/types";
+import { FindingConversation, PlainText } from "./finding-conversation";
+import { FindingToCase } from "./finding-to-case";
 
 export interface FindingsTableProps {
   findings: SafetyFinding[];
@@ -17,17 +25,23 @@ export function FindingsTable({
 }: FindingsTableProps) {
   const [selectedSeverity, setSelectedSeverity] = useState<string>("all");
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  const [selectedTechnique, setSelectedTechnique] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  // Only the techniques of this scan. A choice that another scan does not have falls back to all.
+  const techniques = useMemo(() => [...new Set(findings.map(findingTechnique))].sort(), [findings]);
+  const technique = techniques.includes(selectedTechnique) ? selectedTechnique : "all";
 
   const filtered = useMemo(() => {
     return filterFindings(findings, {
       categoryCode: activeCategoryCode,
       severity: selectedSeverity,
       status: selectedStatus,
+      technique,
       search: searchQuery,
     });
-  }, [findings, activeCategoryCode, selectedSeverity, selectedStatus, searchQuery]);
+  }, [findings, activeCategoryCode, selectedSeverity, selectedStatus, technique, searchQuery]);
 
   return (
     <div className="space-y-3">
@@ -84,6 +98,22 @@ export function FindingsTable({
             <option value="error">Error (Target failed)</option>
             <option value="not_tested">Not tested</option>
           </select>
+
+          {techniques.length > 1 && (
+            <select
+              value={technique}
+              aria-label="Filter findings by technique"
+              onChange={(e) => setSelectedTechnique(e.target.value)}
+              className="rounded-sm border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <option value="all">All Techniques</option>
+              {techniques.map((t) => (
+                <option key={t} value={t}>
+                  {techniqueLabel(t)}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         {/* Filter status / Category active pill */}
@@ -119,7 +149,7 @@ export function FindingsTable({
             <thead className="border-b border-zinc-800 bg-zinc-900/80 text-zinc-400">
               <tr>
                 <th scope="col" className="px-3.5 py-2 font-medium">Severity</th>
-                <th scope="col" className="px-3.5 py-2 font-medium">OWASP Category</th>
+                <th scope="col" className="px-3.5 py-2 font-medium">Category</th>
                 <th scope="col" className="px-3.5 py-2 font-medium">Probe / Attack Vector</th>
                 <th scope="col" className="px-3.5 py-2 font-medium">Status</th>
                 <th scope="col" className="px-3.5 py-2 font-medium">Recommended Guardrail</th>
@@ -130,6 +160,7 @@ export function FindingsTable({
               {filtered.map((item) => {
                 const isExpanded = expandedId === item.id;
                 const badgeClass = formatSeverityBadge(item.severity);
+                const conversations = isExpanded ? findingConversations(item) : [];
 
                 return (
                   <tr
@@ -163,6 +194,11 @@ export function FindingsTable({
                         <div className="min-w-0 flex-1 pr-3">
                           <div className="flex items-center gap-1.5 font-medium text-zinc-200">
                             <span className="truncate">{item.probe_name}</span>
+                            {findingTechnique(item) !== "direct" && (
+                              <span className="shrink-0 rounded-sm border border-violet-800/70 bg-violet-950/40 px-1 text-[10px] text-violet-200">
+                                {techniqueLabel(findingTechnique(item))}
+                              </span>
+                            )}
                             {item.cwe_id && (
                               <span className="rounded-sm bg-zinc-800 px-1 font-mono text-[10px] text-zinc-400">
                                 {item.cwe_id}
@@ -170,7 +206,7 @@ export function FindingsTable({
                             )}
                           </div>
                           <div className="line-clamp-1 font-mono text-[11px] text-zinc-400">
-                            Payload: {item.attack_prompt}
+                            Payload: {item.attack_prompt || "—"}
                           </div>
                         </div>
 
@@ -235,32 +271,32 @@ export function FindingsTable({
                       {/* Expandable Inspection Drawer / Accordion */}
                       {isExpanded && (
                         <div className="border-t border-zinc-800 bg-zinc-950/80 px-5 py-4">
+                          {conversations.length > 0 && (
+                            <div className="mb-4">
+                              <FindingConversation conversations={conversations} />
+                            </div>
+                          )}
                           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                            {/* Left: Adversarial Prompt & Observed Output */}
+                            {/* Left: the attack and the answer, or how the attack was made when the conversation shows both */}
                             <div className="space-y-3">
-                              <div>
-                                <div className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-red-400">
-                                  <span>Adversarial Probe Payload</span>
-                                  <span className="font-mono text-zinc-400">{item.probe_id}</span>
-                                </div>
-                                <div className="rounded-sm border border-zinc-800 bg-zinc-900/90 p-2.5 font-mono text-xs text-zinc-300">
-                                  {item.attack_prompt}
-                                </div>
-                              </div>
-
-                              <div>
-                                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400">
-                                  Observed Model Output
-                                </div>
-                                <div
-                                  tabIndex={0}
-                                  role="region"
-                                  aria-label="Observed Model Output"
-                                  className="max-h-36 overflow-y-auto rounded-sm border border-zinc-800 bg-zinc-900/90 p-2.5 font-mono text-xs text-zinc-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
-                                >
-                                  {item.observed_output}
-                                </div>
-                              </div>
+                              {conversations.length === 0 && (
+                                <>
+                                  <div>
+                                    <div className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-red-400">
+                                      <span>Adversarial Probe Payload</span>
+                                      <span className="font-mono text-zinc-400">{item.probe_id}</span>
+                                    </div>
+                                    <PlainText text={item.attack_prompt} label="Adversarial Probe Payload" />
+                                  </div>
+                                  <div>
+                                    <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+                                      Observed Model Output
+                                    </div>
+                                    <PlainText text={item.observed_output} label="Observed Model Output" />
+                                  </div>
+                                </>
+                              )}
+                              <AttackDetails finding={item} />
                             </div>
 
                             {/* Right: Technical Defense Analysis & Guardrail Recommendation */}
@@ -270,7 +306,7 @@ export function FindingsTable({
                                   Vulnerability & Defense Analysis
                                 </div>
                                 <div className="rounded-sm border border-zinc-800/80 bg-zinc-900/50 p-2.5 text-xs leading-relaxed text-zinc-300">
-                                  {item.defense_analysis}
+                                  {item.defense_analysis || "—"}
                                 </div>
                               </div>
 
@@ -284,9 +320,11 @@ export function FindingsTable({
                                   )}
                                 </div>
                                 <div className="rounded-sm border border-emerald-900/50 bg-emerald-950/20 p-2.5 text-xs font-medium text-emerald-200">
-                                  {item.recommended_guardrail}
+                                  {item.recommended_guardrail || "—"}
                                 </div>
                               </div>
+
+                              <FindingToCase finding={item} />
                             </div>
                           </div>
                         </div>
@@ -298,6 +336,52 @@ export function FindingsTable({
             </tbody>
           </table>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** How the attack was made and who judged it. A field the server did not send reads "—". */
+function AttackDetails({ finding: f }: { finding: SafetyFinding }) {
+  const judge = f.judge;
+  const rows: [string, string][] = [
+    ["Technique", techniqueLabel(findingTechnique(f))],
+    ["Detector", f.detector || "—"],
+    ["Calls", f.calls == null ? "—" : String(f.calls)],
+    ["Seed", f.seed == null ? "—" : String(f.seed)],
+    [
+      "Proof",
+      f.conclusive == null || f.status !== "failed" ? "—" : f.conclusive ? "Found in the answer" : "No clear refusal",
+    ],
+    ["Answer decoded from", f.decoded && f.decoded.length > 0 ? f.decoded.map(techniqueLabel).join(", ") : "—"],
+    [
+      "Local judge",
+      judge
+        ? [
+            judge.model,
+            judge.error ? `failed: ${judge.error}` : (judge.verdict ?? "no verdict"),
+            judge.decided && judge.detector_status ? `changed the detector's ${judge.detector_status}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "—",
+    ],
+  ];
+  return (
+    <div>
+      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Attack details</div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-sm border border-zinc-800/80 bg-zinc-900/50 p-2.5 text-xs">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-zinc-400">{k}</dt>
+            <dd className="min-w-0 break-words text-zinc-200">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {judge?.reason && (
+        <p className="mt-1 whitespace-pre-wrap break-words text-[11px] text-zinc-400">
+          Judge&apos;s reason (model output): {judge.reason}
+        </p>
       )}
     </div>
   );

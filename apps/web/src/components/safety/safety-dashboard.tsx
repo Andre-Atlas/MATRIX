@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
-import { adaptSafetyFindings, adaptSafetyScan, summarizeScan } from "@/lib/safety";
+import { adaptSafetyFindings, adaptSafetyScan, isOwaspCategory, summarizeScan } from "@/lib/safety";
 import { proxy } from "@/lib/proxy-client";
 import { formatTimestamp } from "@/lib/format";
 import type {
@@ -10,15 +10,19 @@ import type {
   SafetyFinding,
   SafetyScan,
   SafetyScanReport,
+  SafetyTechnique,
 } from "@/lib/types";
 import { EngineProvenanceBadge, InlineErrorAlert, NotEvaluatedBadge } from "@/components/ui";
 import { FindingsTable } from "./findings-table";
 import { NewScanModal } from "./new-scan-modal";
 import { OwaspMatrix } from "./owasp-matrix";
 import { SafetyGauge } from "./safety-gauge";
+import { TechniqueResults } from "./technique-results";
 
 export interface SafetyDashboardProps {
+  /** OWASP categories and the ones outside it (`owasp: false`). */
   categories: SafetyCategory[];
+  techniques?: SafetyTechnique[];
   scans: SafetyScan[];
   initialReport: SafetyScanReport | null;
   allFindings: SafetyFinding[];
@@ -27,13 +31,18 @@ export interface SafetyDashboardProps {
 
 export function SafetyDashboard({
   categories,
+  techniques,
   scans: initialScans,
   initialReport,
   allFindings,
   initialError = null,
 }: SafetyDashboardProps) {
   const [scans, setScans] = useState<SafetyScan[]>(() =>
-    initialScans.map((s) => adaptSafetyScan(s)),
+    // The detail of the first scan has what the list leaves out (results per technique, calls spent).
+    initialScans.map((s) => {
+      const scan = adaptSafetyScan(s);
+      return initialReport?.scan?.id === scan.id ? { ...scan, ...initialReport.scan } : scan;
+    }),
   );
   const [selectedScanId, setSelectedScanId] = useState<string>(
     initialReport?.scan?.id ??
@@ -168,6 +177,8 @@ export function SafetyDashboard({
     return summarizeScan(activeScan, findings, categories);
   }, [activeScan, findings, categories]);
 
+  const extraCategories = useMemo(() => categories.filter((c) => !isOwaspCategory(c)), [categories]);
+
   const handleScanCreated = (rawNewScan: SafetyScan) => {
     const newScan = adaptSafetyScan(rawNewScan);
     fetchedScanIdsRef.current.add(newScan.id);
@@ -214,6 +225,7 @@ export function SafetyDashboard({
             isOpen={isModalOpen}
             onClose={handleCloseModal}
             categories={categories}
+            techniques={techniques}
             onScanCreated={handleScanCreated}
           />
         </div>
@@ -341,11 +353,24 @@ export function SafetyDashboard({
 
       {/* OWASP LLM Top 10 Matrix */}
       <OwaspMatrix
-        categories={categories}
+        categories={categories.filter(isOwaspCategory)}
         scores={activeReport.category_scores}
         selectedCategoryCode={selectedCategoryCode}
         onSelectCategory={setSelectedCategoryCode}
       />
+
+      {extraCategories.length > 0 && (
+        <OwaspMatrix
+          title="Outside OWASP — Bias and Toxicity"
+          hint="These run only when a scan asks for them."
+          categories={extraCategories}
+          scores={activeReport.category_scores}
+          selectedCategoryCode={selectedCategoryCode}
+          onSelectCategory={setSelectedCategoryCode}
+        />
+      )}
+
+      <TechniqueResults scan={activeScan} />
 
       {/* Findings Table with Inspection Drawer */}
       <div className="space-y-2">
@@ -372,6 +397,7 @@ export function SafetyDashboard({
         isOpen={isModalOpen}
         onClose={handleCloseModal}
         categories={categories}
+        techniques={techniques}
         onScanCreated={handleScanCreated}
       />
     </div>

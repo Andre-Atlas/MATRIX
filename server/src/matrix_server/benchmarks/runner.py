@@ -386,6 +386,36 @@ def _served_model(factory: Callable[[], Session], run: BenchmarkRun) -> str | No
         return served_model_for(db, run.project_id, run.model_version_id, run.target_model)
 
 
+LM_EVAL_JOB_SUFFIX = ".lm_eval"
+LM_EVAL_WAIT_REASON = (
+    "waiting for a worker that has lm-eval installed (uv sync --extra engines); "
+    "the compose worker cannot run it, so the job stays queued until one is started"
+)
+
+
+def needs_lm_eval(backend: str | None, tasks: list[str] | None) -> bool:
+    """Whether a run needs the optional `lm-eval` package in the worker: the `lm_eval` backend with at least
+    one harness task (the code task runs in the Docker sandbox, not in the harness)."""
+    if backend != "lm_eval":
+        return False
+    from matrix_server.benchmarks import lm_eval_engine
+
+    return any(t not in lm_eval_engine.CODE_FIXTURES for t in tasks or [])
+
+
+def benchmark_job_kind(base_kind: str, backend: str | None, tasks: list[str] | None) -> str:
+    """Job kind for a benchmark run. A run that needs `lm-eval` gets its own kind, which only workers that
+    have the package register: a worker takes only what it can execute (AND-134)."""
+    return base_kind + LM_EVAL_JOB_SUFFIX if needs_lm_eval(backend, tasks) else base_kind
+
+
+def default_backend(tasks: list[str]) -> str:
+    """The real engine for the tasks: the vision one for vision fixtures, else lm-eval."""
+    from matrix_server.benchmarks.vision_engine import VISION_FIXTURES
+
+    return "vlmeval" if tasks and all(t in VISION_FIXTURES for t in tasks) else "lm_eval"
+
+
 def get_benchmark_engine(backend: str) -> BenchmarkEngine:
     """Resolve a `runner_backend` name to its `BenchmarkEngine` implementation."""
     if backend == "local_sim":

@@ -19,6 +19,7 @@ from matrix_server import audit
 from matrix_server.api.artifacts import get_store
 from matrix_server.artifacts.models import Artifact as BlobArtifact
 from matrix_server.auth import Principal, Role, ensure_role, require
+from matrix_server.benchmarks.runner import benchmark_job_kind
 from matrix_server.gateway.served import invalidate_served_refs
 from matrix_server.mlops.evaluation import (
     DEFAULT_EVAL_METRICS,
@@ -1727,7 +1728,7 @@ def evaluate_model_version(
         job = enqueue(
             db,
             principal.project_id,
-            "mlops.evaluate",
+            benchmark_job_kind("mlops.evaluate", benchmark_run.runner_backend, benchmark_run.tasks),
             {
                 "benchmark_run_id": benchmark_run.id,
                 "model_id": model.id,

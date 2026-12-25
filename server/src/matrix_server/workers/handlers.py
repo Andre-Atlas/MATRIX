@@ -165,8 +165,24 @@ def run_benchmark_worker_handler(session: Session, job: Job) -> None:
         raise NonRetryableJobError(post[1] or f"benchmark run {benchmark_run_id} failed")
 
 
+# AND-134: a run that needs `lm-eval` is its own job kind, registered only by a worker that has the package
+# (`uv sync --extra engines`). The compose worker does not register it, so it never takes such a job and
+# returns it simulated: the job waits in the queue for a worker that can run it.
+def _lm_eval_installed() -> bool:
+    from matrix_server.benchmarks.lm_eval_engine import lm_eval_version
+
+    return lm_eval_version() is not None
+
+
+if _lm_eval_installed():
+    register("benchmark.run.lm_eval")(run_benchmark_worker_handler)
+    register("mlops.evaluate.lm_eval")(run_benchmark_worker_handler)
+
+
 @on_final_failure("benchmark.run")
 @on_final_failure("mlops.evaluate")
+@on_final_failure("benchmark.run.lm_eval")
+@on_final_failure("mlops.evaluate.lm_eval")
 def settle_failed_benchmark(session_factory: sessionmaker[Session], job: Job) -> None:
     benchmark_run_id = (job.payload or {}).get("benchmark_run_id")
     if not isinstance(benchmark_run_id, str):

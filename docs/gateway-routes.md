@@ -29,6 +29,7 @@ A resposta diz o braço em `x-matrix-route` e `x-matrix-route-arm` (e em `x_matr
 - **Pesos:** relativos (3 e 1 dão 75% e 25%). Peso 0 pausa o braço.
 - **`GET /routes`, `GET /routes/{nome}`** (leitura), **`PATCH /routes/{nome}`** (`arms` troca a lista inteira) e
   **`DELETE /routes/{nome}`**. O nome não muda, porque é a chave dos resultados.
+- Na web: **AI Gateway → Rotas A/B** cria e edita a rota e mostra os braços lado a lado.
 - No SDK Python: `client.routes.create/list/get/update/delete/results`.
 
 ## Quem vai para qual braço
@@ -68,6 +69,7 @@ rota poderia trocar os braços.
 | `models` | modelos que o braço chamou (um alias promovido no meio do teste aparece aqui) |
 | `scores` | média e número de amostras de cada nota dos traces, separada por juiz (ADR-021) |
 | `simulated_scores` | notas da heurística offline: contadas, fora da média |
+| `recent_traces` | os 5 traces mais recentes das chamadas do braço (`trace_id`, `ts`), para abrir no inspetor |
 
 Sem dado o campo é `null`, nunca zero. Um braço conta desde `since`: quando entrou na rota ou trocou de modelo (uma chamada que
 estava em curso na troca conta para o modelo novo, e aparece em `models` com o nome do antigo). Um trace

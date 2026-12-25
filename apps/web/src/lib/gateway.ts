@@ -3,6 +3,9 @@ import type {
   GatewayLogEntry,
   GatewayLogStatus,
   GatewayProviderHealth,
+  GatewayProviderStatus,
+  GatewayRoute,
+  GatewayRouteResults,
   GatewayStats,
 } from "./types";
 
@@ -193,7 +196,7 @@ export function filterGatewayLogs(
     }
     if (filters.search) {
       const q = filters.search.toLowerCase().trim();
-      const routeName = (log.route_name ?? "").toLowerCase();
+      const routeName = `${log.route_name ?? ""} ${log.route_arm ?? ""}`.toLowerCase();
       const reqModel = (log.requested_model ?? log.model ?? "").toLowerCase();
       const srvModel = (log.served_model ?? log.model ?? "").toLowerCase();
       const reqId = (log.request_id ?? log.id).toLowerCase();
@@ -452,4 +455,102 @@ export function sumProviderOutcomes(stats: GatewayStats): { successes: number; e
     errors += p.errors;
   }
   return { successes, errors };
+}
+
+// ── A/B routes (G1, ciclo 11, docs/gateway-routes.md) ──
+
+export const ROUTE_MAX_ARMS = 8;
+/** Same pattern as the server (`gateway/routes.py`), for route and arm names. */
+const ROUTE_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
+const ROUTE_MIN_WEIGHT = 0.001;
+const ROUTE_MAX_WEIGHT = 1_000_000;
+
+export type RouteArmDraft = { name: string; model: string; weight: string };
+export type RouteDraft = { name: string; description: string; arms: RouteArmDraft[] };
+export type RouteRequest = {
+  name: string;
+  description: string | null;
+  arms: { name: string; model: string; weight: number }[];
+};
+
+export const emptyRouteDraft = (): RouteDraft => ({
+  name: "",
+  description: "",
+  arms: [
+    { name: "a", model: "", weight: "1" },
+    { name: "b", model: "", weight: "1" },
+  ],
+});
+
+export const routeDraftOf = (route: GatewayRoute): RouteDraft => ({
+  name: route.name,
+  description: route.description ?? "",
+  arms: route.arms.map((a) => ({ name: a.name, model: a.model, weight: String(a.weight) })),
+});
+
+/** A weight typed in the form ("0,5" is accepted), or `null` when it is not one. */
+export function parseWeight(raw: string): number | null {
+  const text = raw.trim().replace(",", ".");
+  const n = text ? Number(text) : NaN;
+  if (!Number.isFinite(n) || n < 0 || n > ROUTE_MAX_WEIGHT) return null;
+  return n !== 0 && n < ROUTE_MIN_WEIGHT ? null : n;
+}
+
+/** Share of the sessions each arm gets, 0..1; `null` while a weight is missing or all are zero. */
+export function draftShares(arms: RouteArmDraft[]): (number | null)[] {
+  const weights = arms.map((a) => parseWeight(a.weight));
+  const total = weights.reduce<number>((sum, w) => sum + (w ?? 0), 0);
+  if (total <= 0 || weights.some((w) => w === null)) return arms.map(() => null);
+  return weights.map((w) => (w as number) / total);
+}
+
+/** The request of a route form, or what to fix first (in the words of the screen). The server checks it all again. */
+export function buildRouteRequest(draft: RouteDraft): { request: RouteRequest } | { error: string } {
+  const rule = "letras minúsculas, números, ponto, hífen e sublinhado (até 63)";
+  const name = draft.name.trim();
+  if (!ROUTE_NAME.test(name)) return { error: `O nome da rota usa ${rule}.` };
+  if (draft.arms.length < 1 || draft.arms.length > ROUTE_MAX_ARMS)
+    return { error: `Uma rota tem de 1 a ${ROUTE_MAX_ARMS} braços.` };
+  const arms: RouteRequest["arms"] = [];
+  for (const [i, a] of draft.arms.entries()) {
+    const arm = a.name.trim();
+    const model = a.model.trim();
+    if (!ROUTE_NAME.test(arm)) return { error: `O nome do braço ${i + 1} usa ${rule}.` };
+    if (arms.some((x) => x.name === arm)) return { error: `Dois braços têm o nome "${arm}".` };
+    if (!model) return { error: `Escolha o modelo do braço "${arm}".` };
+    const weight = parseWeight(a.weight);
+    if (weight === null)
+      return { error: `O peso do braço "${arm}" é 0 (pausado) ou um número entre 0,001 e 1.000.000.` };
+    arms.push({ name: arm, model, weight });
+  }
+  if (!arms.some((a) => a.weight > 0)) return { error: "Pelo menos um braço precisa de peso maior que zero." };
+  return { request: { name, description: draft.description.trim() || null, arms } };
+}
+
+/** Arms that will start counting again: same name, another model. */
+export function armsThatRestart(before: GatewayRoute, draft: RouteDraft): string[] {
+  const models = new Map(before.arms.map((a) => [a.name, a.model]));
+  return draft.arms
+    .map((a) => ({ name: a.name.trim(), model: a.model.trim() }))
+    .filter((a) => models.has(a.name) && a.model !== "" && models.get(a.name) !== a.model)
+    .map((a) => a.name);
+}
+
+/** Local chat models to suggest as an arm, as the route API writes them. */
+export function routeModelSuggestions(providers: GatewayProviderStatus[]): string[] {
+  const names = providers
+    .filter((p) => (p.provider ?? p.name) === "ollama")
+    .flatMap((p) => p.models ?? [])
+    .filter((m) => m && !/embed|minilm/i.test(m)); // embedding models do not chat
+  return [...new Set(names.map((m) => (m.startsWith("ollama/") ? m : `ollama/${m}`)))];
+}
+
+/** One line per score of the route: the same name judged by another model is another line (ADR-021). */
+export function routeScoreKeys(results: GatewayRouteResults): { name: string; judge_model: string | null }[] {
+  const seen = new Map<string, { name: string; judge_model: string | null }>();
+  for (const arm of results.arms)
+    for (const s of arm.scores) seen.set(JSON.stringify([s.name, s.judge_model]), { name: s.name, judge_model: s.judge_model });
+  return [...seen.values()].sort(
+    (a, b) => a.name.localeCompare(b.name) || (a.judge_model ?? "").localeCompare(b.judge_model ?? ""),
+  );
 }

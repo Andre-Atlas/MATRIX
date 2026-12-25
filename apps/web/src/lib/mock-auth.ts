@@ -269,7 +269,7 @@ function requireRole(a: Authed, projectId: string, min: Role): Role {
   return role;
 }
 
-const ADMIN_DATA = /^\/api\/v1\/(rules|online-evals|drift\/monitors)(\/|$)|^\/api\/v1\/prompts\/.*\/labels/;
+const ADMIN_DATA = /^\/api\/v1\/(rules|online-evals|drift\/monitors|gateway\/routes)(\/|$)|^\/api\/v1\/prompts\/.*\/labels/;
 const AUTH_OR_PROJECTS = /^\/api\/v1\/(auth\/|projects(\/|$))/;
 
 /**
