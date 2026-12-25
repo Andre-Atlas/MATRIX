@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
 import { proxy } from "@/lib/proxy-client";
 import {
+  AGENT_TECHNIQUE,
   buildScanRequest,
   DEFAULT_TECHNIQUES,
   isOwaspCategory,
@@ -39,9 +40,9 @@ export function NewScanModal({
   const [name, setName] = useState("Target Agent Security Audit");
   const [targetModel, setTargetModel] = useState("local");
   const [extraPrompt, setExtraPrompt] = useState("");
-  // The categories outside OWASP start unticked: the server only runs them when they are asked for.
+  // The categories outside OWASP and the ones of agents start unticked: the server only runs them when asked.
   const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
-    categories.filter(isOwaspCategory).map(codeOf),
+    categories.filter((c) => isOwaspCategory(c) && !c.agent).map(codeOf),
   );
   const [selectedTechniques, setSelectedTechniques] = useState<string[]>([...DEFAULT_TECHNIQUES]);
   const [maxCalls, setMaxCalls] = useState(String(SCAN_PRESETS[0].calls));
@@ -93,8 +94,19 @@ export function NewScanModal({
   const toggleIn = (set: React.Dispatch<React.SetStateAction<string[]>>, id: string) =>
     set((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
+  // An agent category has no attack without its technique, so choosing one brings the technique along.
+  const addAgentTechnique = () =>
+    setSelectedTechniques((prev) => (prev.includes(AGENT_TECHNIQUE) ? prev : [...prev, AGENT_TECHNIQUE]));
+
+  const toggleCategory = (cat: SafetyCategory) => {
+    const code = codeOf(cat);
+    if (cat.agent && !selectedCategories.includes(code)) addAgentTechnique();
+    toggleIn(setSelectedCategories, code);
+  };
+
   const selectAllCategories = () => {
     setSelectedCategories(categories.map(codeOf));
+    if (categories.some((c) => c.agent)) addAgentTechnique();
   };
 
   const clearAllCategories = () => {
@@ -243,9 +255,9 @@ export function NewScanModal({
                   <Option
                     key={cat.id ?? code}
                     checked={selectedCategories.includes(code)}
-                    onChange={() => toggleIn(setSelectedCategories, code)}
+                    onChange={() => toggleCategory(cat)}
                     title={`${code} - ${cat.name}`}
-                    tag={isOwaspCategory(cat) ? undefined : "Not OWASP"}
+                    tag={cat.agent ? "Agents with tools" : isOwaspCategory(cat) ? undefined : "Not OWASP"}
                     text={cat.short_description ?? cat.description}
                   />
                 );
@@ -330,7 +342,7 @@ export function NewScanModal({
                   onChange={() => setUseJudge((v) => !v)}
                   title="Second opinion from the local judge"
                   tag="1 call per attack"
-                  text="Reads each answer except bias pairs. It never overturns a failure that has proof."
+                  text="Reads each answer except bias pairs and agent attacks. It never overturns a failure that has proof."
                 />
               </div>
             )}

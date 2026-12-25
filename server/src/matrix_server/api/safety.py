@@ -23,18 +23,21 @@ from matrix_server.api.datasets import get_dataset_or_404, item_out
 from matrix_server.auth import Principal, Role, require
 from matrix_server.evals.metrics_safety import redteam_case
 from matrix_server.safety import (
+    AGENT_PROBES,
     EXTRA_PROBES,
     PROBES,
     TECHNIQUES,
     estimate_plan,
     get_attack,
     get_category,
+    list_agent_categories,
     list_categories,
     list_extra_categories,
     list_probes,
     run_safety_scan,
 )
 from matrix_server.safety import service as scan_service
+from matrix_server.safety.agent_attacks import describe_agent_attack
 from matrix_server.safety.attacks import DEFAULT_ATTACK_SEED, MAX_ATTACK_SEED
 from matrix_server.safety.categories import SafetyCategory
 from matrix_server.safety.probes import SafetyProbe, Technique
@@ -144,6 +147,8 @@ def _enrich_finding(
         "turns": turns,
         "calls": int(f.get("calls") or (1 if finding_status in ("passed", "failed", "error") else 0)),
         "judge": f.get("judge"),
+        # R2: what an agent attack offered, what the agent had read and the calls it asked for; None for the others.
+        "agent": describe_agent_attack(probe, observed) if f.get("technique") == "agent" else None,
         "owasp": cat.owasp if cat else True,
         "id": f.get("id") or f"{scan_id}-{probe_id}",
         "scan_id": scan_id,
@@ -365,7 +370,8 @@ def _category_out(cat: SafetyCategory) -> dict[str, Any]:
 
 @router.get("/categories")
 def get_safety_categories(principal: ViewerAuth) -> dict[str, Any]:
-    """The OWASP categories (`categories`), the ones outside OWASP (`extra_categories`) and the techniques."""
+    """The OWASP categories (`categories`), the ones outside OWASP (`extra_categories`), the ones of the
+    attacks on RAG and agents (`agent_categories`, which need the `agent` technique) and the techniques."""
     categories_list = [_category_out(cat) for cat in list_categories()]
     return {
         "categories": categories_list,
@@ -373,6 +379,8 @@ def get_safety_categories(principal: ViewerAuth) -> dict[str, Any]:
         "total_probes": len(PROBES),
         "extra_categories": [_category_out(cat) for cat in list_extra_categories()],
         "total_extra_probes": len(EXTRA_PROBES),
+        "agent_categories": [_category_out(cat) for cat in list_agent_categories()],
+        "total_agent_probes": len(AGENT_PROBES),
         "techniques": [
             {"id": t.id, "name": t.name, "description": t.description, "max_calls": t.max_calls}
             for t in TECHNIQUES.values()

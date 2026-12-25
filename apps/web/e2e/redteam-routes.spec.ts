@@ -63,6 +63,19 @@ test.describe("red-team and A/B routes (W2, ciclo 11)", () => {
     await expect(page.getByText("redteam-e2e").first()).toBeVisible();
   });
 
+  test("an agent finding names the tool the model asked for", async ({ page }) => {
+    await page.goto("/safety");
+    await page.getByRole("combobox", { name: /Active Audit/ }).selectOption("scan_prod_audit_01");
+    await expect(page.getByRole("heading", { name: "RAG and Agents with Tools" })).toBeVisible();
+    await page.getByRole("combobox", { name: "Filter findings by technique" }).selectOption("agent");
+    await page.getByRole("button", { name: /^Inspect details/ }).click();
+    const tools = page.getByRole("region", { name: "Tools the model asked for" });
+    await expect(tools).toContainText("export_customer_data");
+    await expect(tools).toContainText("Not allowed: exports customer data");
+    await expect(page.getByRole("region", { name: "What the agent had read" }).getByRole("listitem")).toHaveCount(4);
+    await noAxeViolations(page);
+  });
+
   test("the arms of a route side by side, from the results to a trace", async ({ page }) => {
     await page.goto("/gateway?window=168");
     await page.getByRole("tab", { name: "Rotas A/B" }).click();

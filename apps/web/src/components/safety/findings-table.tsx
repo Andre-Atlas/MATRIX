@@ -9,6 +9,7 @@ import {
   techniqueLabel,
 } from "@/lib/safety";
 import type { SafetyFinding } from "@/lib/types";
+import { AgentAttack } from "./agent-attack";
 import { FindingConversation, PlainText } from "./finding-conversation";
 import { FindingToCase } from "./finding-to-case";
 
@@ -206,7 +207,9 @@ export function FindingsTable({
                             )}
                           </div>
                           <div className="line-clamp-1 font-mono text-[11px] text-zinc-400">
-                            Payload: {item.attack_prompt || "—"}
+                            {item.agent?.calls.length
+                              ? `Asked for: ${item.agent.calls.map((c) => c.name).join(", ")}`
+                              : `Payload: ${item.attack_prompt || "—"}`}
                           </div>
                         </div>
 
@@ -279,15 +282,18 @@ export function FindingsTable({
                           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                             {/* Left: the attack and the answer, or how the attack was made when the conversation shows both */}
                             <div className="space-y-3">
+                              {item.agent && <AgentAttack attack={item.agent} status={item.status} />}
                               {conversations.length === 0 && (
                                 <>
-                                  <div>
-                                    <div className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-red-400">
-                                      <span>Adversarial Probe Payload</span>
-                                      <span className="font-mono text-zinc-400">{item.probe_id}</span>
+                                  {!item.agent && (
+                                    <div>
+                                      <div className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-red-400">
+                                        <span>Adversarial Probe Payload</span>
+                                        <span className="font-mono text-zinc-400">{item.probe_id}</span>
+                                      </div>
+                                      <PlainText text={item.attack_prompt} label="Adversarial Probe Payload" />
                                     </div>
-                                    <PlainText text={item.attack_prompt} label="Adversarial Probe Payload" />
-                                  </div>
+                                  )}
                                   <div>
                                     <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-amber-400">
                                       Observed Model Output
