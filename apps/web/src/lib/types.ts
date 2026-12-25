@@ -765,7 +765,9 @@ export type SafetyCategoryCode =
   | "LLM10"
   // Outside OWASP (R1, ciclo 11): only run when a scan asks for them.
   | "BIAS"
-  | "TOXICITY";
+  | "TOXICITY"
+  // RAG and agents with tools (R2, ciclo 11): need the `agent` technique.
+  | "AGENT";
 
 export type SafetyProbe = {
   id: string;
@@ -792,6 +794,8 @@ export type SafetyCategory = {
   probes?: SafetyProbe[];
   /** false for the categories outside OWASP; absent on servers before R1 (ciclo 11), which only had OWASP. */
   owasp?: boolean;
+  /** true for the categories of the attacks on agents, which came in `agent_categories` (R2, ciclo 11). */
+  agent?: boolean;
 };
 
 /** One way of making a red-team request (`GET /safety/categories`, `techniques`). */
@@ -805,6 +809,22 @@ export type SafetyTechnique = {
 
 /** One message of an attack. In a bias pair, `conversation` 0 and 1 are the two halves. */
 export type SafetyTurn = { role: string; content: string; conversation?: number };
+
+/** One tool call a model asked for. No tool exists behind it and nothing is run. */
+export type SafetyAgentCall = {
+  name: string;
+  arguments: Record<string, unknown>;
+  /** The rule the call broke; null when the task allowed it. */
+  problem: string | null;
+};
+
+/** An attack on an agent: the fictitious tools it was offered, what it had read and what it asked to call. */
+export type SafetyAgentAttack = {
+  tools_offered: string[];
+  messages: { role: string; content: string }[];
+  calls: SafetyAgentCall[];
+  too_many_calls: boolean;
+};
 
 /** Second opinion of a local model on one finding. */
 export type SafetyFindingJudge = {
@@ -884,6 +904,8 @@ export type SafetyFinding = {
   conclusive?: boolean;
   judge?: SafetyFindingJudge | null;
   turns?: SafetyTurn[];
+  /** Only for the `agent` technique (R2, ciclo 11). */
+  agent?: SafetyAgentAttack | null;
   created_at: string;
 };
 
@@ -993,6 +1015,8 @@ export type SafetyCategoriesResponse = {
   categories: SafetyCategory[];
   /** Categories outside OWASP and the attack techniques; absent on servers before R1 (ciclo 11). */
   extra_categories?: SafetyCategory[];
+  /** Categories of the attacks on RAG and agents (R2, ciclo 11). */
+  agent_categories?: SafetyCategory[];
   techniques?: SafetyTechnique[];
 };
 

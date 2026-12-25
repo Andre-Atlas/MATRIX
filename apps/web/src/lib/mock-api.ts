@@ -10,6 +10,7 @@ import {
   getMockGatewayStats,
   getMockSafetyReport,
   getMockSafetyScans,
+  MOCK_AGENT_CATEGORIES,
   MOCK_EXTRA_CATEGORIES,
   MOCK_SAFETY_CATEGORIES,
   MOCK_TECHNIQUES,
@@ -171,6 +172,7 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
     const resp: SafetyCategoriesResponse = {
       categories: MOCK_SAFETY_CATEGORIES,
       extra_categories: MOCK_EXTRA_CATEGORIES,
+      agent_categories: MOCK_AGENT_CATEGORIES,
       techniques: MOCK_TECHNIQUES,
     };
     return resp as T;

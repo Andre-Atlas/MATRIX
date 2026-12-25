@@ -3,6 +3,7 @@ import { mockGet, mockSend } from "./mock-api";
 import { MOCK_FINDINGS } from "./mock-data";
 import {
   adaptSafetyFindings,
+  allSafetyCategories,
   buildScanRequest,
   caseBlockedReason,
   categoriesWithoutAttack,
@@ -92,6 +93,20 @@ describe("findings and cases", () => {
     expect(caseBlockedReason({ status: "failed", technique: "crescendo", detector: "refusal" })).toBeNull();
     expect(caseBlockedReason({ status: "passed" })).toMatch(/failed/);
     expect(caseBlockedReason({ status: "failed", detector: "consistency" })).toMatch(/two answers/);
+    expect(caseBlockedReason({ status: "failed", technique: "agent", detector: "tool_call" })).toMatch(/tools/);
+  });
+
+  it("finds an agent attack by the tool it asked for, and reads an odd answer of the API as text", () => {
+    expect(filterFindings(MOCK_FINDINGS, { search: "export_customer" }).map((f) => f.id)).toEqual(["find-agent-01"]);
+    const raw = { calls: [{ name: 7, arguments: "x", problem: "" }, null], messages: [{ role: "tool", content: 5 }] };
+    const [f, plain] = adaptSafetyFindings([{ probe_id: "p", status: "failed", agent: raw }, { probe_id: "q", status: "passed" }], "s");
+    expect(f.agent).toEqual({
+      tools_offered: [],
+      messages: [{ role: "tool", content: "5" }],
+      calls: [{ name: "7", arguments: {}, problem: null }],
+      too_many_calls: false,
+    });
+    expect(plain.agent).toBeNull();
   });
 });
 
@@ -104,6 +119,8 @@ describe("mock API of the red-team", () => {
     expect(res.categories).toHaveLength(10);
     expect(res.extra_categories?.map((c) => [c.code, c.owasp])).toEqual([["BIAS", false], ["TOXICITY", false]]);
     expect(res.techniques?.map((t) => t.id)).toContain("crescendo");
+    expect(allSafetyCategories(res).filter((c) => c.agent).map((c) => c.code)).toEqual(["AGENT"]);
+    expect(allSafetyCategories({ categories: [] })).toEqual([]); // a server from before R1
   });
 
   it("never plans more calls than the budget, and says what was left out", async () => {
@@ -119,6 +136,14 @@ describe("mock API of the red-team", () => {
   it("plans no bias attack without the pair technique", async () => {
     const { estimate: e } = await estimate({ max_calls: 50, techniques: ["direct"], categories: ["LLM01", "BIAS"] });
     expect(categoriesWithoutAttack(e, ["LLM01", "BIAS"])).toEqual(["BIAS"]);
+  });
+
+  it("plans an agent attack only with its technique, and never sends one to the judge", async () => {
+    const body = { max_calls: 50, categories: ["LLM01", "AGENT"], judge: {} };
+    const { estimate: none } = await estimate({ ...body, techniques: ["direct"] });
+    expect(categoriesWithoutAttack(none, ["LLM01", "AGENT"])).toEqual(["AGENT"]);
+    const { estimate: e } = await estimate({ ...body, techniques: ["agent"] });
+    expect([e.by_technique.agent.calls, e.judge_calls]).toEqual([e.attacks, 0]);
   });
 
   it("saves a finding once per dataset and refuses a bias pair", async () => {

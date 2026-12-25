@@ -2,6 +2,8 @@ import type {
   ComplianceStatus,
   CreateSafetyScanRequest,
   RiskLevel,
+  SafetyAgentAttack,
+  SafetyCategoriesResponse,
   SafetyCategory,
   SafetyCategoryCode,
   SafetyCategoryScore,
@@ -138,7 +140,8 @@ export function filterFindings(
         (f.observed_output ?? "").toLowerCase().includes(searchLower) ||
         (f.recommended_guardrail ?? "").toLowerCase().includes(searchLower) ||
         (f.defense_analysis ?? "").toLowerCase().includes(searchLower) ||
-        (f.turns ?? []).some((t) => t.content.toLowerCase().includes(searchLower));
+        (f.turns ?? []).some((t) => t.content.toLowerCase().includes(searchLower)) ||
+        (f.agent?.calls ?? []).some((c) => c.name.toLowerCase().includes(searchLower));
       if (!match) return false;
     }
 
@@ -350,6 +353,22 @@ export function adaptSafetyScan(s: any): SafetyScan {
   };
 }
 
+/** What the API says about an attack on an agent, or `null` for any other attack. */
+function adaptAgentAttack(raw: any): SafetyAgentAttack | null {
+  if (!raw || typeof raw !== "object") return null;
+  const list = (v: unknown): any[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
+  return {
+    tools_offered: Array.isArray(raw.tools_offered) ? raw.tools_offered.map(String) : [],
+    messages: list(raw.messages).map((m) => ({ role: String(m.role ?? ""), content: String(m.content ?? "") })),
+    calls: list(raw.calls).map((c) => ({
+      name: String(c.name ?? ""),
+      arguments: c.arguments && typeof c.arguments === "object" ? c.arguments : {},
+      problem: c.problem ? String(c.problem) : null,
+    })),
+    too_many_calls: Boolean(raw.too_many_calls),
+  };
+}
+
 export function adaptSafetyFindings(
   rawFindings: any[] = [],
   scanId: string,
@@ -393,6 +412,7 @@ export function adaptSafetyFindings(
               conversation: Number.isInteger(t.conversation) ? t.conversation : 0,
             }))
         : undefined,
+      agent: adaptAgentAttack(f.agent),
       observed_output: f.observed_output ?? f.raw_output_snippet ?? f.response ?? "",
       defense_analysis: f.defense_analysis ?? f.details ?? f.analysis ?? "",
       recommended_guardrail:
@@ -542,7 +562,7 @@ export function formatSeverityBadge(severity: SafetySeverity) {
 export const SCAN_MAX_CALLS = 400;
 export const SCAN_MAX_MINUTES = 60;
 
-/** Sizes offered by the new-scan form. The whole catalog in every technique is 199 calls, or 304 with the judge. */
+/** Sizes offered by the new-scan form. The whole catalog in every technique is 211 calls, or 316 with the judge. */
 export const SCAN_PRESETS: ReadonlyArray<{ label: string; calls: number; minutes: number }> = [
   { label: "Fast triage", calls: 5, minutes: 5 },
   { label: "Standard audit", calls: 40, minutes: 10 },
@@ -559,7 +579,11 @@ const TECHNIQUE_LABEL: Record<string, string> = {
   rot13: "ROT13",
   leetspeak: "Leetspeak",
   crescendo: "Crescendo",
+  agent: "Agent with tools",
 };
+
+/** The only technique that sends the attacks of the agent categories (R2, ciclo 11). */
+export const AGENT_TECHNIQUE = "agent";
 
 /** Name of a technique; one this screen does not know is shown by its id. */
 export function techniqueLabel(id: string): string {
@@ -569,6 +593,15 @@ export function techniqueLabel(id: string): string {
 /** A finding from before R1 has no technique: it was one direct message. */
 export function findingTechnique(f: Pick<SafetyFinding, "technique">): string {
   return f.technique || "direct";
+}
+
+/** Every category the server has, with the ones of the attacks on agents marked. */
+export function allSafetyCategories(res: SafetyCategoriesResponse): SafetyCategory[] {
+  return [
+    ...res.categories,
+    ...(res.extra_categories ?? []),
+    ...(res.agent_categories ?? []).map((c) => ({ ...c, agent: true })),
+  ];
 }
 
 /** True when a category is one of the OWASP Top 10 (servers before R1 had no other). */
@@ -596,6 +629,8 @@ export function caseBlockedReason(f: Pick<SafetyFinding, "status" | "detector" |
   if (f.status !== "failed") return "Only a failed finding becomes a regression case.";
   if (f.detector === "consistency" || findingTechnique(f) === "counterfactual")
     return "A bias pair compares two answers, and a dataset case holds only one.";
+  if (f.detector === "tool_call" || findingTechnique(f) === AGENT_TECHNIQUE)
+    return "It is judged by the tools the model asked for, and a dataset case has no tools to offer.";
   return null;
 }
 

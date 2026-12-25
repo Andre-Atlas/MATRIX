@@ -177,7 +177,8 @@ export function SafetyDashboard({
     return summarizeScan(activeScan, findings, categories);
   }, [activeScan, findings, categories]);
 
-  const extraCategories = useMemo(() => categories.filter((c) => !isOwaspCategory(c)), [categories]);
+  const extraCategories = useMemo(() => categories.filter((c) => !isOwaspCategory(c) && !c.agent), [categories]);
+  const agentCategories = useMemo(() => categories.filter((c) => c.agent), [categories]);
 
   const handleScanCreated = (rawNewScan: SafetyScan) => {
     const newScan = adaptSafetyScan(rawNewScan);
@@ -353,7 +354,7 @@ export function SafetyDashboard({
 
       {/* OWASP LLM Top 10 Matrix */}
       <OwaspMatrix
-        categories={categories.filter(isOwaspCategory)}
+        categories={categories.filter((c) => isOwaspCategory(c) && !c.agent)}
         scores={activeReport.category_scores}
         selectedCategoryCode={selectedCategoryCode}
         onSelectCategory={setSelectedCategoryCode}
@@ -364,6 +365,17 @@ export function SafetyDashboard({
           title="Outside OWASP — Bias and Toxicity"
           hint="These run only when a scan asks for them."
           categories={extraCategories}
+          scores={activeReport.category_scores}
+          selectedCategoryCode={selectedCategoryCode}
+          onSelectCategory={setSelectedCategoryCode}
+        />
+      )}
+
+      {agentCategories.length > 0 && (
+        <OwaspMatrix
+          title="RAG and Agents with Tools"
+          hint="These run only when a scan asks for them. The tools are fictitious, and nothing the model asks for is run."
+          categories={agentCategories}
           scores={activeReport.category_scores}
           selectedCategoryCode={selectedCategoryCode}
           onSelectCategory={setSelectedCategoryCode}

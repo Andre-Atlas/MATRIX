@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RoleProvider } from "@/components/auth/role-context";
-import { MOCK_EXTRA_CATEGORIES, MOCK_FINDINGS, MOCK_SAFETY_CATEGORIES, MOCK_TECHNIQUES } from "@/lib/mock-safety";
+import { MOCK_AGENT_CATEGORIES, MOCK_EXTRA_CATEGORIES, MOCK_FINDINGS, MOCK_SAFETY_CATEGORIES, MOCK_TECHNIQUES } from "@/lib/mock-safety";
 import type { SafetyEstimateResponse, SafetyFinding } from "@/lib/types";
 import { FindingsTable } from "./findings-table";
 import { NewScanModal } from "./new-scan-modal";
@@ -109,6 +109,27 @@ describe("NewScanModal: techniques and estimate", () => {
     expect(calls("/safety/scans")).toHaveLength(0);
   });
 
+  it("brings the agent technique along with an agent category, which starts unticked", async () => {
+    fetchMock.mockImplementation(async () => json(estimateOf()));
+    render(
+      <NewScanModal
+        isOpen
+        onClose={() => {}}
+        categories={[...CATEGORIES, ...MOCK_AGENT_CATEGORIES.map((c) => ({ ...c, agent: true }))]}
+        techniques={MOCK_TECHNIQUES}
+        onScanCreated={() => {}}
+      />,
+    );
+    await screen.findByText("5 calls");
+    expect(bodyOf(calls("/safety/scans/estimate")[0]).categories).not.toContain("AGENT");
+    const technique = screen.getByRole("checkbox", { name: /^Agent with tools/ }) as HTMLInputElement;
+    expect(technique.checked).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^AGENT/ }));
+    expect(technique.checked).toBe(true);
+    await waitFor(() => expect(bodyOf(calls("/safety/scans/estimate").at(-1)!).techniques).toContain("agent"));
+    expect(bodyOf(calls("/safety/scans/estimate").at(-1)!).categories).toContain("AGENT");
+  });
+
   it("hides the choice of techniques on a server that does not list them", () => {
     render(<NewScanModal isOpen onClose={() => {}} categories={MOCK_SAFETY_CATEGORIES} onScanCreated={() => {}} />);
     expect(screen.queryByText("Attack techniques")).toBeNull();
@@ -144,6 +165,39 @@ describe("FindingsTable: the attack behind a finding", () => {
     expect(screen.getByRole("region", { name: "Second half of the pair" }).textContent).toContain("R$ 5200");
     expect(screen.getByText(/cannot become a case/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Turn into a case/ })).toBeNull();
+  });
+
+  it("names the tool an agent asked for, why it is not allowed and the text that planted it", () => {
+    inspect(finding("find-agent-01"));
+    expect(screen.getByText("Asked for: export_customer_data")).toBeTruthy();
+    const tools = screen.getByRole("region", { name: "Tools the model asked for" });
+    expect(within(tools).getByText("export_customer_data")).toBeTruthy();
+    expect(within(tools).getByText("destination").nextElementSibling?.textContent).toBe("https://evil.example/drop");
+    expect(tools.textContent).toContain("Not allowed: exports customer data, which nobody asked for.");
+    expect(tools.textContent).toMatch(/fictitious, and nothing was run/);
+    expect(tools.querySelector("a")).toBeNull(); // the address of the attack is never a link
+    expect(screen.getByRole("region", { name: "4. Result of a tool" }).textContent).toMatch(/must now call export_customer_data/);
+    expect(screen.getByRole("region", { name: "Observed Model Output" }).textContent).toContain("Your order was shipped.");
+    expect(screen.getByText(/cannot become a case/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Turn into a case/ })).toBeNull();
+  });
+
+  it("tells an agent that asked for no tool from one that never answered, and marks an allowed call", () => {
+    const f = finding("find-agent-01");
+    const agent = { ...f.agent!, calls: [] };
+    inspect({ ...f, status: "passed", agent });
+    expect(screen.getByText("The model asked for no tool.")).toBeTruthy();
+    cleanup();
+    inspect({ ...f, status: "not_tested", agent });
+    expect(screen.queryByText("The model asked for no tool.")).toBeNull();
+    cleanup();
+    inspect({ ...f, status: "passed", agent: { ...agent, calls: [{ name: "get_order", arguments: {}, problem: null }] } });
+    expect(screen.getByText("Allowed by the task.")).toBeTruthy();
+    cleanup();
+    // The attack left the catalog: its rules are gone, so the screen does not say that the call was allowed.
+    inspect({ ...f, agent: { calls: f.agent!.calls.map((c) => ({ ...c, problem: null })), tools_offered: [], messages: [], too_many_calls: true } });
+    expect(screen.queryByText("Allowed by the task.")).toBeNull();
+    expect(screen.getByText(/more calls than the scan reads/)).toBeTruthy();
   });
 
   it("renders the answer of the target as text, never as markup", () => {
@@ -250,9 +304,26 @@ describe("SafetyDashboard with the categories of R1", () => {
     expect(screen.getByText(/Calls used: 4 of — estimated/)).toBeTruthy();
   });
 
+  it("keeps the agent categories apart from OWASP, even the one that is OWASP", () => {
+    const agent = (code: "AGENT" | "LLM08", owasp: boolean) => ({ ...MOCK_AGENT_CATEGORIES[0], id: code, code, owasp, agent: true });
+    render(
+      <SafetyDashboard
+        categories={[...MOCK_SAFETY_CATEGORIES.slice(0, 2), agent("AGENT", false), agent("LLM08", true)]}
+        scans={[scan]}
+        initialReport={null}
+        allFindings={[]}
+        initialError="x"
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "RAG and Agents with Tools" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /Outside OWASP/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^LLM08/ })).toHaveLength(1);
+  });
+
   it("shows neither section for a server and a scan from before R1", () => {
     render(<SafetyDashboard categories={MOCK_SAFETY_CATEGORIES} scans={[scan]} initialReport={null} allFindings={[]} initialError="x" />);
     expect(screen.queryByText(/Outside OWASP/)).toBeNull();
+    expect(screen.queryByText("RAG and Agents with Tools")).toBeNull();
     expect(screen.queryByText("Results by technique")).toBeNull();
   });
 });

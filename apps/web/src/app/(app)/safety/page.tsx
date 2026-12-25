@@ -2,7 +2,7 @@ import { unstable_rethrow } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { SafetyDashboard } from "@/components/safety/safety-dashboard";
 import { apiGet } from "@/lib/api";
-import { adaptSafetyData } from "@/lib/safety";
+import { adaptSafetyData, allSafetyCategories } from "@/lib/safety";
 import type {
   SafetyCategoriesResponse,
   SafetyScanReport,
@@ -38,7 +38,7 @@ export default async function SafetyPage() {
   }
 
   const adapted = adaptSafetyData(
-    [...categoriesData.categories, ...(categoriesData.extra_categories ?? [])],
+    allSafetyCategories(categoriesData),
     scansData.scans,
     rawReport,
   );
