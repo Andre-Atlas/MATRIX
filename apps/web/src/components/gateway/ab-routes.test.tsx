@@ -80,7 +80,7 @@ describe("AbRoutesPanel", () => {
     expect(row("Error rate")).toEqual(["9.1% 11 samples1 error", "—"]);
     expect(row("Tokens (in / out)")).toEqual(["1,000 / 50", "—"]);
     expect(row("Score: quality judge qwen2.5:7b")).toEqual(["0.75 1 sample", "—"]);
-    expect(row("Traces recentes")).toEqual(["abcdef01", "—"]);
+    expect(row("Recent traces")).toEqual(["abcdef01", "—"]);
     expect(within(table).getByRole("link", { name: /of arm a/ }).getAttribute("href")).toBe("/traces/abcdef0123456789");
     expect(screen.getByText(/2 traces went through more than one arm/)).toBeTruthy();
     expect(String(fetchMock.mock.calls.at(-1)![0])).toContain("window_hours=24");

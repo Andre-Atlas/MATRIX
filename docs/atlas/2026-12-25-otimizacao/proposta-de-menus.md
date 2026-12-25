@@ -117,6 +117,8 @@ O que mudou em relação ao plano:
 
 Cada percurso tem um teste de clique em `apps/web/e2e/links.spec.ts`.
 
+**O idioma.** A interface ficou toda em inglês: AI Gateway, Vector space, Safety, membros e o selo de fixture própria tinham textos em português. `apps/web/src/lib/ui-language.test.ts` lê os textos das telas e falha se um voltar. Documentação, comentários e testes continuam em português.
+
 Cada passo é um PR, com a contagem de `make ui-map` antes e depois.
 
 **Escolha do André:** a proposta inteira. A outra opção era só agrupar e ligar, sem juntar telas.
