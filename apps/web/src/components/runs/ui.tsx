@@ -36,10 +36,10 @@ export function TagChips({ tags, max = 3 }: { tags: string[]; max?: number }) {
 /** Something the run is tied to. Without `href` the record has no screen here (e.g. an external dataset id). */
 export function LinkedRecord({ label, value, href }: { label: string; value: string; href?: string | null }) {
   return (
-    <span className="inline-flex min-w-0 items-baseline gap-1.5">
+    <span className="inline-flex min-h-6 min-w-0 items-center gap-1.5">
       <span className="shrink-0 text-zinc-400">{label}</span>
       {href ? (
-        <Link href={href} className="truncate font-mono text-emerald-300 hover:underline" title={value}>
+        <Link href={href} className="truncate font-mono leading-6 text-emerald-300 hover:underline" title={value}>
           {value}
         </Link>
       ) : (

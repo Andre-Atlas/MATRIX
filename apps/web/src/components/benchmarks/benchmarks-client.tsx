@@ -712,7 +712,7 @@ export function BenchmarksClient({
                                 <div>
                                   <div className="font-semibold text-zinc-200 truncate max-w-xs">
                                     {run.model_version_id ? (
-                                      <Link href={modelVersionHref(run.model_version_id)} className="hover:text-emerald-300 hover:underline">
+                                      <Link href={modelVersionHref(run.model_version_id)} className="inline-flex min-h-6 items-center hover:text-emerald-300 hover:underline">
                                         {run.target_model}
                                       </Link>
                                     ) : (
@@ -724,7 +724,7 @@ export function BenchmarksClient({
                                     {run.dataset_id && (
                                       <>
                                         {" · "}
-                                        <Link href={`/datasets/${encodeURIComponent(run.dataset_id)}`} className="text-emerald-300 hover:underline">
+                                        <Link href={`/datasets/${encodeURIComponent(run.dataset_id)}`} className="inline-flex min-h-6 items-center text-emerald-300 hover:underline">
                                           golden dataset
                                         </Link>
                                       </>
