@@ -366,6 +366,22 @@ def test_a_route_only_takes_local_chat_calls_of_its_project(env):
     assert resp.status_code == 400 and resp.json()["detail"]["code"] == "route_chat_only"
 
 
+@pytest.mark.parametrize("prefix", ["Route/", "ROUTE/"])
+def test_the_prefix_in_another_case_is_still_the_route(env, prefix):
+    """It was taken for an unknown model name and followed the paid cascade, with the prompt."""
+    _route(env, _arm("a", A))
+    assert _chat(env, model=f"{prefix}chat").json()["x_matrix"]["route"] == {"name": "chat", "arm": "a"}
+    assert _chat(env, model=f"{prefix}nope").json()["detail"]["code"] == "route_not_found"
+
+
+def test_a_registry_reference_in_another_case_is_still_local(env):
+    _served(env)
+    assert _chat(env, model="Matrix/demo@champion").headers["x-matrix-served-model"] == A
+    assert _chat(env, model="MATRIX/nope@champion").status_code == 404
+    _route(env, _arm("champion", "Matrix/demo@champion"))
+    assert _chat(env, "s").headers["x-matrix-served-model"] == A
+
+
 @pytest.mark.parametrize("name", ["route", "self", "project_id", "sticky_key", "trace_parent", "virtual_key"])
 def test_a_body_cannot_set_the_arguments_of_the_router(env, name):
     """`route` used to overwrite the path in the request log; the others ended in a 500."""

@@ -47,8 +47,9 @@ _PENDING_KEY = "matrix_served_ref_invalidations"
 
 
 def is_served_ref(model: str | None) -> bool:
-    """Any name under `matrix/` is a registry reference (a malformed one is refused, never sent elsewhere)."""
-    return bool(model) and model.startswith(SERVED_REF_PREFIX)  # type: ignore[union-attr]
+    """Any name under `matrix/`, in any case, is a registry reference (a malformed one is refused, never sent
+    elsewhere: `Matrix/x@champion` must not reach a paid provider as an unknown model name)."""
+    return bool(model) and model[: len(SERVED_REF_PREFIX)].lower() == SERVED_REF_PREFIX  # type: ignore[index]
 
 
 def _cache_seconds() -> float:
