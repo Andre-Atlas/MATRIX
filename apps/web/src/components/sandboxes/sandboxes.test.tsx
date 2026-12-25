@@ -315,6 +315,20 @@ describe("InspectView", () => {
 });
 
 describe("NewSandboxModal", () => {
+  it("focuses the first field when it opens, and does not take the focus back later", () => {
+    vi.useFakeTimers();
+    try {
+      render(<NewSandboxModal open={true} onClose={vi.fn()} onCreated={vi.fn()} />);
+      expect(document.activeElement).toBe(screen.getByLabelText(/Run Name/));
+      const prompt = screen.getByLabelText(/Task Prompt/);
+      prompt.focus();
+      vi.advanceTimersByTime(1000);
+      expect(document.activeElement).toBe(prompt);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("traps focus and validates required run name", () => {
     const onClose = vi.fn();
     const onCreated = vi.fn();
