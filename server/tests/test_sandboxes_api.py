@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import resource
 import subprocess
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -232,7 +234,7 @@ def test_docker_cli_minimal_env_no_server_secret_leak(tmp_path, monkeypatch):
         captured_envs.append(dict(kwargs.get("env") or {}))
         return subprocess.CompletedProcess(cmd, 0, stdout=b"ok\n", stderr=b"")
 
-    monkeypatch.setattr(subprocess, "run", _fake_run)
+    monkeypatch.setattr(runner_mod, "run_capped", _fake_run)
 
     ds = DockerSandbox(workdir=tmp_path / "ws", run_id="r1", sample_id="s1")
     code, out, err = ds.execute_bash("env")
@@ -257,7 +259,8 @@ def test_docker_timeout_kills_and_removes_container(tmp_path, monkeypatch):
             raise subprocess.TimeoutExpired(cmd=cmd, timeout=1.0, output=b"partial")
         return subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(subprocess, "run", _fake_run)
+    monkeypatch.setattr(runner_mod, "run_capped", _fake_run)
+    monkeypatch.setattr(subprocess, "run", _fake_run)  # the clean-up: `docker kill` and `docker rm`
 
     ds = DockerSandbox(workdir=tmp_path / "ws", run_id="r1", sample_id="s1")
     code, out, err = ds.execute_bash("sleep 60", timeout=1.0)
@@ -271,6 +274,21 @@ def test_docker_timeout_kills_and_removes_container(tmp_path, monkeypatch):
     assert ["docker", "rm", "-f", cname] in calls
 
 
+def test_the_output_kept_from_a_container_is_bounded_while_it_runs():
+    """Z1 of cycle 10 (AND-129): the output was held whole in the worker and cut only at the end, so a program that
+    printed without stopping took all the memory of the machine and the worker was killed."""
+    flood = "import sys\nfor _ in range(3000): sys.stdout.write('x' * 65536)\nsys.stderr.write('end')\nsys.exit(41)"
+    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    done = runner_mod.run_capped([sys.executable, "-c", flood], timeout=30)
+    grown = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before) * (1 if sys.platform == "darwin" else 1024)
+    assert (done.returncode, done.stderr, len(done.stdout)) == (41, b"end", runner_mod.MAX_OUTPUT_BYTES)
+    assert grown < 60 * 1024**2  # it printed 188 MiB
+
+    with pytest.raises(subprocess.TimeoutExpired) as hung:
+        runner_mod.run_capped([sys.executable, "-c", "while True: print('y' * 1000)"], timeout=1.0)
+    assert 0 < len(hung.value.output) <= runner_mod.MAX_OUTPUT_BYTES
+
+
 def test_docker_output_truncation_and_oom_137(env, tmp_path, monkeypatch):
     monkeypatch.setattr(runner_mod, "is_docker_available", lambda: True)
 
@@ -278,7 +296,7 @@ def test_docker_output_truncation_and_oom_137(env, tmp_path, monkeypatch):
     def _large_run(cmd, **kwargs):
         return subprocess.CompletedProcess(cmd, 0, stdout=b"A" * 100_000, stderr=b"B" * 100_000)
 
-    monkeypatch.setattr(subprocess, "run", _large_run)
+    monkeypatch.setattr(runner_mod, "run_capped", _large_run)
     ds = DockerSandbox(workdir=tmp_path / "ws1", run_id="r1", sample_id="s1")
     step = execute_step(ds, 1, "python", {"code": "print('A' * 100000)"})
     assert step["exit_code"] == 0
@@ -289,7 +307,7 @@ def test_docker_output_truncation_and_oom_137(env, tmp_path, monkeypatch):
     def _oom_run(cmd, **kwargs):
         return subprocess.CompletedProcess(cmd, 137, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(subprocess, "run", _oom_run)
+    monkeypatch.setattr(runner_mod, "run_capped", _oom_run)
     client: TestClient = env["client"]
     res = client.post(
         "/api/v1/sandboxes/runs",
@@ -668,6 +686,10 @@ def test_live_docker_timeout_and_oom_leave_no_orphan_containers(tmp_path):
     # OOM returns 137
     code, _, _ = ds.execute_python("x = bytearray(256 * 1024 * 1024)", timeout=15.0)
     assert code == 137
+
+    # Endless output: bounded in this process, and the time limit still ends it (AND-129)
+    code, out, err = ds.execute_python("while True: print('x' * 1000)", timeout=3.0)
+    assert code == -1 and "timed out" in err and 0 < len(out) <= runner_mod.MAX_OUTPUT_BYTES
 
     # No orphan containers
     ps = subprocess.run(
