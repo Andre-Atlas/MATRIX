@@ -119,9 +119,9 @@ export default async function RuleDeliveriesPage({ params, searchParams }: { par
                         <span className="sr-only"> (open trace)</span>
                       </Link>
                     ) : d.drift_report_id ? (
-                      <span className="text-xs text-zinc-200">
+                      <Link href={`/drift/${encodeURIComponent(d.drift_report_id)}`} className="text-xs text-emerald-300 hover:underline">
                         drift report <Mono>{d.drift_report_id.slice(0, 8)}</Mono>
-                      </span>
+                      </Link>
                     ) : (
                       "—"
                     )}

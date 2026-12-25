@@ -20,12 +20,12 @@ import logging
 import os
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -55,6 +55,11 @@ MAX_REASON_CHARS = 1000
 MAX_OPEN_DELIVERIES_PER_PROJECT = 200
 _CONFIG_KEYS = frozenset({"url", "secret_ref", "template", "routing_key_ref"})
 _FINAL = ("delivered", "failed", "skipped")
+# A settled delivery is history, and also what keeps a rule from firing twice for the same trace: it stays long enough
+# for a late score on an old trace not to send it again.
+DELIVERY_RETENTION = timedelta(days=90)
+PURGE_BATCH = 1000
+MAX_PURGE_BATCHES = 50
 
 
 class RuleWebhookError(ValueError):
@@ -344,3 +349,35 @@ def settle_failed_delivery(session_factory: sessionmaker[Session], job: Job) -> 
             return
         row.status = "failed"
         row.last_error = "worker_stopped" if job.error == jobs.LEASE_EXPIRED_ERROR else row.last_error or "internal"
+
+
+# --- retention --------------------------------------------------------------------------------------
+
+
+def purge_deliveries(
+    session: Session, now: datetime | None = None, limit: int = PURGE_BATCH, max_batches: int = MAX_PURGE_BATCHES
+) -> int:
+    """Delete settled deliveries past `DELIVERY_RETENTION`, in batches; returns how many. The caller commits.
+
+    A `queued` one is never deleted: its job settles it. The join with `rules` lets
+    `ix_rule_webhook_deliveries_rule_created` serve the search, one range per rule."""
+    cutoff = (now or utcnow()) - DELIVERY_RETENTION
+    expired = (
+        select(RuleWebhookDelivery.id)
+        .join(Rule, Rule.id == RuleWebhookDelivery.rule_id)
+        .where(RuleWebhookDelivery.created_at < cutoff, RuleWebhookDelivery.status.in_(_FINAL))
+        .limit(limit)
+    )
+    total = 0
+    for _ in range(max_batches):
+        ids = session.scalars(expired).all()
+        if ids:
+            session.execute(
+                delete(RuleWebhookDelivery)
+                .where(RuleWebhookDelivery.id.in_(ids))
+                .execution_options(synchronize_session=False)
+            )
+        total += len(ids)
+        if len(ids) < limit:
+            break
+    return total

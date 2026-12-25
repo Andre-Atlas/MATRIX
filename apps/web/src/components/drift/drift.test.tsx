@@ -38,7 +38,7 @@ const openReport = async (report: DriftReportDetail) => {
   return render(await DriftReportPage({ params: Promise.resolve({ reportId: report.id }) }));
 };
 const openList = async (data: DriftReportList, page?: string) => {
-  apiGetMock.mockResolvedValue(data);
+  apiGetMock.mockImplementation(async (path: string, params: Record<string, string> = {}) => (path === "/api/v1/drift/reports" && !params.monitor_id ? data : driftGet(path, params)));
   return render(await DriftPage({ searchParams: Promise.resolve({ page }) }));
 };
 

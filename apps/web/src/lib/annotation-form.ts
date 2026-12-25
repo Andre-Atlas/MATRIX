@@ -2,14 +2,15 @@
 import { formatPercent } from "./format";
 import { buildWebhook, emptyWebhookForm, type RuleWebhook, type WebhookForm } from "./rule-webhook";
 import { buildTree } from "./trace-tree";
-import type {
-  CompleteAnnotationRequest,
-  CreateOnlineEvalRequest,
-  CreateRuleRequest,
-  RuleAction,
-  RuleCondition,
-  Span,
-  SpanKind,
+import {
+  RULE_ACTIONS,
+  type CompleteAnnotationRequest,
+  type CreateOnlineEvalRequest,
+  type CreateRuleRequest,
+  type RuleAction,
+  type RuleCondition,
+  type Span,
+  type SpanKind,
 } from "./types";
 
 export const FEEDBACK_SCORE = "user_feedback";
@@ -92,7 +93,16 @@ export function buildCompleteRequest(args: {
 
 // ── rules ────────────────────────────────────────────────────────────────────────────────
 
-export type ConditionKind = "score" | "feedback" | "latency" | "error";
+export type ConditionKind = "score" | "feedback" | "latency" | "error" | "drift";
+
+/** A drift rule fires on a report, so there is no trace to queue or to save as a case. */
+export const actionsFor = (kind: ConditionKind): RuleAction[] => (kind === "drift" ? ["alert", "webhook"] : RULE_ACTIONS);
+
+/** The new condition, without the actions it cannot take. */
+export function changeKind(f: RuleForm, kind: ConditionKind): RuleForm {
+  const kept = f.actions.filter((a) => actionsFor(kind).includes(a));
+  return { ...f, kind, actions: kept.length ? kept : kind === "drift" ? ["alert"] : ["annotate"] };
+}
 
 export type RuleForm = {
   name: string;
@@ -101,6 +111,9 @@ export type RuleForm = {
   op: NonNullable<RuleCondition["op"]>;
   value: string;
   minLatencyMs: string;
+  monitorId: string;
+  /** Percent of the tested columns; blank means any column. */
+  minSharePct: string;
   actions: RuleAction[];
   datasetId: string;
   webhook: WebhookForm;
@@ -113,6 +126,8 @@ export const emptyRuleForm = (): RuleForm => ({
   op: "<",
   value: "0.5",
   minLatencyMs: "5000",
+  monitorId: "",
+  minSharePct: "",
   actions: ["annotate"],
   datasetId: "",
   webhook: emptyWebhookForm(),
@@ -131,6 +146,11 @@ export function buildRuleRequest(f: RuleForm): { body: CreateRuleRequest | null;
     const ms = Number(f.minLatencyMs);
     if (f.minLatencyMs.trim() === "" || !Number.isFinite(ms) || ms < 0) return { body: null, error: "Latency must be a number of ms ≥ 0." };
     condition = { min_latency_ms: ms };
+  } else if (f.kind === "drift") {
+    const pct = Number(f.minSharePct);
+    if (!f.monitorId) return { body: null, error: "Pick a drift monitor." };
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) return { body: null, error: "The share of drifted columns must be 0–100%." };
+    condition = { drift: { monitor_id: f.monitorId, ...(pct ? { min_share: pct / 100 } : {}) } };
   } else condition = { status: "error" };
   if (f.actions.length === 0) return { body: null, error: "Pick at least one action." };
   if (f.actions.includes("add_to_dataset") && !f.datasetId) return { body: null, error: "Pick a dataset for add_to_dataset." };
@@ -153,12 +173,13 @@ export function buildRuleRequest(f: RuleForm): { body: CreateRuleRequest | null;
   };
 }
 
-export function describeCondition(c: RuleCondition): string {
+/** `monitors` gives the names of the drift monitors by id. */
+export function describeCondition(c: RuleCondition, monitors?: Map<string, string>): string {
   if (c.score_name) return `score ${c.score_name} ${c.op} ${c.value}`;
   if (c.feedback) return "negative user feedback";
   if (c.min_latency_ms !== undefined) return `latency ≥ ${c.min_latency_ms} ms`;
   if (c.status) return `status = ${c.status}`;
-  if (c.drift) return `drift in monitor ${c.drift.monitor_id.slice(0, 8)}${c.drift.min_share ? ` ≥ ${formatPercent(c.drift.min_share, 0)}` : ""}`;
+  if (c.drift) return `drift in monitor ${monitors?.get(c.drift.monitor_id) ?? c.drift.monitor_id.slice(0, 8)}${c.drift.min_share ? ` ≥ ${formatPercent(c.drift.min_share, 0)}` : ""}`;
   return "—";
 }
 

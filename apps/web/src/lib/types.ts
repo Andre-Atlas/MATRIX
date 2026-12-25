@@ -556,6 +556,11 @@ export type Alert = {
   online_eval_id?: string | null;
   /** Null on alerts about an online eval as a whole (J3), which name no trace. */
   trace_id: string | null;
+  /** Set on the alerts of a rule on a drift monitor (D2, ciclo 11), with the report that raised it. */
+  drift_monitor_id?: string | null;
+  drift_report_id?: string | null;
+  /** When that drift was over; no other alert is ever resolved. */
+  resolved_at?: string | null;
   message: string;
   created_at: string;
 };

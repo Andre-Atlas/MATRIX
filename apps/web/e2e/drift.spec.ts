@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 // AND-142 (W1, ciclo 11): the drift report screens, in mock mode. The mock holds dr_week (drift, four weeks in line),
 // dr_small (too little data), dr_corpus (schema changes) and dr_failed. A new report goes from queued to done in 3 s.
+// The monitors: dm_support (drift, ten runs) and dm_golden (off, no verdict).
 
 async function login(page: Page) {
   await page.goto("/login");
@@ -15,6 +16,8 @@ async function login(page: Page) {
 }
 
 async function noAxeViolations(page: Page) {
+  // After a click on a link the new page is drawn a moment before its title is.
+  await expect(page).toHaveTitle(/\S/);
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   const bad = violations.filter((v) => v.impact === "moderate" || v.impact === "serious" || v.impact === "critical");
   expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
@@ -88,5 +91,68 @@ test.describe("drift reports (W1)", () => {
     await noAxeViolations(page);
     await page.getByRole("button", { name: "Create report" }).click();
     await page.waitForURL(/\/drift\/dr_new_\d+$/);
+  });
+});
+
+test.describe("drift monitors (W1)", () => {
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+  });
+
+  test("from the list to a monitor, its last change and the report behind it", async ({ page }) => {
+    await page.goto("/drift");
+    const monitors = page.getByRole("table", { name: "Monitors" });
+    await expect(monitors.getByText("No verdict yet")).toBeVisible();
+    await monitors.getByRole("link", { name: "Support traces, day by day", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Support traces, day by day", level: 1 })).toBeVisible();
+    await noAxeViolations(page);
+    await page.getByRole("table", { name: "State changes" }).getByRole("link").first().click();
+    await page.waitForURL(/\/drift\/dmr_support_0$/);
+    await expect(page.getByRole("group", { name: "Meaning of input" })).toBeVisible();
+    await noAxeViolations(page);
+    await page.getByRole("link", { name: "Run of a monitor" }).click();
+    await page.waitForURL(/\/drift\/monitors\/dm_support$/);
+  });
+
+  test("an alert leads to the report that raised it", async ({ page }) => {
+    await page.goto("/alerts");
+    await expect(page.getByText(/Back to normal at/)).toBeVisible();
+    await noAxeViolations(page);
+    await page.getByRole("link", { name: "Drift report" }).first().click();
+    await page.waitForURL(/\/drift\/dmr_support_\d$/);
+  });
+
+  test("a rule on a monitor, from the annotations page", async ({ page }) => {
+    await page.goto("/annotations");
+    const form = page.getByRole("form", { name: "Create rule" });
+    // By role: the text of a label around a select has its options in it too.
+    await form.getByRole("combobox", { name: "When", exact: true }).selectOption("drift");
+    await form.getByLabel("Name", { exact: true }).fill("Any drift");
+    await expect(form.getByLabel("Raise alert")).toBeChecked();
+    await expect(form.getByLabel("Send to queue")).toHaveCount(0);
+    await form.getByRole("combobox", { name: "Drift monitor" }).selectOption("dm_support");
+    await noAxeViolations(page);
+    await form.getByRole("button", { name: "Create rule" }).click();
+    await expect(page.getByText("drift in monitor Support traces, day by day", { exact: true })).toBeVisible();
+  });
+
+  test("create a monitor, wait for its first run, turn it off and delete it", async ({ page }) => {
+    await page.goto("/drift");
+    await page.getByRole("link", { name: "New monitor" }).click();
+    await expect(page.getByRole("heading", { name: "New drift monitor" })).toBeVisible();
+    await noAxeViolations(page);
+    await page.getByRole("textbox", { name: /^Name/ }).fill("Every hour");
+    await page.getByRole("combobox", { name: "Runs every", exact: true }).selectOption("60");
+    await page.getByRole("button", { name: "Create monitor" }).click();
+    await page.waitForURL(/\/drift\/monitors\/dm_new_\d+$/);
+    await expect(page.getByRole("table", { name: "State changes" })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Turn off" }).click();
+    await expect(page.getByRole("button", { name: "Turn on" })).toBeVisible();
+    await page.getByRole("button", { name: "Delete…" }).click();
+    await noAxeViolations(page);
+    await page.getByRole("button", { name: "Delete monitor" }).click();
+    await page.waitForURL(/\/drift$/);
+    await expect(page.getByRole("table", { name: "Monitors" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Every hour", exact: true })).toHaveCount(0);
   });
 });

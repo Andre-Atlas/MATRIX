@@ -33,6 +33,7 @@ from matrix_server.vectors.embeddings import embed_texts_ollama
 from matrix_server.workers.artifact_handlers import get_artifact_store
 from matrix_server.workers.context import JobLost, job_lost
 from matrix_server.workers.online_handlers import get_span_store
+from matrix_server.workers.ownership import set_status
 from matrix_server.workers.runner import on_final_failure, register
 
 log = logging.getLogger(__name__)
@@ -121,20 +122,6 @@ _DEFAULTS: dict[str, Any] = {
 }
 
 
-def _set_status(session: Session, job: Job, report_id: str, **values: Any) -> None:
-    """Write the status in a transaction of its own, so it shows while the job runs and survives its rollback. Nothing is
-    written once another worker has claimed the job (each claim adds an attempt) or finished the report: this worker may
-    have lost its lease without knowing it yet."""
-    still_ours = select(Job.id).where(Job.id == job.id, Job.attempts == job.attempts).exists()
-    with Session(bind=session.get_bind(), expire_on_commit=False) as side, side.begin():
-        side.execute(
-            update(DriftReport)
-            .where(DriftReport.id == report_id, DriftReport.project_id == job.project_id,
-                   DriftReport.status != "done", still_ours)
-            .values(**values)
-        )
-
-
 @register(DRIFT_JOB)
 def run_drift_report(session: Session, job: Job) -> None:
     report_id = (job.payload or {}).get("report_id")
@@ -150,7 +137,7 @@ def run_drift_report(session: Session, job: Job) -> None:
     if found.status == "done":
         log.info("job %s: drift report %s already done", job.id, found.id)
         return
-    _set_status(session, job, found.id, status="running", started_at=utcnow(), error=None)
+    set_status(session, job, DriftReport, found.id, status="running", started_at=utcnow(), error=None)
     try:
         summary, result = run_config(session, job.project_id, found.config)
         _check()
@@ -171,8 +158,8 @@ def run_drift_report(session: Session, job: Job) -> None:
             raise JobLost from exc
         final = isinstance(exc, SourceError) or job.attempts >= job.max_attempts
         log.error("drift report %s failed (attempt %d): %s", found.id, job.attempts, type(exc).__name__)
-        _set_status(
-            session, job, found.id,
+        set_status(
+            session, job, DriftReport, found.id,
             status="failed" if final else "queued",
             error=storable_text(str(exc)[:1000]) if isinstance(exc, SourceError)
             else f"internal error: {type(exc).__name__}",
@@ -259,7 +246,7 @@ def run_monitor(session: Session, job: Job) -> None:
             raise JobLost from exc
         log.error("drift monitor %s: run failed (attempt %d): %s", monitor.id, job.attempts, type(exc).__name__)
         if job.attempts < job.max_attempts:  # the last one is settled by the hook below
-            _set_status(session, job, job.id, status="queued", error=f"internal error: {type(exc).__name__}")
+            set_status(session, job, DriftReport, job.id, status="queued", error=f"internal error: {type(exc).__name__}")
         raise
     monitors.finish_run(session, job, monitor.id, monitor.config, summary=summary, result=result, error=error)
 

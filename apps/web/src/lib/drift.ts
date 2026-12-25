@@ -40,6 +40,20 @@ export type DriftDescriptor = DriftOutcome & {
   pattern?: string;
 };
 
+/** Drift of the meaning of a text column, measured on the vectors of the local embedding model. */
+export type DriftEmbedding = {
+  verdict: DriftVerdict | null;
+  reason: string | null;
+  jsd: number | null;
+  psi: number | null;
+  centroid_drift: number | null;
+  level: "healthy" | "warning" | "critical" | null;
+  p_value: number | null;
+  threshold: number | null;
+  reference: DriftSide;
+  current: DriftSide;
+};
+
 export type DriftNulls = DriftOutcome & { reference: number | null; current: number | null };
 export type DriftOutliers = { reference: number; current: number; lower: number; upper: number };
 
@@ -62,6 +76,8 @@ export type DriftSummary = {
   quality_issues: number;
   drifted_columns: string[];
   rows: { reference: DriftRows; current: DriftRows };
+  /** Only on the runs of a monitor. */
+  embedding?: { status: "ok" | "not_configured" | "unavailable" | "no_text"; model: string | null; drifted_columns: string[] };
 };
 
 /** A source as the report stores it, with the version, the file and the end of the window pinned. */
@@ -81,6 +97,8 @@ export type DriftReportConfig = {
 
 export type DriftReport = {
   id: string;
+  /** Set on the runs of a monitor; the list of reports only has the ones people asked for. */
+  monitor_id?: string | null;
   name: string;
   status: DriftStatus;
   error: string | null;
@@ -94,7 +112,7 @@ export type DriftReport = {
 
 export type DriftReportDetail = DriftReport & {
   columns: DriftColumn[] | null;
-  text: Record<string, { descriptors: Record<string, DriftDescriptor> }> | null;
+  text: Record<string, { descriptors: Record<string, DriftDescriptor>; embedding?: DriftEmbedding }> | null;
   quality: DriftQuality | null;
   warnings: string[] | null;
 };
@@ -196,9 +214,25 @@ function sourceSeries(s: PinnedSource): { key: string; label: string } {
 // ── drift over time ────────────────────────────────────────────────────────────────────────
 
 export type TimelinePoint = { id: string; at: string; share: number | null; verdict: DriftVerdict; drifted: number; tested: number };
+/** Why the meaning of the texts was not measured, or null when it was (or nobody asked). */
+export function embeddingNote(e: DriftSummary["embedding"]): string | null {
+  if (e?.status === "not_configured") return "The meaning of the texts was not compared: no local embedding model is configured.";
+  if (e?.status === "unavailable") return "The meaning of the texts was not compared: the local embedding model did not answer.";
+  return null;
+}
+
 export type Timeline = { key: string; label: string; points: TimelinePoint[] };
 
 export const MAX_TIMELINE_POINTS = 30;
+
+export const timelinePoint = (r: DriftReport, s: DriftSummary): TimelinePoint => ({
+  id: r.id,
+  at: r.created_at,
+  share: isNumber(s.share) ? s.share : null,
+  verdict: s.verdict,
+  drifted: s.drifted,
+  tested: s.tested,
+});
 
 /** Finished reports that compare the same two sources, oldest first. One report alone has no line to draw. */
 export function timelines(reports: DriftReport[]): Timeline[] {
@@ -208,8 +242,7 @@ export function timelines(reports: DriftReport[]): Timeline[] {
     const [ref, cur] = [sourceSeries(r.config.reference), sourceSeries(r.config.current)];
     const key = JSON.stringify([ref.key, cur.key]);
     const line = found.get(key) ?? { key, label: ref.key === cur.key ? cur.label : `${ref.label} → ${cur.label}`, points: [] };
-    const { share, verdict, drifted, tested } = r.summary;
-    line.points.push({ id: r.id, at: r.created_at, share: isNumber(share) ? share : null, verdict, drifted, tested });
+    line.points.push(timelinePoint(r, r.summary));
     found.set(key, line);
   }
   return [...found.values()]
@@ -278,6 +311,10 @@ export type SourceDraft = {
   traceName: string;
   from: string;
   to: string;
+  /** Monitors only: a window that moves with each run, in minutes. */
+  rolling: boolean;
+  last: string;
+  ending: string;
 };
 
 export type ReportDraft = {
@@ -293,7 +330,7 @@ export type ReportDraft = {
 export type SourceRequest =
   | { type: "dataset_version"; ref: string; path?: string; sample?: number }
   | { type: "golden_dataset"; ref: string; sample?: number }
-  | { type: "traces"; ref?: string; window: { from: string; to?: string }; sample?: number };
+  | { type: "traces"; ref?: string; window: { from: string; to?: string } | { last_minutes: number; ending_minutes_ago: number }; sample?: number };
 
 export type ReportRequest = {
   reference: SourceRequest;
@@ -319,6 +356,9 @@ export const emptySource = (type: SourceType): SourceDraft => ({
   traceName: "",
   from: "",
   to: "",
+  rolling: false,
+  last: "1440",
+  ending: "0",
 });
 
 /** `datetime-local` text read as UTC, or null when it is not a time. */
@@ -353,12 +393,14 @@ function sourceRequest(s: SourceDraft, side: string, sample: number | undefined)
     if (!s.dataset) return `${side}: choose a golden dataset.`;
     return { type: s.type, ref: s.commit ? `${s.dataset}@${s.commit}` : s.dataset, ...extra };
   }
+  const ref = s.traceName.trim() ? { ref: s.traceName.trim() } : {};
+  if (s.rolling) return { type: s.type, ...ref, window: { last_minutes: Number(s.last), ending_minutes_ago: Number(s.ending) }, ...extra };
   const from = utcFromInput(s.from);
   if (!from) return `${side}: say when the window starts.`;
   const to = s.to.trim() ? utcFromInput(s.to) : undefined;
   if (to === null) return `${side}: the end of the window is not a valid time.`;
   if (to && to <= from) return `${side}: the window must end after it starts.`;
-  return { type: s.type, ...(s.traceName.trim() ? { ref: s.traceName.trim() } : {}), window: { from, ...(to ? { to } : {}) }, ...extra };
+  return { type: s.type, ...ref, window: { from, ...(to ? { to } : {}) }, ...extra };
 }
 
 /** The request body, or the message to show next to the form. */

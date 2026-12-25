@@ -86,7 +86,7 @@ describe("deliveries of a rule", () => {
     expect(rows.find((r) => r.textContent!.includes("skipped"))!.textContent).toContain("200 deliveries waiting");
   });
 
-  it("a delivery of a drift rule names the report, with no trace to open", async () => {
+  it("a delivery of a drift rule links to the report, with no trace to open", async () => {
     apiGetMock.mockImplementation(async (path: string, params?: Record<string, string | number | undefined>) => {
       if (path.endsWith("/deliveries")) {
         const real = opsGet(path, params) as { items: object[] };
@@ -98,7 +98,7 @@ describe("deliveries of a rule", () => {
     await open();
     expect(screen.getByText("drift in monitor fedcba98 ≥ 30%")).toBeTruthy();
     expect(within(screen.getByRole("table")).getAllByRole("row")[1].textContent).toContain("drift report 01234567");
-    expect(within(screen.getByRole("table")).queryByRole("link")).toBeNull();
+    expect(within(screen.getByRole("table")).getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/drift/0123456789abcdef"]);
   });
 
   it("filters by status and ignores one it does not know", async () => {
