@@ -1,36 +1,35 @@
 # MATRIX
 
-Plataforma LLMOps de observabilidade: traces OTLP/OpenInference, prompts versionados, avaliação (datasets e experimentos) e fila de anotação, num só lugar.
+Plataforma local para desenvolver **com** modelos (apps, prompts e agentes que usam LLMs) e **de** modelos (treino, fine-tune e avaliação): traces OTLP/OpenInference, prompts versionados, experimentos com juiz local, fila de anotação, registry, benchmarks, drift, red-team e gateway, num só lugar. De uso pessoal: roda inteira num MacBook, com o Ollama, sem serviço pago.
 
-Spec do MVP: [docs/atlas/2026-11-09-plataforma-mvp/spec.md](docs/atlas/2026-11-09-plataforma-mvp/spec.md)
+Escopo e critério de pronto: [docs/atlas/2026-12-19-escopo/escopo-e-ciclos-restantes.md](docs/atlas/2026-12-19-escopo/escopo-e-ciclos-restantes.md). Spec do MVP: [docs/atlas/2026-11-09-plataforma-mvp/spec.md](docs/atlas/2026-11-09-plataforma-mvp/spec.md)
 
 ## Estrutura
 
 - `server/` — pacote `matrix_server` (FastAPI, SQLAlchemy, uv). Processos `matrix-api` e `matrix-worker`.
 - `sdk/python/` — pacote `matrix_sdk`.
 - `apps/web/` — interface Next.js (App Router, Tailwind).
-- `deploy/compose.yaml` — ClickHouse, PostgreSQL, API, worker e web (sem S3: artefatos no volume local; veja `deploy/.env.example`).
+- `deploy/compose.yaml` — ClickHouse, PostgreSQL, API, worker e web (artefatos no volume local; S3 com RustFS só no perfil `dev`; veja `deploy/.env.example`).
 
-## Módulos vindos do `main` (integração em andamento)
+## Módulos
 
-O `main` foi integrado neste branch com o branch como base ([ADR-013](docs/adr/013-reconciliacao-main-branch.md)). Os módulos abaixo já estão no código, mas **ainda não foram portados** para o RBAC (`require(...)`), para `runs`/`run_metrics`/`artifacts` nem para as correções de segurança obrigatórias; não use em produção até o fim do ciclo de integração ([plano](docs/atlas/2026-11-17-reconciliacao/plan.md)).
-
-| Módulo | API | Web | Situação |
+| Módulo | API | Web | Guia |
 |---|---|---|---|
-| MLOps (treino, sweeps, artefatos, linhagem, registry) — [ADR-014](docs/adr/014-mlops-tracking-e-model-registry.md) | `/api/v1/mlops/*` | `/training`, `/models` | integração em andamento (T3, T4, T5, T6) |
-| Versionamento de datasets (branches, commits, diff, merge) — [ADR-015](docs/adr/015-benchmarks-sandboxes-e-data-versioning.md) | `/api/v1/datasets/{id}/branches…` | `/datasets` | integração em andamento (T6) |
-| Benchmarks (motor real por padrão; `local_sim` só se pedido) | `/api/v1/benchmarks/*` | `/benchmarks` | integração em andamento (T7) |
-| Sandboxes | `/api/v1/sandboxes/*` | `/sandboxes` | integração em andamento (T7: Docker obrigatório, falha fechada) |
-| Vetores e drift (embedding local; sem dados ou sem Ollama a API diz o que falta, a demo é `?demo=true`) | `/api/v1/vectors/*` | `/vectors` | integração em andamento (T8) |
-| Safety / red-team heurístico | `/api/v1/safety/*` | `/safety` | integração em andamento (T8) |
-| AI Gateway | `/api/v1/gateway/*` | `/gateway` | integração em andamento (T8) |
+| Traces, sessões, prompts, experimentos e anotação | `/v1/traces`, `/api/v1/*` | `/traces`, `/prompts`, `/experiments`, `/annotations` | [spec do MVP](docs/atlas/2026-11-09-plataforma-mvp/spec.md) |
+| MLOps: treino, sweeps, artefatos, linhagem, registry e versão servida no Ollama | `/api/v1/mlops/*` | `/training`, `/models` | [serving](docs/serving.md), [ADR-014](docs/adr/014-mlops-tracking-e-model-registry.md) |
+| Versionamento de datasets (branches, commits, diff, merge) | `/api/v1/datasets/{id}/branches…` | `/datasets` | [ADR-015](docs/adr/015-benchmarks-sandboxes-e-data-versioning.md) |
+| Benchmarks (motor real por padrão; `local_sim` só se pedido) | `/api/v1/benchmarks/*` | `/benchmarks` | [ADR-017](docs/adr/017-benchmarks-reais-locais.md) |
+| Sandboxes de agente (Docker obrigatório, falha fechada) | `/api/v1/sandboxes/*` | `/sandboxes` | [trace do sandbox](docs/sandbox-trace.md) |
+| Mapa de vetores (embedding local; sem dados ou sem Ollama a API diz o que falta, a demo é `?demo=true`) | `/api/v1/vectors/*` | `/vectors` | [local](docs/local.md) |
+| Drift de tabelas, textos e embeddings, com monitores | `/api/v1/drift/*` | `/drift` | [drift](docs/drift.md) |
+| Red-team de modelos e agentes | `/api/v1/safety/*` | `/safety` | [ciclo 11](docs/atlas/2026-12-24-ciclo11/r2-redteam-agentes.md) |
+| AI Gateway: chaves virtuais, trace das chamadas, rotas A/B e cache semântico (desligado por padrão) | `/api/v1/gateway/*` | `/gateway` | [trace](docs/gateway-trace.md), [rotas](docs/gateway-routes.md), [cache](docs/semantic-cache.md) |
 
 ## Execução
 
-> **Não validado nesta rodada:** o store S3 real (`MATRIX_ARTIFACT_BACKEND=s3`, `MATRIX_S3_*`) e o
-> `docker compose up` completo (não havia Docker disponível). Foram validados por script o YAML do
-> compose (`scripts/check_compose.py`), os testes, o `make demo` contra PostgreSQL e ClickHouse reais e
-> o artifact store local. Trate a stack via compose e o S3 como não testados até rodá-los.
+O caminho de uso é o do [guia local](docs/local.md): compose mais o Ollama nativo no Mac. `make verify-local` roda a
+suíte inteira contra PostgreSQL, ClickHouse, RustFS, Docker e Ollama de verdade, e o job `deploy` do CI sobe o compose,
+faz backup, apaga tudo e restaura a cada push.
 
 A web tem login próprio (usuários e sessões, cookie HttpOnly) e **não** guarda chave de API. O compose
 publica todas as portas só em `127.0.0.1`; para expor, ponha um proxy reverso com TLS na frente
@@ -81,8 +80,8 @@ make dev-web   # web em :3000
    Chaves de API nunca têm papel de admin; regras, avaliações online e configurações do projeto exigem
    uma sessão de usuário admin/owner.
 
-Artefatos de runs ficam no volume `artifacts-data` (`MATRIX_ARTIFACT_BACKEND=local`). O compose não
-tem serviço S3: nenhuma imagem S3 foi validada.
+Artefatos de runs ficam no volume `artifacts-data` (`MATRIX_ARTIFACT_BACKEND=local`). O S3 é opcional: o perfil
+`dev` do compose sobe um RustFS, usado pelos testes do store S3 ([docs/local.md](docs/local.md), 2.4).
 
 ### Modelos locais
 
@@ -115,8 +114,7 @@ servidor e aponte `MATRIX_LOCAL_LLM_URL` para ela. Sem servidor configurado, os 
 
 ### Variáveis de ambiente
 
-Servidor (`matrix-api`, `matrix-worker`, `matrix-admin`); as marcadas com *ciclo 2* pertencem ao
-G0/G1 em andamento.
+Servidor (`matrix-api`, `matrix-worker`, `matrix-admin`); a marca *ciclo N* diz em qual ciclo a variável entrou.
 
 No compose (`deploy/`), o ambiente de `api` e `worker` é uma lista fechada: só chega ao contêiner o que
 está em `deploy/compose.yaml`. **Não repassadas pelo compose** (valem os padrões do código): `MATRIX_HOST`,
@@ -149,9 +147,9 @@ que falha quando o código passa a ler uma variável `MATRIX_*` que não está e
 | `MATRIX_TRUSTED_PROXIES` | — (nunca confia no cabeçalho) | CIDRs/endereços, separados por vírgula, dos proxies cujo `MATRIX_TRUSTED_PROXY_HEADER` é aceito; de qualquer outro peer o cabeçalho é ignorado. No compose, liste a rede interna de onde a web chama a API, por exemplo `172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` (exemplo: restrinja à sua rede). A trava de login por IP só vale com IP real do cliente (cabeçalho aceito ou conexão direta de endereço público); quando a API só vê o IP do proxy (loopback, privado ou da lista), ficam as travas por e-mail+IP e por e-mail |
 | `MATRIX_MAX_RUNS_PER_PROJECT`, `MATRIX_MAX_ACTIVE_RUNS_PER_PROJECT` | `100000`, `1000` | Runs por projeto (409 acima) e runs `running` por projeto (429 acima) |
 | `MATRIX_PASSWORD_HASH_CONCURRENCY` | `4` | Operações argon2 simultâneas por processo (*ciclo 2*) |
-| `MATRIX_ARTIFACT_BACKEND` | `local` | `local` (validado) ou `s3` (**não validado** nesta rodada) |
+| `MATRIX_ARTIFACT_BACKEND` | `local` | `local` ou `s3` |
 | `MATRIX_ARTIFACT_LOCAL_DIR` | `./artifacts` | Diretório do store local (no compose, `/app/artifacts`, volume `artifacts-data`) |
-| `MATRIX_S3_ENDPOINT`, `MATRIX_S3_PUBLIC_ENDPOINT`, `MATRIX_S3_BUCKET`, `MATRIX_S3_REGION`, `MATRIX_S3_ACCESS_KEY`, `MATRIX_S3_SECRET_KEY`, `MATRIX_S3_AUTO_CREATE_BUCKET`, `MATRIX_S3_TRUST_CHECKSUM` | —, —, `matrix-artifacts`, `us-east-1`, —, —, `false`, `false` | Store S3, opcional e **não validado**; não está no compose |
+| `MATRIX_S3_ENDPOINT`, `MATRIX_S3_PUBLIC_ENDPOINT`, `MATRIX_S3_BUCKET`, `MATRIX_S3_REGION`, `MATRIX_S3_ACCESS_KEY`, `MATRIX_S3_SECRET_KEY`, `MATRIX_S3_AUTO_CREATE_BUCKET`, `MATRIX_S3_TRUST_CHECKSUM` | —, —, `matrix-artifacts`, `us-east-1`, —, —, `false`, `false` | Store S3, opcional; testado com o RustFS do perfil `dev`, e não repassado à API pelo compose |
 | `MATRIX_MAX_ARTIFACT_BYTES`, `MATRIX_PROJECT_QUOTA_BYTES` | 5 GiB, 50 GiB | Tamanho máximo de artefato e cota por projeto (*ciclo 2*) |
 | `MATRIX_VERIFY_HASH_MAX_BYTES` | 256 MiB | Acima disso o SHA-256 do upload não é recalculado (*ciclo 2*) |
 | `MATRIX_ARTIFACT_URL_TTL_SECONDS` | `3600` | Validade das URLs assinadas (*ciclo 2*) |
