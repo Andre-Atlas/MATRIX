@@ -67,7 +67,8 @@ def delivery_out(row: RuleWebhookDelivery) -> dict[str, Any]:
     return {
         "id": row.id,
         "rule_id": row.rule_id,
-        "trace_id": row.trace_id,
+        "trace_id": row.trace_id,  # None on a drift rule, which has `drift_report_id` instead
+        "drift_report_id": row.drift_report_id,
         "reason": row.reason,
         "status": row.status,
         "attempts": row.attempts,

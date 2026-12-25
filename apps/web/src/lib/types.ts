@@ -218,6 +218,16 @@ export type MetricType =
   | "faithfulness"
   | "answer_relevancy"
   | "context_precision"
+  | "context_recall"
+  | "context_entities_recall"
+  | "noise_sensitivity"
+  | "factual_correctness"
+  | "tool_call_accuracy"
+  | "agent_goal_accuracy"
+  | "knowledge_retention"
+  | "role_adherence"
+  | "conversation_completeness"
+  | "dag"
   | "g_eval"
   | "equals"
   | "contains"
@@ -232,6 +242,16 @@ export const METRIC_TYPES: MetricType[] = [
   "faithfulness",
   "answer_relevancy",
   "context_precision",
+  "context_recall",
+  "context_entities_recall",
+  "noise_sensitivity",
+  "factual_correctness",
+  "tool_call_accuracy",
+  "agent_goal_accuracy",
+  "knowledge_retention",
+  "role_adherence",
+  "conversation_completeness",
+  "dag",
   "g_eval",
   "equals",
   "contains",
@@ -310,6 +330,8 @@ export type Experiment = {
   baseline_experiment_id: string | null;
   status: ExperimentStatus;
   variants: Variant[];
+  /** Set when this experiment scored again the outputs of another one (`POST /experiments/{id}/rejudge`). */
+  rejudged_from_experiment_id?: string | null;
   metrics: MetricSpec[];
   error: string | null;
   summary: ExperimentSummary | null;
@@ -333,6 +355,8 @@ export type MetricScore = {
   details?: Record<string, unknown>;
   /** The judge could not score this cell. Never shown as 0 or as passed. */
   not_evaluated?: boolean;
+  /** Set on metrics where a smaller value is the better one (noise_sensitivity). */
+  lower_is_better?: boolean;
 } & JudgeProvenanceFields;
 
 export type ExperimentResult = {
@@ -1722,6 +1746,8 @@ export type SandboxTaskTranscript = {
   output_tokens: number;
   error?: string | null;
   simulated?: boolean;
+  /** The trace of this sample in the inspector (I1, AND-123); null when it was not recorded. */
+  trace_id?: string | null;
   created_at: string;
 };
 

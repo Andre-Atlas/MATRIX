@@ -443,19 +443,53 @@ class PlaygroundRun(Base):
 # --- Drift reports (D1, ciclo 11) --------------------------------------------
 
 
+class DriftMonitor(Base):
+    """A drift report that runs by itself every `every_minutes` (D2 of the ciclo 11; `drift.monitors`).
+
+    `config` keeps the sources as asked, not pinned: each run pins them again, so a trace window slides and `name` means the
+    latest version. `state` is `normal` or `drift` after the last run with a verdict (`state_report_id`), NULL before the
+    first one. `job_id` is the monitor's only valid `drift.tick` job: any other one does nothing. `job_id`,
+    `last_report_id` and `state_report_id` are plain references (no FK): jobs are purged, and reports point here."""
+
+    __tablename__ = "drift_monitors"
+    __table_args__ = (Index("ix_drift_monitors_project_created", "project_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    every_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    state_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    state_report_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_report_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class DriftReport(Base):
     """One comparison of a current source with a reference one (contract G4 §3). Status: queued|running|done|failed.
 
     `config` is what was asked, with the sources pinned (data-set version and file, end of the trace window), so a report
     says what it compared even after the data changed. `summary` is what a list shows; `result` holds the columns,
     text descriptors, quality and histograms, and is only read with the report itself. Plain references inside `config`
-    (no FK): a report stays readable after its sources are deleted."""
+    (no FK): a report stays readable after its sources are deleted. `monitor_id` is set on the runs of a monitor (D2),
+    which go away with it."""
 
     __tablename__ = "drift_reports"
-    __table_args__ = (Index("ix_drift_reports_project_created", "project_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_drift_reports_project_created", "project_id", "created_at"),
+        Index("ix_drift_reports_monitor_created", "monitor_id", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     project_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    monitor_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("drift_monitors.id", ondelete="CASCADE"), nullable=True
+    )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
@@ -535,21 +569,47 @@ class Rule(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class DriftMonitorEvent(Base):
+    """A change of state of a drift monitor (D2 of the ciclo 11): `drift` or `recovered`, for the monitor itself
+    (`rule_id` NULL: any column drifted) or for one rule on it (its own `min_share`). The newest event of a rule is its
+    state, so a drift that lasts fires it once. `report_id` is a plain reference: old reports are pruned."""
+
+    __tablename__ = "drift_monitor_events"
+    __table_args__ = (
+        Index("ix_drift_monitor_events_monitor_created", "monitor_id", "created_at"),
+        Index("ix_drift_monitor_events_rule_monitor_created", "rule_id", "monitor_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    monitor_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("drift_monitors.id", ondelete="CASCADE"), nullable=False
+    )
+    rule_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("rules.id", ondelete="CASCADE"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    share: Mapped[float | None] = mapped_column(Float, nullable=True)
+    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class RuleWebhookDelivery(Base):
-    """One delivery of a rule's `webhook` action, at most one per (rule, trace). Status: queued|delivered|failed|
-    skipped (the project's queue was full). `attempt_log`: one `{attempt, at, status_code, error}` per try (at most
-    5). Holds no secret, payload or response body."""
+    """One delivery of a rule's `webhook` action, at most one per (rule, trace), or per (rule, drift report) for a drift
+    rule (D2 of the ciclo 11: `trace_id` is NULL). Status: queued|delivered|failed|skipped (the project's queue was full).
+    `attempt_log`: one `{attempt, at, status_code, error}` per try (at most 5). Holds no secret, payload or response
+    body. `drift_report_id` is a plain reference (no FK): a delivery outlives the report."""
 
     __tablename__ = "rule_webhook_deliveries"
     __table_args__ = (
         UniqueConstraint("rule_id", "trace_id", name="uq_rule_webhook_deliveries_rule_trace"),
+        UniqueConstraint("rule_id", "drift_report_id", name="uq_rule_webhook_deliveries_rule_drift_report"),
         Index("ix_rule_webhook_deliveries_rule_created", "rule_id", "created_at", "id"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     project_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     rule_id: Mapped[str] = mapped_column(String(32), ForeignKey("rules.id", ondelete="CASCADE"), nullable=False)
-    trace_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    drift_report_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -622,7 +682,14 @@ class OnlineEvalStats(Base):
 
 
 class Alert(Base):
+    """`drift_monitor_id` and `drift_report_id` (D2 of the ciclo 11) are set on the alerts of a drift rule, and
+    `resolved_at` when that drift is over; no other alert is ever resolved."""
+
     __tablename__ = "alerts"
+    __table_args__ = (
+        Index("ix_alerts_drift_monitor_id", "drift_monitor_id"),
+        Index("ix_alerts_drift_report_id", "drift_report_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     project_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
@@ -633,8 +700,15 @@ class Alert(Base):
         String(32), ForeignKey("online_evals.id", ondelete="SET NULL"), nullable=True
     )
     trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    drift_monitor_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("drift_monitors.id", ondelete="SET NULL"), nullable=True
+    )
+    drift_report_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("drift_reports.id", ondelete="SET NULL"), nullable=True
+    )
     message: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 # --- Job queue ---------------------------------------------------------------

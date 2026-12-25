@@ -1,4 +1,5 @@
 // Pure helpers behind the Eval Matrix page (and the mock API's summary computation).
+import { lowerIsBetter } from "./metric-details";
 import {
   metricKey,
   type DatasetItem,
@@ -85,12 +86,14 @@ export type MatrixSummary = {
   metrics: string[];
   cells: Record<string, Record<string, MetricCell>>;
   /**
-   * metric → variants with the highest mean (ties kept). Empty when there is nothing to compare, and when
-   * the means come from different provenances (a real mean is never ranked against a simulated one).
+   * metric → variants with the best mean (ties kept): the highest, or the lowest where lower is better.
+   * Empty when there is nothing to compare, and when the means come from different provenances (a real mean is never ranked against a simulated one).
    */
   best: Record<string, string[]>;
   /** metric → true when its variant means mix real and simulated provenance (so no "best" is marked). */
   mixed_provenance: Record<string, boolean>;
+  /** metric → true when a smaller value is the better one (noise_sensitivity). */
+  lower_is_better: Record<string, boolean>;
   perf: Record<string, VariantPerf>;
 };
 
@@ -189,6 +192,8 @@ export function summarizeMatrix(
 
   const best: MatrixSummary["best"] = {};
   const mixedProvenance: MatrixSummary["mixed_provenance"] = {};
+  const types = new Map(metrics.map((m): [string, string] => (typeof m === "string" ? [m, m] : [metricKey(m), m.type])));
+  const lower = Object.fromEntries(names.map((m) => [m, lowerIsBetter(types.get(m) ?? m, results.map((r) => r.scores[m]))]));
   for (const m of names) {
     const scored = order.filter((v) => cells[v][m].mean !== null);
     const classes = new Set(scored.map((v) => provenanceClass(cells[v][m].provenance)));
@@ -198,12 +203,13 @@ export function summarizeMatrix(
       best[m] = [];
       continue;
     }
-    const top = Math.max(...scored.map((v) => cells[v][m].mean!));
+    const means = scored.map((v) => cells[v][m].mean!);
+    const top = lower[m] ? Math.min(...means) : Math.max(...means);
     const winners = scored.filter((v) => Math.abs(cells[v][m].mean! - top) < 1e-9);
     best[m] = winners.length === scored.length ? [] : winners;
   }
 
-  return { variants: order, metrics: names, cells, best, mixed_provenance: mixedProvenance, perf };
+  return { variants: order, metrics: names, cells, best, mixed_provenance: mixedProvenance, lower_is_better: lower, perf };
 }
 
 const sameProvenance = (a: JudgeProvenance, b: JudgeProvenance) =>

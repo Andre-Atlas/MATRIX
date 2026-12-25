@@ -340,6 +340,9 @@ def list_alerts(
                 "rule_id": a.rule_id,
                 "online_eval_id": a.online_eval_id,
                 "trace_id": a.trace_id,
+                "drift_monitor_id": a.drift_monitor_id,
+                "drift_report_id": a.drift_report_id,
+                "resolved_at": _iso(a.resolved_at),  # only for drift: when it was over
                 "message": a.message,
                 "created_at": _iso(a.created_at),
             }

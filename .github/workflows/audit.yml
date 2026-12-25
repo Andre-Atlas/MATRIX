@@ -43,5 +43,11 @@ jobs:
       # `simple_evaluate` without `use_cache`, so lm-eval never opens a SqliteDict file. Ignored until a fix exists.
       - name: pip-audit (server)
         run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/server-requirements.txt" --no-deps --disable-pip --ignore-vuln PYSEC-2026-1939
+      # CVE-2026-92786 / GHSA-fhjh-xqqj-cjf5 (lightgbm 4.7.0): a crafted text model makes SHAP write out of bounds.
+      # Still open upstream: checked 2026-12-24, 4.7.0 is the newest release and LightGBM's main branch has no fix.
+      # Worked around in the SDK, not fixed: `integrations.lightgbm.load_model` refuses a crafted file before LightGBM
+      # parses it, and `evaluation` checks a LightGBM model before running it (tests/test_lightgbm_model_guard.py).
+      # Not covered: `lgb.Booster(model_file=...)` called directly on a file from a source you do not trust.
+      # Review by 2027-01-24, or as soon as a release newer than 4.7.0 is out: upgrade and drop the flag.
       - name: pip-audit (SDK)
-        run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/sdk-requirements.txt" --no-deps --disable-pip
+        run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/sdk-requirements.txt" --no-deps --disable-pip --ignore-vuln CVE-2026-92786

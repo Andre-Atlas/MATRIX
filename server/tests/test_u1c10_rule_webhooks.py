@@ -291,7 +291,7 @@ def test_rule_deleted_during_the_match_is_ignored(client, auth, receiver):
         s.rollback()
         assert client.delete(f"/api/v1/rules/{rule['id']}", headers=auth).status_code == 204
         detached = Rule(id=rule["id"], project_id=project_id, name="errors")
-        rule_webhooks.enqueue_delivery(s, detached, project_id, ERROR_TRACE_ID, "why")
+        rule_webhooks.enqueue_delivery(s, detached, project_id, "why", trace_id=ERROR_TRACE_ID)
         s.commit()
         assert s.scalars(select(RuleWebhookDelivery)).all() == []
 
@@ -557,7 +557,7 @@ def test_concurrent_match_of_one_trace_queues_one_delivery(client, auth, receive
 
         monkeypatch.setattr(s, "scalars", once)
         row.name = "renamed"
-        rule_webhooks.enqueue_delivery(s, row, row.project_id, ERROR_TRACE_ID, "again")
+        rule_webhooks.enqueue_delivery(s, row, row.project_id, "again", trace_id=ERROR_TRACE_ID)
         s.commit()
         assert jobs.open_job_count(s, row.project_id, frozenset({rule_webhooks.RULE_WEBHOOK_JOB})) == 1
         assert row.name == "renamed"
