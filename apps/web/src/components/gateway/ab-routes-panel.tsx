@@ -49,7 +49,7 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
     setRoutes((prev) =>
       [...(prev ?? []).filter((r) => r.name !== route.name), route].sort((a, b) => a.name.localeCompare(b.name)),
     );
-    setNotice(isNew ? `Rota ${route.name} criada.` : `Rota ${route.name} salva.`);
+    setNotice(isNew ? `Route ${route.name} created.` : `Route ${route.name} saved.`);
     setShown(route.name);
     setEditing(null);
     heading.current?.focus();
@@ -61,7 +61,7 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
     try {
       await proxy<null>("DELETE", `gateway/routes/${encodeURIComponent(name)}`);
       setRoutes((prev) => (prev ?? []).filter((r) => r.name !== name));
-      setNotice(`Rota ${name} apagada.`);
+      setNotice(`Route ${name} deleted.`);
       heading.current?.focus();
     } catch (err) {
       setError(explain(err));
@@ -76,11 +76,11 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-4">
         <div>
           <h2 id="gw-routes-title" ref={heading} tabIndex={-1} className="text-base font-semibold text-zinc-100">
-            Rotas A/B
+            A/B routes
           </h2>
           <p className="mt-0.5 max-w-2xl text-xs text-zinc-400">
-            Divide as chamadas entre modelos locais. Cada sessão fica sempre no mesmo braço, e um braço que falha não passa
-            a chamada para o outro.
+            Splits the calls between local models. A session always stays on the same arm, and an arm that fails does not pass
+            the call to the other.
           </p>
         </div>
         {isAdmin && editing !== "" && (
@@ -92,7 +92,7 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
             }}
             className={`min-h-10 rounded-md px-3.5 py-2 text-xs font-medium ${PRIMARY_BTN_CLASS}`}
           >
-            Nova rota
+            New route
           </button>
         )}
       </div>
@@ -103,16 +103,16 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
       {editing === "" && (
         <AbRouteForm modelSuggestions={modelSuggestions} onSaved={saved} onCancel={() => setEditing(null)} />
       )}
-      {error && <InlineErrorAlert title="Rotas A/B" message={error} onRetry={() => void load()} />}
+      {error && <InlineErrorAlert title="A/B routes" message={error} onRetry={() => void load()} />}
 
       {routes === null ? (
         error ? null : <TableSkeleton rows={3} />
       ) : routes.length === 0 ? (
         editing === "" ? null : (
-          <EmptyState title="Nenhuma rota A/B ainda">
+          <EmptyState title="No A/B route yet">
             {isAdmin
-              ? "Crie uma rota para comparar dois modelos locais com o uso de verdade."
-              : "Um admin do projeto cria as rotas."}
+              ? "Create a route to compare two local models on real use."
+              : "A project admin creates the routes."}
           </EmptyState>
         )
       ) : (
@@ -132,11 +132,11 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
                       type="button"
                       aria-expanded={open}
                       aria-controls={open ? resultsId : undefined}
-                      aria-label={`${open ? "Ocultar" : "Ver"} resultados da rota ${r.name}`}
+                      aria-label={`${open ? "Hide" : "Show"} results of route ${r.name}`}
                       onClick={() => setShown(open ? null : r.name)}
                       className={BTN}
                     >
-                      {open ? "Ocultar resultados" : "Ver resultados"}
+                      {open ? "Hide results" : "Show results"}
                     </button>
                     <Link
                       href={modelsPlaygroundHref(r.arms.map((a) => a.model))}
@@ -149,22 +149,22 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
                       <>
                         <button
                           type="button"
-                          aria-label={`Editar a rota ${r.name}`}
+                          aria-label={`Edit route ${r.name}`}
                           onClick={() => {
                             setEditing(r.name);
                             setNotice("");
                           }}
                           className={BTN}
                         >
-                          Editar
+                          Edit
                         </button>
                         <button
                           type="button"
-                          aria-label={`Apagar a rota ${r.name}`}
+                          aria-label={`Delete route ${r.name}`}
                           onClick={() => setConfirming(r.name)}
                           className={BTN}
                         >
-                          Apagar
+                          Delete
                         </button>
                       </>
                     )}
@@ -173,7 +173,7 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
 
                 {confirming === r.name && (
                   <div className="flex flex-wrap items-center gap-2 rounded-md border border-red-800/70 bg-red-950/40 p-3 text-xs text-red-200">
-                    <p className="mr-auto">Quem chama {r.model} passa a receber erro 404.</p>
+                    <p className="mr-auto">Whoever calls {r.model} will get a 404.</p>
                     <button
                       type="button"
                       autoFocus
@@ -181,10 +181,10 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
                       onClick={() => void remove(r.name)}
                       className="min-h-10 rounded-sm border border-red-700/80 bg-red-950/70 px-3 py-1 font-medium text-red-100 hover:bg-red-900/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-400 disabled:opacity-50"
                     >
-                      {deleting ? "Apagando…" : `Apagar ${r.name}`}
+                      {deleting ? "Deleting…" : `Delete ${r.name}`}
                     </button>
                     <button type="button" onClick={() => setConfirming(null)} className={BTN}>
-                      Manter a rota
+                      Keep the route
                     </button>
                   </div>
                 )}
@@ -197,15 +197,15 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
                     onCancel={() => setEditing(null)}
                   />
                 ) : (
-                  <ul aria-label={`Braços da rota ${r.name}`} className="flex flex-wrap gap-2">
+                  <ul aria-label={`Arms of route ${r.name}`} className="flex flex-wrap gap-2">
                     {r.arms.map((a) => (
                       <li key={a.name} className="rounded-md border border-zinc-700 bg-zinc-950/60 px-3 py-2 text-xs">
                         <span className="font-mono font-semibold text-zinc-100">{a.name}</span>{" "}
                         <span className="font-mono text-zinc-200">
-                          {a.weight === 0 ? "pausado" : (formatRate(a.share, 0) ?? "—")}
+                          {a.weight === 0 ? "paused" : (formatRate(a.share, 0) ?? "—")}
                         </span>
                         <span className="block font-mono text-[11px] text-zinc-400">
-                          {a.model} · peso {a.weight.toLocaleString("pt-BR")}
+                          {a.model} · weight {a.weight.toLocaleString("en-US")}
                         </span>
                       </li>
                     ))}

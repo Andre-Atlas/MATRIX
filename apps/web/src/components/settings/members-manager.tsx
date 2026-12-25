@@ -9,7 +9,7 @@ import { td, th } from "@/components/ui";
 import { ConfirmButton } from "./confirm-button";
 import { ErrorNote, RoleBadge, formatWhen, inputCls, labelCls, primaryBtn } from "./ui";
 
-export const ADD_NOTICE = "Se este e-mail tiver uma conta, o acesso foi concedido; confira a lista";
+export const ADD_NOTICE = "If this email has an account, access was granted; check the list";
 
 /** Roles the caller may grant or assign: admins manage viewer/member, only owners hand out admin/owner. */
 const grantable = (me: Role): Role[] => (me === "owner" ? [...ROLES] : ROLES.filter((r) => roleRank(r) < roleRank("admin")));

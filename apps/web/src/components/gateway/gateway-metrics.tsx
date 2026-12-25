@@ -17,7 +17,7 @@ export interface GatewayMetricsProps {
 }
 
 /** Explicit "no data" marker: a missing metric is never shown as 0. */
-export function NoData({ label = "Sem dados" }: { label?: string }) {
+export function NoData({ label = "No data" }: { label?: string }) {
   return <span className="text-sm font-medium italic text-zinc-400">{label}</span>;
 }
 
@@ -58,22 +58,22 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
   const fallbacks = stats.fallback_events_24h;
 
   return (
-    <section aria-label={`Métricas do gateway, janela de ${windowLabel}`} className="space-y-2">
+    <section aria-label={`Gateway metrics, last ${windowLabel}`} className="space-y-2">
       {provenance === "simulated" || provenance === "mixed" ? (
         <p className="flex flex-wrap items-center gap-2 text-xs text-amber-200">
           <SimulatedBadge
-            label={provenance === "mixed" ? "Real + simulado" : "Simulado"}
-            reason={`${stats.simulated_requests} de ${total} chamadas simuladas`}
+            label={provenance === "mixed" ? "Real + simulated" : "Simulated"}
+            reason={`${stats.simulated_requests} of ${total} calls simulated`}
           />
           <span>
-            {stats.simulated_requests?.toLocaleString("pt-BR")} de {total.toLocaleString("pt-BR")} chamadas da janela
-            foram simuladas (provedor mock); as métricas abaixo {provenance === "mixed" ? "misturam real e simulado" : "não são reais"}.
+            {stats.simulated_requests?.toLocaleString("en-US")} of {total.toLocaleString("en-US")} calls in the window
+            were simulated (mock provider); the metrics below {provenance === "mixed" ? "mix real and simulated" : "are not real"}.
           </span>
         </p>
       ) : provenance === "unknown" ? (
         <p className="text-xs text-zinc-400">
-          Origem das chamadas (real ou simulada): <span aria-hidden="true">—</span>
-          <span className="sr-only">não informada pelo servidor</span>
+          Origin of the calls (real or simulated): <span aria-hidden="true">—</span>
+          <span className="sr-only">not reported by the server</span>
         </p>
       ) : null}
 
@@ -81,56 +81,56 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
         {/* 1. Requests */}
         <div className={card}>
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-            <span>Total de Requisições</span>
+            <span>Total requests</span>
             <span className="rounded-sm bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
-              últimas {windowLabel}
+              last {windowLabel}
             </span>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-zinc-100">{total.toLocaleString("pt-BR")}</span>
+            <span className="text-2xl font-bold tracking-tight text-zinc-100">{total.toLocaleString("en-US")}</span>
             {stats.throughput_rpm ? (
               <span className="font-mono text-xs text-zinc-400">{stats.throughput_rpm} req/min</span>
             ) : null}
           </div>
           <dl className="mt-3 grid grid-cols-3 gap-1 text-xs text-zinc-400">
             <div>
-              <dt>Tentativas ok</dt>
-              <dd className="font-mono text-zinc-200">{outcomes ? outcomes.successes.toLocaleString("pt-BR") : "—"}</dd>
+              <dt>Attempts ok</dt>
+              <dd className="font-mono text-zinc-200">{outcomes ? outcomes.successes.toLocaleString("en-US") : "—"}</dd>
             </div>
             <div>
-              <dt>Tentativas com erro</dt>
-              <dd className="font-mono text-zinc-200">{outcomes ? outcomes.errors.toLocaleString("pt-BR") : "—"}</dd>
+              <dt>Attempts with error</dt>
+              <dd className="font-mono text-zinc-200">{outcomes ? outcomes.errors.toLocaleString("en-US") : "—"}</dd>
             </div>
             <div>
               <dt>{fallbackLabel}</dt>
-              <dd className="font-mono text-zinc-200">{fallbacks == null ? "—" : fallbacks.toLocaleString("pt-BR")}</dd>
+              <dd className="font-mono text-zinc-200">{fallbacks == null ? "—" : fallbacks.toLocaleString("en-US")}</dd>
             </div>
           </dl>
           {outcomes && (
             <p className="mt-1 text-[11px] text-zinc-400">
-              Tentativas por provedor, sem o cache: os erros incluem as tentativas que falharam e o fallback
-              recuperou, mais os pedidos que falharam sem provedor. Não é a contagem de pedidos.
+              Attempts per provider, without the cache: errors include attempts that failed and a fallback
+              recovered, plus requests that failed with no provider. This is not the number of requests.
             </p>
           )}
-          {!hasCalls && <p className="mt-2 text-xs text-zinc-400">Nenhuma chamada nas últimas {windowLabel}.</p>}
+          {!hasCalls && <p className="mt-2 text-xs text-zinc-400">No calls in the last {windowLabel}.</p>}
         </div>
 
         {/* 2. Cache */}
         <div className={card}>
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-            <span>Taxa de Cache Hit</span>
+            <span>Cache hit rate</span>
             {cacheHits != null && (
-              <span className="font-mono text-[11px] text-zinc-400">{cacheHits.toLocaleString("pt-BR")} hits</span>
+              <span className="font-mono text-[11px] text-zinc-400">{cacheHits.toLocaleString("en-US")} hits</span>
             )}
           </div>
           {(cacheProvenance === "simulated" || cacheProvenance === "mixed") && cache && (
             <div className="mt-2">
               <SimulatedBadge
-                label={cacheProvenance === "mixed" ? "Real + simulado" : "Simulado"}
+                label={cacheProvenance === "mixed" ? "Real + simulated" : "Simulated"}
                 reason={
                   cache.simulated_requests != null
-                    ? `${cache.simulated_requests} de ${cache.hits} acertos repetiram resposta simulada`
-                    : "acertos repetiram resposta simulada (mock)"
+                    ? `${cache.simulated_requests} of ${cache.hits} hits replayed a simulated answer`
+                    : "hits replayed a simulated answer (mock)"
                 }
               />
             </div>
@@ -146,7 +146,7 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
             <div
               className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800"
               role="progressbar"
-              aria-label="Taxa de cache hit"
+              aria-label="Cache hit rate"
               aria-valuenow={Math.round(hitRate * 1000) / 10}
               aria-valuemin={0}
               aria-valuemax={100}
@@ -161,35 +161,35 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
           {cache?.semantic_hits != null && cache.hits > 0 && (
             <dl className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
               <div className="flex gap-1.5">
-                <dt>Exatos</dt>
-                <dd className="font-mono text-zinc-200">{(cache.hits - cache.semantic_hits).toLocaleString("pt-BR")}</dd>
+                <dt>Exact</dt>
+                <dd className="font-mono text-zinc-200">{(cache.hits - cache.semantic_hits).toLocaleString("en-US")}</dd>
               </div>
               <div className="flex gap-1.5">
-                <dt>Semânticos</dt>
-                <dd className="font-mono text-zinc-200">{cache.semantic_hits.toLocaleString("pt-BR")}</dd>
+                <dt>Semantic</dt>
+                <dd className="font-mono text-zinc-200">{cache.semantic_hits.toLocaleString("en-US")}</dd>
               </div>
             </dl>
           )}
           <div className="mt-2 text-xs text-zinc-400">
-            Latência do cache:{" "}
+            Cache latency:{" "}
             {cacheP50 ? (
               <span className="font-mono text-zinc-200">
                 p50 {cacheP50} · p99 {cacheP99 ?? "—"}
               </span>
             ) : (
-              <span className="italic">sem hits na janela</span>
+              <span className="italic">no hits in the window</span>
             )}
-            {cache?.latency_sampled && <span> (amostra das {cache.latency_samples} mais recentes)</span>}
+            {cache?.latency_sampled && <span> (sample of the {cache.latency_samples} most recent)</span>}
           </div>
         </div>
 
         {/* 3. Cost */}
         <div className={card}>
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-            <span>Economia em USD</span>
+            <span>Saved in USD</span>
             {savingsPct && (
               <span className="rounded-sm bg-emerald-900/40 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-                −{savingsPct} do custo
+                −{savingsPct} of the cost
               </span>
             )}
           </div>
@@ -197,14 +197,14 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
             {hasCalls && savedCost != null ? (
               <>
                 <span className="text-2xl font-bold tracking-tight text-emerald-400">{formatUSD(savedCost)}</span>
-                <span className="font-mono text-xs text-zinc-400">poupado pelo cache</span>
+                <span className="font-mono text-xs text-zinc-400">saved by the cache</span>
               </>
             ) : (
               <NoData />
             )}
           </div>
           <div className="mt-3 flex items-center justify-between text-xs text-zinc-400">
-            <span>Gasto real:</span>
+            <span>Actual spend:</span>
             <span className="font-mono text-zinc-300">{hasCalls && totalCost != null ? formatUSD(totalCost) : "—"}</span>
           </div>
         </div>
@@ -212,9 +212,9 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
         {/* 4. Latency */}
         <div className={card}>
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-            <span>Latência p50 / p99</span>
+            <span>Latency p50 / p99</span>
             {avg && (
-              <span className="rounded-sm bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">média {avg}</span>
+              <span className="rounded-sm bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">mean {avg}</span>
             )}
           </div>
           <div className="mt-3 flex items-baseline gap-3">
@@ -237,10 +237,10 @@ export function GatewayMetrics({ stats, windowHours }: GatewayMetricsProps) {
             )}
           </div>
           <div className="mt-3 flex items-center justify-between text-xs text-zinc-400">
-            <span>Todas as chamadas (erros e cache incluídos)</span>
+            <span>Every call (errors and cache included)</span>
             {stats.active_providers != null && (
               <span className="font-mono">
-                {stats.healthy_providers ?? "—"}/{stats.active_providers} saudáveis
+                {stats.healthy_providers ?? "—"}/{stats.active_providers} healthy
               </span>
             )}
           </div>
