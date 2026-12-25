@@ -163,8 +163,8 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
             ) : (
               filteredLogs.map((log) => {
                 const statusStyle = getLogStatusConfig(log.status);
-                const reqModel = log.requested_model ?? log.model ?? "gpt-4o";
-                const srvModel = log.served_model ?? log.model ?? "gpt-4o";
+                const reqModel = log.requested_model ?? log.model ?? "—";
+                const srvModel = log.served_model ?? log.model ?? "—";
                 const isRerouted = reqModel !== srvModel;
                 const isExpanded = expandedLogId === log.id;
                 const promptTokens =
@@ -330,6 +330,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
             const itemReqId = item.request_id ?? item.id;
             const itemStatusCode = item.status_code ?? (item.status === "ERROR" ? 503 : 200);
             const itemCacheHit = item.cache_hit ?? (item.status === "CACHE_HIT");
+            const itemError = item.error_sanitized ?? item.error_message; // the API sends the first
             const itemFallbackTriggered = item.fallback_triggered ?? (item.status === "FALLBACK");
             return (
               <div className="space-y-1.5 font-mono">
@@ -349,13 +350,13 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                     {item.fallback_chain_traversed.join(" -> ")}
                   </div>
                 )}
-                {item.error_message && (
+                {itemError && (
                   <div className="rounded-sm bg-rose-950/30 border border-rose-800/50 p-2 text-rose-300">
-                    <span className="font-semibold text-rose-400">Mensagem de Erro:</span> {item.error_message}
+                    <span className="font-semibold text-rose-400">Mensagem de Erro:</span> {itemError}
                   </div>
                 )}
                 <div className="text-zinc-400 text-[11px] flex flex-wrap gap-4 pt-1">
-                  <span>Client IP: {item.client_ip ?? "127.0.0.1"}</span>
+                  {item.client_ip && <span>Client IP: {item.client_ip}</span>}
                   <span>Status Code: HTTP {itemStatusCode}</span>
                   <span>
                     Cache Hit: {itemCacheHit ? "Sim (Zero Inference Cost)" : "Não"}
