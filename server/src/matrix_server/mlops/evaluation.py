@@ -29,6 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from matrix_server.benchmarks.catalog import OWN_FIXTURE_LABEL, TASK_CATALOG
+from matrix_server.benchmarks.local_engine import MAX_SAMPLES
 from matrix_server.mlops.serving import check_served_weights
 from matrix_server.storage.models import ModelVersion
 
@@ -37,7 +38,7 @@ from matrix_server.storage.models import ModelVersion
 DEFAULT_EVAL_TASKS: tuple[str, ...] = ("gsm8k", "ifeval", "mmlu_pro", "bbh")
 EVAL_SUITE = "lm_eval"
 EVAL_BACKEND = "lm_eval"
-MAX_EVAL_LIMIT = 100
+MAX_EVAL_LIMIT = MAX_SAMPLES  # the engine's own cap: a higher limit was queued and then failed the run (Z1)
 
 DEFAULT_EVAL_PROMPT: dict[str, Any] = {
     "template": "Answer the user's request. Be correct and concise.",

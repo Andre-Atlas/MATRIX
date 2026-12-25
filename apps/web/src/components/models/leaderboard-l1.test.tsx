@@ -115,7 +115,7 @@ describe("VersionEvaluationPanel", () => {
     await screen.findByRole("table", { name: /Benchmark of v2/ });
     fireEvent.click(screen.getByLabelText("BBH"));
     fireEvent.change(screen.getByLabelText(/Samples per task/), { target: { value: "500" } });
-    expect(screen.getByText(/whole number from 1 to 100/)).toBeTruthy();
+    expect(screen.getByText(/whole number from 1 to 50/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Run evaluation" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/Samples per task/), { target: { value: "8" } });
     fireEvent.click(screen.getByRole("button", { name: "Run evaluation" }));

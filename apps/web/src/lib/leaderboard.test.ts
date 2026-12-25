@@ -68,6 +68,7 @@ describe("leaderboard helpers (L1)", () => {
   it("keeps the labelled simulation out", () => {
     expect(isRealRun(run("a", {}))).toBe(true);
     expect(isRealRun(run("b", { runner_backend: "local_sim" }))).toBe(false);
+    expect(isRealRun(run("h", { runner_backend: "http" }))).toBe(false);
     expect(isRealRun(run("c", { name: "[demo] x" }))).toBe(false);
     expect(isRealRun(run("d", { runner_config: { mode: "demo" } }))).toBe(false);
     expect(isRealRun(run("e", { status: "running" }))).toBe(false);

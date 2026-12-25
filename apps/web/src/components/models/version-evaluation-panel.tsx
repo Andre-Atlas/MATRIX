@@ -38,6 +38,8 @@ import type {
 } from "@/lib/types";
 
 const POLL_MS = 4000;
+/** The real engine's cap of samples per task (`local_engine.MAX_SAMPLES`). */
+const MAX_EVAL_SAMPLES = 50;
 const ACTIVE = new Set(["queued", "running"]);
 
 type RunList = { runs?: BenchmarkRun[]; items?: BenchmarkRun[] };
@@ -168,7 +170,7 @@ export function VersionEvaluationPanel({ model, version, onClose }: VersionEvalu
     setTasks((prev) => (prev.includes(key) ? prev.filter((t) => t !== key) : [...prev, key]));
 
   const limitNum = limit.trim() === "" ? null : Number(limit);
-  const limitInvalid = limitNum !== null && (!Number.isInteger(limitNum) || limitNum < 1 || limitNum > 100);
+  const limitInvalid = limitNum !== null && (!Number.isInteger(limitNum) || limitNum < 1 || limitNum > MAX_EVAL_SAMPLES);
   const nothing = tasks.length === 0 && !datasetId;
 
   async function submit(e: React.FormEvent) {
@@ -262,11 +264,11 @@ export function VersionEvaluationPanel({ model, version, onClose }: VersionEvalu
         </fieldset>
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-xs text-zinc-300">
-            Samples per task (1 to 100, optional)
+            Samples per task (1 to {MAX_EVAL_SAMPLES}, optional)
             <input
               type="number"
               min={1}
-              max={100}
+              max={MAX_EVAL_SAMPLES}
               inputMode="numeric"
               value={limit}
               onChange={(e) => setLimit(e.target.value)}
@@ -299,7 +301,7 @@ export function VersionEvaluationPanel({ model, version, onClose }: VersionEvalu
             {submitting ? "Queuing…" : "Run evaluation"}
           </button>
         </div>
-        {limitInvalid && <p className="text-xs text-red-300">Samples per task must be a whole number from 1 to 100.</p>}
+        {limitInvalid && <p className="text-xs text-red-300">Samples per task must be a whole number from 1 to {MAX_EVAL_SAMPLES}.</p>}
         {nothing && served && <p className="text-xs text-zinc-400">Pick a task or a dataset to evaluate.</p>}
         {submitError && (
           <p role="alert" className="rounded-md border border-red-800/70 bg-red-950/40 px-3 py-2 text-xs text-red-200">

@@ -20,13 +20,13 @@ interface LaunchBenchmarkModalProps {
   onCreated: (run: BenchmarkRun) => void;
 }
 
-const PRESET_MODELS = [
-  "meta-llama/Llama-3.1-8B-Instruct",
-  "meta-llama/Llama-3.1-70B-Instruct",
-  "mistralai/Mistral-7B-Instruct-v0.3",
-  "Qwen/Qwen2-VL-7B-Instruct",
-  "Qwen/Qwen2.5-Coder-32B-Instruct",
-  "google/gemma-2-9b-it",
+/** The labelled simulator: no model is called. It only runs when it is picked here (Z1 of ciclo 9). */
+const DEMO_BACKEND = "local_sim";
+
+const EVAL_MODES: { value: BenchmarkEvalMode; label: string }[] = [
+  { value: "generate_until", label: "generate_until (Autoregressive)" },
+  { value: "loglikelihood", label: "loglikelihood (Choice logits)" },
+  { value: "multimodal", label: "multimodal (Visual token QA)" },
 ];
 
 export function LaunchBenchmarkModal({
@@ -41,42 +41,44 @@ export function LaunchBenchmarkModal({
   const modalRef = useRef<HTMLDivElement>(null);
 
   const [suite, setSuite] = useState<BenchmarkSuite>("lm_eval");
-  const [model, setModel] = useState<string>(PRESET_MODELS[0]);
+  const [model, setModel] = useState<string>("");
   const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
   const [evalMode, setEvalMode] = useState<BenchmarkEvalMode>("generate_until");
-  const [numFewshot, setNumFewshot] = useState<number>(5);
-  const [runnerBackend, setRunnerBackend] = useState<string>("local_sim");
-  const [tensorParallel, setTensorParallel] = useState<number>(1);
+  const [numFewshot, setNumFewshot] = useState<number>(0);
+  const [runnerBackend, setRunnerBackend] = useState<string>("lm_eval");
   const [sampleLimit, setSampleLimit] = useState<number>(8);
   const [maxTokens, setMaxTokens] = useState<number>(64);
   const [localApi, setLocalApi] = useState<"chat" | "completions">("chat");
   const [seed, setSeed] = useState<number>(42);
-  const [requireReal, setRequireReal] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const realEngineKey = suite === "vlmevalkit" ? "vlmeval" : "lm_eval";
   const realEngineInfo = engines?.engines?.[realEngineKey];
-  const isRealEngineSelected = runnerBackend === "lm_eval" || runnerBackend === "vlmeval";
+  const isRealEngineSelected = runnerBackend !== DEMO_BACKEND;
 
-  // Filter catalog tasks by active suite
+  // Tasks of the active suite; the real engine runs only those with a local fixture.
   const suiteTasks = catalog.filter((t) => t.suite === suite);
+  const canRun = (t: BenchmarkCatalogTask) => !isRealEngineSelected || t.real_engine === true;
+  const runnableTasks = suiteTasks.filter(canRun);
 
-  // Initialize selected tasks when suite changes
+  // Each suite opens on its real engine, with an approved local model and the tasks that engine lists.
   useEffect(() => {
-    const defaultTasks = suiteTasks.map((t) => t.name);
-    setSelectedTasks(defaultTasks);
-    setRunnerBackend("local_sim");
-    if (suite === "vlmevalkit") {
-      setEvalMode("multimodal");
-      setNumFewshot(0);
-      setModel("Qwen/Qwen2-VL-7B-Instruct");
-    } else {
-      setEvalMode("generate_until");
-      setNumFewshot(5);
-      setModel("meta-llama/Llama-3.1-8B-Instruct");
-    }
-  }, [suite]);
+    const vision = suite === "vlmevalkit";
+    const info = engines?.engines?.[vision ? "vlmeval" : "lm_eval"];
+    // `humaneval` runs its tests in the Docker sandbox: only when ticked, as in the version evaluation.
+    const real = catalog
+      .filter((t) => t.suite === suite && t.real_engine === true && t.name !== "humaneval")
+      .map((t) => t.name);
+    const listed = info ? real.filter((name) => info.tasks.includes(name)) : [];
+    setSelectedTasks(listed.length ? listed : real);
+    setRunnerBackend(vision ? "vlmeval" : "lm_eval");
+    setModel(info?.approved_models?.[0] ?? (vision ? "moondream" : "qwen2.5:0.5b"));
+    setSampleLimit((vision ? engines?.limits?.default_vision_limit : engines?.limits?.default_text_limit) ?? (vision ? 4 : 8));
+    setMaxTokens(vision ? 24 : 64);
+    setNumFewshot(0);
+    setEvalMode(vision ? "multimodal" : "generate_until");
+  }, [suite, engines, catalog]);
 
   // Focus trap, focus restoration, and Escape key listener
   useEffect(() => {
@@ -124,10 +126,10 @@ export function LaunchBenchmarkModal({
   }
 
   function toggleAllTasks() {
-    if (selectedTasks.length === suiteTasks.length) {
+    if (selectedTasks.length === runnableTasks.length) {
       setSelectedTasks([]);
     } else {
-      setSelectedTasks(suiteTasks.map((t) => t.name));
+      setSelectedTasks(runnableTasks.map((t) => t.name));
     }
   }
 
@@ -145,9 +147,9 @@ export function LaunchBenchmarkModal({
     setSubmitting(true);
     setError(null);
 
-    const isReal = runnerBackend === "lm_eval" || runnerBackend === "vlmeval";
+    const isReal = isRealEngineSelected;
     const payload: CreateBenchmarkRunRequest = {
-      name: `${model.split("/").pop() || model} ${suite === "lm_eval" ? "LM-Eval" : "VLMEvalKit"} Run`,
+      name: `${isReal ? "" : "[demo] "}${model.split("/").pop() || model} ${suite === "lm_eval" ? "LM-Eval" : "VLMEvalKit"} Run`,
       suite,
       tasks: selectedTasks,
       runner_backend: runnerBackend,
@@ -156,13 +158,10 @@ export function LaunchBenchmarkModal({
             limit: sampleLimit,
             max_tokens: maxTokens,
             seed,
-            require_real: requireReal,
+            require_real: true,
             ...(suite === "lm_eval" ? { api: localApi } : {}),
           }
-        : {
-            tensor_parallel_size: tensorParallel,
-            gpu_memory_utilization: 0.9,
-          },
+        : { seed },
       eval_mode: evalMode,
       num_fewshot: numFewshot,
       target_model: model.trim(),
@@ -199,7 +198,7 @@ export function LaunchBenchmarkModal({
               Launch Benchmark Run
             </h2>
             <p id={descId} className="mt-0.5 text-xs text-zinc-400">
-              Configure GPU inference runners (LM-Eval / VLMEvalKit)
+              Runs on the local Ollama. The demo simulator calls no model and labels every number as simulated.
             </p>
           </div>
           <button
@@ -286,12 +285,12 @@ export function LaunchBenchmarkModal({
               list="preset-models"
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              placeholder="e.g. meta-llama/Llama-3.1-8B-Instruct"
+              placeholder="e.g. qwen2.5:0.5b"
               className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder-zinc-500 focus:border-emerald-500 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
               required
             />
             <datalist id="preset-models">
-              {PRESET_MODELS.map((m) => (
+              {(realEngineInfo?.approved_models ?? []).map((m) => (
                 <option key={m} value={m} />
               ))}
             </datalist>
@@ -308,7 +307,7 @@ export function LaunchBenchmarkModal({
                 onClick={toggleAllTasks}
                 className="text-[11px] text-emerald-400 hover:text-emerald-300 focus-visible:outline-hidden focus-visible:underline"
               >
-                {selectedTasks.length === suiteTasks.length
+                {selectedTasks.length === runnableTasks.length
                   ? "Deselect All"
                   : "Select All"}
               </button>
@@ -317,10 +316,14 @@ export function LaunchBenchmarkModal({
               {suiteTasks.length > 0 ? (
                 suiteTasks.map((task) => {
                   const checked = selectedTasks.includes(task.name);
+                  const runnable = canRun(task);
                   return (
                     <label
                       key={task.name}
-                      className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs transition ${
+                      title={runnable ? undefined : "No local fixture: only the demo simulator covers this task"}
+                      className={`flex items-center gap-2 rounded px-2 py-1 text-xs transition ${
+                        runnable ? "cursor-pointer" : "cursor-not-allowed"
+                      } ${
                         checked
                           ? "bg-zinc-800/80 text-zinc-100"
                           : "text-zinc-400 hover:bg-zinc-800/40 hover:text-zinc-300"
@@ -329,12 +332,14 @@ export function LaunchBenchmarkModal({
                       <input
                         type="checkbox"
                         checked={checked}
+                        disabled={!runnable}
                         onChange={() => toggleTask(task.name)}
                         className="rounded-sm border-zinc-700 bg-zinc-800 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0"
                       />
                       <span className="font-mono text-[11px] uppercase">
                         {task.name.replace(/_/g, " ")}
                       </span>
+                      {!runnable && <span className="text-[11px] text-zinc-400">(demo only)</span>}
                     </label>
                   );
                 })
@@ -361,9 +366,15 @@ export function LaunchBenchmarkModal({
                 onChange={(e) => setEvalMode(e.target.value as BenchmarkEvalMode)}
                 className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
               >
-                <option value="generate_until">generate_until (Autoregressive)</option>
-                <option value="loglikelihood">loglikelihood (Choice logits)</option>
-                <option value="multimodal">multimodal (Visual token QA)</option>
+                {EVAL_MODES.filter(
+                  (m) =>
+                    !isRealEngineSelected ||
+                    (realEngineInfo?.eval_modes ?? [suite === "vlmevalkit" ? "multimodal" : "generate_until"]).includes(m.value),
+                ).map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -400,36 +411,25 @@ export function LaunchBenchmarkModal({
                 onChange={(e) => {
                   const val = e.target.value;
                   setRunnerBackend(val);
-                  if (val === "lm_eval") {
-                    setModel(realEngineInfo?.approved_models?.[0] ?? "qwen2.5:0.5b");
-                    setSampleLimit(engines?.limits?.default_text_limit ?? 8);
-                    setMaxTokens(64);
-                    setNumFewshot(0);
-                    setEvalMode("generate_until");
-                  } else if (val === "vlmeval") {
-                    setModel(realEngineInfo?.approved_models?.[0] ?? "moondream");
-                    setSampleLimit(engines?.limits?.default_vision_limit ?? 4);
-                    setMaxTokens(24);
-                    setNumFewshot(0);
-                    setEvalMode("multimodal");
+                  setEvalMode(suite === "vlmevalkit" ? "multimodal" : "generate_until");
+                  if (val !== DEMO_BACKEND) {
+                    // The tasks only the simulator covers leave the selection with it.
+                    const real = suiteTasks.filter((t) => t.real_engine === true).map((t) => t.name);
+                    setSelectedTasks((prev) => prev.filter((name) => real.includes(name)));
                   }
                 }}
                 className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
               >
-                <option
-                  value={realEngineKey}
-                  disabled={realEngineInfo ? !realEngineInfo.available : false}
-                >
+                <option value={realEngineKey}>
                   {suite === "lm_eval" ? "Real LM-Eval (Local Ollama)" : "Real Vision (Local Ollama)"}
-                  {realEngineInfo && !realEngineInfo.available ? " — unavailable" : ""}
+                  {realEngineInfo && !realEngineInfo.available ? " (unavailable now)" : ""}
                 </option>
-                <option value="local_sim">Local Simulator (labeled simulated)</option>
-                <option value="vllm">vLLM (PagedAttention)</option>
-                <option value="http">HTTP Endpoint</option>
+                <option value={DEMO_BACKEND}>Demo: local simulator (simulated numbers)</option>
               </select>
-              {realEngineInfo && !realEngineInfo.available && realEngineInfo.reason && (
+              {isRealEngineSelected && realEngineInfo && !realEngineInfo.available && realEngineInfo.reason && (
                 <p className="mt-1 text-[11px] text-amber-300">
-                  Real engine unavailable: {realEngineInfo.reason}
+                  Real engine unavailable: {realEngineInfo.reason}. The run waits for a worker that has it, or fails with
+                  the reason. Nothing is simulated in its place.
                 </p>
               )}
             </div>
@@ -484,36 +484,11 @@ export function LaunchBenchmarkModal({
                     />
                   </label>
                 </div>
-                <label className="inline-flex items-center gap-2 text-[11px] text-zinc-300">
-                  <input
-                    type="checkbox"
-                    checked={requireReal}
-                    onChange={(e) => setRequireReal(e.target.checked)}
-                    className="rounded-sm border-zinc-700 bg-zinc-800 accent-emerald-500"
-                  />
-                  Require real engine (fail instead of falling back to simulator)
-                </label>
               </div>
             ) : (
-              <div>
-                <label
-                  htmlFor="bench-tp"
-                  className="block text-xs font-medium text-zinc-300"
-                >
-                  Tensor Parallel (TP)
-                </label>
-                <select
-                  id="bench-tp"
-                  value={tensorParallel}
-                  onChange={(e) => setTensorParallel(parseInt(e.target.value, 10) || 1)}
-                  className="mt-1 w-full rounded-sm border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
-                >
-                  <option value={1}>TP = 1 (1 GPU)</option>
-                  <option value={2}>TP = 2 (2 GPUs)</option>
-                  <option value={4}>TP = 4 (4 GPUs)</option>
-                  <option value={8}>TP = 8 (8 GPUs)</option>
-                </select>
-              </div>
+              <p className="self-end text-[11px] text-amber-300">
+                No model is called: the numbers are made up and carry the simulated label.
+              </p>
             )}
           </div>
 
