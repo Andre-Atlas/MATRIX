@@ -1,0 +1,124 @@
+{
+  "meta": {
+    "trace_spans_total": {},
+    "commit": "05c061f",
+    "database": "postgresql",
+    "span_store": "clickhouse",
+    "cpus": 15,
+    "python": "3.14.9",
+    "duration_s": 15.0,
+    "warmup_s": 2.0,
+    "otlp_spans": 10,
+    "otlp_ingest_mode": "sync",
+    "provider": "mock (simulated_latency_ms=0)",
+    "model": "gpt-4o-mini",
+    "server": "uvicorn, 1 process, 127.0.0.1",
+    "load": "closed loop, httpx.AsyncClient, one connection per client"
+  },
+  "rows": [
+    {
+      "scenario": "chat-miss",
+      "concurrency": 1,
+      "seconds": 15.0,
+      "requests": 2539,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 169.3,
+      "tail_low_n": false,
+      "p50_ms": 6.09,
+      "p95_ms": 7.66,
+      "p99_ms": 8.57,
+      "max_ms": 10.98,
+      "cache": {
+        "MISS": 2539
+      },
+      "cache_hit_rate": 0.0
+    },
+    {
+      "scenario": "chat-miss",
+      "concurrency": 16,
+      "seconds": 15.0,
+      "requests": 7514,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 500.9,
+      "tail_low_n": false,
+      "p50_ms": 28.53,
+      "p95_ms": 60.24,
+      "p99_ms": 79.91,
+      "max_ms": 138.65,
+      "cache": {
+        "MISS": 7514
+      },
+      "cache_hit_rate": 0.0
+    },
+    {
+      "scenario": "chat-hit",
+      "concurrency": 1,
+      "seconds": 15.0,
+      "requests": 2588,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 172.5,
+      "tail_low_n": false,
+      "p50_ms": 5.97,
+      "p95_ms": 7.46,
+      "p99_ms": 8.57,
+      "max_ms": 13.27,
+      "cache": {
+        "HIT": 2588
+      },
+      "cache_hit_rate": 1.0
+    },
+    {
+      "scenario": "chat-hit",
+      "concurrency": 16,
+      "seconds": 15.0,
+      "requests": 7787,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 519.2,
+      "tail_low_n": false,
+      "p50_ms": 27.24,
+      "p95_ms": 58.92,
+      "p99_ms": 79.73,
+      "max_ms": 139.81,
+      "cache": {
+        "HIT": 7787
+      },
+      "cache_hit_rate": 1.0
+    },
+    {
+      "scenario": "stream",
+      "concurrency": 1,
+      "seconds": 15.0,
+      "requests": 2581,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 172.1,
+      "tail_low_n": false,
+      "p50_ms": 5.88,
+      "p95_ms": 7.97,
+      "p99_ms": 9.35,
+      "max_ms": 10.94,
+      "ttfb_p50_ms": 3.86,
+      "ttfb_p99_ms": 6.15
+    },
+    {
+      "scenario": "stream",
+      "concurrency": 16,
+      "seconds": 15.0,
+      "requests": 7141,
+      "errors": 0,
+      "error_kinds": {},
+      "rps": 476.1,
+      "tail_low_n": false,
+      "p50_ms": 30.03,
+      "p95_ms": 62.78,
+      "p99_ms": 83.61,
+      "max_ms": 169.57,
+      "ttfb_p50_ms": 16.81,
+      "ttfb_p99_ms": 66.98
+    }
+  ]
+}

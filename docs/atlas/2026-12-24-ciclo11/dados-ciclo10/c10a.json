@@ -1,0 +1,20 @@
+[
+  {
+    "step": "n1",
+    "ok": true,
+    "seconds": 40.2,
+    "detail": "6 casos, juiz qwen2.5:7b: 40 s no total, 7 s por caso; médias {\"qwen2.5:7b\": {\"context_recall\": [0.4166666666666667, null], \"context_entities_recall\": [0.9166666666666666, null], \"noise_sensitivity\": [0.0, null], \"factual_correctness\": [0.7222222222222222, null]}}; not_evaluated=0"
+  },
+  {
+    "step": "n1b",
+    "ok": true,
+    "seconds": 60.2,
+    "detail": "qwen2.5:0.5b contra a base qwen2.5:7b: regressões nenhuma (0), incomparáveis 0; juiz qwen2.5:7b"
+  },
+  {
+    "step": "rejudge",
+    "ok": true,
+    "seconds": 35.1,
+    "detail": "experimento 636a6ef91d3546e1975ab22f35468145 rejulgado a partir de 549c965ce994431fb091f78522b69035 (rejudged_from preenchido)"
+  }
+]
