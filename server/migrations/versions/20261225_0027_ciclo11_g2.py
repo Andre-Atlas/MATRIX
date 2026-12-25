@@ -1,13 +1,13 @@
 """Ciclo 11 (G2): modo de cache das chaves virtuais do gateway
 
-Revision ID: 0026
-Revises: 0025
+Revision ID: 0027
+Revises: 0026
 Create Date: 2026-12-24 12:00:00
 
-G2 of the ciclo 11 (AND-138) takes 0026, the next free revision after 0025. It composes:
+G2 of the ciclo 11 (AND-138) takes 0027, the next free revision after 0026. It composes:
 - g2c11_cache_mode (G2): `gateway_virtual_keys.cache_mode`.
 
-What `downgrade()` (0026 -> 0025) discards:
+What `downgrade()` (0027 -> 0026) discards:
 - g2c11_cache_mode: the cache mode of every key that was not the default (the keys stay).
 """
 
@@ -21,8 +21,8 @@ from types import ModuleType
 
 from alembic import op
 
-revision: str = "0026"
-down_revision: str | Sequence[str] | None = "0025"
+revision: str = "0027"
+down_revision: str | Sequence[str] | None = "0026"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -65,7 +65,7 @@ def downgrade() -> None:
         discarded = {k: v for k, v in discarded_by_downgrade(op.get_bind()).items() if v}
         if discarded:
             log.warning(
-                "downgrade 0026 -> 0025 discards: %s", ", ".join(f"{k}={v}" for k, v in discarded.items())
+                "downgrade 0027 -> 0026 discards: %s", ", ".join(f"{k}={v}" for k, v in discarded.items())
             )
     for fragment in reversed(fragments()):
         fragment.downgrade()

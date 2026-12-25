@@ -1,6 +1,6 @@
-"""Tests for Alembic revision 0026 (`20261224_0026_ciclo11_g2.py`, G2): `gateway_virtual_keys.cache_mode`.
+"""Tests for Alembic revision 0027 (`20261225_0027_ciclo11_g2.py`, G2): `gateway_virtual_keys.cache_mode`.
 
-`0025 -> 0026 -> 0025 -> 0026` with keys created before the column: existing keys get `exact`, the count the
+`0026 -> 0027 -> 0026 -> 0027` with keys created before the column: existing keys get `exact`, the count the
 downgrade logs (keys whose mode is not the default), the keys kept, and the schema against the models at head, on
 SQLite and on PostgreSQL (real Alembic chain, when `MATRIX_TEST_DATABASE_URL` is set), and the offline SQL.
 """
@@ -27,7 +27,7 @@ def _diff(eng: sa.Engine) -> list:
         return compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
 
 
-def _seed_0025(conn: sa.Connection) -> None:
+def _seed_0026(conn: sa.Connection) -> None:
     conn.execute(sa.text("INSERT INTO projects (id, name, created_at) VALUES ('p1', 'p', CURRENT_TIMESTAMP)"))
     for i in (1, 2):
         conn.execute(
@@ -52,9 +52,9 @@ def _round_trip(url: str, caplog) -> None:
     cfg = alembic_cfg(url, ini=False)
     eng = make_engine(url)
     try:
-        command.upgrade(cfg, "0025")
+        command.upgrade(cfg, "0026")
         with eng.begin() as conn:
-            _seed_0025(conn)
+            _seed_0026(conn)
         command.upgrade(cfg, "head")
         assert db_revision(eng) == HEAD
         assert _modes(eng) == [("k1", "exact"), ("k2", "exact")]
@@ -62,9 +62,9 @@ def _round_trip(url: str, caplog) -> None:
         with eng.begin() as conn:
             conn.execute(sa.text("UPDATE gateway_virtual_keys SET cache_mode = 'semantic' WHERE id = 'k2'"))
         with caplog.at_level(logging.WARNING, logger="alembic.runtime.migration"):
-            command.downgrade(cfg, "0025")
+            command.downgrade(cfg, "0026")
         assert "gateway_virtual_keys (cache_mode not exact)=1" in caplog.text
-        assert db_revision(eng) == "0025" and "cache_mode" not in _columns(eng)
+        assert db_revision(eng) == "0026" and "cache_mode" not in _columns(eng)
         with eng.connect() as conn:
             assert conn.execute(sa.text("SELECT count(*) FROM gateway_virtual_keys")).scalar_one() == 2
         command.upgrade(cfg, "head")
@@ -74,12 +74,12 @@ def _round_trip(url: str, caplog) -> None:
         eng.dispose()
 
 
-def test_0026_round_trip_with_0018_data_sqlite(tmp_path, caplog):
-    _round_trip(f"sqlite:///{tmp_path / 'mig_0026.db'}", caplog)
+def test_0027_round_trip_with_0018_data_sqlite(tmp_path, caplog):
+    _round_trip(f"sqlite:///{tmp_path / 'mig_0027.db'}", caplog)
 
 
 @pytest.mark.skipif(not PG_URL, reason="MATRIX_TEST_DATABASE_URL not set")
-def test_0026_round_trip_with_0018_data_postgres(caplog):
+def test_0027_round_trip_with_0018_data_postgres(caplog):
     with private_pg_schema("m26") as url:
         _round_trip(url, caplog)
 
@@ -89,10 +89,10 @@ def test_offline_sql_for_postgres_renders_every_statement():
     cfg = alembic_cfg("postgresql+psycopg://u:p@127.0.0.1:1/x", ini=False)
     cfg.output_buffer = out
     with contextlib.redirect_stdout(out):
-        command.upgrade(cfg, "0025:0026", sql=True)
-        command.downgrade(cfg, "0026:0025", sql=True)
+        command.upgrade(cfg, "0026:0027", sql=True)
+        command.downgrade(cfg, "0027:0026", sql=True)
     sql = out.getvalue()
     assert "ALTER TABLE gateway_virtual_keys ADD COLUMN cache_mode VARCHAR(16) DEFAULT 'exact' NOT NULL" in sql
     assert "ALTER TABLE gateway_virtual_keys DROP COLUMN cache_mode" in sql
+    assert "UPDATE alembic_version SET version_num='0027'" in sql
     assert "UPDATE alembic_version SET version_num='0026'" in sql
-    assert "UPDATE alembic_version SET version_num='0025'" in sql

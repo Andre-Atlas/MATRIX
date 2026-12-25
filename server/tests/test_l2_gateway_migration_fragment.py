@@ -49,7 +49,7 @@ def _apply(engine: sa.Engine, fn) -> None:
 # Columns later revisions add to these tables: the fragment alone (0010) does not create them.
 LATER_COLUMNS = {
     ("gateway_virtual_keys", "trace_mode"),  # 0019 (X1, ciclo 10)
-    ("gateway_virtual_keys", "cache_mode"),  # 0026 (G2, ciclo 11)
+    ("gateway_virtual_keys", "cache_mode"),  # 0027 (G2, ciclo 11)
 }
 
 

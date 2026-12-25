@@ -1,6 +1,6 @@
 """G2 migration fragment (ciclo 11, AND-138): the cache mode of a virtual key.
 
-Assembled into revision 0026 (`versions/20261224_0026_ciclo11_g2.py`). Requires revision 0025.
+Assembled into revision 0027 (`versions/20261225_0027_ciclo11_g2.py`). Requires revision 0026.
 
 One column on `gateway_virtual_keys`:
 - `cache_mode` (String(16), NOT NULL, server default `'exact'`): `off` (no cache), `exact` (exact and normalized
