@@ -3,7 +3,7 @@
 `ATLAS · audit · auditoria · large → leitura das fases no main, correção, relatório parcial · lanes: auditoria`
 
 **Situação: a parte da nuvem está feita; falta a V1 (AND-116) no Mac.** A auditoria foi adiantada enquanto o fine-tune
-espera o modelo base. A AND-117 só fecha com as provas da seção "O que falta esperar da AND-116".
+esperava o modelo base; o André liberou o download em 25/12, e o Mac já rodou parte das provas. A AND-117 só fecha com as provas da seção "O que falta esperar da AND-116".
 
 Escopo: o Ciclo 9 como está no `main` em `f302b96`: S1 (#65), B1 (#64), T1 (#62), H1 (#66), M0 (#63), A1 (#73), G1 (#72),
 L1 (#82) e a parte já feita da V1 (#96). Os PRs #97 e #103 (bibliotecas) e #99 (dados simulados) entram só no que sobrou
@@ -29,7 +29,7 @@ corrigidas e 6 com destino.
 - Os testes novos do #117 e do #118 foram rodados no código anterior e falharam. Os do #119 cobrem um padrão de tela e uma
   recusa que não existiam.
 - Rodaram aqui, em SQLite, as suítes do gateway, do serving, da avaliação e dos benchmarks, as do `serve-version` no SDK e o
-  Vitest inteiro (951). A prova final é o CI de cada PR.
+  Vitest inteiro (955). A prova final é o CI de cada PR.
 - O comportamento do Ollama usado nas correções (`remote_host` em `/api/tags`, o download do modelo base no `create`) vem da
   documentação dele. **Não foi conferido num Ollama real.**
 - **Não foi verificado aqui:** nada no Mac, nenhum `ollama create` real, nenhum fine-tune. Não houve um segundo revisor
@@ -83,7 +83,7 @@ faremos", que vai ao André em lote.
 | A9-12 | LOW | Um modelo de nuvem com nome comum ainda entra pelas listas do operador (`MATRIX_GATEWAY_LOCAL_MODELS`, modelos do juiz e dos benchmarks), que só olham o nome. | Não faremos (proposta): quem escreve a lista é o próprio André |
 | A9-13 | LOW | O digest é comparado antes da chamada. Uma tag recriada enquanto uma avaliação roda ainda mistura pesos naquela execução; no gateway, o atraso máximo é o do cache de 2 s. | Não faremos (proposta): o `serve-version` já não troca a tag sem `--replace` |
 | A9-14 | LOW | A comparação base × fine-tune pode misturar quantizações: o fine-tune fundido vai para o Ollama em f16, e o modelo base instalado costuma ser q4. Parte da diferença seria da quantização. | V1 (AND-116): registrar a quantização dos dois no relatório ou importar o base pelo mesmo caminho |
-| A9-15 | LOW | O lock do SDK não inclui o extra `mlx`, e o `audit` diário não olha esses pacotes. A consulta avulsa de 24/12 não achou aviso. | V1 (AND-116): `uv lock` no Mac |
+| A9-15 | LOW | O lock do SDK não inclui o extra `mlx`, e o `audit` diário não olha esses pacotes. A consulta avulsa de 24/12 não achou aviso. | V1 (AND-116): lock refeito no Mac, na branch `claude/ciclo11-v1-mac-finetune`; fecha quando ela entrar no `main` |
 
 ## Triagem do backlog do Z1 do Ciclo 8 (AND-107, PR #94)
 
@@ -100,23 +100,29 @@ O teste instável `test_live_parallel_runs_leave_no_orphans`, anotado na AND-117
 
 ## O que falta esperar da AND-116
 
-O item 1 espera o OK do André para baixar o modelo base (1 a 2 GB, grátis). Os itens 2 a 4 dependem do fine-tune; os
-outros não.
+O Mac já rodou o laço com um fine-tune real. A prova está na branch `claude/ciclo11-v1-mac-finetune` (commit `25fe5e4`,
+`docs/atlas/2026-12-24-ciclo11/verify-scope-ft.md`, 8 de 8 passos), ainda fora do `main`. **Li o relatório e o roteiro; não
+repeti a execução.** Ela saiu do `main` em `3259fbd`, antes das correções #117, #118 e #119.
 
-1. **Fine-tune real** com MLX-LM (`pytest -m mlx_live`), já com o `transformers` 5.27.1, e o run com `sys/metal.*`, o relatório
-   `system_telemetry` e as curvas.
-2. **Servir o fine-tune** com o `serve-version` novo. O Ollama não documenta adaptador para a família Qwen: se o modelo base for
-   Qwen, fundir com `export_for_ollama` e registrar o modelo inteiro (`--full-model`). Com adaptador, passar `--base` com o nome
-   que está no `ollama list`.
-3. **Base contra fine-tune no leaderboard**, com a quantização dos dois anotada (A9-14). A coluna Base só aparece se o
-   `base_model` registrado for o nome do Ollama; no `finetune`, passar `base_model="<nome no Ollama>"`.
-4. **`@champion`** do fine-tune chamado pelo gateway.
-5. **Benchmark real da versão.** O worker do compose não tem o `lm-eval`, por desenho: rodar um worker no host com
-   `uv sync --extra engines`. Até lá o job espera na fila e diz por quê.
-6. **Telas da L1 com dados reais e axe**, e o formulário novo de benchmarks (#119).
-7. **As correções desta auditoria num Ollama real:** recriar uma tag já ligada e ver o 409; o `serve-version` recusar uma tag
-   existente e um modelo base que não está instalado, sem baixar nada.
-8. **`uv lock`** do SDK com o extra `mlx` (A9-15).
-9. **`make verify-local`** inteiro, depois da correção de teste do #96.
+**Com prova no Mac, à espera do merge daquela branch:**
+
+1. **Fine-tune real** com MLX-LM: 150 iterações, curvas de treino e validação, memória e GPU do Metal no run. `pytest -m mlx_live`
+   passou com o `transformers` 5.27.1, segundo o comentário na AND-117.
+2. **Fine-tune fundido e servido no Ollama**, com base e ajustado ligados às versões 1 e 2. Os dois foram importados da mesma
+   pasta pelo mesmo caminho, o que evita a mistura de quantizações do A9-14 nesta comparação.
+3. **Benchmark real** das duas versões com `lm_eval`, sem simulação.
+4. **`@champion`** pelo gateway, com a troca valendo na chamada seguinte.
+5. **`uv lock`** do SDK com o extra `mlx` (A9-15).
+
+**Ainda sem prova:**
+
+6. **O mesmo roteiro no `main` com o #117, o #118 e o #119.** O roteiro chama `ollama create` direto, então não passa pelo
+   `serve-version`.
+7. **As correções desta auditoria num Ollama real:** recriar uma tag já ligada e ver o 409; o `serve-version` servir uma versão,
+   recusar uma tag existente e recusar um modelo base que não está instalado, sem baixar nada.
+8. **Base contra fine-tune no leaderboard.** O roteiro registra a pasta do modelo como `base_model`, e a coluna Base só aparece
+   se ele for o nome do Ollama: registrar com `base_model="<nome no Ollama>"` e rodar um benchmark no base pela tela.
+9. **Telas da L1 com dados reais e axe**, e o formulário novo de benchmarks (#119).
+10. **`make verify-local`** inteiro, depois da correção de teste do #96.
 
 Com isso: atualizar as contagens daqui, reler o que entrar no `main` nas mesmas frentes e fechar a AND-117.
