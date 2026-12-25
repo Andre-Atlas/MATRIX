@@ -1,0 +1,12 @@
+[
+  {
+    "step": "a117",
+    "ok": true,
+    "detail": "c9-aud-1798232548@champion: 200 com a tag original; recriada sobre qwen2.5:7b -> 409 model_version_changed; ligada de novo -> 200 (modelo c9-aud-1798232548:v1)"
+  },
+  {
+    "step": "a118",
+    "ok": true,
+    "detail": "serviu v1 como c9-serve-1798232554:v1 (digest 0cefba8f0cd7); recusou a tag alheia c9-other-1798232554:v1 (error: 'c9-other-1798232554:v1' already exists on this machine's Ollama and this version i); com --replace passou; recusou a base ausente (error: base model 'modelo-que-nao-existe:1b', 'modelo-que-nao-existe:1b' is not on this machine's Ollama, and ); `ollama list` igual"
+  }
+]
