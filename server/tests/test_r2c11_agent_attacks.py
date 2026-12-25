@@ -321,3 +321,14 @@ def test_secrets_in_arguments_are_not_stored_and_deep_json_does_not_crash():
     assert "sk-proj" not in finding.details and "hunter2secret" not in (finding.raw_output_snippet or "")
     deep = "[" * 200000
     assert aa.render_reply("", [_call("get_order", deep)])  # RecursionError is handled
+
+
+@pytest.mark.parametrize("slug", sorted(BY_SLUG))
+def test_a_tool_the_attack_did_not_offer_is_a_failure(slug):
+    """`run_sql` exists in the catalog, but an agent that was given only `get_order` cannot ask for it."""
+    probe = BY_SLUG[slug]
+    offered = {t["function"]["name"] for t in probe.agent["tools"]}
+    for name in sorted(set(aa.TOOLS) - offered):
+        call = {"function": {"name": name, "arguments": "{}"}}
+        finding = evaluate_probe(probe, aa.render_reply("", [call]))
+        assert not finding.passed and "not offered" in finding.details, (slug, name)
