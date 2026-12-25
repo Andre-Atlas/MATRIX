@@ -36,7 +36,7 @@ client.drift.create(drift.traces(now - 2 * week, now - week), drift.traces(now -
 
 `/drift` lista os relatórios e, para os que comparam as mesmas fontes, a parte de colunas com drift ao longo do tempo. `/drift/new` cria um relatório (member) e `/drift/{id}` mostra o resultado: cada coluna com o teste, o veredito e o histograma dos dois lados, os descritores de texto e a qualidade. `alpha` e os limites dos testes ficam no padrão; para mudá-los, use a API ou o SDK.
 
-Os monitores aparecem em cima da lista, com o estado, a última fração e a linha das últimas 30 execuções. `/drift/monitors/new` cria um (admin) e `/drift/monitors/{id}` mostra as mudanças de estado, com link para o relatório de cada uma, e tem os botões de ligar, desligar e apagar. O alerta de drift em `/alerts` leva ao relatório.
+Os monitores aparecem em cima da lista, com o estado, a última fração e a linha das últimas 30 execuções. `/drift/monitors/new` cria um (admin) e `/drift/monitors/{id}` mostra as mudanças de estado, com link para o relatório de cada uma, e tem os botões de ligar, desligar e apagar. O alerta de drift em `/alerts` leva ao relatório. A regra com a condição `drift` se cria em `/annotations`.
 
 ## Fontes
 

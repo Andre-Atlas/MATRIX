@@ -37,5 +37,7 @@ Entra em dois PRs: os relatórios depois da D1 (AND-133), os monitores depois da
 - **Editar um monitor fica na API e no SDK.** Na tela, cria-se outro.
 - **As execuções não entram na lista de relatórios,** que só tem os pedidos por alguém, como na API.
 
-## Falta
-- Condição `drift` no formulário de regras, depois da W2 do Ciclo 10 (AND-127).
+## PR 3: condição de drift nas regras
+- O formulário de regras ganha "Drift monitor finds drift": o monitor e, se quiser, a menor parte das colunas com drift, em porcento. Em branco vale qualquer coluna.
+- Essa condição fica sozinha e só oferece "Raise alert" e "Call a local webhook": uma regra de drift dispara por um relatório, e não há trace para revisar ou guardar.
+- A tela de entregas do webhook leva ao relatório de drift.
