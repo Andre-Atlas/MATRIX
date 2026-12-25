@@ -888,9 +888,16 @@ def inspect_image_built():
     return DEFAULT_INSPECT_IMAGE
 
 
-def _no_containers_for(run_id: str) -> bool:
-    out = _docker("ps", "-a", "--filter", f"label=matrix.sandbox_run={run_id}", "--format", "{{.Names}}")
-    return out.returncode == 0 and out.stdout.strip() == ""
+def _no_containers_for(run_id: str, timeout: float = 15.0) -> bool:
+    """Docker removes a `--rm` container in the background, so a stopped one can stay listed for a moment."""
+    deadline = time.monotonic() + timeout
+    while True:
+        out = _docker("ps", "-a", "--filter", f"label=matrix.sandbox_run={run_id}", "--format", "{{.Names}}")
+        if out.returncode == 0 and out.stdout.strip() == "":
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
 
 
 PROBE = r"""
