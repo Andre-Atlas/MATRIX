@@ -17,7 +17,14 @@ from sqlalchemy.orm import Session
 from matrix_server.artifacts import ArtifactStore, BlobNotFound
 from matrix_server.data_sets import service as data_sets
 from matrix_server.data_sets.models import DataSetFile
-from matrix_server.drift.config import DataSetSource, GoldenSource, TracesSource, parse_time
+from matrix_server.drift.config import (
+    DataSetSource,
+    DriftConfig,
+    GoldenSource,
+    MonitorTracesSource,
+    TracesSource,
+    parse_time,
+)
 from matrix_server.drift.table import (
     MAX_CELL_CHARS,
     MAX_COLUMN_NAME_CHARS,
@@ -123,6 +130,18 @@ def resolve(db: Session, project_id: str, source: DataSetSource | GoldenSource |
         out = {"type": "traces", "ref": source.ref,
                "window": {"from": _iso(source.window.from_), "to": _iso(end)}}
     return {**out, "sample": source.sample}
+
+
+def pin(db: Session, project_id: str, config: DriftConfig, now: Any) -> dict[str, Any]:
+    """The config as a report stores it, with both sources pinned. `SourceError` names the side that cannot be used."""
+    out = config.stored()
+    for side in ("reference", "current"):
+        source = getattr(config, side)
+        try:
+            out[side] = resolve(db, project_id, source.at(now) if isinstance(source, MonitorTracesSource) else source, now)
+        except SourceError as exc:
+            raise SourceError(f"{side}: {exc}", exc.status) from None
+    return out
 
 
 def _iso(value: Any) -> str:

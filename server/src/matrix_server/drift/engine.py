@@ -365,6 +365,22 @@ def _overall(verdicts: list[str | None]) -> str:
     return NOT_TESTED if verdicts else INSUFFICIENT
 
 
+def tally(columns: list[dict[str, Any]]) -> dict[str, Any]:
+    """The part of the summary that counts the verdicts of the columns."""
+    counts = Counter(c["verdict"] for c in columns)
+    tested = counts[DRIFT] + counts[NO_DRIFT]
+    return {
+        "verdict": _overall([c["verdict"] for c in columns]),
+        "columns": len(columns),
+        "tested": tested,
+        "drifted": counts[DRIFT],
+        "share": counts[DRIFT] / tested if tested else None,
+        "insufficient_data": counts[INSUFFICIENT],
+        "not_tested": counts[NOT_TESTED],
+        "drifted_columns": [c["name"] for c in columns if c["verdict"] == DRIFT],
+    }
+
+
 def compare(
     reference: Table, current: Table, config: DriftConfig, *, check: Callable[[], None] = lambda: None
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -437,19 +453,10 @@ def compare(
             text_out[name] = {"descriptors": {d: o.out() for d, o in parts.items()}}
         out_columns.append({**body, **outcome.out()})
 
-    tally = Counter(c["verdict"] for c in out_columns)
-    tested = tally[DRIFT] + tally[NO_DRIFT]
     null_drifts = sum(o.verdict == DRIFT for o in nulls.values())
     summary = {
-        "verdict": _overall([c["verdict"] for c in out_columns]),
-        "columns": len(out_columns),
-        "tested": tested,
-        "drifted": tally[DRIFT],
-        "share": tally[DRIFT] / tested if tested else None,
-        "insufficient_data": tally[INSUFFICIENT],
-        "not_tested": tally[NOT_TESTED],
+        **tally(out_columns),
         "quality_issues": len(missing) + len(extra) + len(type_changes) + null_drifts,
-        "drifted_columns": [c["name"] for c in out_columns if c["verdict"] == DRIFT],
         "rows": {side: {"sampled": t.rows, "total": t.total_rows}
                  for side, t in (("reference", reference), ("current", current))},
     }

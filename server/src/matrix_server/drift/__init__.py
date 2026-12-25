@@ -6,6 +6,6 @@
 - `config`: what a report asks for.
 - `sources`: data-set files, golden datasets and trace windows of one project.
 - `engine`: compares two tables and builds the report.
-
-Embedding drift (JSD, PSI, centroid) stays in `vectors.drift`.
+- `embedding`: the embedding drift of `vectors.drift` (JSD, PSI, centroid) on the text columns, for the monitors.
+- `monitors`: reports that run by themselves, and the changes of state that fire the rules.
 """
