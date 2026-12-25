@@ -18,7 +18,7 @@ from matrix_server.app import create_app
 from matrix_server.auth import Role, create_project
 from matrix_server.config import Settings
 from matrix_server.gateway import semantic_cache as sc
-from matrix_server.gateway.semantic_cache import SemanticCache, guard_signature
+from matrix_server.gateway.semantic_cache import SemanticCache, guard_signature, guards_agree
 
 CHAT = "/api/v1/gateway/chat/completions"
 KEYS = "/api/v1/gateway/keys"
@@ -238,7 +238,55 @@ def test_guard_signature_reads_numbers_codes_and_negations():
     assert guard_signature("Não cancele")[2] == (("não", 1),)
     assert guard_signature("don't") == guard_signature("dont")
     assert guard_signature("Reset ERR404")[1] == frozenset({"err404"})
-    assert guard_signature("hello") == ((), frozenset(), ())
+    assert guard_signature("hello")[:4] == ((), frozenset(), (), ())
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("Quanto é 10 - 3?", "Quanto é 3 - 10?"),  # same numbers, another order
+        ("Convert 5 to 10 scale", "Convert 10 to 5 scale"),
+        ("Quanto é 2 + 3?", "Quanto é 2 * 3?"),
+        ("Quanto é 2 + 3?", "Quanto é 2 - 3?"),
+        ("Is -5 a valid value?", "Is 5 a valid value?"),
+        ("Rows where total < 10", "Rows where total > 10"),
+        ("Give me 10% off", "Give me 10 off"),
+        ("Convert €50 to reais", "Convert $50 to reais"),
+        ("What does 👍 mean?", "What does 👎 mean?"),
+        ("Summarize https://x.io/p?file=a", "Summarize https://x.io/p?file=b"),
+        ("Open https://x.io/Ab", "Open https://x.io/ab"),
+        ("What is C++ used for?", "What is C# used for?"),
+        ("Fale do avô dela", "Fale do avó dela"),  # one word to a model that drops accents
+        ("Ele pôde sair", "Ele pode sair"),
+        ("Fale do avô dela", "Conte do avó dela"),
+        ("How do I convert Celsius to Fahrenheit?", "How do I convert Fahrenheit to Celsius?"),
+        ("You must answer now", "You mustn't answer now"),
+    ],
+)
+def test_guards_refuse_what_the_embedding_does_not_see(a, b):
+    """The local model lowercases, drops accents and reads most symbols as one unknown token, so these pairs
+    come out (nearly) identical: only the guards tell them apart."""
+    assert not guards_agree(guard_signature(a), guard_signature(b))
+    assert not guards_agree(guard_signature(b), guard_signature(a))
+    sem = SemanticCache(embedder=lambda t, p=None: [1.0, 0.0])
+    vector = asyncio.run(sem.embed(a))
+    sem.add("p", "ctx", vector, a, "k1")
+    assert sem.find("p", "ctx", vector, b) is None and sem.stats.guard_blocks == 1
+    assert sem.find("p", "ctx", vector, a).key == "k1"
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("How do I reset my password?", "How can I recover my password"),
+        ("Qual é o prazo de entrega do pedido?", "Em quanto tempo meu pedido chega?"),
+        ("How do I reset my password?", "HOW DO I RESET MY `password`"),
+        ("Dê três dicas para dormir melhor.", "Dê três conselhos para dormir melhor"),
+        ("Qual é o plano e o preço?", "Qual o plano, e o preço dele?"),
+    ],
+)
+def test_guards_let_a_paraphrase_through(a, b):
+    assert guards_agree(guard_signature(a), guard_signature(b))
 
 
 def test_eligibility_rules():

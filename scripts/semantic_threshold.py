@@ -19,7 +19,7 @@ from pathlib import Path
 
 import httpx
 
-from matrix_server.gateway.semantic_cache import cosine, guard_signature
+from matrix_server.gateway.semantic_cache import cosine, guard_signature, guards_agree
 
 FIXTURE = Path(__file__).resolve().parents[1] / "server" / "tests" / "fixtures" / "semantic_cache_pairs.json"
 THRESHOLDS = [0.70, 0.75, 0.80, 0.85, 0.88, 0.90, 0.92, 0.94, 0.95, 0.96, 0.97, 0.98, 0.99]
@@ -51,7 +51,7 @@ def main() -> int:
     rows = []
     for p in pairs:
         sim = cosine(vectors[p["a"]], vectors[p["b"]])
-        guarded = guard_signature(p["a"]) != guard_signature(p["b"])
+        guarded = not guards_agree(guard_signature(p["a"]), guard_signature(p["b"]))
         rows.append({**p, "sim": round(sim, 4), "guarded": guarded})
     result = {"model": args.model, "texts": len(texts), "embed_ms_median": round(statistics.median(times), 1),
               "embed_ms_p95": round(sorted(times)[int(len(times) * 0.95) - 1], 1), "pairs": rows, "table": {}}
