@@ -91,7 +91,7 @@ test.describe("red-team and A/B routes (W2, ciclo 11)", () => {
   test("the cache mode of a key, with the semantic one off on the server", async ({ page }) => {
     await page.goto("/gateway");
     await page.getByRole("tab", { name: "Virtual Keys" }).click();
-    await expect(page.getByText("The semantic cache is off on this server.")).toBeVisible();
+    await expect(page.getByText("The semantic cache is off on this server.", { exact: true })).toBeVisible();
     const mode = page.getByRole("combobox", { name: "Cache mode of playground-local" });
     await expect(mode.getByRole("option", { name: /^Semantic/ })).toBeDisabled();
     await expect(page.getByRole("row", { name: /faq-bot/ })).toContainText("Works as Exact");
