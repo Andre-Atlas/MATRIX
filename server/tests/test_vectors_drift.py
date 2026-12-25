@@ -837,7 +837,8 @@ def test_vectors_api_with_stub_ollama_and_strict_simulated_gating(
         assert real_drift["metadata"]["simulated"] is False
         assert 0.0 <= real_drift["metrics"]["jsd"] <= 1.0
 
-    # If vectors-engines extra is absent, projection & drift MUST degrade to simulated=True
+    # Without the vectors-engines extra (the compose image) the map and the drift use PCA and k-means over the same real
+    # embeddings: `engine` says so and nothing is simulated (Z1, ciclo 11; criterion 2 of the scope)
     real_find_spec = il_util.find_spec
     monkeypatch.setattr(
         il_util,
@@ -845,15 +846,15 @@ def test_vectors_api_with_stub_ollama_and_strict_simulated_gating(
         lambda name, package=None: None if name in ("umap", "sklearn") else real_find_spec(name, package),
     )
     fallback_proj = client.get("/api/v1/vectors/projection", headers=auth).json()
-    assert fallback_proj["simulated"] is True
-    assert fallback_proj["engine"] == "pca-lite"
+    assert fallback_proj["simulated"] is False and fallback_proj["metadata"]["simulated"] is False
+    assert fallback_proj["points"] and fallback_proj["engine"] == "pca-lite"
     assert fallback_proj["embedding"] == "ollama/all-minilm"
 
     fallback_drift = client.get(
         "/api/v1/vectors/drift?reference_window_days=7&production_window_days=1",
         headers=auth,
     ).json()
-    assert fallback_drift["simulated"] is True
+    assert fallback_drift["simulated"] is False and fallback_drift["metadata"]["simulated"] is False
     assert fallback_drift["engine"] == "pca-lite"
     assert fallback_drift["embedding"] == "ollama/all-minilm"
 

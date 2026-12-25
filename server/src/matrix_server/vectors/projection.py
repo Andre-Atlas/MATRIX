@@ -632,9 +632,11 @@ def run_vector_projection(
 ) -> VectorProjectionResult:
     """Runs vector embedding (Ollama when available), UMAP projection, and HDBSCAN clustering.
 
-    Falls back to deterministic hash-3gram + PCA-lite + k-means with `simulated=True`.
-    `simulated=False` is emitted only when real embeddings, real UMAP, and real HDBSCAN all ran
-    on non-synthetic data.
+    `simulated` says where the vectors came from: False only for the local model's own embeddings of real texts, True
+    for the hash-3gram fallback, vectors of unknown origin and synthetic data. How the map was drawn is `engine`:
+    `umap+hdbscan`, or `pca-lite` (PCA and k-means over the same vectors) where the `vectors-engines` extra is not
+    installed, as in the compose image. PCA of real embeddings is another real method, not a simulation: labelled as
+    one, every project with six texts broke the "nothing simulated" criterion of the scope (Z1, ciclo 11).
     """
     if not queries and not documents:
         return VectorProjectionResult(
@@ -772,7 +774,7 @@ def run_vector_projection(
     points, clusters = _assemble_projection_output(
         all_items, coords, cluster_assignments, centroid_coords, n_components
     )
-    simulated = not (real_embeddings and real_projection and real_clustering and not used_synthetic_data)
+    simulated = used_synthetic_data or not real_embeddings
     return VectorProjectionResult(
         points=points,
         clusters=clusters,
@@ -786,7 +788,8 @@ def run_vector_projection(
 
 
 class PCALiteEngine:
-    """Pure-Python deterministic PCA-lite projection & k-means clustering engine (demo/simulated)."""
+    """Deterministic PCA and k-means, with numpy only. `simulated` here is the stand-alone default: a map says whether it is
+    simulated by its embeddings (`run_vector_projection`)."""
 
     name: str = DEFAULT_PROJECTION_ENGINE
     simulated: bool = True

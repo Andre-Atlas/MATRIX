@@ -539,7 +539,7 @@ def _compute_drift(
                 num_clusters=actual_k,
                 engine=DEFAULT_PROJECTION_ENGINE,
                 embedding=emb_res.embedding_label,
-                simulated=True,
+                simulated=emb_res.simulated,  # k-means over real embeddings is real (Z1, ciclo 11)
             )
 
     # Too few real traces: say so, with how many are missing. Nothing is invented (AND-134).

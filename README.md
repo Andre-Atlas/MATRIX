@@ -93,8 +93,8 @@ nativo, que usa o Metal (`MATRIX_OLLAMA=native`, com `deploy/compose.ollama-nati
 Guia completo passo a passo (macOS e Linux, `make verify-local`, RustFS e solução de problemas):
 [docs/local.md](docs/local.md).
 
-Nos contêineres do compose só gateway, safety e dados usam o modelo local. Benchmarks reais, sandboxes
-e vetores reais exigem API e worker no host (`uv sync --extra engines --extra vectors-engines`, com Docker
+Nos contêineres do compose, gateway, safety, dados e vetores usam o modelo local (o mapa de vetores com PCA e
+k-means). Benchmarks reais, sandboxes e o mapa com UMAP e HDBSCAN exigem API e worker no host (`uv sync --extra engines --extra vectors-engines`, com Docker
 local): a imagem não traz esses pacotes nem acesso ao socket do Docker.
 
 ```bash

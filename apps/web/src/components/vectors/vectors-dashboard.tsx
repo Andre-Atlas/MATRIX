@@ -24,11 +24,8 @@ export function VectorsDashboard({ projection, drift, driftLocked = false }: Vec
 
   // The page banner covers projection and drift together; the projector gets only its own provenance,
   // exactly as the server sent it (no drift conditions, no invented engine; "—" when missing, Z1-L16).
-  const isSimulated =
-    projection.simulated === true ||
-    drift.simulated === true ||
-    projection.engine === "pca-lite" ||
-    drift.mode === "demo";
+  // The server decides what is simulated: PCA over real embeddings (the compose image has no UMAP) is not.
+  const isSimulated = projection.simulated === true || drift.simulated === true || drift.mode === "demo";
 
   // AND-134: too few real texts, or the local model is down. No made-up points; say what is missing.
   const notReady =
@@ -72,7 +69,11 @@ export function VectorsDashboard({ projection, drift, driftLocked = false }: Vec
         <span>
           {isSimulated
             ? "Vector projection and drift metrics are running in simulated demo mode."
-            : "Vector projection and statistical drift metrics computed on real embeddings."}
+            : `Vector projection and statistical drift metrics computed on real embeddings.${
+                projection.engine === "pca-lite"
+                  ? " The map uses PCA and k-means, because UMAP and HDBSCAN are not installed on this server."
+                  : ""
+              }`}
         </span>
       </div>
 
