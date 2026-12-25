@@ -29,6 +29,7 @@ import { playgroundGet, playgroundSend } from "./mock-playground";
 import { mockFindingToDataset } from "./mock-safety-cases";
 import { runArtifactDownload, runsGet, runsSend } from "./mock-runs";
 import type { ListResponse, OverviewStats, Score, SessionDetail, TraceDetail, TraceSummary } from "./types";
+import { syntheticGet, syntheticSend } from "./mock-synthetic";
 import { sotaGet, sotaSend } from "./sota-mocks";
 import type {
   CreateSafetyScanRequest,
@@ -255,6 +256,9 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
   const playgroundResult = playgroundGet(p, params);
   if (playgroundResult !== undefined) return playgroundResult as T;
 
+  const syntheticResult = syntheticGet(p);
+  if (syntheticResult !== undefined) return syntheticResult as T;
+
   const evalResult = evalGet(p);
   if (evalResult !== undefined) return evalResult as T;
 
@@ -299,6 +303,7 @@ export async function mockSend<T>(
     calibrationSend(m, p, body) ??
     blindSend(m, p, body) ??
     playgroundSend(m, p, body) ??
+    syntheticSend(m, p, body) ??
     evalSend(m, p, body) ??
     opsSend(m, p, body) ??
     runsSend(m, p, body) ??
