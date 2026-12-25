@@ -2538,7 +2538,7 @@ class GatewayRouter:
             if trace is not None:
                 # Queued before the settlement: the span never waits on the database (X1).
                 trace.record(stream_log)
-                trace.finish(output_text=out.output_text, ttft_ms=out.ttft_ms)
+                trace.finish(output_text=out.output_text, output_tool_calls=out.output_tool_calls, ttft_ms=out.ttft_ms)
             # Tokens produced before an error or a disconnect still count (and are charged).
             await self._settle_best_effort(
                 project_id, windows, est_tokens, out.total_tokens, virtual_key, cost_usd=cost, log=stream_log

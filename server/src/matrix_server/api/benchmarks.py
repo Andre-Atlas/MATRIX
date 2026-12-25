@@ -37,6 +37,7 @@ from matrix_server.benchmarks.runner import (
 )
 from matrix_server.benchmarks.vision_engine import VISION_FIXTURES
 from matrix_server.egress import EgressError
+from matrix_server.mlops.serving import normalize_tag
 from matrix_server.sandboxes.runner import is_test_env
 from matrix_server.storage import jobs
 from matrix_server.storage.db import as_utc, get_db, utcnow
@@ -289,6 +290,11 @@ def create_run(
         ).first()
         if mv is None:
             raise HTTPException(status_code=404, detail="model version not found")
+        if mv.serving_model and normalize_tag(body.target_model.removeprefix("ollama/")) != normalize_tag(mv.serving_model):
+            raise HTTPException(  # the score of one model would show up as this version's in the leaderboard
+                status_code=422,
+                detail=f"this model version is served as '{mv.serving_model}': target_model must be the same model",
+            )
 
     if body.dataset_id is not None:
         ds = db.scalars(
