@@ -12,10 +12,12 @@ Experimento `c10-rag` (6 casos em português, `expected_output` e `context`), ju
 `context_recall` 0,42 é baixo para casos em que o contexto traz a resposta: o juiz de 7b é severo ao verificar as
 afirmações de referência (coerente com o Spearman 0,41 da calibração abaixo).
 
-**N1.4 (regressão da `noise_sensitivity`): não provado com modelos reais.** O mesmo dataset com `qwen2.5:0.5b` contra a
-linha de base `qwen2.5:7b` deu `noise_sensitivity` 0,019 contra 0,000 (subiu, pior) e `factual_correctness` 0,25
-contra 0,61, mas o servidor **não listou regressão** (0 regressões, 0 incomparáveis) com 6 casos: a diferença ficou abaixo
-do limiar. A direção "menor é melhor" continua coberta só pelos testes automáticos; para vê-la no Mac faltam mais casos.
+**N1.4 (regressão):** com a mesma etiqueta de variante nos dois experimentos (as células só se comparam por item e
+variante), `qwen2.5:0.5b` contra a linha de base `qwen2.5:7b` deu **3 regressões de `factual_correctness`** (0,61 → 0,17),
+nenhuma incomparável. A `noise_sensitivity` ficou em 0,00 nos dois modelos, então **o sentido "menor é melhor" não pôde
+ser visto com dado real**: ele continua coberto só pelos testes automáticos (uma rodada anterior, com variantes de
+etiquetas diferentes, não comparou nada, e por isso o script agora usa a mesma etiqueta). Pendente: um dataset com
+contextos ruidosos que faça o juiz marcar afirmações erradas apoiadas em contexto irrelevante.
 
 ## Calibração do conjunto v3 (`scripts/judge_calibrate_local.py`, `qwen2.5:7b`)
 | Métrica | pares | Spearman | kappa | MAE | ms/caso |

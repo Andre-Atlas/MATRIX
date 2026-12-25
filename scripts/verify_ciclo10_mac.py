@@ -69,7 +69,7 @@ def _create_experiment(ctx: vs.Ctx, name: str, model: str, metrics: list[dict[st
                        baseline: str | None = None) -> str:
     body = {
         "name": name, "dataset_id": dataset, "baseline_experiment_id": baseline,
-        "variants": [{"label": model, "prompt": {"template": "Responda em uma frase, em português: {{question}}", "type": "text"},
+        "variants": [{"label": "candidato", "prompt": {"template": "Responda em uma frase, em português: {{question}}", "type": "text"},
                       "model": {"provider": "ollama", "name": model, "params": {}}}],
         "metrics": metrics,
     }
