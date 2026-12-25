@@ -1184,6 +1184,8 @@ export type GatewayLogEntry = {
   cache_score?: number | null;
   /** Which match answered a cache hit; null when the cache did not answer. */
   cache_kind?: "exact" | "semantic" | null;
+  /** The provider's error without keys or addresses, as the API sends it. */
+  error_sanitized?: string | null;
   error_message?: string | null;
   client_ip?: string;
   simulated?: boolean;
