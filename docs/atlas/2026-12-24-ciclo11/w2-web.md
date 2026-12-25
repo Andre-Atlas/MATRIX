@@ -25,3 +25,23 @@ A R2 deixou os 12 ataques de agente no scanner, mas a API não listava as catego
 - Achado de agente não vira caso de regressão: um caso de dataset não oferece ferramentas. O servidor já recusa (409) e a tela explica.
 - Se o ataque sair do catálogo, só as chamadas aparecem, sem dizer se eram permitidas.
 - O mock tem só AGENT, porque a lista de dez categorias dele usa LLM08 para outra coisa.
+
+## Parte 3 · Cache semântico
+
+A G2 (`docs/semantic-cache.md`) deixou o modo por chave na API, desligado por padrão. Faltava separar, no log e nas estatísticas, o acerto semântico do exato: os dois eram `CACHE_HIT`.
+
+**API:**
+
+- Migração `0028`: `gateway_requests.cache_similarity`, nula em tudo que não é acerto semântico. O downgrade perde só essa marca.
+- `GET /gateway/logs`: `cache_kind` (`exact` ou `semantic`) e `cache_score` (a semelhança) em cada linha.
+- `GET /gateway/stats`: `cache.semantic_hits`, parte de `cache.hits`.
+- `GET /gateway/keys`: `semantic_cache` com `enabled`, `threshold` e `reason`, o mesmo texto do 422. Assim a tela explica antes de o pedido ser recusado.
+
+**Tela (`/gateway`):**
+
+- Chaves virtuais: modo no formulário e em cada chave, com Save explícito. Desligado no servidor, "Semantic" aparece sem poder ser escolhido e o motivo do servidor fica escrito. Ligado, a tela avisa que uma resposta parecida pode ser a errada.
+- Chave que já estava em `semantic` com o servidor desligado: "Works as Exact".
+- Se o servidor recusar mesmo assim (422), o texto dele aparece na linha da chave e a escolha fica para tentar de novo.
+- Acertos exatos e semânticos separados no cartão de cache e no log. O playground mostra a semelhança.
+
+**Limites:** acertos de antes da `0028` contam como exatos. Os contadores internos da G2 (travas, erros de embedding, pausas) continuam sem tela, porque são por processo e zeram a cada reinício.

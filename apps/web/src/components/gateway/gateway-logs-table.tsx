@@ -61,7 +61,7 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
               Logs de Requisições Recentes do Gateway
             </h2>
             <p className="text-xs text-zinc-400">
-              Rastreamento em tempo real de inferências, decisões de cache semântico e ativação de fallbacks resilientes.
+              Rastreamento em tempo real de inferências, decisões de cache e ativação de fallbacks resilientes.
             </p>
           </div>
           <div className="text-xs text-zinc-400 font-mono">
@@ -204,6 +204,11 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                         <span className={`h-1.5 w-1.5 rounded-full ${statusStyle.dotClass}`} />
                         {log.status}
                       </span>
+                      {log.cache_kind && (
+                        <div className="mt-0.5 text-[10px] text-zinc-400">
+                          {log.cache_kind === "semantic" ? "acerto semântico" : "acerto exato"}
+                        </div>
+                      )}
                     </td>
 
                     {/* Timestamp */}
@@ -352,7 +357,10 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                 <div className="text-zinc-400 text-[11px] flex flex-wrap gap-4 pt-1">
                   <span>Client IP: {item.client_ip ?? "127.0.0.1"}</span>
                   <span>Status Code: HTTP {itemStatusCode}</span>
-                  <span>Cache Hit: {itemCacheHit ? "Sim (Zero Inference Cost)" : "Não"}</span>
+                  <span>
+                    Cache Hit: {itemCacheHit ? "Sim (Zero Inference Cost)" : "Não"}
+                    {item.cache_kind === "semantic" && ", com a resposta de um pedido parecido"}
+                  </span>
                   <span>Fallback Ativado: {itemFallbackTriggered ? "Sim" : "Não"}</span>
                 </div>
               </div>

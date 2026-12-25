@@ -3,9 +3,11 @@ import type {
   GatewayProviderStats,
   GatewayProviderStatus,
   GatewayRoutingRule,
+  GatewaySemanticCacheState,
   GatewayStats,
   GatewayVirtualKey,
   GatewayVirtualKeyCreateResponse,
+  GatewayVirtualKeysResponse,
 } from "./types";
 
 export const MOCK_GATEWAY_STATS: GatewayStats = {
@@ -35,6 +37,7 @@ export const MOCK_GATEWAY_STATS: GatewayStats = {
   unattributed_errors: 2,
   cache: {
     hits: 56943,
+    semantic_hits: 1208,
     requests: 148290,
     hit_rate: 0.384,
     latency_p50_ms: 9,
@@ -333,6 +336,7 @@ export const MOCK_GATEWAY_LOGS: GatewayLogEntry[] = [
     cost_usd: 0.0,
     saved_cost_usd: 0.0148,
     cache_score: 0.978,
+    cache_kind: "semantic",
     client_ip: "10.0.4.12",
   },
   {
@@ -394,7 +398,8 @@ export const MOCK_GATEWAY_LOGS: GatewayLogEntry[] = [
     total_tokens: 512,
     cost_usd: 0.0,
     saved_cost_usd: 0.00007,
-    cache_score: 0.994,
+    cache_score: null,
+    cache_kind: "exact",
     client_ip: "10.0.1.200",
   },
   {
@@ -478,6 +483,7 @@ export const MOCK_GATEWAY_LOGS: GatewayLogEntry[] = [
     cost_usd: 0.0,
     saved_cost_usd: 0.01365,
     cache_score: 0.965,
+    cache_kind: "semantic",
     client_ip: "10.0.4.19",
   },
   {
@@ -590,11 +596,52 @@ const MOCK_VIRTUAL_KEYS: GatewayVirtualKey[] = [
     limits: { rpm: 60, tpm: 20000, budget_usd: 0, budget_tokens: 1000000 },
     usage: { spent_usd: 0, spent_tokens: 1240, requests: 3 },
     allowed_models: ["local", "qwen2.5:0.5b"],
+    cache_mode: "exact",
+  },
+  {
+    // Set while the operator had the semantic cache on: with it off, the key works as `exact`.
+    id: "vk-demo-2",
+    name: "faq-bot",
+    prefix: "5e6f7a8b",
+    display: "mxv_5e6f7a8b_…",
+    status: "active",
+    created_at: "2026-12-20T14:00:00Z",
+    created_by: "user-admin-01",
+    last_used_at: null,
+    revoked_at: null,
+    expires_at: null,
+    limits: { rpm: null, tpm: null, budget_usd: null, budget_tokens: null },
+    usage: { spent_usd: 0, spent_tokens: 0, requests: 0 },
+    allowed_models: null,
+    cache_mode: "semantic",
   },
 ];
 
-export function listMockGatewayKeys(): { items: GatewayVirtualKey[]; total: number } {
-  return { items: [...MOCK_VIRTUAL_KEYS], total: MOCK_VIRTUAL_KEYS.length };
+/** Off, like the default of the server. */
+const MOCK_SEMANTIC_CACHE: GatewaySemanticCacheState = {
+  enabled: false,
+  threshold: 0.95,
+  reason:
+    "cache_mode 'semantic' is switched off on this server: with the local all-minilm no similarity threshold avoided every wrong hit on the Portuguese test pairs (docs/semantic-cache.md). An operator who accepts that can set MATRIX_GATEWAY_SEMANTIC_ENABLED=true.",
+};
+
+export function listMockGatewayKeys(): GatewayVirtualKeysResponse {
+  return { items: [...MOCK_VIRTUAL_KEYS], total: MOCK_VIRTUAL_KEYS.length, semantic_cache: MOCK_SEMANTIC_CACHE };
+}
+
+/** The reason a request with this `cache_mode` is refused, as the server words it. */
+export function mockCacheModeRefusal(body: Record<string, unknown>): string | null {
+  return body.cache_mode === "semantic" && !MOCK_SEMANTIC_CACHE.enabled ? MOCK_SEMANTIC_CACHE.reason : null;
+}
+
+const cacheModeOf = (raw: unknown): GatewayVirtualKey["cache_mode"] =>
+  raw === "off" || raw === "semantic" ? raw : "exact";
+
+export function updateMockGatewayKey(keyId: string, body: Record<string, unknown>): GatewayVirtualKey | null {
+  const at = MOCK_VIRTUAL_KEYS.findIndex((k) => k.id === keyId);
+  if (at < 0) return null;
+  MOCK_VIRTUAL_KEYS[at] = { ...MOCK_VIRTUAL_KEYS[at], cache_mode: cacheModeOf(body.cache_mode) };
+  return MOCK_VIRTUAL_KEYS[at];
 }
 
 export function createMockGatewayKey(body: Record<string, unknown>): GatewayVirtualKeyCreateResponse {
@@ -621,6 +668,7 @@ export function createMockGatewayKey(body: Record<string, unknown>): GatewayVirt
     allowed_models: Array.isArray(body.allowed_models)
       ? body.allowed_models.map((m) => String(m))
       : null,
+    cache_mode: cacheModeOf(body.cache_mode),
   };
   MOCK_VIRTUAL_KEYS.unshift(key);
   return { key, secret };

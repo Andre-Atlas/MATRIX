@@ -77,6 +77,9 @@ class GatewayRequest(Base):
     route_name: Mapped[str | None] = mapped_column(String(63), nullable=True)
     route_arm: Mapped[str | None] = mapped_column(String(63), nullable=True)
     trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # W2, ciclo 11: how close the prompt was to the one whose answer it got. Only a semantic cache hit has it, so it
+    # also tells a semantic hit from an exact one.
+    cache_similarity: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class GatewayRoute(Base):

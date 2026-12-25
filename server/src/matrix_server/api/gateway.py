@@ -374,6 +374,7 @@ class GatewayProviderStats(BaseModel):
 
 class GatewayCacheStats(BaseModel):
     hits: int
+    semantic_hits: int = 0  # of `hits`: answered with the answer of a similar prompt (W2, ciclo 11)
     requests: int
     hit_rate: float | None
     latency_p50_ms: float | None
@@ -470,6 +471,9 @@ class RequestLogItem(BaseModel):
     cost_usd: float
     saved_cost_usd: float
     cache_hit: bool
+    # W2, ciclo 11: `exact` or `semantic` on a cache hit, and how close the prompt was on a semantic one.
+    cache_kind: str | None = None
+    cache_score: float | None = None
     fallback_triggered: bool
     simulated: bool = False
     error_sanitized: str | None = None
@@ -636,10 +640,21 @@ def _actor(principal: Principal) -> dict[str, Any]:
 
 
 @router.get("/keys")
-def list_virtual_keys(principal: AdminAuth, db: DbSession) -> dict[str, Any]:
-    """Virtual keys of the project (never the secret nor its hash)."""
+def list_virtual_keys(request: Request, principal: AdminAuth, db: DbSession) -> dict[str, Any]:
+    """Virtual keys of the project (never the secret nor its hash), and whether this server takes `cache_mode: semantic`
+    (when it does not, a key that already has it works as `exact`)."""
     rows = virtual_keys.list_virtual_keys(db, principal.project_id)
-    return {"items": [virtual_keys.key_out(r) for r in rows], "total": len(rows)}
+    settings = request.app.state.settings
+    enabled = bool(settings.gateway_semantic_enabled)
+    return {
+        "items": [virtual_keys.key_out(r) for r in rows],
+        "total": len(rows),
+        "semantic_cache": {
+            "enabled": enabled,
+            "threshold": settings.gateway_semantic_threshold,
+            "reason": None if enabled else SEMANTIC_OFF_DETAIL,
+        },
+    }
 
 
 @router.post("/keys", status_code=201)
