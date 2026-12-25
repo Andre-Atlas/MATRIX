@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
-import regex
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -17,6 +16,7 @@ from pydantic import (
 )
 
 from matrix_server.drift.table import MAX_COLUMN_NAME_CHARS, MAX_COLUMNS
+from matrix_server.patterns import compile_pattern
 
 DEFAULT_SAMPLE = 10_000
 MAX_SAMPLE = 50_000
@@ -93,9 +93,9 @@ class DriftConfig(_Strict):
     def _patterns_compile(cls, value: list[str]) -> list[str]:
         for i, pattern in enumerate(value):
             try:
-                regex.compile(pattern)
-            except regex.error:
-                raise ValueError(f"forbidden_patterns[{i}] is not a valid regular expression") from None
+                compile_pattern(pattern)
+            except ValueError as exc:
+                raise ValueError(f"forbidden_patterns[{i}] is not a valid regular expression: {exc}") from None
         if len(set(value)) != len(value):
             raise ValueError("forbidden_patterns has a repeated pattern")
         return value

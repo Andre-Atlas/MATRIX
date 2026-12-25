@@ -6,9 +6,8 @@ import re
 import time
 from collections.abc import Iterable, Sequence
 
-import regex
-
 from matrix_server.gateway.tokens import estimate_text_tokens
+from matrix_server.patterns import compile_pattern
 
 _WORD = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*", re.UNICODE)
 _SENTENCE_END = re.compile(r"[.!?…]+(?=\s|$)|\n+")
@@ -66,7 +65,7 @@ def oov_ratio(text: str, vocab: frozenset[str]) -> float | None:
 
 def pattern_hits(texts: Sequence[str], pattern: str, *, budget: float = PATTERN_BUDGET_S) -> int:
     """How many texts match the pattern. The pattern comes from a user: each search and the whole pass are timed."""
-    compiled = regex.compile(pattern)
+    compiled = compile_pattern(pattern)
     deadline = time.monotonic() + budget
     hits = 0
     for text in texts:
