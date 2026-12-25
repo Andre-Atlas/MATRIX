@@ -20,6 +20,8 @@ SCAN_LOCK_NS = 0x6D78_7363  # "mxsc": open safety scans per project
 CALIBRATION_LOCK_NS = 0x6D78_6A63  # "mxjc": open judge calibrations per project
 PROJECT_CREATE_LOCK_NS = 0x6D78_7072  # "mxpr": projects a user creates (key: user id, K2)
 SYNTHETIC_LOCK_NS = 0x6D78_7379  # "mxsy": open synthetic dataset jobs per project (D1 of ciclo 10)
+DRIFT_MONITORS_LOCK_NS = 0x6D78_646D  # "mxdm": drift monitors per project (D2 of ciclo 11)
+DRIFT_MONITOR_LOCK_NS = 0x6D78_6474  # "mxdt": one drift monitor, its next job and its state (key: monitor id)
 
 _STRIPES = 64
 # Short on purpose (about SQLite's own busy timeout): a waiter holds a threadpool thread while it waits,

@@ -1,6 +1,6 @@
 """Signed webhook action of the rules (U1, ciclo 10; T60 of contract G9; ADR-022; docs/rule-webhooks.md).
 
-A rule with the `webhook` action queues one delivery per trace it matches: a `rule_webhook_deliveries` row and a
+A rule with the `webhook` action queues one delivery per trace it matches, or per report where a drift starts: a `rule_webhook_deliveries` row and a
 `webhooks.rule_deliver` job in the caller's transaction. The worker POSTs the payload to the receiver, signed like
 the registry webhooks: `X-Matrix-Signature: sha256=<hmac(secret, timestamp + "." + body)>` with
 `X-Matrix-Timestamp`. It tries up to 5 times with the queue's exponential backoff and records each attempt.
@@ -10,7 +10,7 @@ the registry webhooks: `X-Matrix-Signature: sha256=<hmac(secret, timestamp + "."
 - Secrets are names of environment variables of the worker: `MATRIX_RULE_SECRET_*` signs, and only
   `MATRIX_RULE_ROUTING_KEY_*` may go into the body (PagerDuty). A rule cannot make the server use, probe or send
   another secret. The value is read when sending: it is never stored, logged or returned.
-- The payload says which rule fired, on which trace and why, with a link. It carries no trace content.
+- The payload says which rule fired, on which trace or drift report and why, with a link. It carries no trace content.
 """
 
 from __future__ import annotations
@@ -108,11 +108,16 @@ def validate_webhook(raw: Any) -> dict[str, Any]:
 # --- queueing ---------------------------------------------------------------------------------------
 
 
-def enqueue_delivery(session: Session, rule: Rule, project_id: str, trace_id: str, reason: str) -> None:
-    """Queue the delivery of `rule` for `trace_id` in the caller's transaction. Once per (rule, trace)."""
+def enqueue_delivery(
+    session: Session, rule: Rule, project_id: str, reason: str, *,
+    trace_id: str | None = None, drift_report_id: str | None = None,
+) -> None:
+    """Queue the delivery of `rule` for a trace or a drift report in the caller's transaction, once for each."""
     rule_id = rule.id
     known = select(RuleWebhookDelivery.id).where(
-        RuleWebhookDelivery.rule_id == rule_id, RuleWebhookDelivery.trace_id == trace_id
+        RuleWebhookDelivery.rule_id == rule_id,
+        RuleWebhookDelivery.trace_id == trace_id if trace_id is not None
+        else RuleWebhookDelivery.drift_report_id == drift_report_id,
     )
     if session.scalars(known).first() is not None:
         return
@@ -121,6 +126,7 @@ def enqueue_delivery(session: Session, rule: Rule, project_id: str, trace_id: st
         project_id=project_id,
         rule_id=rule_id,
         trace_id=trace_id,
+        drift_report_id=drift_report_id,
         reason=reason[:MAX_REASON_CHARS],
         status="skipped" if full else "queued",
         last_error="queue_full" if full else None,
@@ -171,15 +177,18 @@ def build_payload(
     project_id: str,
     rule_id: str,
     rule_name: str,
-    trace_id: str,
+    trace_id: str | None,
     reason: str,
     fired_at: datetime,
     web_origin: str,
     routing_key: str | None = None,
+    drift_report_id: str | None = None,
 ) -> dict[str, Any]:
     """The body of one delivery. The same for every attempt, so a receiver can drop repeats."""
-    link = f"{web_origin.rstrip('/')}/traces/{quote(trace_id, safe='')}"
-    summary = f"MATRIX: rule '{rule_name}' matched trace {trace_id}: {reason}"
+    subject, kind = (trace_id, "Trace") if trace_id is not None else (drift_report_id or "", "Drift report")
+    link = f"{web_origin.rstrip('/')}/{'traces' if trace_id is not None else 'drift'}/{quote(subject, safe='')}"
+    matched = f"matched trace {trace_id}" if trace_id is not None else "fired"
+    summary = f"MATRIX: rule '{rule_name}' {matched}: {reason}"
     generic = {
         "event": "rule.fired",
         "delivery_id": delivery_id,
@@ -190,8 +199,10 @@ def build_payload(
         "link": link,
         "fired_at": _iso(fired_at),
     }
+    if drift_report_id is not None:
+        generic["drift_report_id"] = drift_report_id
     if template == "slack":
-        body = f"*{_mrkdwn(rule_name)}*\n{_mrkdwn(reason)}\n<{link}|Trace {_mrkdwn(trace_id)}>"
+        body = f"*{_mrkdwn(rule_name)}*\n{_mrkdwn(reason)}\n<{link}|{kind} {_mrkdwn(subject)}>"
         return {
             "text": _mrkdwn(summary),
             "blocks": [
@@ -206,7 +217,7 @@ def build_payload(
         return {
             "routing_key": routing_key,
             "event_action": "trigger",
-            "dedup_key": f"matrix-{rule_id}-{trace_id}",
+            "dedup_key": f"matrix-{rule_id}-{subject}",
             "payload": {
                 "summary": summary[:1024],
                 "source": "matrix",
@@ -214,7 +225,7 @@ def build_payload(
                 "timestamp": _iso(fired_at),
                 "custom_details": generic,
             },
-            "links": [{"href": link, "text": "Trace"}],
+            "links": [{"href": link, "text": kind}],
         }
     return generic
 
@@ -273,6 +284,7 @@ def deliver_rule_webhook(session: Session, job: Job) -> None:
         "rule_id": rule.id,
         "rule_name": rule.name,
         "trace_id": delivery.trace_id,
+        "drift_report_id": delivery.drift_report_id,
         "reason": delivery.reason,
         "fired_at": delivery.created_at,
     }
