@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local verify-scope backup restore backup-verify observability-up
+.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local verify-scope perf perf-compare perf-baseline ui-map backup restore backup-verify observability-up
 
 test:
 	cd server && uv run pytest -q
@@ -126,6 +126,27 @@ verify-local:
 # MATRIX_FINETUNE_BASE (pasta MLX local) liga o passo de fine-tune; sem ela ele sai como FALHOU, nada é baixado.
 verify-scope:
 	uv run --project server --with opentelemetry-exporter-otlp-proto-http --with psutil --with 'mlx>=0.32' --with 'mlx-lm[train]>=0.32' python scripts/verify_scope.py $(SCOPE_ARGS)
+
+# Benchmark e flame graph, para o antes e o depois (docs/atlas/2026-12-25-otimizacao/plano-de-medicao.md).
+# make perf LABEL=antes [PERF_ARGS="--rounds 5"]; make perf-compare A=antes B=depois.
+# make perf-baseline mede o antes e confere o ruído. Usa os bancos do compose, só no `matrix_perf`.
+PERF := $(if $(filter Darwin,$(shell uname)),caffeinate -i )uv run --project server --with opentelemetry-exporter-otlp-proto-http --with psutil python scripts/perf/bench.py
+perf:
+	$(PERF) medir --label "$(LABEL)" $(PERF_ARGS)
+
+# A mesma medição duas vezes, sem mudar nada: o que "melhorou" ou "piorou" nessa comparação é ruído da máquina.
+perf-baseline: LABEL := $(or $(LABEL),antes)
+perf-baseline:
+	$(PERF) medir --label "$(LABEL)" $(PERF_ARGS)
+	$(PERF) medir --label "$(LABEL)-bis" --no-profile --skip-build $(PERF_ARGS)
+	$(PERF) comparar "$(LABEL)" "$(LABEL)-bis"
+
+perf-compare:
+	$(PERF) comparar "$(A)" "$(B)"
+
+# Mapa das telas, dos menus e das ligações entre áreas, lido do código da web.
+ui-map:
+	python3 scripts/perf/ui_map.py
 
 # Backup e restauração da stack do compose (Ciclo 7 H1; docs/local.md, "Backup e restauração").
 # make backup [BACKUP=pasta-nova]; make restore BACKUP=pasta CONFIRM=1 [ALLOW_REMOTE_DOCKER=1]; make backup-verify BACKUP=pasta [LIVE=1]
