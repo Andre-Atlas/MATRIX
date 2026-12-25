@@ -69,8 +69,8 @@ class RoutePick:
 
 
 def is_route_ref(model: str | None) -> bool:
-    """Any name under `route/` is a route (an unknown one is refused, never sent elsewhere)."""
-    return bool(model) and model.startswith(ROUTE_PREFIX)  # type: ignore[union-attr]
+    """Any name under `route/`, in any case, is a route (an unknown one is refused, never sent elsewhere)."""
+    return bool(model) and model[: len(ROUTE_PREFIX)].lower() == ROUTE_PREFIX  # type: ignore[index]
 
 
 # --------------------------------------------------------------------------- draw

@@ -4,12 +4,14 @@ too little data gives no verdict."""
 from __future__ import annotations
 
 import json
+import time
 
 import numpy as np
 import pytest
 
 from matrix_server.drift.config import DriftConfig
 from matrix_server.drift.engine import compare
+from matrix_server.drift.sources import SourceError, _csv_rows, _header
 from matrix_server.drift.table import Table, column_type, flatten
 
 WINDOW = {"type": "traces", "window": {"from": "2026-12-01T00:00:00Z"}}
@@ -229,3 +231,14 @@ def test_column_types_and_flatten():
     assert column_type(["1_000", "infinity", "nan"], typed=False) == "string"
     assert column_type([10**400, 10**400], typed=True) == "string"  # past what a float holds
     assert flatten({"a": {"b": 1, "c": [1, 2]}, "d": float("nan")}) == {"a.b": 1, "a.c": "[1, 2]", "d": None}
+
+
+def test_the_csv_header_names_are_unique_and_a_huge_one_is_refused_fast():
+    """The header is read before the limit on the columns: a quadratic pass over it held a worker for hours."""
+    assert _header(["a", " a ", "", "a", "a_2", "column_3"]) == ["a", "a_2", "column_3", "a_3", "a_2_2", "column_3_2"]
+    started = time.perf_counter()
+    for names in (["a"] * 100_000, [f"c{i}" for i in range(100_000)]):
+        assert len(set(_header(names))) == 100_000
+    with pytest.raises(SourceError, match="100000 columns"):
+        next(_csv_rows(iter([",".join("a" * 100_000), "1"]), ",", None))
+    assert time.perf_counter() - started < 10

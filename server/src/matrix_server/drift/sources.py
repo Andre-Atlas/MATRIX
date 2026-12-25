@@ -219,12 +219,17 @@ def _delimiter(header: str, default: str) -> str:
 
 
 def _header(names: list[str]) -> list[str]:
+    """Unique column names. Linear in the number of columns: the header is one line of a file of up to hundreds of
+    megabytes, read before any limit on the columns applies."""
     out: list[str] = []
+    seen: set[str] = set()
+    following: dict[str, int] = {}  # the next suffix to try for a repeated name
     for i, raw in enumerate(names):
-        name = raw.strip()[:MAX_COLUMN_NAME_CHARS] or f"column_{i + 1}"
-        base, n = name, 2
-        while name in out:
-            name, n = f"{base}_{n}", n + 1
+        name = base = raw.strip()[:MAX_COLUMN_NAME_CHARS] or f"column_{i + 1}"
+        while name in seen:
+            n = following.get(base, 2)
+            name, following[base] = f"{base}_{n}", n + 1
+        seen.add(name)
         out.append(name)
     return out
 
