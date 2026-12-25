@@ -197,6 +197,11 @@ def _vision_body(**over: Any) -> dict[str, Any]:
     return body
 
 
+def _post_sim(env, body: dict[str, Any]) -> dict[str, Any]:
+    """A run that explicitly accepts the labelled simulation of what the real engine cannot run (AND-134)."""
+    return _post(env, {**body, "runner_config": {**body.get("runner_config", {}), "allow_simulation": True}})
+
+
 def _post(env, body: dict[str, Any]) -> dict[str, Any]:
     resp = env["client"].post("/api/v1/benchmarks/runs", json=body, headers=env["member"])
     assert resp.status_code == 201, resp.text
@@ -318,8 +323,8 @@ def _assert_simulated(data: dict[str, Any], reason: str) -> None:
 @needs_lm_eval
 def test_no_local_server_configured_falls_back_to_a_labelled_simulation(env, monkeypatch):
     monkeypatch.delenv("MATRIX_LOCAL_MODEL_ENDPOINTS", raising=False)
-    _assert_simulated(_post(env, _text_body()), "no local model server configured")
-    _assert_simulated(_post(env, _vision_body()), "no local model server configured")
+    _assert_simulated(_post_sim(env, _text_body()), "no local model server configured")
+    _assert_simulated(_post_sim(env, _vision_body()), "no local model server configured")
 
 
 @needs_lm_eval
@@ -330,7 +335,7 @@ def test_server_down_falls_back_and_require_real_fails(env, fake, monkeypatch):
     s.close()  # nothing listens there
     monkeypatch.setenv("MATRIX_LOCAL_MODEL_ENDPOINTS", f"http://127.0.0.1:{port}")
     monkeypatch.setenv("MATRIX_LOCAL_LLM_URL", f"http://127.0.0.1:{port}")
-    _assert_simulated(_post(env, _text_body()), "local model server unreachable")
+    _assert_simulated(_post_sim(env, _text_body()), "local model server unreachable")
     failed = _post(env, _text_body(runner_config={"limit": 1, "require_real": True}))
     assert failed["status"] == "failed" and "unreachable" in failed["error"]
 
@@ -338,12 +343,12 @@ def test_server_down_falls_back_and_require_real_fails(env, fake, monkeypatch):
 @needs_lm_eval
 def test_model_not_pulled_and_not_approved_fall_back(env, fake, monkeypatch):
     fake.models = ["other:1b"]
-    _assert_simulated(_post(env, _text_body()), "is not pulled")
+    _assert_simulated(_post_sim(env, _text_body()), "is not pulled")
     fake.models = ["qwen2.5:0.5b"]
-    _assert_simulated(_post(env, _text_body(target_model="llama-3")), "is not an approved local text model")
+    _assert_simulated(_post_sim(env, _text_body(target_model="llama-3")), "is not an approved local text model")
     # the vision model is not a text model and vice versa
-    _assert_simulated(_post(env, _text_body(target_model="moondream")), "is not an approved local text model")
-    _assert_simulated(_post(env, _vision_body(target_model="qwen2.5:0.5b")), "approved local vision model")
+    _assert_simulated(_post_sim(env, _text_body(target_model="moondream")), "is not an approved local text model")
+    _assert_simulated(_post_sim(env, _vision_body(target_model="qwen2.5:0.5b")), "approved local vision model")
 
 
 @needs_lm_eval
@@ -351,7 +356,7 @@ def test_cloud_models_are_never_approved(env, fake, monkeypatch):
     fake.models = ["qwen3-coder:480b-cloud", "qwen2.5:0.5b"]
     monkeypatch.setenv("MATRIX_LOCAL_BENCHMARK_MODELS", "qwen3-coder:480b-cloud, qwen2.5:0.5b")
     assert local_engine.allowed_models(vision=False) == ["qwen2.5:0.5b"]
-    _assert_simulated(_post(env, _text_body(target_model="qwen3-coder:480b-cloud")), "not an approved")
+    _assert_simulated(_post_sim(env, _text_body(target_model="qwen3-coder:480b-cloud")), "not an approved")
     assert not [r for r in fake.requests if r["method"] == "POST"]
 
 
@@ -365,14 +370,14 @@ def test_operator_can_approve_more_local_models(env, fake, monkeypatch):
 
 def test_lm_eval_missing_falls_back(env, fake, monkeypatch):
     monkeypatch.setattr(lm_eval_engine, "lm_eval_version", lambda: None)
-    _assert_simulated(_post(env, _text_body()), "lm-eval is not installed")
+    _assert_simulated(_post_sim(env, _text_body()), "lm-eval is not installed")
     assert not fake.requests  # the server is not even asked
 
 
 @needs_lm_eval
 def test_loglikelihood_and_unknown_tasks_are_simulated_per_task(env, fake):
-    _assert_simulated(_post(env, _text_body(eval_mode="loglikelihood")), "prompt log-probabilities")
-    mixed = _post(env, _text_body(tasks=["gsm8k", "gpqa_diamond"], runner_config={"limit": 1}))
+    _assert_simulated(_post_sim(env, _text_body(eval_mode="loglikelihood")), "prompt log-probabilities")
+    mixed = _post_sim(env, _text_body(tasks=["gsm8k", "gpqa_diamond"], runner_config={"limit": 1}))
     assert mixed["status"] == "completed" and mixed["simulated"] is True
     by_task = {t["task_name"]: t for t in mixed["task_results"]}
     assert by_task["gsm8k"]["simulated"] is False and by_task["gpqa_diamond"]["simulated"] is True
@@ -382,7 +387,10 @@ def test_loglikelihood_and_unknown_tasks_are_simulated_per_task(env, fake):
     assert mixed["summary_metrics"]["simulated_tasks"] == ["gpqa_diamond"]
     failed = _post(env, _text_body(tasks=["gpqa_diamond"], runner_config={"require_real": True}))
     assert failed["status"] == "failed" and "no local fixture" in failed["error"]
-    assert _post(env, _text_body(num_fewshot=5))["simulated"] is True
+    assert _post_sim(env, _text_body(num_fewshot=5))["simulated"] is True
+    # Not asked for: the same run fails instead of coming back simulated (AND-134)
+    refused = _post(env, _text_body(tasks=["gpqa_diamond"], runner_config={"limit": 1}))
+    assert refused["status"] == "failed" and "no local fixture" in refused["error"]
 
 
 def test_simulated_runs_say_why(env):
@@ -398,7 +406,7 @@ def test_simulated_runs_say_why(env):
 def test_request_timeout_fails_the_run_without_replacing_it_by_numbers(env, fake):
     fake.delay = 3.0
     data = _post(env, _text_body(runner_config={"limit": 1, "timeout_seconds": 1}))
-    assert data["status"] == "failed" and data["simulated"] is True  # no real number was produced
+    assert data["status"] == "failed" and data["simulated"] is False  # no number was produced: nothing to label
     assert "timed out" in data["error"]
     assert data["task_results"] == []
 
@@ -444,7 +452,7 @@ def test_runs_through_the_worker_queue(env, fake):
 
     resp = env["client"].post("/api/v1/benchmarks/runs", json=_text_body(sync_exec=False, runner_config={"limit": 1}),
                               headers=env["member"])
-    assert resp.status_code == 201 and resp.json()["status"] == "queued" and resp.json()["simulated"] is True
+    assert resp.status_code == 201 and resp.json()["status"] == "queued" and resp.json()["simulated"] is False
     assert worker_runner.run_once(env["factory"], "w1")
     got = env["client"].get(f"/api/v1/benchmarks/runs/{resp.json()['id']}", headers=env["viewer"]).json()
     assert got["status"] == "completed" and got["simulated"] is False
@@ -543,8 +551,10 @@ def test_vision_wrong_captions_score_low(env, fake):
 
 
 def test_vision_other_tasks_are_simulated(env, fake):
-    data = _post(env, _vision_body(tasks=["docvqa"]))
+    data = _post_sim(env, _vision_body(tasks=["docvqa"]))
     _assert_simulated(data, "task 'docvqa' has no local fixture")
+    refused = _post(env, _vision_body(tasks=["docvqa"]))  # not asked for: an error, not a simulation (AND-134)
+    assert refused["status"] == "failed" and "no local fixture" in refused["error"]
     assert not [r for r in fake.requests if r["method"] == "POST"]
 
 
@@ -594,3 +604,49 @@ def test_lm_eval_without_an_answer_is_not_a_measurement(env, fake, mode):
     fake.mode = mode
     data = _post(env, _text_body())
     assert data["status"] == "failed"
+
+
+# --- AND-134: the real engine is the default; a worker takes only what it can run --------------------
+
+
+def test_default_backend_is_the_real_engine_and_never_the_simulator(env):
+    from matrix_server.benchmarks.runner import default_backend
+
+    assert default_backend(["gsm8k"]) == "lm_eval" and default_backend(["pope"]) == "vlmeval"
+    body = {k: v for k, v in _text_body(sync_exec=False).items() if k != "runner_backend"}
+    resp = env["client"].post("/api/v1/benchmarks/runs", json=body, headers=env["member"])
+    assert resp.status_code == 201, resp.text
+    run = resp.json()
+    assert run["runner_backend"] == "lm_eval"
+    assert run["waiting_reason"] and "lm-eval" in run["waiting_reason"]  # queued: the API says why it waits
+
+
+def test_a_run_that_needs_lm_eval_is_its_own_job_kind(env):
+    from matrix_server.benchmarks.runner import benchmark_job_kind, needs_lm_eval
+
+    assert needs_lm_eval("lm_eval", ["gsm8k"]) and not needs_lm_eval("lm_eval", ["humaneval"])
+    assert not needs_lm_eval("local_sim", ["gsm8k"]) and not needs_lm_eval("vlmeval", ["pope"])
+    assert benchmark_job_kind("benchmark.run", "lm_eval", ["gsm8k"]) == "benchmark.run.lm_eval"
+    assert benchmark_job_kind("benchmark.run", "local_sim", ["gsm8k"]) == "benchmark.run"
+    body = _text_body(sync_exec=False)
+    resp = env["client"].post("/api/v1/benchmarks/runs", json=body, headers=env["member"])
+    with env["factory"]() as s:
+        from matrix_server.storage.models import Job
+
+        job = s.get(Job, resp.json()["job_id"])
+        assert job.kind == "benchmark.run.lm_eval"
+
+
+def test_a_worker_without_lm_eval_does_not_claim_the_job(env, monkeypatch):
+    """The compose worker has no `lm-eval`: it does not register the kind, so the job waits for a capable one."""
+    from matrix_server.storage import jobs
+    from matrix_server.workers.runner import HANDLERS
+
+    body = _text_body(sync_exec=False)
+    resp = env["client"].post("/api/v1/benchmarks/runs", json=body, headers=env["member"])
+    assert resp.status_code == 201
+    registered = set(HANDLERS)
+    without = sorted(k for k in registered if k != "benchmark.run.lm_eval")  # what a worker without the extra serves
+    assert jobs.claim(env["factory"], "compose-worker", kinds=without) is None
+    claimed = jobs.claim(env["factory"], "host-worker", kinds=["benchmark.run.lm_eval"])
+    assert claimed is not None and claimed.kind == "benchmark.run.lm_eval"

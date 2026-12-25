@@ -30,6 +30,29 @@ export function VectorsDashboard({ projection, drift, driftLocked = false }: Vec
     projection.engine === "pca-lite" ||
     drift.mode === "demo";
 
+  // AND-134: too few real texts, or the local model is down. No made-up points; say what is missing.
+  const notReady =
+    projection.unavailable ?? drift.unavailable
+      ? { title: "Local embedding model unavailable", body: projection.unavailable ?? drift.unavailable ?? "" }
+      : projection.insufficient_data
+        ? {
+            title: "Not enough data yet",
+            body: `The project has too few texts in its traces to draw the map${
+              projection.insufficient_data.missing !== null
+                ? `: ${projection.insufficient_data.missing} more needed`
+                : ""
+            }. Send traces with queries or retrieved documents.`,
+          }
+        : null;
+  if (notReady && projection.points.length === 0) {
+    return (
+      <div role="status" data-testid="vectors-not-ready" className="rounded-lg border border-zinc-700/60 bg-zinc-900/40 px-4 py-6 text-sm text-zinc-200">
+        <p className="font-medium">{notReady.title}</p>
+        <p className="mt-1 text-xs text-zinc-400">{notReady.body}</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div

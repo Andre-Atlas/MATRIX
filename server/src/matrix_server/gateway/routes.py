@@ -37,6 +37,7 @@ MAX_ROUTES_PER_PROJECT = 100
 MAX_WEIGHT = 1_000_000.0
 MIN_WEIGHT = 0.001  # below this (and not zero) a weight is a typo, not a share
 SAMPLE_CAP = 5000  # most recent latencies read per arm; `latency_sampled` flags truncation
+RECENT_TRACES = 5  # traces listed per arm in the results, newest first
 
 
 class RouteError(Exception):
@@ -238,7 +239,8 @@ def route_results(db: Session, row: GatewayRoute, window_hours: int, *, now: dat
     `gateway.stats` (same numbers on SQLite and PostgreSQL). Latency, TTFT and tokens cover answers of the model
     (`DIRECT`): a cache hit says nothing about it and errors fail fast. Scores of one name judged by different judges
     are not averaged together (ADR-021), simulated scores are only counted, and a trace that went through more than
-    one arm of the route is left out of every mean (`mixed_traces`): its score belongs to no single arm."""
+    one arm of the route is left out of every mean (`mixed_traces`): its score belongs to no single arm.
+    `recent_traces` are the last `RECENT_TRACES` traces of the arm's calls, to open them in the inspector."""
     from matrix_server.gateway.stats import _r, _rate, percentile
     from matrix_server.storage.models import Score
 
@@ -324,6 +326,26 @@ def route_results(db: Session, row: GatewayRoute, window_hours: int, *, now: dat
                 {"name": name, "judge_model": judge, "mean": round(float(mean), 4), "samples": n}
             )
 
+    last_call = (
+        select(R.route_arm.label("arm"), R.trace_id.label("trace_id"), func.max(R.ts).label("ts"))
+        .where(*scope, R.trace_id.is_not(None))
+        .group_by(R.route_arm, R.trace_id)
+        .subquery()
+    )
+    newest = select(
+        last_call,
+        func.row_number()
+        .over(partition_by=last_call.c.arm, order_by=(last_call.c.ts.desc(), last_call.c.trace_id))
+        .label("rank"),
+    ).subquery()
+    recent: dict[str, list[dict[str, Any]]] = {}
+    for arm, trace_id, ts in db.execute(
+        select(newest.c.arm, newest.c.trace_id, newest.c.ts)
+        .where(newest.c.rank <= RECENT_TRACES)
+        .order_by(newest.c.arm, newest.c.rank)
+    ):
+        recent.setdefault(arm, []).append({"trace_id": trace_id, "ts": as_utc(ts)})
+
     weights = sum(float(a["weight"]) for a in row.arms) or 1.0
     out = []
     for a in row.arms:
@@ -357,6 +379,7 @@ def route_results(db: Session, row: GatewayRoute, window_hours: int, *, now: dat
                 "models": models.get(arm, []),
                 "scores": scores.get(arm, []),
                 "simulated_scores": simulated.get(arm, 0),
+                "recent_traces": recent.get(arm, []),
             }
         )
     return {

@@ -107,6 +107,8 @@ def validate_real_options(cfg: dict[str, Any]) -> None:
         raise ValueError(f"runner_config.api must be one of {list(API_MODES)}")
     if cfg.get("require_real") is not None and not isinstance(cfg["require_real"], bool):
         raise ValueError("runner_config.require_real must be a boolean")
+    if cfg.get("allow_simulation") is not None and not isinstance(cfg["allow_simulation"], bool):
+        raise ValueError("runner_config.allow_simulation must be a boolean")
     if cfg.get("seed") is not None and not (_is_int(cfg["seed"]) and 0 <= cfg["seed"] < 2**31):
         raise ValueError("runner_config.seed must be an integer between 0 and 2147483647")
 
@@ -122,7 +124,10 @@ def parse_real_config(cfg: dict[str, Any] | None, *, vision: bool) -> RealRunCon
         max_seconds=float(cfg.get("max_seconds") or DEFAULT_RUN_SECONDS),
         max_tokens=int(cfg.get("max_tokens") or (DEFAULT_VISION_TOKENS if vision else DEFAULT_TEXT_TOKENS)),
         api="chat" if vision else str(cfg.get("api") or "chat"),
-        require_real=bool(cfg.get("require_real", False)),
+        # AND-134: real or an error. A labelled simulation of a task the real engine cannot run is only
+        # produced when the caller asks for it (`allow_simulation: true`).
+        require_real=bool(cfg["require_real"]) if cfg.get("require_real") is not None
+        else not bool(cfg.get("allow_simulation", False)),
         seed=int(cfg.get("seed", 42)),
     )
 

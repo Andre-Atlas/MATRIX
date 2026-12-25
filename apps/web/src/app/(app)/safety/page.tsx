@@ -38,7 +38,7 @@ export default async function SafetyPage() {
   }
 
   const adapted = adaptSafetyData(
-    categoriesData.categories,
+    [...categoriesData.categories, ...(categoriesData.extra_categories ?? [])],
     scansData.scans,
     rawReport,
   );
@@ -53,6 +53,7 @@ export default async function SafetyPage() {
       />
       <SafetyDashboard
         categories={adapted.categories}
+        techniques={categoriesData.techniques ?? []}
         scans={adapted.scans}
         initialReport={adapted.initialReport}
         allFindings={allFindings}

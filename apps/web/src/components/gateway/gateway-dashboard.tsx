@@ -3,13 +3,14 @@
 import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { EngineProvenanceBadge } from "@/components/ui";
-import { GATEWAY_WINDOW_OPTIONS, formatWindowHours } from "@/lib/gateway";
+import { GATEWAY_WINDOW_OPTIONS, formatWindowHours, routeModelSuggestions } from "@/lib/gateway";
 import type {
   GatewayLogEntry,
   GatewayProviderStatus,
   GatewayRoutingRule,
   GatewayStats,
 } from "@/lib/types";
+import { AbRoutesPanel } from "./ab-routes-panel";
 import { GatewayLogsTable } from "./gateway-logs-table";
 import { GatewayMetrics } from "./gateway-metrics";
 import { GatewayPlayground } from "./gateway-playground";
@@ -28,9 +29,9 @@ export interface GatewayDashboardProps {
   windowHours?: number;
 }
 
-type GatewayTab = "all" | "providers" | "rules" | "logs" | "playground" | "keys";
+type GatewayTab = "all" | "providers" | "routes" | "rules" | "logs" | "playground" | "keys";
 
-const TAB_ORDER: GatewayTab[] = ["all", "providers", "rules", "logs", "playground", "keys"];
+const TAB_ORDER: GatewayTab[] = ["all", "providers", "routes", "rules", "logs", "playground", "keys"];
 
 export function GatewayDashboard({
   stats,
@@ -88,6 +89,7 @@ export function GatewayDashboard({
   const tabs: Array<{ key: GatewayTab; label: string }> = [
     { key: "all", label: "All Views" },
     { key: "providers", label: `Providers & Circuit Breakers (${providers.length})` },
+    { key: "routes", label: "Rotas A/B" },
     { key: "rules", label: `Fallback Rules (${rules.length})` },
     { key: "logs", label: `Recent Logs (${logs.length})` },
     { key: "playground", label: "Playground SSE" },
@@ -207,6 +209,10 @@ export function GatewayDashboard({
             />
             <ProviderCircuitBoard providers={providers} metrics={stats.providers} />
           </>
+        )}
+
+        {(activeTab === "all" || activeTab === "routes") && (
+          <AbRoutesPanel modelSuggestions={routeModelSuggestions(providers)} windowHours={effectiveWindow} />
         )}
 
         {(activeTab === "all" || activeTab === "rules") && (
