@@ -1995,7 +1995,7 @@ export type SandboxRun = {
 
 export type CreateSandboxRunRequest = {
   name: string;
-  runner_backend?: "docker" | "k8s" | "local_sandbox" | string;
+  runner_backend?: "docker" | "inspect" | "fake";
   dataset_id?: string | null;
   dataset_commit_id?: string | null;
   solver_config?: Record<string, unknown>;

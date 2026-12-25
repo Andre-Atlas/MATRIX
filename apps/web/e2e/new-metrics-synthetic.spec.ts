@@ -91,6 +91,19 @@ test.describe("new metrics, synthetic datasets and sandbox trace (W2)", () => {
     await page.waitForURL(/\/traces\/4bf92f35/);
   });
 
+  test("new sandbox run: the form starts an agent on the local model", async ({ page }) => {
+    await page.goto("/sandboxes");
+    await page.getByRole("button", { name: "+ New Sandbox Run" }).click();
+    const dialog = page.getByRole("dialog", { name: "New Sandbox Run" });
+    await dialog.getByLabel("Run Name").fill("Sum check");
+    await dialog.getByLabel("Task Prompt").fill("What is 17 + 25?");
+    await dialog.getByLabel("Expected Answer").fill("42");
+    await noAxeViolations(page);
+    await dialog.getByRole("button", { name: "+ Launch Sandbox Run" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("table", { name: "Sandbox Runs" }).getByText("Sum check")).toBeVisible();
+  });
+
   test("rule with a local webhook: refused outside, created, and its deliveries", async ({ page }) => {
     await page.goto("/annotations");
     const form = page.getByRole("form", { name: "Create rule" });
