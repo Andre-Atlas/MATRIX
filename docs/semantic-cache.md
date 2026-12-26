@@ -66,6 +66,7 @@ Latência do embedding: ver a primeira linha. Pelo caminho sem busca semântica 
 
 - Com as travas, o limiar que zera os errados (0,88 em pt, 0,94 em en) **só mantém 1 paráfrase de 20** em cada idioma: o `all-minilm` mal reconhece paráfrases em português (0 a 3 de 20 acima de 0,85). Abaixo disso passam pares como `ativar`/`desativar o modo escuro` (0,859) e `turn on`/`turn off dark mode` (0,93), que as travas não pegam.
 - Por isso `MATRIX_GATEWAY_SEMANTIC_ENABLED=false` por padrão: criar ou alterar uma chave com `cache_mode: semantic` devolve 422 explicando. Um operador que aceite o risco liga a variável, ajusta o limiar para o seu domínio e deve medir com os próprios pares (`scripts/semantic_threshold.py` aceita outro modelo com `--model`).
+- **Pares que só mudam numa palavra ficam assim, de propósito.** O limiar padrão (0,95) recusa todos os da medição, inclusive `ativar`/`desativar` e `turn on`/`turn off`. Uma lista de opostos nas travas não resolveria: ela nunca termina e não cobre "capital da França" × "capital da Itália" nem "em Python" × "em JavaScript". O risco cresce com o tamanho do pedido, porque uma palavra pesa menos num texto longo: por isso o modo fica desligado e só serve a quem aceita uma resposta trocada de vez em quando.
 - Um embedding multilíngue maior (sem download nesta leva) é o caminho natural para melhorar o pt; o código aceita qualquer `Embedder`.
 
 ## Operação
