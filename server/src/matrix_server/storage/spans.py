@@ -843,10 +843,7 @@ SETTINGS index_granularity = 8192
             params["model"] = model
             # Any span of the trace called it, like the overview's calls per model. Pre-filtered in WHERE, so the
             # aggregation reads only traces that can match; the HAVING then looks at the latest version of each span.
-            where.append(
-                f"trace_id IN (SELECT trace_id FROM {self.table}"
-                " WHERE project_id = {project_id:String} AND model = {model:String})"
-            )
+            where.append(self._traces_with("model"))
             having.append("countIf(model = {model:String}) > 0")
         if status is not None:
             if status not in ("ok", "error"):
