@@ -199,3 +199,33 @@ def test_a_request_that_fails_after_the_window_closes_is_still_an_error():
     assert row["requests"] > 0
     assert row["error_kinds"] == {"ReadTimeout": 1}
     assert load.smoke_failures([row])
+
+
+def test_each_simulated_client_keeps_one_connection_of_its_own():
+    """With one httpx pool shared by 64 clients, the generator scanned every idle connection on each request and, once
+    the gateway got faster, held calls for seconds that the server had answered in milliseconds (2026-12-26)."""
+    import asyncio
+
+    served: list[int] = []  # requests answered on each connection
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        me = len(served)
+        served.append(0)
+        try:
+            while True:
+                head = (await reader.readuntil(b"\r\n\r\n")).lower()
+                await reader.readexactly(int(head.split(b"content-length: ")[1].split(b"\r\n")[0]))
+                served[me] += 1
+                writer.write(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}")
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionResetError):
+            writer.close()
+
+    async def run() -> dict:
+        async with await asyncio.start_server(answer, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            return await load.run_scenario(f"http://127.0.0.1:{port}", {}, "chat-miss", 8, 0.1, 0.5)
+
+    row = asyncio.run(run())
+    assert row["errors"] == 0 and row["requests"] > 0
+    assert len(served) == 8 and min(served) > 1
