@@ -1304,10 +1304,10 @@ async def test_route_chat_completion_offloads_db_io_to_threadpool(app, auth_setu
     loop_thread_id = threading.get_ident()
     seen_threads: dict[str, int] = {}
 
-    # G1: admission and settlement run in one transaction each, through the `*_in` steps and `_log_row`
-    orig_acquire = router.rate_limiter.acquire_in
-    orig_reconcile = router.rate_limiter.reconcile_in
-    orig_log_row = router._log_row
+    # Without a virtual key, admission and settlement are single statements: the project's window and the log row
+    orig_acquire = router.rate_limiter.admit_alone
+    orig_reconcile = router.rate_limiter.reconcile_alone
+    orig_log_row = router._log_values
 
     def wrapped_acquire(*args, **kwargs):
         seen_threads["acquire"] = threading.get_ident()
@@ -1321,9 +1321,9 @@ async def test_route_chat_completion_offloads_db_io_to_threadpool(app, auth_setu
         seen_threads["_record_log"] = threading.get_ident()
         return orig_log_row(*args, **kwargs)
 
-    monkeypatch.setattr(router.rate_limiter, "acquire_in", wrapped_acquire)
-    monkeypatch.setattr(router.rate_limiter, "reconcile_in", wrapped_reconcile)
-    monkeypatch.setattr(router, "_log_row", wrapped_log_row)
+    monkeypatch.setattr(router.rate_limiter, "admit_alone", wrapped_acquire)
+    monkeypatch.setattr(router.rate_limiter, "reconcile_alone", wrapped_reconcile)
+    monkeypatch.setattr(router, "_log_values", wrapped_log_row)
 
     resp, cache_status, provider = await router.route_chat_completion(
         project_id=auth_setup["project_id"],

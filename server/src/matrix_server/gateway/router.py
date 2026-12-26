@@ -34,7 +34,7 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import and_, case, delete, func, select
+from sqlalchemy import and_, case, delete, func, insert, select
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 
@@ -950,6 +950,17 @@ def _row_to_log_dict(row: GatewayRequest) -> dict[str, Any]:
 _log = logging.getLogger(__name__)
 
 
+_INSERT_LOG = insert(GatewayRequest.__table__)
+
+
+def _only_the_project_window(vkey: VirtualKeyContext | None) -> bool:
+    """The admission takes nothing but a place in the project's window: no virtual key, or one without limits
+    or budget of its own. Then nothing has to be undone together, and no transaction is needed."""
+    return vkey is None or (
+        vkey.rpm_limit is None and vkey.tpm_limit is None and vkey.budget_tokens is None and vkey.budget_usd is None
+    )
+
+
 class _Windows(tuple):
     """What `_admit` took (`(project_window, key_window, reserved)`), plus whether `_settle` already
     gave it back or charged it: settling twice must not charge twice (F-4), and a cancelled request
@@ -1529,6 +1540,12 @@ class GatewayRouter:
         window_start = limiter.window_start_now()
         key_window: int | None = None
         reserved: tuple[int, float] = (0, 0.0)
+        if _only_the_project_window(vkey):
+            reason = limiter.admit_alone(project_id, est_tokens, window_start)
+            if reason is not None:
+                raise HTTPException(status_code=429, detail=reason)
+            self._cleanup_windows(window_start)
+            return _Windows((window_start, None, reserved))
         with self.session_factory() as db:
             if vkey is not None and (vkey.rpm_limit is not None or vkey.tpm_limit is not None):
                 limits = (
@@ -1563,12 +1580,15 @@ class GatewayRouter:
                 db.rollback()
                 raise HTTPException(status_code=429, detail=reason)
             db.commit()
+        self._cleanup_windows(window_start)
+        return _Windows((window_start, key_window, reserved))
+
+    def _cleanup_windows(self, window_start: int) -> None:
         try:
-            limiter.maybe_cleanup(window_start)
-        except Exception:  # noqa: BLE001 - housekeeping; the reservation above is already committed
+            self.rate_limiter.maybe_cleanup(window_start)
+        except Exception:  # noqa: BLE001 - housekeeping; the reservation is already committed
             # Z1 do ciclo 6 (G1-L1): raising here would leave the committed reservation without anyone to give it back.
             _log.exception("gateway: rate-window cleanup failed")
-        return _Windows((window_start, key_window, reserved))
 
     async def _settle(
         self,
@@ -1652,11 +1672,24 @@ class GatewayRouter:
         charge: bool,
         log: dict[str, Any] | None,
     ) -> None:
-        """`_settle` in one transaction: both windows, the key's spend and (with `log`) the log row."""
+        """`_settle` in one transaction: both windows, the key's spend and (with `log`) the log row. When the
+        admission touched only the project's window, that window is settled after the commit, by a statement of
+        its own, so the row all requests share is never locked while the log row goes to disk."""
         assert self.session_factory is not None
         limiter = self.rate_limiter
         window_start, key_window, (reserved_tokens, reserved_usd) = windows
         entry = self._log_entry(**log) if log is not None else None
+        if vkey is None:
+            if entry is not None:
+                # A row nobody else writes: its INSERT commits by itself, on disk before the answer as always.
+                with limiter.autocommit_engine().connect() as conn:
+                    conn.execute(_INSERT_LOG, self._log_values(entry))
+            self._settle_project_window(project_id, window_start, est_tokens, actual_tokens)
+            if entry is not None:
+                self._remember_log(entry)
+                self._maybe_cleanup_requests()
+            return
+        alone = _only_the_project_window(vkey)
         with self.session_factory() as db:
             if entry is not None:
                 # First (R1 of ciclo 7, G1-L3): the log row's INSERT locks no row another request updates.
@@ -1674,12 +1707,23 @@ class GatewayRouter:
                     )
                 elif reserved_tokens or reserved_usd:
                     virtual_keys.record_usage_in(db, vkey.id, cost_usd=-reserved_usd, tokens=-reserved_tokens, requests=0)
-            limiter.reconcile_in(db, project_id, window_start, est_tokens, actual_tokens)
+            if not alone:
+                limiter.reconcile_in(db, project_id, window_start, est_tokens, actual_tokens)
             db.commit()
+        if alone:
+            self._settle_project_window(project_id, window_start, est_tokens, actual_tokens)
         if entry is not None:
             self._remember_log(entry)
             # Z1 do ciclo 6 (G1-M1): here, in the threadpool and after the commit, never on the event loop.
             self._maybe_cleanup_requests()
+
+    def _settle_project_window(self, project_id: str, window_start: int, est_tokens: int, actual_tokens: int) -> None:
+        """After the log row and the key's spend are committed: a failure here must not reach the caller, which
+        would record them a second time. The window then keeps the estimate until its minute ends."""
+        try:
+            self.rate_limiter.reconcile_alone(project_id, window_start, est_tokens, actual_tokens)
+        except Exception:  # noqa: BLE001 - see docstring
+            _log.exception("gateway: the project's rate window kept the estimate of a settled call")
 
     async def _settle_best_effort(self, *args: Any, log: dict[str, Any] | None = None, **kwargs: Any) -> None:
         """`_settle` after the provider already answered: the answer is delivered whatever happens to
@@ -2749,28 +2793,32 @@ class GatewayRouter:
         )
 
     @staticmethod
-    def _log_row(log: GatewayRequestLog) -> GatewayRequest:
-        return GatewayRequest(
-            id=log.id,
-            project_id=log.project_id,
-            ts=_parse_iso_utc(log.timestamp),
-            route=log.route,
-            model=log.model,
-            provider=log.provider,
-            status=log.status,
-            latency_ms=log.latency_ms,
-            input_tokens=log.prompt_tokens,
-            output_tokens=log.completion_tokens,
-            cost_usd=log.cost_usd,
-            cache_hit=(log.status == "CACHE_HIT"),
-            simulated=log.simulated,
-            error_sanitized=log.error_sanitized,
-            ttft_ms=log.ttft_ms,
-            route_name=log.route_name,
-            route_arm=log.route_arm,
-            trace_id=log.trace_id,
-            cache_similarity=log.cache_similarity,
-        )
+    def _log_values(log: GatewayRequestLog) -> dict[str, Any]:
+        return {
+            "id": log.id,
+            "project_id": log.project_id,
+            "ts": _parse_iso_utc(log.timestamp),
+            "route": log.route,
+            "model": log.model,
+            "provider": log.provider,
+            "status": log.status,
+            "latency_ms": log.latency_ms,
+            "input_tokens": log.prompt_tokens,
+            "output_tokens": log.completion_tokens,
+            "cost_usd": log.cost_usd,
+            "cache_hit": (log.status == "CACHE_HIT"),
+            "simulated": log.simulated,
+            "error_sanitized": log.error_sanitized,
+            "ttft_ms": log.ttft_ms,
+            "route_name": log.route_name,
+            "route_arm": log.route_arm,
+            "trace_id": log.trace_id,
+            "cache_similarity": log.cache_similarity,
+        }
+
+    @classmethod
+    def _log_row(cls, log: GatewayRequestLog) -> GatewayRequest:
+        return GatewayRequest(**cls._log_values(log))
 
     def _remember_log(self, log: GatewayRequestLog) -> None:
         with self._logs_lock:
