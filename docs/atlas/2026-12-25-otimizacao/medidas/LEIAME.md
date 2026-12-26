@@ -123,7 +123,7 @@ Medição de 2026-12-26 (tarde), mesmo Mac, mesmas versões, mesmo Chromium (rev
 - Na tomada (100 %), `ollama ps` vazio, web, api e worker do compose parados, Spotlight calmo. Carga inicial da medição completa: 1,15. Não fechei nada.
 - Os blocos de carga começaram com carga 2 a 3 nos "antes" e 4,7 a 5,8 nos "depois" (o aviso "máquina já está ocupada" saiu nos três "depois"). Esse número é a média de 1 minuto e inclui o fim da rodada anterior, mas a diferença é sistemática e pode ter pesado nos "depois" de 64 clientes. Não dá para separar isso do efeito do código só com estas medições.
 - Nenhuma medição falhou, nenhum erro de carga (`*.erros` = 0). O único problema foi do `make ui-map`: o `python3` do sistema é o 3.9.6 e o script usa `zip(strict=...)`, então rodei o mesmo script com o Python do projeto (`uv run --project server python scripts/perf/ui_map.py`). O Makefile não foi mexido.
-- O `antes` do dia anterior foi reaproveitado na comparação completa; a carga foi medida de novo no mesmo dia nos blocos B.
+- A comparação completa usa o `antes` já medido (PR #153); por isso a carga foi medida de novo, alternando os códigos, nos blocos de carga.
 
 ## Resultado da comparação completa (`antes` contra `depois`)
 
