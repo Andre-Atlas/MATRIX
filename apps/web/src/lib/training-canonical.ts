@@ -70,6 +70,17 @@ function inferRunType(
   return "sft";
 }
 
+/** Reports are read for the newest runs only: they tell a classic model's run from a language model's. */
+export const RUNS_WITH_REPORTS = 12;
+
+export const reportsQuery = (runs: { id: string }[]) => runs.slice(0, RUNS_WITH_REPORTS).map((r) => r.id).join(",");
+
+export function groupReportsByRun(reports: Report[] | null | undefined): Record<string, Report[]> {
+  const byRun: Record<string, Report[]> = {};
+  for (const report of Array.isArray(reports) ? reports : []) (byRun[report.run_id] ??= []).push(report);
+  return byRun;
+}
+
 export function reportsToClassicEval(reports?: Report[] | null): ClassicMlEval | null {
   if (!Array.isArray(reports) || reports.length === 0) return null;
 

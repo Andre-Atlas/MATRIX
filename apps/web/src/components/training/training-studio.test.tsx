@@ -9,6 +9,9 @@ import {
   canonicalSeriesToTrainingSeries,
   canonicalSweepDetailToSweepDetail,
   canonicalSweepToMLOpsSweep,
+  groupReportsByRun,
+  reportsQuery,
+  RUNS_WITH_REPORTS,
 } from "@/lib/training-canonical";
 import type { MetricKeyStat, Report, Run, SeriesResponse } from "@/lib/runs/types";
 import type {
@@ -252,5 +255,20 @@ describe("ClassicMlTab", () => {
 
     rerender(<ClassicMlTab runs={runs} selectedRunId={loraRun.id} onSelectRun={vi.fn()} />);
     expect(screen.getByText(/No classic evaluation metrics/i)).toBeTruthy();
+  });
+});
+
+describe("reports of the training screen", () => {
+  it("come in one call, for the newest runs, grouped by run", async () => {
+    const { items: runs } = await mockGet<ListResponse<Run>>("/api/v1/runs", { limit: 100 });
+    const query = reportsQuery(runs);
+    expect(query.split(",")).toHaveLength(Math.min(runs.length, RUNS_WITH_REPORTS));
+    const { items } = await mockGet<{ items: Report[] }>("/api/v1/runs/reports", { run_ids: query });
+    const byRun = groupReportsByRun(items);
+    expect(Object.keys(byRun).length).toBeGreaterThan(0);
+    for (const r of runs.slice(0, RUNS_WITH_REPORTS)) {
+      const alone = await mockGet<{ items: Report[] }>(`/api/v1/runs/${r.id}/reports`);
+      expect(byRun[r.id] ?? []).toEqual(alone.items);
+    }
   });
 });

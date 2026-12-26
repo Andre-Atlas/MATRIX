@@ -4,6 +4,8 @@ import {
   canonicalRunMetricKeys,
   canonicalRunToTrainingRun,
   canonicalSeriesToTrainingSeries,
+  groupReportsByRun,
+  reportsQuery,
 } from "@/lib/training-canonical";
 import type { MetricKeyStat, Report, Run, SeriesResponse } from "@/lib/runs/types";
 import type {
@@ -50,15 +52,15 @@ export default async function TrainingPage({ searchParams }: TrainingPageProps) 
     }
   }
 
-  const reportSlice = rawRuns.slice(0, 12);
-  const [reportResults, seriesResults] = await Promise.all([
-    reportSlice.length > 0
-      ? Promise.allSettled(
-          reportSlice.map((r) =>
-            apiGet<{ items: Report[] }>(`/api/v1/runs/${encodeURIComponent(r.id)}/reports`),
-          ),
-        )
-      : Promise.resolve([] as PromiseSettledResult<{ items: Report[] }>[]),
+  const [reportsByRun, seriesResults] = await Promise.all([
+    rawRuns.length > 0
+      ? apiGet<{ items: Report[] }>("/api/v1/runs/reports", { run_ids: reportsQuery(rawRuns) })
+          .then((r) => groupReportsByRun(r.items))
+          .catch((err) => {
+            unstable_rethrow(err);
+            return {} as Record<string, Report[]>; // the runs still show, without their reports
+          })
+      : ({} as Record<string, Report[]>),
     candidateRawRuns.length > 0
       ? Promise.allSettled(
           candidateRawRuns.map(async (rawRun) => {
@@ -81,15 +83,6 @@ export default async function TrainingPage({ searchParams }: TrainingPageProps) 
         )
       : Promise.resolve([] as PromiseSettledResult<{ runId: string; series: Record<string, TrainingMetricPoint[]> }>[]),
   ]);
-
-  const reportsByRun: Record<string, Report[]> = {};
-  reportResults.forEach((res, idx) => {
-    if (res.status === "rejected") {
-      unstable_rethrow(res.reason);
-    } else if (Array.isArray(res.value?.items)) {
-      reportsByRun[reportSlice[idx].id] = res.value.items;
-    }
-  });
 
   const runs: TrainingRun[] = rawRuns.map((r) =>
     canonicalRunToTrainingRun(r, reportsByRun[r.id]),

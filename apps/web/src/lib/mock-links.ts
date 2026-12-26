@@ -83,6 +83,7 @@ export function linkedGet(path: string, params: Params): unknown {
     const run = id ? plainRun(id) : null;
     return run ? runLineage(run) : undefined;
   }
+  if (/^\/api\/v1\/runs\/(compare|reports)$/.test(path)) return undefined; // about several runs, not a run's id
   const m = /^\/api\/v1\/runs\/([^/]+)(?:\/(metric-keys|metrics|artifacts|reports))?$/.exec(path);
   if (!m || plainRun(m[1])) return undefined;
   const run = mockTrainingRun(m[1]);

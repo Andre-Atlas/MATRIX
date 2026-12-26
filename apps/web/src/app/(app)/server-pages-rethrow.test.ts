@@ -175,7 +175,7 @@ describe("(app) Server Component unstable_rethrow & error surfacing", () => {
 
     apiGetMock.mockImplementation((path: string) => {
       if (path === "/api/v1/runs") return Promise.resolve({ items: [{ id: "r1", summary_metrics: {} }] });
-      if (path === "/api/v1/runs/r1/reports") return throwRedirect();
+      if (path === "/api/v1/runs/reports") return throwRedirect();
       return Promise.resolve({ items: [] });
     });
     await expect(TrainingPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(

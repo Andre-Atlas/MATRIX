@@ -550,6 +550,23 @@ VALID_CLASSIFICATION = {
 }
 
 
+def test_reports_of_several_runs_come_in_one_call_and_stay_in_the_project(client, two):
+    one, other = two
+    mine = [new_run(client, one, name=f"r{i}")["id"] for i in range(3)]
+    theirs = new_run(client, other, name="theirs")["id"]
+    for rid, project in ((mine[0], one), (mine[0], one), (mine[1], one), (theirs, other)):
+        body = {"kind": "custom", "name": "r", "data": {}}
+        assert client.post(f"/api/v1/runs/{rid}/reports", json=body, headers=project.key).status_code == 201
+    asked = ",".join([*mine, theirs, "missing"])
+    items = client.get(f"/api/v1/runs/reports?run_ids={asked}", headers=one.key).json()["items"]
+    assert sorted(i["run_id"] for i in items) == sorted([mine[0], mine[0], mine[1]])
+    alone = client.get(f"/api/v1/runs/{mine[0]}/reports", headers=one.key).json()["items"]
+    assert [i for i in items if i["run_id"] == mine[0]] == alone  # the same reports, in the same order
+    assert client.get("/api/v1/runs/reports?run_ids=", headers=one.key).status_code == 422
+    too_many = ",".join(str(i) for i in range(21))
+    assert client.get(f"/api/v1/runs/reports?run_ids={too_many}", headers=one.key).status_code == 422
+
+
 def test_reports_crud(client, two):
     one, _ = two
     rid = new_run(client, one)["id"]
