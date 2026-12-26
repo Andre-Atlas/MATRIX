@@ -25,6 +25,10 @@ queued hundreds of jobs therefore alternates with the others instead of making t
 its jobs, with one worker slot or many. `enqueue(..., quota=N)` refuses (`JobQuotaExceeded`) a job
 when the project already has N open (`queued` or `running`) jobs of the `QUOTA_KINDS`; routes
 answer 429.
+
+Wake-up: on PostgreSQL `enqueue` also sends `NOTIFY matrix_jobs` when the job can run now. PostgreSQL delivers it when
+the caller's transaction commits (never for one rolled back), and a worker that listens claims at once instead of
+at its next poll. It is only a hint: jobs with a delay, retries and a lost notification wait for the poll, as before.
 """
 
 from __future__ import annotations
@@ -46,6 +50,7 @@ _SQLITE_CANDIDATES = 10
 # first is taken by a concurrent worker).
 _FAIR_PROJECTS = 5
 _QUOTA_LOCK_NS = 0x6D78_6A71  # "mxjq": pg_advisory_xact_lock(ns, hashtext(project_id))
+NOTIFY_CHANNEL = "matrix_jobs"
 OPEN_STATUSES = ("queued", "running")
 # Kinds a user starts from a route (benchmark, model evaluation, sandbox, experiment, safety scan, drift report): only
 # these count against the per-project quota. Follow-up and system jobs (online-eval scoring, webhook
@@ -152,6 +157,8 @@ def enqueue(
     )
     session.add(job)
     session.flush()
+    if run_after is None and not delay and session.get_bind().dialect.name == "postgresql":
+        session.execute(text(f"NOTIFY {NOTIFY_CHANNEL}"))  # sent on commit; several in one transaction are one
     return job
 
 
