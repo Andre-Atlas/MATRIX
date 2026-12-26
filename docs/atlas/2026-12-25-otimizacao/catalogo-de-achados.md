@@ -19,7 +19,7 @@ Uma melhora só conta quando as faixas do antes e do depois não se tocam, a med
 | 4 | F. Worker | AND-152 | 473 ms parados antes de cada tarefa | PR #160 |
 | 5 | D. Chamadas por tela | AND-150 | `Training` com 21 chamadas, 551 ms somados | PR #159 |
 | 6 | C. Leituras do banco | AND-149 | sessão em 46 ms, `Overview` em 38 | PR #161 |
-| 7 | E. Peso das telas | AND-151 | 180 KB em toda tela, 265 em `Models`; HTML de até 383 KB | a fazer |
+| 7 | E. Peso das telas | AND-151 | 180 KB em toda tela, 265 em `Models`; HTML de até 383 KB | PR #163 |
 
 ## A. Gateway sob carga
 
@@ -83,7 +83,9 @@ Na nuvem, o PR #160 levou a espera de 498 para 14 ms.
 | Id | Achado | Número do Mac | Estado |
 |---|---|---|---|
 | E1 | Toda tela carrega pelo menos 180 KB de JavaScript comprimido; `Models` 265, um trace 251, `Lineage` 247 | `tela.*.js` (ruído de 0 %) | Medido |
-| E2 | HTML de 383 KB em `Training`, 321 num dataset, 290 em `Traces`, 155 em `Sessions` e 120 em `Runs` | tabela por tela | Medido |
+| E2 | HTML de 383 KB em `Training`, 321 num dataset, 290 em `Traces`, 155 em `Sessions` e 120 em `Runs` | tabela por tela | Medido, peso baixo: é texto que se repete e chega comprimido cerca de 10 vezes menor (118 KB viram 11 em `Traces`, na nuvem). Fica como está |
+
+O excesso de E1 nas três telas era a biblioteca de grafos, carregada mesmo sem grafo aberto. Com o PR #163, `Models` cai para 211 KB, o trace para 198 e `Lineage` para 192.
 
 O tempo de script e de layout no navegador ficou entre 4 e 10 ms por tela e com muito ruído. Nesta máquina o peso custa pouco tempo; por isso a vertente é a última.
 
