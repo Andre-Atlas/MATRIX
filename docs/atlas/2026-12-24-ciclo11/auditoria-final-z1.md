@@ -183,25 +183,30 @@ do Ciclo 11 conclui com a AND-145. O do Ciclo 10 fica aberto só pela AND-128, q
 
 ## O que vem agora
 
-Nada disto é escopo. A medição do "antes" da otimização (`make perf-baseline`) roda no Mac sobre este `main`; os PRs #144, #145 e
-#146 entram só depois dela. Na mesma ida ao Mac vale repetir dois passos que o #151 mudou:
+Nada disto é escopo nem segura o fechamento. A medição do "antes" da otimização (`make perf-baseline`) roda no Mac sobre este
+`main`; os PRs #144, #145 e #146 entram só depois dela. Na mesma ida ao Mac:
 
-`make verify-scope SCOPE_ARGS="--only c4.trace-com-ferramentas-em-streaming --only c11.drift-de-traces-e-webhook"`
+1. Repetir os dois passos do roteiro que o #151 mudou:
+   `make verify-scope SCOPE_ARGS="--only c4.trace-com-ferramentas-em-streaming --only c11.drift-de-traces-e-webhook"`
+2. Abrir a tela dos passos do sandbox numa execução Docker. O erro visto no Mac é o Z-03, corrigido no #111; um teste do servidor
+   e um da web cobrem o caso, por isso não impede o fechamento. Se a tela ainda vier vazia, é correção de manutenção.
 
 ## Do André, em lote
 
-Nenhuma trava o fechamento. Uma decisão por linha:
+Lista única dos Ciclos 8 a 11. Nenhuma linha trava o fechamento.
 
-1. **Rótulos de RAG da calibração v3** (`context_recall`, `factual_correctness`, `noise_sensitivity`): revisar. É o que fecha a AND-128.
-2. **Notas das 25 conversas de exemplo** da calibração (as quatro métricas de conversa): revisar.
-3. **"Não faremos" dos achados leves:** aceitar F11-08 a F11-11, Z-10, Z-12, Z-15, Z-16, Z-18, Z-23, Z-24, A9-12, A9-13 e os pares do cache semântico.
-4. **OTLP `queued`:** ligar ou não. Proposta: não ligar; no uso de uma pessoa a gravação direta basta. Ligando, antes entram O1-02, O1-03, P1-02 e Z-11.
-5. **Regras compostas, cooldown e agrupamento de alertas:** proposta: não faremos.
-6. **UMAP e HDBSCAN na imagem do compose:** proposta: não incluir. O PCA mostra os dados reais, e o mapa melhor sai rodando a API no host.
-7. **Datasets oficiais do Hugging Face:** baixar ou não. Sem eles, as notas não se comparam com as publicadas.
-8. **SDK TypeScript:** publicar no npm ou deixar só no repositório.
-9. **`MATRIX_METRICS_TOKEN` na web por variável de ambiente,** e não como secret do compose: confirmar.
-10. **Alertas para fora do Mac** (Slack, PagerDuty): proposta: não faremos; hoje só receptor local.
-11. **Branch `wip/w1-n2-docker`:** pode ser apagada.
-12. **`CLAUDE.md` e `AGENTS.md`** ainda mandam trabalhar no branch `feat/ciclo4`: autorizar a troca pelo estado atual.
-13. **`lightgbm`:** a exceção da checagem vence em 24/01/2027; rever até lá.
+| # | Decisão | Recomendação |
+|---|---|---|
+| 1 | Rótulos de RAG da calibração v3 (`context_recall`, `factual_correctness`, `noise_sensitivity`) | Revisar primeiro: é só o que mantém a AND-128 aberta, e o juiz é fraco nessas três |
+| 2 | Notas das 25 conversas de exemplo da calibração | Revisar junto, pelo mesmo motivo |
+| 3 | Achados leves sem correção: F11-08 a F11-11, Z-10, Z-12, Z-15, Z-16, Z-18, Z-23, Z-24, A9-12, A9-13 e os pares do cache semântico | Aceitar como "não faremos" |
+| 4 | Ligar o OTLP `queued` | Não ligar: no uso de uma pessoa a gravação direta basta. Ligando, antes entram O1-02, O1-03, P1-02 e Z-11 |
+| 5 | Regras compostas, cooldown e agrupamento de alertas | Não faremos: ficaram fora do escopo aprovado |
+| 6 | Alertas para fora do Mac (Slack, PagerDuty) | Não faremos: o projeto é local |
+| 7 | UMAP e HDBSCAN na imagem do compose | Não incluir: o PCA mostra os dados reais, e o mapa melhor sai com a API no host |
+| 8 | Baixar os datasets oficiais do Hugging Face | Não baixar, a menos que queira comparar com notas publicadas |
+| 9 | Publicar o SDK TypeScript no npm | Não publicar: o uso é pessoal e ele funciona do repositório |
+| 10 | `MATRIX_METRICS_TOKEN` na web por variável de ambiente, e não secret do compose | Manter: tudo roda na mesma máquina |
+| 11 | `CLAUDE.md` e `AGENTS.md` ainda mandam trabalhar no branch `feat/ciclo4` | Autorizar a troca pelo estado atual |
+| 12 | Branch `wip/w1-n2-docker` | Apagar |
+| 13 | `lightgbm`: a exceção da checagem vence em 24/01/2027 | Rever até lá, com um lembrete |
