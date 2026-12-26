@@ -330,7 +330,8 @@ jobs:
           perf medir --label ci-b --quick --rounds 1 --no-profile --skip-build
           perf comparar ci-a ci-b
           test -s /tmp/perf/ci-a/flame/matrix.html
-          cat /tmp/perf/ci-a/resultado.md >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/perf/ci-a/resultado.md | tee -a "$GITHUB_STEP_SUMMARY"  # in the log too: the summary has no API
+          cat /tmp/perf/ci-a-contra-ci-b/comparacao.md
 
   # U2 (Ciclo 6): on pull requests, full-page screenshots of the main screens built from the base and
   # from the pull request (mock mode, no services), compared pixel by pixel. Differences do not fail
