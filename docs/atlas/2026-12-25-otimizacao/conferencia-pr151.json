@@ -1,0 +1,19 @@
+{
+ "project": "verify-scope-1798298066",
+ "steps": [
+  {
+   "name": "c11.drift-de-traces-e-webhook",
+   "criterion": "11",
+   "ok": true,
+   "seconds": 80.2,
+   "detail": "janela igual: sem drift em output_tokens/latency_ms; janela plantada (respostas longas): drift em ['latency_ms', 'output', 'output_tokens']; monitor: 1 alerta e 1 webhook assinado (HMAC válido) entregue ao receptor local, chaves ['delivery_id', 'drift_report_id', 'event', 'fired_at', 'link', 'project_id']"
+  },
+  {
+   "name": "c4.trace-com-ferramentas-em-streaming",
+   "criterion": "4",
+   "ok": true,
+   "seconds": 5.9,
+   "detail": "stream com tools pelo qwen2.5:7b: 3 pedaços, ferramenta consultar_clima({\"cidade\":\"Florianópolis\"}); o span do trace bca55d177707 traz o nome e os argumentos da chamada"
+  }
+ ]
+}
