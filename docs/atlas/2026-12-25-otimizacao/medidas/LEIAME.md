@@ -103,3 +103,78 @@ Todas do cenário `carga.stream.c64` (streaming com 64 clientes): a primeira med
 - `worker.drift.ms`: 9.8 % / 38.1 %
 
 Uso: uma melhora só conta com faixas separadas, mediana mudando 5 % ou mais **e** a métrica fora desta lista, ou com ganho muito maior que o ruído listado.
+
+
+---
+
+# Medidas do depois (AND-156)
+
+Medição de 2026-12-26 (tarde), mesmo Mac, mesmas versões, mesmo Chromium (revisão 1255, via `MATRIX_CHROMIUM`), escala 1, 5 rodadas por medição. **Commit medido: `dd42f8a06d4fbce51ff74d20108efa799037ce25`** (`main` com os PRs 144 a 165). O `antes` é o `10239cafb853c27315fe047dc29f3018bc0246ff`.
+
+## Pastas
+
+- `depois/`: medição completa com perfil. `antes-contra-depois/`: comparação completa e os flame graphs da diferença (vermelho pesa mais depois, azul pesa menos).
+- `antes-c64-N/`, `depois-c64-N/` (N = 1 a 3) e `antes-c64-N-contra-depois-c64-N/`: só a carga, 5 rodadas cada, alternando `10239caf` e `main` no mesmo clone (antes, depois, antes, depois…). No `10239caf` apliquei as duas edições da ferramenta (`MATRIX_CHROMIUM`) para a ferramenta ser a mesma nos dois lados, e as desfiz ao voltar ao `main`.
+- `antes-x4/`, `depois-x4/`, `antes-x4-contra-depois-x4/`: leituras com 4 vezes mais dados (`--scale 4`).
+- `ui-map-depois.md`: saída do `make ui-map`.
+
+## Condições e o que atrapalhou
+
+- Na tomada (100 %), `ollama ps` vazio, web, api e worker do compose parados, Spotlight calmo. Carga inicial da medição completa: 1,15. Não fechei nada.
+- Os blocos de carga começaram com carga 2 a 3 nos "antes" e 4,7 a 5,8 nos "depois" (o aviso "máquina já está ocupada" saiu nos três "depois"). Esse número é a média de 1 minuto e inclui o fim da rodada anterior, mas a diferença é sistemática e pode ter pesado nos "depois" de 64 clientes. Não dá para separar isso do efeito do código só com estas medições.
+- Nenhuma medição falhou, nenhum erro de carga (`*.erros` = 0). O único problema foi do `make ui-map`: o `python3` do sistema é o 3.9.6 e o script usa `zip(strict=...)`, então rodei o mesmo script com o Python do projeto (`uv run --project server python scripts/perf/ui_map.py`). O Makefile não foi mexido.
+- A comparação completa usa o `antes` já medido (PR #153); por isso a carga foi medida de novo, alternando os códigos, nos blocos de carga.
+
+## Resultado da comparação completa (`antes` contra `depois`)
+
+153 dentro do ruído, **49 melhorou, 17 piorou**. Maiores ganhos: gravação OTLP 7 889 → 17 872 spans/s (+127 %), métricas 3 514 → 13 962 pontos/s (+297 %), OTLP com 1 cliente 15 → 60 req/s e com 16 clientes 73 → 234 req/s, sessão (leitura) 51 → 28 ms p95, visão geral 40 → 25 ms p95, tela da sessão 50 → 29 ms, treino 75 → 46 ms, espera do worker para começar 473 → 24 ms, JS das telas lineage, models e trace -20 % a -22 %. Chat e stream com 1 e 16 clientes: +15 % a +57 % req/s.
+
+## Tudo o que piorou
+
+| Métrica | Antes | Depois | Ganho | Ruído antes / depois |
+|---|---:|---:|---:|---:|
+| `carga.chat-hit.c16.p99` (ms) | 94,4 | 148,3 | -57,1 % | 11,2 % / 5,6 % |
+| `carga.chat-hit.c64.p99` (ms) | 236,4 | 1 559 | -559,3 % | 11,1 % / 21,3 % |
+| `carga.chat-hit.c64.rps` (req/s) | 448,1 | 196,6 | -56,1 % | 3,8 % / 59,1 % |
+| `carga.chat-miss.c1.p99` (ms) | 10,3 | 10,9 | -6,3 % | 6,6 % / 4,5 % |
+| `carga.chat-miss.c16.p99` (ms) | 90,5 | 145,2 | -60,6 % | 10,1 % / 9,7 % |
+| `carga.chat-miss.c64.p50` (ms) | 141,4 | 261,2 | -84,7 % | 50,3 % / 16,8 % |
+| `carga.otlp.c64.p99` (ms) | 510,6 | 2 040 | -299,5 % | 1,3 % / 15,7 % |
+| `carga.otlp.c64.rps` (req/s) | 167,5 | 134,1 | -19,9 % | 3,9 % / 3,4 % |
+| `carga.stream.c16.p99` (ms) | 94,6 | 141,4 | -49,5 % | 7,9 % / 6,5 % |
+| `carga.stream.c64.p50` (ms) | 162,0 | 233,1 | -43,9 % | 10,0 % / 11,1 % |
+| `carga.stream.c64.rps` (req/s) | 288,5 | 173,1 | -40,0 % | 66,7 % / 14,7 % |
+| `navegador.experiments.dom` (nós) | 84,0 | 94,0 | -11,9 % | 0 % / 0 % |
+| `navegador.lineage.fcp` (ms) | 36,0 | 44,0 | -22,2 % | 33,3 % / 9,1 % |
+| `navegador.lineage.lcp` (ms) | 36,0 | 44,0 | -22,2 % | 33,3 % / 9,1 % |
+| `navegador.overview.fcp` (ms) | 44,0 | 60,0 | -36,4 % | 27,3 % / 26,7 % |
+| `navegador.traces.fcp` (ms) | 44,0 | 100,0 | -127,3 % | 18,2 % / 8,0 % |
+| `tela.run.p50` (ms) | 12,9 | 13,7 | -6,5 % | 1,1 % / 3,4 % |
+
+### O que se repete e o que não
+
+- **Carga com 64 clientes piorou de forma repetida.** Nos 3 blocos alternados, o gateway (chat-hit, chat-miss, stream) caiu de cerca de 450 para cerca de 170 req/s e o p99 passou de ~220 ms para ~1 700 ms; o OTLP caiu de ~170 para ~135 req/s e o p99 de ~510 para ~2 050 ms. Os "antes" têm ruído de 1 % a 5 % nessas métricas, então o "antes" é estável e o "depois" é o que oscila (ruído de 10 % a 60 %). É um recuo real a investigar, não um acaso; a ressalva acima sobre a carga inicial maior nos "depois" vale, mas não explica 60 %.
+
+| Métrica | bloco 1 (antes → depois, ganho) | bloco 2 | bloco 3 |
+|---|---|---|---|
+| `carga.chat-hit.c16.p99` | 88,2 → 147,0 (-66,6 %) | 84,5 → 142,0 (-68,0 %) | 84,0 → 147,2 (-75,4 %) |
+| `carga.chat-hit.c64.rps` | 465,2 → 179,7 (-61,4 %) | 463,9 → 176,5 (-62,0 %) | 461,7 → 162,9 (-64,7 %) |
+| `carga.chat-hit.c64.p99` | 221,1 → 1 750 (-691,8 %) | 221,5 → 1 638 (-639,6 %) | 221,6 → 1 727 (-679,2 %) |
+| `carga.chat-miss.c64.rps` | 449,4 → 176,2 (-60,8 %) | 397,7 → 171,6 (-56,9 %) | 442,6 → 167,9 (-62,1 %) |
+| `carga.otlp.c64.rps` | 170,0 → 133,3 (-21,6 %) | 170,2 → 134,6 (-20,9 %) | 168,8 → 137,5 (-18,5 %) |
+| `carga.otlp.c64.p99` | 511,4 → 2 064 (-303,5 %) | 509,3 → 1 997 (-292,2 %) | 508,1 → 2 113 (-315,9 %) |
+| `carga.stream.c64.rps` | 419,3 → 172,3 (-58,9 %) | 422,0 → 165,2 (-60,9 %) | 422,2 → 176,3 (-58,2 %) |
+| `carga.stream.c64.p50` | 148,5 → 246,1 (-65,7 %) | 147,6 → 266,1 (-80,3 %) | 147,8 → 231,9 (-56,9 %) |
+| `carga.chat-hit.c1.rps` | 217,8 → 325,2 (+49,3 %) | 218,3 → 325,9 (+49,3 %) | 208,1 → 329,7 (+58,4 %) |
+| `carga.chat-hit.c16.rps` | 475,9 → 563,4 (+18,4 %) | 478,0 → 579,6 (+21,3 %) | 481,0 → 557,1 (+15,8 %) |
+| `carga.otlp.c1.rps` | 15,2 → 59,8 (+293,4 %) | 15,0 → 59,9 (+299,3 %) | 15,0 → 59,8 (+298,7 %) |
+| `carga.otlp.c16.rps` | 74,0 → 233,6 (+215,7 %) | 74,9 → 232,7 (+210,7 %) | 74,8 → 233,9 (+212,7 %) |
+
+- **p99 com 16 clientes subiu** (chat-hit, chat-miss, stream: ~88 → ~145 ms), repetido nos 3 blocos, embora p50 e req/s com 16 clientes tenham melhorado. Mesma família do item anterior: a cauda piorou.
+- **Navegador:** `navegador.traces.fcp` 44 → 100 ms, `navegador.overview.fcp` 44 → 60 ms, `navegador.lineage.fcp/lcp` 36 → 44 ms e `navegador.experiments.dom` +10 nós. Os tempos do navegador vêm em degraus de 4 ms e tinham ruído de 20 % a 35 % já no `antes`; com 5 rodadas, não tratar como prova. O LCP de `traces` e `overview` melhorou muito (352 → 100 e 336 → 60 ms).
+- `tela.run.p50` 12,9 → 13,7 ms (+6 %, dentro do ruído por qualquer outra conta): provavelmente nada.
+- **Leituras com 4 vezes mais dados:** nenhuma piorou, 19 melhoraram, 27 dentro do ruído. Sessão 90 → 34 ms p95, visão geral 84 → 58 ms p95; gravação OTLP 8 338 → 21 169 spans/s e métricas 3 669 → 14 684 pontos/s.
+
+## Menus e ligações (`make ui-map`)
+
+Itens no menu principal: **19**, em 4 grupos (antes: 23 numa lista só). Telas: 55. Ligações entre áreas diferentes: **59** (antes 37; subiu, porque as áreas passaram a se ligar mais). Áreas sem saída para outra área: **0** (antes 6). Áreas a que só se chega pelo menu: **0** (antes 5). A tabela completa está em `ui-map-depois.md`. Não medi as ligações desligadas na tela de uma run nem os 8 percursos (o `ui-map` não os imprime).
