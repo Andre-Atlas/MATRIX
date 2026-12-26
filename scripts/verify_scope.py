@@ -1084,6 +1084,14 @@ def _rule_secret() -> bytes:
     return value.encode()
 
 
+def _drift_prompts(stamp: int) -> tuple[list[tuple[str, int]], ...]:
+    """Referência, janela igual e janela plantada: `(pedido, max_tokens)`. Textos novos em cada janela, porque o cache exato não
+    pode virar "latência menor"; a janela igual só troca números, senão a própria pergunta já seria um drift."""
+    same = "Responda só com um número de 1 a 9. Rodada {}, tentativa {}."
+    return ([(same.format(stamp, 100 + i), 4) for i in range(31)], [(same.format(stamp, 200 + i), 4) for i in range(31)],
+            [(f"Escreva uma história de cinco frases sobre um gato chamado Tom, versão {stamp}-{i}.", 150) for i in range(31)])
+
+
 def step_c11_drift_traces(ctx: Ctx) -> str:
     """D1, D2, W1: referência e janela atual de traces REAIS do gateway, drift plantado, alerta e webhook para um receptor local."""
     ctx.project()
@@ -1104,11 +1112,7 @@ def step_c11_drift_traces(ctx: Ctx) -> str:
         time.sleep(1.2)
         return start, datetime.now(UTC)
 
-    stamp = int(time.time())  # textos novos a cada rodada e em cada janela: o cache exato não pode virar "latência menor"
-    short = [(f"Responda só com um número de 1 a 9. Rodada {stamp}, tentativa {i}.", 4) for i in range(31)]
-    short2 = [(f"Responda só com um número de 1 a 9. Outra rodada {stamp}, tentativa {i}.", 4) for i in range(31)]
-    long_ = [(f"Escreva uma história de cinco frases sobre um gato chamado Tom, versão {stamp}-{i}.", 150) for i in range(31)]
-    ref, same, planted = window(short), window(short2), window(long_)
+    ref, same, planted = (window(prompts) for prompts in _drift_prompts(int(time.time())))
     time.sleep(10)  # a ingestão dos spans é assíncrona
 
     def source(w: tuple[datetime, datetime]) -> dict[str, Any]:
@@ -1129,7 +1133,10 @@ def step_c11_drift_traces(ctx: Ctx) -> str:
     for name, rep in (("amostra igual", calm), ("drift plantado", shifted)):
         if rep.get("status") != "done":
             raise StepFailed(f"relatório ({name}) terminou como {rep.get('status')}: {str(rep.get('error'))[:200]}")
-    if calm_cols := drifted(calm) & {"output_tokens", "latency_ms"}:
+    asked = next((c for c in calm.get("columns") or [] if c.get("name") == "input"), {})
+    if asked.get("verdict") in (None, "insufficient_data"):
+        raise StepFailed(f"a pergunta das chamadas do gateway não entrou na coluna input: {asked.get('verdict')} ({asked.get('reason')})")
+    if calm_cols := drifted(calm) & {"input", "output_tokens", "latency_ms"}:
         raise StepFailed(f"falso positivo: a janela igual acusou drift em {sorted(calm_cols)}")
     if "output_tokens" not in drifted(shifted):
         got = [{k: c.get(k) for k in ("name", "drifted", "test", "p_value", "statistic")} for c in shifted.get("columns") or []]
@@ -1302,18 +1309,21 @@ def step_c4_stream_tools(ctx: Ctx) -> str:
     if name_seen != "consultar_clima" or "Florian" not in args_seen:
         raise StepFailed(f"o modelo não pediu a ferramenta pelo stream: nome {name_seen!r}, argumentos {args_seen!r} ({chunks} pedaços)")
 
-    def find() -> dict[str, Any] | None:
+    def find() -> str | None:
+        # O pedido também cita a ferramenta e a cidade: só vale a chamada na saída do span, nunca o texto do trace inteiro.
         listed = ctx.http.get("/api/v1/traces", headers=ctx.key_headers(), params={"name": "gateway.chat_completions", "limit": 20})
         for item in (listed.json().get("items", []) if listed.status_code == 200 else []):
             detail = ctx.http.get(f"/api/v1/traces/{item['trace_id']}", headers=ctx.key_headers())
-            text = json.dumps(detail.json(), ensure_ascii=False) if detail.status_code == 200 else ""
-            if marker in text and "consultar_clima" in text and "Florian" in text.split("tool_call.function.arguments", 1)[-1]:
-                return detail.json()
+            if detail.status_code != 200 or marker not in json.dumps(detail.json(), ensure_ascii=False):
+                continue
+            calls = [c for s in detail.json().get("spans") or [] for m in s.get("output_messages") or [] for c in m.get("tool_calls") or []]
+            if any(c.get("name") == "consultar_clima" and "Florian" in str(c.get("arguments")) for c in calls):
+                return str(item["trace_id"])
         return None
 
-    trace = _poll(find, lambda v: v is not None, "o trace com a ferramenta no span", timeout=60.0, every=3.0)
+    trace_id = _poll(find, lambda v: v is not None, "o trace com a ferramenta no span", timeout=60.0, every=3.0)
     return (f"stream com tools pelo {JUDGE_MODEL}: {chunks} pedaços, ferramenta {name_seen}({args_seen.strip()[:60]}); "
-            f"o span do trace {str(trace.get('trace_id') or '')[:12]} traz o nome e os argumentos da chamada")
+            f"o span do trace {trace_id[:12]} traz o nome e os argumentos da chamada")
 
 
 

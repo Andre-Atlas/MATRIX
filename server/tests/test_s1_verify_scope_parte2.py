@@ -387,7 +387,7 @@ def test_c2_vectors_must_be_real_with_enough_texts():
 
 
 def test_c4_stream_with_tools_must_show_the_tool_in_the_span():
-    def fake(args: str, span_has_args: bool) -> Fake:
+    def fake(args: str, span_has_call: bool) -> Fake:
         f = Fake()
         f.on("POST", "/api/v1/gateway/keys", httpx.Response(201, json={"key": {"id": "k1"}, "secret": "mxv_s"}))
         held: dict[str, str] = {}
@@ -400,8 +400,9 @@ def test_c4_stream_with_tools_must_show_the_tool_in_the_span():
         f.on("POST", "/api/v1/gateway/chat/completions", chat)
         f.on("GET", "/api/v1/traces", {"items": [{"trace_id": "t1"}]})
         f.on("GET", "/api/v1/traces/t1", lambda _r: httpx.Response(200, json={"spans": [{
-            "input": held.get("text", ""), "tool_call.function.name": "consultar_clima",
-            "tool_call.function.arguments": '{"cidade":"Florianópolis"}' if span_has_args else ""}]}))
+            "input": None, "input_messages": [{"role": "user", "content": held.get("text", "")}],
+            "output_messages": [{"role": "assistant", "content": "", "tool_calls": [
+                {"name": "consultar_clima", "arguments": '{"cidade":"Florianópolis"}'}] if span_has_call else []}]}]}))
         return f
 
     assert _run(make(fake('{"cidade":"Florianópolis"}', True)), "c4.trace-com-ferramentas-em-streaming").ok
@@ -444,3 +445,23 @@ def test_c11_memory_latency_fails_when_a_model_is_evicted(monkeypatch):
     assert not res.ok and "nem os três modelos" in res.detail
     res = run(fake(["qwen2.5:7b", "qwen2.5:0.5b", "all-minilm:latest"], growth=3e9))
     assert not res.ok and "swap cresceu" in res.detail
+
+
+def test_c11_the_calm_window_asks_the_same_and_the_planted_one_does_not():
+    """The questions of gateway calls are a drift column since F11-12: the two "equal" windows must not differ in it."""
+    from matrix_server.drift.config import DriftConfig
+    from matrix_server.drift.engine import compare
+    from matrix_server.drift.table import Table
+
+    ref, calm, planted = ([t for t, _ in w] for w in vs._drift_prompts(1798265959))
+    assert len({*ref, *calm, *planted}) == 93  # no window is answered by the exact cache of another
+
+    side = {"type": "traces", "window": {"from": "2026-12-26T00:00:00Z", "to": "2026-12-27T00:00:00Z"}}
+    config = DriftConfig.model_validate({"reference": side, "current": side, "text_columns": ["input"]})
+
+    def verdict(current: list[str]) -> str:
+        _, result = compare(*(Table({"input": w}, len(w), len(w)) for w in (ref, current)), config)
+        return result["columns"][0]["verdict"]
+
+    assert (verdict(calm), verdict(planted)) == ("no_drift", "drift")
+    assert verdict([t.replace("Rodada", "Outra rodada") for t in calm]) == "drift"  # one word more would be a false alarm
