@@ -105,6 +105,17 @@ class SpanStore(Protocol):
 
 # --------------------------------------------------------------------------- shared helpers
 
+# How ClickHouse gathers the writes that arrive together before it stores them (`async_insert`), with the answer only
+# after they are stored. The server's own wait goes from 50 ms with one client to 200 ms with many, and that wait was
+# nearly the whole time of an ingestion request and of a batch of run metrics on the Mac. Up to 50 ms still puts the
+# writes of many clients in at most 20 parts a second per table, far below what the merges take.
+ASYNC_INSERT_SETTINGS = {
+    "async_insert": 1,
+    "wait_for_async_insert": 1,
+    "async_insert_busy_timeout_min_ms": 5,
+    "async_insert_busy_timeout_max_ms": 50,
+}
+
 
 def to_micros(value: datetime) -> int:
     if value.tzinfo is None:
@@ -651,7 +662,7 @@ class ClickHouseSpanStore:
         self.database = database
         self.table = f"`{database}`.`spans`"
         self.ttl_days = ttl_days
-        self._insert_settings = {"async_insert": 1, "wait_for_async_insert": 1} if async_insert else {}
+        self._insert_settings = dict(ASYNC_INSERT_SETTINGS) if async_insert else {}
         self._client = client if client is not None else self._connect(url)
         self._version_lock = threading.Lock()
         self._last_version = 0

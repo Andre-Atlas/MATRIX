@@ -26,6 +26,7 @@ from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import unquote, urlsplit
 
 from matrix_server.config import Settings
+from matrix_server.storage.spans import ASYNC_INSERT_SETTINGS
 
 Axis = Literal["step", "time"]
 SYS_PREFIX = "sys/"
@@ -324,7 +325,7 @@ class ClickHouseMetricStore:
             raise ValueError("invalid ClickHouse database name")
         self.database = database
         self.table = f"`{database}`.`run_metrics`"
-        self._insert_settings = {"async_insert": 1, "wait_for_async_insert": 1} if async_insert else {}
+        self._insert_settings = dict(ASYNC_INSERT_SETTINGS) if async_insert else {}
         self._client = client if client is not None else self._connect(url)
         self._version_lock = threading.Lock()
         self._last_version = 0
