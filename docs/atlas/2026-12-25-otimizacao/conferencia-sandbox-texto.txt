@@ -1,0 +1,184 @@
+=== LISTA ===
+Agent Sandboxes
+
+Agent evaluations isolated in Docker containers (Inspect AI)
+
++ New Sandbox Run
+SANDBOX RUNS
+1
+1 completed · 0 failed
+PASS RATE
+100.0%
+1 / 1 tasks passed
+AVG STEPS / TASK
+1.0
+inspect transcript telemetry
+ACTIVE CONTAINERS
+0 active
+one Docker container per task
+Search runs
+Filter by status
+All Statuses
+Queued
+Running
+Completed
+Failed
+Cancelled
+Sandbox Unavailable
+Filter by runtime backend
+All Runtimes
+Inspect AI
+Docker
+Local Sandbox
+Showing 1 of 1 runs
+RUN ID	DATASET / TASK	SOLVER	SCORER	RUNTIME	STEPS	TOKENS	DURATION	VERDICT	STARTED (UTC)	
+ACTIONS
+
+7a45d34e086b426eadec81c0ecb6c3f2	
+c10-sandbox
+default
+	
+react
+agent
+	pytest	Docker	1	0	1.22 s	
+✓
+Pass	2026-12-26 15:16:24	
+Inspect
+7a45d34e086b426eadec81c0ecb6c3f2
+c10-sandbox
+Docker
+100.0% Pass Rate
+0 tokens
+Close Inspection View
+
+Trace of ola
+Open in the trace inspector
+
+STEPS TIMELINE
+1 step
+Navigate with ↑ ↓
+#01
+Step
+✓
+exit 0
+233 ms
+
+Execute bash
+
+$ echo oi > a.py && ls
+Step #01
+Step
+bash
+✓
+exit 0
+233 ms
+0
+AGENT THOUGHT
+
+Execute bash
+
+INVOCATION COMMAND & ARGUMENTS
+$ echo oi > a.py && ls
+stdout / stderr
+(has output)
+Modified Files Diff
+Scorer Verdict
+✓
+passed
+Wrap lines
+Copy Output
+STDOUT
+a.py
+
+=== RUN ===
+Agent Sandboxes
+
+Agent evaluations isolated in Docker containers (Inspect AI)
+
++ New Sandbox Run
+SANDBOX RUNS
+1
+1 completed · 0 failed
+PASS RATE
+100.0%
+1 / 1 tasks passed
+AVG STEPS / TASK
+1.0
+inspect transcript telemetry
+ACTIVE CONTAINERS
+0 active
+one Docker container per task
+Search runs
+Filter by status
+All Statuses
+Queued
+Running
+Completed
+Failed
+Cancelled
+Sandbox Unavailable
+Filter by runtime backend
+All Runtimes
+Inspect AI
+Docker
+Local Sandbox
+Showing 1 of 1 runs
+RUN ID	DATASET / TASK	SOLVER	SCORER	RUNTIME	STEPS	TOKENS	DURATION	VERDICT	STARTED (UTC)	
+ACTIONS
+
+7a45d34e086b426eadec81c0ecb6c3f2	
+c10-sandbox
+default
+	
+react
+agent
+	pytest	Docker	1	0	1.22 s	
+✓
+Pass	2026-12-26 15:16:24	
+Inspect
+7a45d34e086b426eadec81c0ecb6c3f2
+c10-sandbox
+Docker
+100.0% Pass Rate
+0 tokens
+Close Inspection View
+
+Trace of ola
+Open in the trace inspector
+
+STEPS TIMELINE
+1 step
+Navigate with ↑ ↓
+#01
+Step
+✓
+exit 0
+233 ms
+
+Execute bash
+
+$ echo oi > a.py && ls
+Step #01
+Step
+bash
+✓
+exit 0
+233 ms
+0
+AGENT THOUGHT
+
+Execute bash
+
+INVOCATION COMMAND & ARGUMENTS
+$ echo oi > a.py && ls
+stdout / stderr
+(has output)
+Modified Files Diff
+Scorer Verdict
+✓
+passed
+Wrap lines
+Copy Output
+STDOUT
+a.py
+

@@ -38,7 +38,7 @@ async function visit(page, cdp, url) {
 
 async function main() {
   const input = JSON.parse(fs.readFileSync(0, "utf8"));
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.MATRIX_CHROMIUM ? { executablePath: process.env.MATRIX_CHROMIUM } : {});
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     await context.addCookies(input.cookies.map((c) => ({ ...c, url: input.base })));
