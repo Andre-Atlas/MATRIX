@@ -6,11 +6,11 @@
 
 | | `sync` (padrão) | `queued` (opcional) |
 |---|---|---|
-| Quando responde 200 | Depois que o armazenamento de spans tem os spans. No ClickHouse, depois do flush do `async_insert` (`wait_for_async_insert=1`), ~200 ms por requisição. | Assim que o lote foi decodificado, validado e entrou na fila em memória. |
+| Quando responde 200 | Depois que o armazenamento de spans tem os spans. No ClickHouse, depois do flush do `async_insert` (`wait_for_async_insert=1`), que espera de 5 a 50 ms conforme o movimento. Até 26/12/2026 eram de 50 a 200 ms, o padrão do ClickHouse. | Assim que o lote foi decodificado, validado e entrou na fila em memória. |
 | Garantia | Um 200 quer dizer gravado. | Um 200 quer dizer aceito. **O que estiver na fila se perde se o processo da API cair** (SIGKILL, falta de memória, travamento). |
 | Fila cheia | Não há fila. | 503 com `Retry-After: 1`; o lote inteiro fica de fora e o exportador OTLP tenta de novo. |
 | Ganchos de ingestão (regras, avaliação online) | Na própria requisição. | Na thread que grava a fila, logo depois de cada gravação, na ordem de chegada. |
-| Como grava no ClickHouse | `async_insert=1`, `wait_for_async_insert=1` | Insert comum, síncrono, em lotes montados pela fila (o servidor não precisa juntar nada). |
+| Como grava no ClickHouse | `async_insert=1`, `wait_for_async_insert=1`, espera de 5 a 50 ms (`ASYNC_INSERT_SETTINGS`) | Insert comum, síncrono, em lotes montados pela fila (o servidor não precisa juntar nada). |
 
 Nos dois modos as respostas 400 (corpo ilegível), 413 (corpo ou atributos grandes demais), 415 (tipo ou codificação) e o `partial_success` com os spans recusados são iguais: a decodificação e a validação continuam na requisição.
 

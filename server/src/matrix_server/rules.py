@@ -344,6 +344,15 @@ def _enabled_rules(session: Session, project_id: str) -> list[Rule]:
     )
 
 
+def _trace_rules(session: Session, project_id: str) -> list[Rule]:
+    """The enabled rules about traces themselves, not about their scores, feedback or drift."""
+    return [
+        r
+        for r in _enabled_rules(session, project_id)
+        if not {"score_name", "feedback", "drift"} & set(r.condition or {})
+    ]
+
+
 def evaluate_on_score(session: Session, project_id: str, score: Score, span_store: Any | None = None) -> int:
     """Fire the project's score/feedback rules matching `score`; returns how many rules fired.
 
@@ -370,13 +379,13 @@ def evaluate_on_trace(
         return 0
     session = session_factory()
     try:
-        rules = [
-            r
-            for r in _enabled_rules(session, project_id)
-            if not {"score_name", "feedback", "drift"} & set(r.condition or {})
-        ]
-        if not rules:
+        # Every ingestion request asks this, and most projects have no rule: one `SELECT` in autocommit is one round
+        # trip to PostgreSQL instead of three. The rules that apply are read again below, in the transaction that fires.
+        session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
+        if not _trace_rules(session, project_id):
             return 0
+        session.commit()  # back to ordinary transactions
+        rules = _trace_rules(session, project_id)
         fired = 0
         for trace_id in trace_ids:
             found = span_store.get_trace(project_id, trace_id)
