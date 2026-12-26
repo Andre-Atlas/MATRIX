@@ -178,3 +178,64 @@ Medição de 2026-12-26 (tarde), mesmo Mac, mesmas versões, mesmo Chromium (rev
 ## Menus e ligações (`make ui-map`)
 
 Itens no menu principal: **19**, em 4 grupos (antes: 23 numa lista só). Telas: 55. Ligações entre áreas diferentes: **59** (antes 37; subiu, porque as áreas passaram a se ligar mais). Áreas sem saída para outra área: **0** (antes 6). Áreas a que só se chega pelo menu: **0** (antes 5). A tabela completa está em `ui-map-depois.md`. Não medi as ligações desligadas na tela de uma run nem os 8 percursos (o `ui-map` não os imprime).
+
+
+---
+
+# Carga de novo, com o gerador corrigido (AND-156)
+
+Medição de 2026-12-26 (noite), mesmo Mac, só o fluxo `carga` (1, 16 e 64 clientes), 5 rodadas por medição, sem perfil, 3 blocos alternados (antes, depois, antes, depois…). Substitui a leitura da carga com 64 clientes da seção anterior: aquela queda vinha do gerador de carga (os clientes dividiam um pool do httpx), não do MATRIX.
+
+## Códigos medidos
+
+- **Antes:** `10239cafb853c27315fe047dc29f3018bc0246ff`, num worktree separado, com `scripts/perf/` e `scripts/load_gateway_otlp.py` copiados da branch `claude/carga-sem-travar` (PR #167, ainda não mesclado), ou seja, a mesma ferramenta do depois (`TOOL_VERSION` 2). O código do MATRIX do worktree é o do commit; o ambiente Python foi o mesmo, com `PYTHONPATH` apontando para o `server/src` do worktree (conferido: o módulo importado era o do worktree).
+- **Depois:** `b41c02c1` (`claude/carga-sem-travar`). Essa branch só muda a ferramenta; o código do MATRIX (`server`, `apps`, `sdk`) é o do `main` `e13182e`. Medições marcadas "sem mudanças locais" (`dirty: false`) nos dois lados.
+
+## Condições
+
+Na tomada, sem modo de pouca energia, `ollama ps` vazio, web, api e worker do compose parados (PostgreSQL, ClickHouse e apoio ligados), fila OTLP desligada. Não fechei nada.
+
+| Bloco | Carga inicial antes | Carga inicial depois |
+|---|---:|---:|
+| 1 | 1,06 | 4,35 |
+| 2 | 2,89 | 4,34 |
+| 3 | 4,51 | 3,95 |
+
+A carga inicial passou de 4 em três medições (depois-1: 4,35; depois-2: 4,34; antes-3: 4,51). É a média de 1 minuto e inclui o fim da rodada anterior; o script avisou "máquina já está ocupada" nessas. Mesmo assim os dois lados ficaram parecidos entre si, e o efeito medido é grande.
+
+## Resultado por bloco (mediana das 5 rodadas)
+
+| Bloco | Cenário | Clientes | req/s antes → depois | p50 ms antes → depois | p99 ms antes → depois | erros a/d | rodadas com p99>1 s a/d |
+|---|---|---|---|---|---|---|---|
+| 1 | chat-hit | 16 | 472,7 → 912,3 | 30,1 → 16,1 | 89,5 → 35,2 | 0/0 | 0/5 · 0/5 |
+| 1 | chat-hit | 64 | 462,2 → 779,5 | 134,6 → 79,8 | 221,2 → 126,5 | 0/0 | 0/5 · 0/5 |
+| 1 | chat-miss | 16 | 463,7 → 866,8 | 30,9 → 16,9 | 87,0 → 39,4 | 0/0 | 0/5 · 0/5 |
+| 1 | chat-miss | 64 | 452,3 → 750,3 | 138,2 → 82,4 | 227,9 → 144,1 | 0/0 | 0/5 · 0/5 |
+| 1 | stream | 16 | 434,5 → 803,5 | 32,9 → 18,2 | 92,2 → 41,5 | 0/0 | 0/5 · 0/5 |
+| 1 | stream | 64 | 422,8 → 700,5 | 148,4 → 88,3 | 244,2 → 140,9 | 0/0 | 0/5 · 0/5 |
+| 1 | otlp | 16 | 73,3 → 236,8 | 220,9 → 66,4 | 267,0 → 118,8 | 0/0 | 0/5 · 0/5 |
+| 1 | otlp | 64 | 170,0 → 442,9 | 434,6 → 139,1 | 501,7 → 228,4 | 0/0 | 0/5 · 0/5 |
+| 2 | chat-hit | 16 | 470,9 → 908,9 | 30,1 → 16,2 | 88,5 → 35,5 | 0/0 | 0/5 · 0/5 |
+| 2 | chat-hit | 64 | 459,8 → 779,7 | 135,1 → 80,1 | 226,4 → 124,8 | 0/0 | 0/5 · 0/5 |
+| 2 | chat-miss | 16 | 465,0 → 866,3 | 31,1 → 16,9 | 85,5 → 39,1 | 0/0 | 0/5 · 0/5 |
+| 2 | chat-miss | 64 | 449,2 → 752,6 | 138,7 → 82,0 | 233,6 → 142,6 | 0/0 | 0/5 · 0/5 |
+| 2 | stream | 16 | 434,2 → 810,3 | 32,8 → 18,1 | 92,6 → 41,8 | 0/0 | 0/5 · 0/5 |
+| 2 | stream | 64 | 422,3 → 702,6 | 147,8 → 87,4 | 249,7 → 149,0 | 0/0 | 0/5 · 0/5 |
+| 2 | otlp | 16 | 74,4 → 233,7 | 217,9 → 67,7 | 269,3 → 94,3 | 0/0 | 0/5 · 0/5 |
+| 2 | otlp | 64 | 171,7 → 451,0 | 433,7 → 136,0 | 495,9 → 218,1 | 0/0 | 0/5 · 0/5 |
+| 3 | chat-hit | 16 | 473,3 → 910,1 | 30,0 → 16,1 | 87,0 → 36,3 | 0/0 | 0/5 · 0/5 |
+| 3 | chat-hit | 64 | 460,0 → 782,2 | 135,8 → 79,5 | 229,0 → 121,6 | 0/0 | 0/5 · 0/5 |
+| 3 | chat-miss | 16 | 462,2 → 866,9 | 31,2 → 16,8 | 87,9 → 39,3 | 0/0 | 0/5 · 0/5 |
+| 3 | chat-miss | 64 | 449,8 → 755,9 | 138,9 → 81,3 | 232,4 → 141,0 | 0/0 | 0/5 · 0/5 |
+| 3 | stream | 16 | 435,5 → 806,4 | 32,8 → 18,2 | 92,2 → 41,9 | 0/0 | 0/5 · 0/5 |
+| 3 | stream | 64 | 424,0 → 699,1 | 147,6 → 87,7 | 245,2 → 150,7 | 0/0 | 0/5 · 0/5 |
+| 3 | otlp | 16 | 75,0 → 236,7 | 217,5 → 66,4 | 268,8 → 110,3 | 0/0 | 0/5 · 0/5 |
+| 3 | otlp | 64 | 168,4 → 447,9 | 435,2 → 137,5 | 497,9 → 233,9 | 0/0 | 0/5 · 0/5 |
+
+- **Erros:** zero em todas as cargas, nos dois lados e nos 3 blocos.
+- **Regime lento (p99 acima de 1 s):** nenhuma das 5 rodadas de nenhuma medição, antes ou depois, com 16 ou 64 clientes. O regime lento de 1 a 2 s com 64 clientes, visto na medição anterior, não apareceu mais com o gerador corrigido.
+- **Comparações** (`antes-carga2-N-contra-depois-carga2-N/comparacao.md`): bloco 1: 17 dentro do ruído, 35 melhorou, 1 piorou; blocos 2 e 3: 18 dentro do ruído, 35 melhorou, 0 piorou. A única "piora" (bloco 1) é `carga.chat-miss.c1.p99`, 10,3 → 11,1 ms (-7 %), que não se repetiu nos outros blocos.
+
+## Leitura
+
+Com o gerador corrigido, não há queda com 64 clientes: o gateway sobe de cerca de 450 para 700 a 780 req/s (+55 % a +70 %) e o OTLP de 170 para 445 req/s, com p50 e p99 menores nos dois lados do 16 e do 64. Os números se repetem nos 3 blocos com diferença de poucos por cento. Os números absolutos do "antes" com 64 clientes quase não mudaram em relação à medição anterior (a ferramenta velha ainda media bem lá); o que mudou foi o "depois", que estava subestimado pelo gerador.
