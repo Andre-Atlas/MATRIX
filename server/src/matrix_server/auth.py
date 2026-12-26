@@ -442,6 +442,9 @@ def _resolve(request: Request, spec: RbacSpec) -> Principal:
     project_id, conflict = _requested_project(request)
     db: Session = request.app.state.session_factory()
     try:
+        # One read, and now and then one write of a single row: without a transaction, PostgreSQL gets one round
+        # trip instead of `BEGIN`, `SELECT` and `COMMIT`, on every call of the API.
+        db.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
         if kind == "api_key":
             key = authenticate_key(db, raw)
             key_values = (key.id, key.project_id, key.scopes, key.prefix) if key is not None else None

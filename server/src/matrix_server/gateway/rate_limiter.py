@@ -15,11 +15,13 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Any
 
-from sqlalchemy import case, delete, select, tuple_, update
+from sqlalchemy import BigInteger, and_, bindparam, case, delete, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server.gateway.models import GatewayRateWindow
@@ -29,6 +31,61 @@ def _current_window_start(window_seconds: float, now: float | None = None) -> in
     ts = int(now if now is not None else time.time())
     w = max(1, int(window_seconds))
     return (ts // w) * w
+
+
+def _no_disk_wait(dialect: str) -> tuple[Any, ...]:
+    """A condition, always true, that turns `synchronous_commit` off for the statement's own transaction
+    (PostgreSQL; nothing elsewhere). A window's counters live for a minute: losing the last fraction of a second of
+    them if the server crashes costs nothing, and without it each count waits for the disk with the row locked.
+    Only for statements that write nothing but a window."""
+    if dialect != "postgresql":
+        return ()
+    return (func.set_config("synchronous_commit", "off", True) == "off",)
+
+
+# The two statements every gateway call runs are built once per dialect: putting them together with SQLAlchemy cost
+# more processor time than running them, a third of a call's.
+@cache
+def _admit_statement(dialect: str) -> Any:
+    window = GatewayRateWindow.__table__
+    est = bindparam("est", type_=BigInteger)
+    insert_fn = pg_insert if dialect == "postgresql" else sqlite_insert
+    return (
+        insert_fn(window)
+        .values(
+            project_id=bindparam("pid"),
+            scope="default",
+            window_start=bindparam("win"),
+            request_count=1,
+            token_count=est,
+        )
+        .on_conflict_do_update(
+            index_elements=["project_id", "scope", "window_start"],
+            set_={"request_count": window.c.request_count + 1, "token_count": window.c.token_count + est},
+            where=and_(
+                window.c.request_count < bindparam("rpm", type_=BigInteger),
+                window.c.token_count + est <= bindparam("tpm", type_=BigInteger),
+                *_no_disk_wait(dialect),
+            ),
+        )
+        .returning(window.c.request_count)
+    )
+
+
+@cache
+def _reconcile_statement(dialect: str) -> Any:
+    window = GatewayRateWindow.__table__
+    settled = window.c.token_count + bindparam("delta", type_=BigInteger)
+    return (
+        update(window)
+        .where(
+            window.c.project_id == bindparam("pid"),
+            window.c.scope == "default",
+            window.c.window_start == bindparam("win"),
+            *_no_disk_wait(dialect),
+        )
+        .values(token_count=case((settled < 0, 0), else_=settled))
+    )
 
 
 @dataclass
@@ -54,6 +111,7 @@ class GatewayRateLimiter:
     _memory_windows: dict[tuple[str, str], _MemoryWindow] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _op_counter: int = 0
+    _engine: tuple[Engine, Engine] | None = None  # (the factory's engine, the same one in autocommit)
 
     def set_project_limits(self, project_id: str, rpm: int, tpm: int) -> None:
         """Sets custom RPM and TPM limits for a project."""
@@ -114,6 +172,46 @@ class GatewayRateLimiter:
                 f"(current: {new_tpm - est}, requested: {est})"
             )
         return None
+
+    def autocommit_engine(self) -> Engine:
+        """The session factory's engine (same pool) with every statement committing by itself."""
+        assert self.session_factory is not None
+        engine = self.session_factory.kw["bind"]
+        if self._engine is None or self._engine[0] is not engine:
+            self._engine = (engine, engine.execution_options(isolation_level="AUTOCOMMIT"))
+        return self._engine[1]
+
+    def admit_alone(self, project_id: str, estimated_tokens: int, window_start: int) -> str | None:
+        """Check and count one request in the project's window with one statement and no transaction around it.
+        None when admitted, else the reason (and nothing was counted).
+
+        Every request of a project updates the same row. In a transaction the row stays locked until the client
+        sends the COMMIT and the server writes it to disk, and the other requests queue behind it: with 16 clients
+        that wait was most of a call's time on the Mac. Here PostgreSQL commits as soon as the statement ends, and
+        without waiting for the disk (`_no_disk_wait`)."""
+        est = max(0, int(estimated_tokens))
+        rpm_limit, tpm_limit = self.get_limits(project_id)
+        engine = self.autocommit_engine()
+        if rpm_limit >= 1 and est <= tpm_limit:  # else not even an empty window has room, and the insert has no check
+            row = {"pid": project_id, "win": window_start, "est": est, "rpm": rpm_limit, "tpm": tpm_limit}
+            with engine.connect() as conn:
+                if conn.execute(_admit_statement(engine.dialect.name), row).first() is not None:
+                    return None
+        assert self.session_factory is not None
+        with self.session_factory() as db:
+            reason = self.refusal_in(db, project_id, est, window_start=window_start)
+        # None: tokens were given back between the two statements. The request was refused all the same.
+        return reason or f"Rate limit exceeded for project {project_id}"
+
+    def reconcile_alone(self, project_id: str, window_start: int, estimated_tokens: int, actual_tokens: int) -> None:
+        """`reconcile_tokens` of the project's window as `admit_alone` counts it: one statement (none when the
+        estimate was exact), no transaction."""
+        delta = max(0, int(actual_tokens)) - max(0, int(estimated_tokens))
+        if delta == 0:
+            return
+        engine = self.autocommit_engine()
+        with engine.connect() as conn:
+            conn.execute(_reconcile_statement(engine.dialect.name), {"pid": project_id, "win": window_start, "delta": delta})
 
     def refusal_in(
         self,

@@ -60,6 +60,10 @@ from matrix_server.storage.spans import build_span_store
 
 logger = logging.getLogger(__name__)
 
+# Connections the API keeps open. With SQLAlchemy's five, a screen that makes a dozen calls at once closed most of them
+# afterwards and paid for new ones on the next visit (a sixth of the API's time on the screens, measured on the Mac).
+API_POOL_SIZE = 15
+
 # `/ready` must answer before the orchestrator's probe gives up (compose: 3 s): ClickHouse gets this long.
 READY_CLICKHOUSE_TIMEOUT_SECONDS = 2.0
 # The database check runs alongside the ClickHouse ping and gets as long (Z1 of cycle 5): a database that
@@ -169,7 +173,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         raw_upload_limit=settings.max_artifact_bytes,
     )
 
-    engine = make_engine(settings.database_url)
+    engine = make_engine(settings.database_url, pool_size=API_POOL_SIZE)
     init_db(engine)  # dev/tests; production runs `alembic upgrade head` first (create_all is then a no-op)
     if warning := superuser_warning(engine):  # Ciclo 6, B1 (audit S-6): the API should not run as superuser
         logger.warning(warning)
@@ -248,8 +252,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             headers={"Retry-After": "30"},
         )
 
+    # Routes are tried one by one in this order. The two that take the load come first: the gateway, last but two
+    # before, spent a sixth of a call's processor time being looked for.
     for module in (
         ingest,
+        gateway,
         admin,
         query,
         prompts,
@@ -273,7 +280,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # modules merged from main (ADR-013; ported to require(...) in T3)
         safety,
         vectors,
-        gateway,
         mlops,
         benchmarks,
         sandboxes,
