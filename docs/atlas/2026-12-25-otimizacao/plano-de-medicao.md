@@ -4,7 +4,7 @@ Pedido do André (2026-12-25): "Após a finalização do escopo vamos criar um F
 
 Este documento diz como medir. Os achados estão em [`catalogo-de-achados.md`](catalogo-de-achados.md), o mapa das telas em [`mapa-de-telas.md`](mapa-de-telas.md) e a proposta de menus em [`proposta-de-menus.md`](proposta-de-menus.md).
 
-**Situação em 2026-12-26:** o antes está medido no Mac ([`medidas/`](medidas/LEIAME.md)) e as melhorias entram uma vertente por PR, na ordem do catálogo. Falta o depois (AND-156).
+**Situação em 2026-12-26:** o antes está medido no Mac ([`medidas/`](medidas/LEIAME.md)) as melhorias entraram uma vertente por PR e o depois foi medido no mesmo dia (AND-156). O resultado por vertente está no [catálogo](catalogo-de-achados.md#antes-e-depois-por-vertente).
 
 ## 1. O comando do Mac
 
@@ -99,17 +99,17 @@ Uma melhora numa parte não pode piorar outra: qualquer "piorou" na comparação
 
 Não há flame graph para menu. O antes e depois usa `make ui-map`, que lê o código da web, mais uma contagem de cliques:
 
-| Medida | Antes | Alvo |
-|---|---:|---:|
-| Itens numa lista só, sem grupo | 23 | 0 (Overview e 5 grupos) |
-| Itens no menu | 23 | 19 |
-| Ligações entre áreas diferentes | 37 | acompanhar: juntar telas também diminui este número |
-| Áreas sem saída para outra área | 6 | 0 |
-| Áreas a que só se chega pelo menu | 5 | 0 |
-| Ligações desenhadas mas desligadas na tela de uma run | 3 | 0 |
-| Percursos comuns sem caminho por link (de 8) | 6 | 0 |
+| Medida | Antes | Alvo | Depois |
+|---|---:|---:|---:|
+| Itens numa lista só, sem grupo | 23 | 0 (Overview e 5 grupos) | 0 |
+| Itens no menu | 23 | 19 | 19 |
+| Ligações entre áreas diferentes | 37 | acompanhar: juntar telas também diminui este número | 59 |
+| Áreas sem saída para outra área | 6 | 0 | 0 |
+| Áreas a que só se chega pelo menu | 5 | 0 | 0 |
+| Ligações desenhadas mas desligadas na tela de uma run | 3 | 0 | 0 |
+| Percursos comuns sem caminho por link (de 8) | 6 | 0 | 0 |
 
-Os 8 percursos estão na [proposta](proposta-de-menus.md).
+As cinco primeiras linhas saem do `make ui-map` no Mac. As duas últimas foram conferidas no código e nos testes de clique. Os 8 percursos estão na [proposta](proposta-de-menus.md).
 
 ## 8. O que já foi provado da ferramenta
 

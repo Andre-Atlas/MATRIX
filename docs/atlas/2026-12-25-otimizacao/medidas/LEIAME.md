@@ -109,6 +109,8 @@ Uso: uma melhora só conta com faixas separadas, mediana mudando 5 % ou mais **e
 
 # Medidas do depois (AND-156)
 
+> A queda com 16 e 64 clientes desta seção era do gerador de carga. Vale a carga repetida no fim deste arquivo. As outras métricas desta seção valem; o que saiu como pior está explicado no [catálogo](../catalogo-de-achados.md#o-que-saiu-como-pior).
+
 Medição de 2026-12-26 (tarde), mesmo Mac, mesmas versões, mesmo Chromium (revisão 1255, via `MATRIX_CHROMIUM`), escala 1, 5 rodadas por medição. **Commit medido: `dd42f8a06d4fbce51ff74d20108efa799037ce25`** (`main` com os PRs 144 a 165). O `antes` é o `10239cafb853c27315fe047dc29f3018bc0246ff`.
 
 ## Pastas
