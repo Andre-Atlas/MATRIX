@@ -513,6 +513,22 @@ def compare_runs(
     }
 
 
+@router.get("/runs/reports", response_model=ReportList)
+def list_reports_of_runs(principal: Viewer, db: DbSession, run_ids: str) -> ReportList:
+    """The reports of up to 20 runs in one call (each says its `run_id`), oldest first within a run. The training screen
+    used to ask run by run: twelve calls to open it."""
+    ids = _csv(run_ids, limit=MAX_COMPARE_RUNS, what="runs")
+    if not ids:
+        raise HTTPException(status_code=422, detail="run_ids is required")
+    # Only this project's: unknown or foreign ids are left out of the answer, as in `/runs/compare`.
+    rows = db.scalars(
+        select(RunReport)
+        .where(RunReport.project_id == principal.project_id, RunReport.run_id.in_(ids))
+        .order_by(RunReport.run_id, RunReport.created_at, RunReport.id)
+    ).all()
+    return ReportList(items=[_report_out(r) for r in rows])
+
+
 @router.get("/runs/{run_id}", response_model=RunOut)
 def get_run(request: Request, run_id: str, principal: Viewer, db: DbSession) -> RunOut:
     return _with_summary(request, principal.project_id, _get_run(db, principal.project_id, run_id))

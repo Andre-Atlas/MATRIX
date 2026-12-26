@@ -878,6 +878,12 @@ export function runsGet(path: string, params: Params): unknown {
     return out;
   }
 
+  if (path === "/api/v1/runs/reports") {
+    const ids = csv(params.run_ids, 20, "runs");
+    if (!ids.length) throw new ApiError(422, "run_ids is required");
+    return { items: ids.flatMap((id) => (st.deleted.has(id) ? [] : (st.runs.get(id)?.reports ?? []))) };
+  }
+
   if ((m = /^\/api\/v1\/runs\/([^/]+)$/.exec(path))) return runOut(getBuilt(m[1]), now);
   if ((m = /^\/api\/v1\/runs\/([^/]+)\/metric-keys$/.exec(path))) return { keys: keyStats(getBuilt(m[1]), now) };
   if ((m = /^\/api\/v1\/runs\/([^/]+)\/metrics$/.exec(path))) {

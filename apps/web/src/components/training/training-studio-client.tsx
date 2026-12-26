@@ -8,6 +8,8 @@ import {
   canonicalRunMetricKeys,
   canonicalRunToTrainingRun,
   canonicalSeriesToTrainingSeries,
+  groupReportsByRun,
+  reportsQuery,
 } from "@/lib/training-canonical";
 import type { MetricKeyStat, Report, Run, SeriesResponse } from "@/lib/runs/types";
 import type {
@@ -145,19 +147,12 @@ export function TrainingStudioClient({
     try {
       const runsResp = await proxy<ListResponse<Run | TrainingRun>>("GET", "runs?limit=100");
       const rawRuns = Array.isArray(runsResp?.items) ? runsResp.items : [];
-      const reportSlice = rawRuns.slice(0, 12);
-      const reportResults = await Promise.allSettled(
-        reportSlice.map((r) =>
-          proxy<{ items: Report[] }>("GET", `runs/${encodeURIComponent(r.id)}/reports`),
-        ),
-      );
-      const reportsByRun: Record<string, Report[]> = {};
-      reportResults.forEach((res, idx) => {
-        if (res.status === "fulfilled" && Array.isArray(res.value?.items)) {
-          reportsByRun[reportSlice[idx].id] = res.value.items;
-        }
-      });
-
+      // Without the reports the runs still refresh.
+      const reportsByRun = rawRuns.length > 0
+        ? await proxy<{ items: Report[] }>("GET", `runs/reports?run_ids=${encodeURIComponent(reportsQuery(rawRuns))}`)
+            .then((r) => groupReportsByRun(r.items))
+            .catch((): Record<string, Report[]> => ({}))
+        : {};
       const nextRuns = rawRuns.map((r) => canonicalRunToTrainingRun(r, reportsByRun[r.id]));
       setRuns(nextRuns);
     } catch (err) {
