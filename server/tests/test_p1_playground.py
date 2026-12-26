@@ -43,10 +43,15 @@ class SlowMockProvider(MockProvider):
     """A simulated provider that records when each call starts and ends (to see whether calls overlap)."""
 
     timeline: list = field(default_factory=list)
+    wait_for_starts: int = 1  # no call ends before this many have started: an overlap that does not depend on timing
 
     async def open_stream(self, messages, model, temperature=0.7, max_tokens=None, **kwargs):
         self.timeline.append(("start", self.name))
         await asyncio.sleep(0.05)
+        for _ in range(500):  # up to 10 s; calls made one at a time never get there, and the test sees "end" first
+            if sum(kind == "start" for kind, _ in self.timeline) >= self.wait_for_starts:
+                break
+            await asyncio.sleep(0.02)
         self.timeline.append(("end", self.name))
         return await super().open_stream(messages, model, temperature, max_tokens, **kwargs)
 
@@ -180,11 +185,11 @@ def test_operator_cap_on_the_time_limit(env, monkeypatch):
     assert resp.json()["params"]["timeout_seconds"] == 5
 
 
-def _timeline_gateway():
+def _timeline_gateway(wait_for_starts: int = 1):
     timeline: list = []
     gw = _gateway(**{
-        "fake-a": SlowMockProvider(name="fake-a", timeline=timeline),
-        "fake-b": SlowMockProvider(name="fake-b", timeline=timeline),
+        "fake-a": SlowMockProvider(name="fake-a", timeline=timeline, wait_for_starts=wait_for_starts),
+        "fake-b": SlowMockProvider(name="fake-b", timeline=timeline, wait_for_starts=wait_for_starts),
     })
     return gw, timeline
 
@@ -198,7 +203,7 @@ def test_models_run_one_at_a_time_by_default(env):
 
 def test_operator_may_run_models_in_parallel(env, monkeypatch):
     monkeypatch.setenv("MATRIX_PLAYGROUND_MAX_PARALLEL", "2")
-    gw, timeline = _timeline_gateway()
+    gw, timeline = _timeline_gateway(wait_for_starts=2)
     env["app"].state.gateway_router = gw
     resp = _run(env, {"messages": [{"role": "user", "content": "hi"}], "models": MODELS})
     assert [r["index"] for r in resp.json()["results"]] == [0, 1]  # order kept
