@@ -46,7 +46,7 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
           {status === "pending" ? (
             <>
               Create a{" "}
-              <Link href="/alerts/rules" className="text-emerald-300 hover:underline">
+              <Link href="/alerts/rules" className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
                 rule
               </Link>{" "}
               to route bad traces here, or use “Annotate” on any trace.
