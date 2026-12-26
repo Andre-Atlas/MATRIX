@@ -288,7 +288,7 @@ export function SandboxesClient({
         <div>
           <h1 className="text-base font-semibold text-zinc-50 text-balance">Agent Sandboxes</h1>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Isolated Docker &amp; Kubernetes agent evaluations (Inspect AI)
+            Agent evaluations isolated in Docker containers (Inspect AI)
           </p>
         </div>
 
@@ -397,7 +397,7 @@ export function SandboxesClient({
           <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
             {kpis.activeContainersTotal > 0
               ? `${kpis.activeInspect} Inspect AI · ${kpis.activeDocker} Docker`
-              : "Docker · K8s · Local ready"}
+              : "one Docker container per task"}
           </div>
         </div>
       </section>
