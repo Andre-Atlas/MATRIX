@@ -226,11 +226,18 @@ def test_heuristic_calibration_is_always_simulated_and_carries_provenance(env):
         assert set(entry) >= {"pairs", "spearman", "weighted_kappa", "mae", "not_evaluated_rate", "mean_ms_per_case"}
     assert out["summary"]["_meta"]["draft_cases"] == 0 and out["summary"]["_meta"]["embedder"] == "HashingEmbedder"
     assert len(out["cases"]) == _starter_pairs()
+    # AND-128: the JSON says which of the run's metrics still have labels waiting for review (v3 RAG and v4 conversation ones).
+    assert out["unreviewed_metrics"] == [
+        "context_recall", "factual_correctness", "noise_sensitivity", "agent_goal_accuracy",
+        "knowledge_retention", "role_adherence", "conversation_completeness"]
     case = out["cases"][0]
     assert {"item_key", "metric", "human", "judge", "not_evaluated", "error", "ms", "reason"} <= set(case)
 
     listed = env["client"].get("/api/v1/judge/calibrations", headers=env["auth"]).json()["items"]
     assert [c["id"] for c in listed] == [out["id"]] and "cases" not in listed[0]
+    assert listed[0]["unreviewed_metrics"] == out["unreviewed_metrics"]
+    only = _calibrate(env, dataset_id=starter["dataset_id"], metrics=["faithfulness"])
+    assert only["unreviewed_metrics"] == []  # a reviewed metric alone: nothing to flag
     assert env["client"].get("/api/v1/judge/calibrations", headers=env["other"]).json()["items"] == []
     assert env["client"].get(f"/api/v1/judge/calibrations/{out['id']}", headers=env["other"]).status_code == 404
 

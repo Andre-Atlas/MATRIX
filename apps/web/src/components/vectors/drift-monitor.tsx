@@ -113,9 +113,9 @@ function MetricCard({
     <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 shadow-xs flex flex-col justify-between">
       <div>
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
             {metric.name}
-          </h3>
+          </h2>
           <DriftStatusBadge status={metric.status} />
         </div>
         {sublabel && <p className="mt-0.5 text-[11px] text-zinc-400">{sublabel}</p>}
@@ -234,9 +234,9 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* Top Drifting Clusters */}
         <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 lg:col-span-1">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
             Cluster Drift Ranking
-          </h3>
+          </h2>
           <p className="mt-0.5 text-xs text-zinc-400">
             Clusters with the highest semantic shift rate
           </p>
@@ -272,9 +272,9 @@ export function DriftMonitor({ driftData }: DriftMonitorProps) {
         <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 lg:col-span-2">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 Drift Progression Timeline
-              </h3>
+              </h2>
               <p className="mt-0.5 text-xs text-zinc-400">
                 Daily Jensen-Shannon Divergence trend (7 days)
               </p>

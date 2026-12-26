@@ -12,6 +12,12 @@ Documento no Linear: [Escopo do MATRIX e ciclos restantes](https://linear.app/an
 
 O Ciclo 9 está planejado em [`../2026-12-19-ciclo9/plan.md`](../2026-12-19-ciclo9/plan.md) (Linear P-AND-10). O Ciclo 10 está planejado em [`../2026-12-19-ciclo10/plan.md`](../2026-12-19-ciclo10/plan.md) (Linear P-AND-11). O Ciclo 11 está planejado em [`../2026-12-24-ciclo11/plan.md`](../2026-12-24-ciclo11/plan.md) (Linear P-AND-12).
 
+## Estado final
+
+**Escopo fechado em 2026-12-26.** Cada linha da seção 2 terminou em "Feito" ou "Não faremos", e os seis critérios da seção 4 foram
+provados no Mac. A tabela linha por linha, com as provas, está em
+[`../2026-12-24-ciclo11/auditoria-final-z1.md`](../2026-12-24-ciclo11/auditoria-final-z1.md). O texto abaixo é o levantamento de 19/12, mantido como estava.
+
 ## Resposta curta
 
 - **Faltam 3 ciclos novos (9, 10 e 11)** depois de fechar os Ciclos 7 e 8, que estão em execução. Contando esses dois, são **5 ciclos até o projeto ficar pronto**.

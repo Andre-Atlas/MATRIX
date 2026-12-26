@@ -1,0 +1,29 @@
+[PASS] check_compose.py [0.1s] (compose OK)
+[PASS] server extras (engines, vectors-engines) [0.0s] (engine extras already installed)
+[PASS] docker compose up (infra + dev + llm) [0.3s] (postgres, clickhouse, rustfs, ollama started)
+[PASS] service health checks [0.1s] (all 4 services healthy)
+[PASS] ollama models & sandbox image [0.1s] (models ready (qwen2.5:0.5b, all-minilm, moondream, qwen2.5:7b))
+[PASS] ollama chat + embedding smoke [0.0s] (chat='Ok.' embed_dim=384)
+[PASS] isolated postgres db (matrix_test_c) [0.0s] (db=matrix_test_c)
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+=============================== warnings summary ===============================
+tests/test_0009_migration.py: 14 warnings
+tests/test_e2_migration_fragment.py: 1 warning
+tests/test_t7_migration_fragment.py: 6 warnings
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+4602 passed, 2 skipped, 21 warnings in 1194.47s (0:19:54)
+[PASS] server pytest (PG + ClickHouse + RustFS + Docker + Ollama) [1241.3s] (4602 passed, 2 skipped, 21 warnings in 1194.47s (0:19:54))
+[PASS] check_skips --strict-local [0.0s] (skips permitidos: 2; inesperados: 0)
+[PASS] server ruff check [0.1s] (All checks passed!)
+  [PASS] check_compose.py                                           (  0.1s) — compose OK
+  [PASS] server extras (engines, vectors-engines)                   (  0.0s) — engine extras already installed
+  [PASS] docker compose up (infra + dev + llm)                      (  0.3s) — postgres, clickhouse, rustfs, ollama started
+  [PASS] service health checks                                      (  0.1s) — all 4 services healthy
+  [PASS] ollama models & sandbox image                              (  0.1s) — models ready (qwen2.5:0.5b, all-minilm, moondream, qwen2.5:7b)
+  [PASS] ollama chat + embedding smoke                              (  0.0s) — chat='Ok.' embed_dim=384
+  [PASS] isolated postgres db (matrix_test_c)                       (  0.0s) — db=matrix_test_c
+  [PASS] server pytest (PG + ClickHouse + RustFS + Docker + Ollama) (1241.3s) — 4602 passed, 2 skipped, 21 warnings in 1194.47s (0:19:54)
+  [PASS] check_skips --strict-local                                 (  0.0s) — skips permitidos: 2; inesperados: 0
+  [PASS] server ruff check                                          (  0.1s) — All checks passed!
+Total: 10/10 steps passed
+EXIT 0

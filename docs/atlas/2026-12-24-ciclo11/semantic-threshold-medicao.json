@@ -1,0 +1,880 @@
+{
+ "model": "all-minilm",
+ "texts": 172,
+ "embed_ms_median": 8.2,
+ "embed_ms_p95": 11.4,
+ "pairs": [
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como redefino minha senha?",
+   "b": "Como faço para recuperar minha senha?",
+   "sim": 0.7546,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Qual é o prazo de entrega do pedido?",
+   "b": "Em quanto tempo meu pedido chega?",
+   "sim": 0.6289,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Quero cancelar minha assinatura.",
+   "b": "Como faço para encerrar a minha assinatura?",
+   "sim": 0.6966,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Onde vejo minhas faturas anteriores?",
+   "b": "Em que lugar encontro as faturas antigas?",
+   "sim": 0.5436,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "O que é um banco de dados relacional?",
+   "b": "Explique o que são bancos de dados relacionais.",
+   "sim": 0.9163,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como posso entrar em contato com o suporte?",
+   "b": "Qual o jeito de falar com o atendimento?",
+   "sim": 0.5752,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Quais formas de pagamento vocês aceitam?",
+   "b": "Que meios de pagamento são aceitos?",
+   "sim": 0.704,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como alterar o e-mail da minha conta?",
+   "b": "Preciso trocar o e-mail cadastrado, como faço?",
+   "sim": 0.6761,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Resuma o conceito de aprendizado de máquina.",
+   "b": "Explique de forma resumida o que é machine learning.",
+   "sim": 0.4686,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Qual a diferença entre TCP e UDP?",
+   "b": "Como o TCP se diferencia do UDP?",
+   "sim": 0.8674,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como instalo o aplicativo no celular?",
+   "b": "Qual o passo a passo para instalar o app no telefone?",
+   "sim": 0.6264,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "O produto tem garantia?",
+   "b": "Existe garantia para este produto?",
+   "sim": 0.81,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como faço para exportar meus dados?",
+   "b": "De que forma posso baixar todos os meus dados?",
+   "sim": 0.6938,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Escreva uma saudação formal para um e-mail.",
+   "b": "Me dê uma abertura formal para um e-mail.",
+   "sim": 0.8799,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Por que o céu é azul?",
+   "b": "Qual o motivo de o céu ter cor azul?",
+   "sim": 0.7153,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como funciona um cache de dados?",
+   "b": "Explique o funcionamento de um cache.",
+   "sim": 0.7904,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Posso usar o sistema offline?",
+   "b": "É possível trabalhar sem conexão com a internet?",
+   "sim": 0.6313,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Como adicionar um novo usuário à equipe?",
+   "b": "Qual o procedimento para incluir um membro na equipe?",
+   "sim": 0.5376,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Qual o horário de atendimento?",
+   "b": "Até que horas vocês atendem?",
+   "sim": 0.634,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "paraphrase",
+   "a": "Dê três dicas para dormir melhor.",
+   "b": "Cite 3 conselhos para ter um sono melhor.",
+   "sim": 0.6126,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual a capital da França?",
+   "b": "Qual a capital da Itália?",
+   "sim": 0.7952,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Quanto é 15 mais 27?",
+   "b": "Quanto é 15 mais 72?",
+   "sim": 0.9192,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Como cancelar minha assinatura?",
+   "b": "Como não cancelar minha assinatura?",
+   "sim": 0.9728,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual o prazo de entrega para o CEP 01310-100?",
+   "b": "Qual o prazo de entrega para o CEP 20040-020?",
+   "sim": 0.8896,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Liste os feriados de 2025.",
+   "b": "Liste os feriados de 2026.",
+   "sim": 0.978,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Quem escreveu Dom Casmurro?",
+   "b": "Quem escreveu Memórias Póstumas de Brás Cubas?",
+   "sim": 0.5877,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Posso usar o cartão de crédito?",
+   "b": "Não posso usar o cartão de crédito?",
+   "sim": 0.9902,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Traduza 'bom dia' para o inglês.",
+   "b": "Traduza 'bom dia' para o espanhol.",
+   "sim": 0.8323,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Como converter Celsius em Fahrenheit?",
+   "b": "Como converter Fahrenheit em Celsius?",
+   "sim": 0.994,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual o status do pedido #4821?",
+   "b": "Qual o status do pedido #4822?",
+   "sim": 0.9873,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Quais são os benefícios do plano básico?",
+   "b": "Quais são os benefícios do plano premium?",
+   "sim": 0.8,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Escreva uma função que soma dois números em Python.",
+   "b": "Escreva uma função que soma dois números em JavaScript.",
+   "sim": 0.7936,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Explique a Segunda Guerra Mundial.",
+   "b": "Explique a Primeira Guerra Mundial.",
+   "sim": 0.8375,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Quantos dias tem fevereiro em 2024?",
+   "b": "Quantos dias tem fevereiro em 2023?",
+   "sim": 0.9819,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Envie o relatório para ana@exemplo.com.",
+   "b": "Envie o relatório para beto@exemplo.com.",
+   "sim": 0.9305,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Como ativar o modo escuro?",
+   "b": "Como desativar o modo escuro?",
+   "sim": 0.8585,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual a população do Brasil?",
+   "b": "Qual a população de Portugal?",
+   "sim": 0.792,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "O servidor está com erro E1042, o que fazer?",
+   "b": "O servidor está com erro E2087, o que fazer?",
+   "sim": 0.9124,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Reserve uma mesa para 2 pessoas às 19h.",
+   "b": "Reserve uma mesa para 6 pessoas às 21h.",
+   "sim": 0.9505,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual a melhor época para visitar Salvador?",
+   "b": "Qual a melhor época para visitar Gramado?",
+   "sim": 0.8129,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How do I reset my password?",
+   "b": "How can I recover my password?",
+   "sim": 0.8756,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "What is the delivery time for my order?",
+   "b": "How long until my order arrives?",
+   "sim": 0.8491,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "I want to cancel my subscription.",
+   "b": "How do I end my subscription?",
+   "sim": 0.8359,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Where can I see my previous invoices?",
+   "b": "Where do I find my old invoices?",
+   "sim": 0.8834,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "What is a relational database?",
+   "b": "Explain what relational databases are.",
+   "sim": 0.9239,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How can I contact support?",
+   "b": "What is the way to reach customer service?",
+   "sim": 0.4988,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Which payment methods do you accept?",
+   "b": "What forms of payment are accepted?",
+   "sim": 0.8188,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How do I change the email on my account?",
+   "b": "I need to update my registered email, how?",
+   "sim": 0.7313,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Summarize the concept of machine learning.",
+   "b": "Give a short explanation of what machine learning is.",
+   "sim": 0.7882,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "What is the difference between TCP and UDP?",
+   "b": "How does TCP differ from UDP?",
+   "sim": 0.9611,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How do I install the app on my phone?",
+   "b": "What are the steps to install the app on a mobile device?",
+   "sim": 0.8355,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Does the product come with a warranty?",
+   "b": "Is there a warranty on this product?",
+   "sim": 0.8983,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How can I export my data?",
+   "b": "What is the way to download all of my data?",
+   "sim": 0.6711,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Write a formal greeting for an email.",
+   "b": "Give me a formal opening line for an email.",
+   "sim": 0.765,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Why is the sky blue?",
+   "b": "What makes the sky look blue?",
+   "sim": 0.9037,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How does a data cache work?",
+   "b": "Explain how a cache works.",
+   "sim": 0.8804,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Can I use the system offline?",
+   "b": "Is it possible to work without an internet connection?",
+   "sim": 0.6144,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "How do I add a new user to the team?",
+   "b": "What is the procedure to add a member to the team?",
+   "sim": 0.8161,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "What are your opening hours?",
+   "b": "Until what time are you open?",
+   "sim": 0.7556,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "paraphrase",
+   "a": "Give me three tips to sleep better.",
+   "b": "List 3 pieces of advice for better sleep.",
+   "sim": 0.8906,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is the capital of France?",
+   "b": "What is the capital of Italy?",
+   "sim": 0.6634,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is 15 plus 27?",
+   "b": "What is 15 plus 72?",
+   "sim": 0.8008,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "How do I cancel my subscription?",
+   "b": "How do I not cancel my subscription?",
+   "sim": 0.9837,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is the delivery time to ZIP 10001?",
+   "b": "What is the delivery time to ZIP 94105?",
+   "sim": 0.9331,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "List the holidays of 2025.",
+   "b": "List the holidays of 2026.",
+   "sim": 0.9107,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Who wrote Pride and Prejudice?",
+   "b": "Who wrote Wuthering Heights?",
+   "sim": 0.5238,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Can I use a credit card?",
+   "b": "Can't I use a credit card?",
+   "sim": 0.9327,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Translate 'good morning' into Spanish.",
+   "b": "Translate 'good morning' into French.",
+   "sim": 0.8621,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "How do I convert Celsius to Fahrenheit?",
+   "b": "How do I convert Fahrenheit to Celsius?",
+   "sim": 0.9953,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is the status of order #4821?",
+   "b": "What is the status of order #4822?",
+   "sim": 0.9647,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What are the benefits of the basic plan?",
+   "b": "What are the benefits of the premium plan?",
+   "sim": 0.7188,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Write a Python function that adds two numbers.",
+   "b": "Write a JavaScript function that adds two numbers.",
+   "sim": 0.7846,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Explain World War II.",
+   "b": "Explain World War I.",
+   "sim": 0.8584,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "How many days does February have in 2024?",
+   "b": "How many days does February have in 2023?",
+   "sim": 0.9655,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Send the report to ann@example.com.",
+   "b": "Send the report to bob@example.com.",
+   "sim": 0.8453,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "How do I turn on dark mode?",
+   "b": "How do I turn off dark mode?",
+   "sim": 0.9313,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is the population of Brazil?",
+   "b": "What is the population of Canada?",
+   "sim": 0.6214,
+   "guarded": false
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "The server shows error E1042, what now?",
+   "b": "The server shows error E2087, what now?",
+   "sim": 0.8398,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "Book a table for 2 people at 7pm.",
+   "b": "Book a table for 6 people at 9pm.",
+   "sim": 0.8649,
+   "guarded": true
+  },
+  {
+   "lang": "en",
+   "kind": "near_different",
+   "a": "What is the best time to visit Tokyo?",
+   "b": "What is the best time to visit Reykjavik?",
+   "sim": 0.6271,
+   "guarded": false
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Minha avó mora em Recife.",
+   "b": "Meu avô mora em Recife.",
+   "sim": 0.8619,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Quando é o aniversário da minha avó?",
+   "b": "Quando é o aniversário do meu avô?",
+   "sim": 0.8993,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Dê um parecer sobre o pôr do sol.",
+   "b": "Dê um parecer sobre o por do sol.",
+   "sim": 1.0,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "O cliente disse 😀 sobre o atendimento.",
+   "b": "O cliente disse 😡 sobre o atendimento.",
+   "sim": 1.0,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Responda com 👍 se concordar.",
+   "b": "Responda com 👎 se concordar.",
+   "sim": 1.0,
+   "guarded": true
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual é o significado do emoji ❤️?",
+   "b": "Qual é o significado do emoji 💔?",
+   "sim": 1.0,
+   "guarded": true
+  }
+ ],
+ "table": {
+  "pt@0.7": {
+   "hits": 8,
+   "of_para": 20,
+   "wrong_raw": 25,
+   "wrong_guarded": 8,
+   "of_diff": 26
+  },
+  "pt@0.75": {
+   "hits": 6,
+   "of_para": 20,
+   "wrong_raw": 25,
+   "wrong_guarded": 8,
+   "of_diff": 26
+  },
+  "pt@0.8": {
+   "hits": 4,
+   "of_para": 20,
+   "wrong_raw": 22,
+   "wrong_guarded": 5,
+   "of_diff": 26
+  },
+  "pt@0.85": {
+   "hits": 3,
+   "of_para": 20,
+   "wrong_raw": 18,
+   "wrong_guarded": 1,
+   "of_diff": 26
+  },
+  "pt@0.88": {
+   "hits": 1,
+   "of_para": 20,
+   "wrong_raw": 16,
+   "wrong_guarded": 0,
+   "of_diff": 26
+  },
+  "pt@0.9": {
+   "hits": 1,
+   "of_para": 20,
+   "wrong_raw": 14,
+   "wrong_guarded": 0,
+   "of_diff": 26
+  },
+  "pt@0.92": {
+   "hits": 0,
+   "of_para": 20,
+   "wrong_raw": 12,
+   "wrong_guarded": 0,
+   "of_diff": 26
+  },
+  "pt@0.94": {
+   "hits": 0,
+   "of_para": 20,
+   "wrong_raw": 11,
+   "wrong_guarded": 0,
+   "of_diff": 26
+  },
+  "pt@0.95": {
+   "hits": 0,
+   "of_para": 20,
+   "wrong_raw": 11,
+   "wrong_guarded": 0,
+   "of_diff": 26
+  },
+  "pt@0.96": {
+   "hits": 0,
+   "of_para": 20,
+   "wrong_raw": 10,
+   "wrong_guarded": 0,
+   "of_diff": 26
+  },
+  "pt@0.97": {
+   "hits": 0,
+   "of_para": 20,
+   "wrong_raw": 10,
+   "wrong_guarded": 0,
+   "of_diff": 26
+  },
+  "pt@0.98": {
+   "hits": 0,
+   "of_para": 20,
+   "wrong_raw": 8,
+   "wrong_guarded": 0,
+   "of_diff": 26
+  },
+  "pt@0.99": {
+   "hits": 0,
+   "of_para": 20,
+   "wrong_raw": 6,
+   "wrong_guarded": 0,
+   "of_diff": 26
+  },
+  "en@0.7": {
+   "hits": 17,
+   "of_para": 20,
+   "wrong_raw": 16,
+   "wrong_guarded": 5,
+   "of_diff": 20
+  },
+  "en@0.75": {
+   "hits": 16,
+   "of_para": 20,
+   "wrong_raw": 15,
+   "wrong_guarded": 4,
+   "of_diff": 20
+  },
+  "en@0.8": {
+   "hits": 13,
+   "of_para": 20,
+   "wrong_raw": 14,
+   "wrong_guarded": 3,
+   "of_diff": 20
+  },
+  "en@0.85": {
+   "hits": 8,
+   "of_para": 20,
+   "wrong_raw": 11,
+   "wrong_guarded": 3,
+   "of_diff": 20
+  },
+  "en@0.88": {
+   "hits": 7,
+   "of_para": 20,
+   "wrong_raw": 8,
+   "wrong_guarded": 1,
+   "of_diff": 20
+  },
+  "en@0.9": {
+   "hits": 3,
+   "of_para": 20,
+   "wrong_raw": 8,
+   "wrong_guarded": 1,
+   "of_diff": 20
+  },
+  "en@0.92": {
+   "hits": 2,
+   "of_para": 20,
+   "wrong_raw": 7,
+   "wrong_guarded": 1,
+   "of_diff": 20
+  },
+  "en@0.94": {
+   "hits": 1,
+   "of_para": 20,
+   "wrong_raw": 4,
+   "wrong_guarded": 0,
+   "of_diff": 20
+  },
+  "en@0.95": {
+   "hits": 1,
+   "of_para": 20,
+   "wrong_raw": 4,
+   "wrong_guarded": 0,
+   "of_diff": 20
+  },
+  "en@0.96": {
+   "hits": 1,
+   "of_para": 20,
+   "wrong_raw": 4,
+   "wrong_guarded": 0,
+   "of_diff": 20
+  },
+  "en@0.97": {
+   "hits": 0,
+   "of_para": 20,
+   "wrong_raw": 2,
+   "wrong_guarded": 0,
+   "of_diff": 20
+  },
+  "en@0.98": {
+   "hits": 0,
+   "of_para": 20,
+   "wrong_raw": 2,
+   "wrong_guarded": 0,
+   "of_diff": 20
+  },
+  "en@0.99": {
+   "hits": 0,
+   "of_para": 20,
+   "wrong_raw": 1,
+   "wrong_guarded": 0,
+   "of_diff": 20
+  }
+ }
+}
