@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { apiGet } from "@/lib/api";
 import { getActive } from "@/lib/me";
 import type { AuthSession } from "@/lib/types";
@@ -6,6 +5,7 @@ import { TableSkeleton } from "@/components/ui";
 import { PasswordForm } from "@/components/settings/password-form";
 import { SessionsList } from "@/components/settings/sessions-list";
 import { Panel, RoleBadge, formatWhen } from "@/components/settings/ui";
+import { Soon } from "@/components/soon";
 
 export const dynamic = "force-dynamic";
 
@@ -48,9 +48,7 @@ export default async function SettingsPage() {
         <PasswordForm />
       </Panel>
       <Panel title="Active sessions" id="sessions" description="Revoke a session to sign that device out.">
-        <Suspense fallback={<TableSkeleton rows={3} />}>
-          <Sessions />
-        </Suspense>
+        <Soon fallback={<TableSkeleton rows={3} />} work={Sessions()} />
       </Panel>
     </>
   );

@@ -1,10 +1,10 @@
-import { Suspense } from "react";
 import { apiGet } from "@/lib/api";
 import { getActive } from "@/lib/me";
 import { roleAtLeast, type EgressHost } from "@/lib/types";
 import { TableSkeleton } from "@/components/ui";
 import { EgressManager } from "@/components/settings/egress-manager";
 import { Forbidden, Panel } from "@/components/settings/ui";
+import { Soon } from "@/components/soon";
 
 export const dynamic = "force-dynamic";
 
@@ -22,9 +22,7 @@ export default async function EgressPage() {
       id="egress"
       description="Hosts this project's server-side features (webhooks, online evals, scanners) may call. Everything else is blocked."
     >
-      <Suspense fallback={<TableSkeleton rows={3} />}>
-        <Hosts projectId={projectId} />
-      </Suspense>
+      <Soon fallback={<TableSkeleton rows={3} />} work={Hosts({ projectId })} />
     </Panel>
   );
 }

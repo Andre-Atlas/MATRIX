@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { apiGet } from "@/lib/api";
 import { formatCost, formatDuration, formatPercent, formatTokens } from "@/lib/format";
 import { WINDOWS, isWindow, windowStart, type Window } from "@/lib/time-window";
 import type { OverviewStats } from "@/lib/types";
 import { EmptyState, Kpi, Mono, PageHeader, Segmented, Skeleton, td, th } from "@/components/ui";
+import { Soon } from "@/components/soon";
 
 export const dynamic = "force-dynamic";
 
@@ -123,9 +123,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
           />
         }
       />
-      <Suspense key={win} fallback={<OverviewSkeleton />}>
-        <OverviewBody win={win} />
-      </Suspense>
+      <Soon key={win} fallback={<OverviewSkeleton />} work={OverviewBody({ win })} />
     </div>
   );
 }
