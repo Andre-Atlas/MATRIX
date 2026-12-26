@@ -259,6 +259,23 @@ def test_get_session_paginates_traces(store, project):
     assert cursor is None
 
 
+def test_session_and_user_go_by_the_latest_version_of_each_span(store, project):
+    """A trace that changed session (a retried export) leaves the old one, even with the old version still stored."""
+    store.insert([mk(project, 1, session_id="old", user_id="u-old"), mk(project, 2, start_s=1, session_id="old")])
+    store.insert([mk(project, 1, session_id="new", user_id="u-new")])
+    # The session comes from the root, else from the earliest span that has one: a child alone still counts.
+    store.insert([mk(project, 3, start_s=2), mk(project, 3, 1, parent=f"{1:016x}", start_s=3, session_id="child")])
+
+    def ids(**kw):
+        return [int(t.trace_id, 16) for t in store.list_traces(project, **kw)[0]]
+
+    assert ids(session_id="old") == [2] and ids(session_id="new") == [1] and ids(session_id="child") == [3]
+    assert ids(user_id="u-old") == [] and ids(user_id="u-new") == [1]
+    old, traces, _ = store.get_session(project, "old")
+    assert old.trace_count == 1 and [int(t.trace_id, 16) for t in traces] == [2]
+    assert store.get_session(project, "child")[0].trace_count == 1
+
+
 def test_overview(store, project):
     store.insert(
         [

@@ -22,6 +22,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, runtime_checkable
 from urllib.parse import unquote, urlsplit
@@ -610,6 +611,9 @@ def _finite(value: Any) -> float:
     return 0.0 if math.isnan(number) or math.isinf(number) else number
 
 
+_READ_THREADS = 8
+
+
 class ClickHouseSpanStore:
     """Spans in a ClickHouse `ReplacingMergeTree(version)` table, parameterized queries only.
 
@@ -643,6 +647,8 @@ class ClickHouseSpanStore:
         self._client = client if client is not None else self._connect(url)
         self._version_lock = threading.Lock()
         self._last_version = 0
+        # For the second query of a read that needs two; its threads start on first use.
+        self._pool = ThreadPoolExecutor(max_workers=_READ_THREADS, thread_name_prefix="matrix-spans-read")
 
     @staticmethod
     def _connect(url: str) -> Any:
@@ -759,7 +765,22 @@ SETTINGS index_granularity = 8192
               AND start_time >= fromUnixTimestamp64Micro({{since:Int64}}, 'UTC')
         )"""
 
+    def _traces_with(self, column: str) -> str:
+        """Traces with a span, in any stored version, whose `column` is the parameter of the same name: every trace
+        whose value is that one is among them, so the aggregation reads only traces that can match. The value of the
+        trace is then recomputed from the latest version of each span."""
+        return f"""trace_id IN (
+            SELECT trace_id FROM {self.table}
+            WHERE project_id = {{project_id:String}} AND {column} = {{{column}:String}}
+        )"""
+
     # ---- reads
+
+    def _together(self, first: Callable[[], Any], second: Callable[[], Any]) -> tuple[Any, Any]:
+        """Run two independent queries of one read at the same time: they only read, and the client is already shared by
+        the API's threads. An error of either one is raised here."""
+        other = self._pool.submit(second)
+        return first(), other.result()
 
     def _rows(self, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         result = self._client.query(sql, parameters=params)
@@ -793,9 +814,11 @@ SETTINGS index_granularity = 8192
             having.append("ts <= {until:Int64}")
         if session_id is not None:
             params["session_id"] = session_id
+            where.append(self._traces_with("session_id"))
             having.append("sid = {session_id:String}")
         if user_id is not None:
             params["user_id"] = user_id
+            where.append(self._traces_with("user_id"))
             having.append("uid = {user_id:String}")
         if name is not None:
             params["name"] = name
@@ -998,10 +1021,13 @@ SETTINGS index_granularity = 8192
         if cursor:
             params["cursor_ts"], params["cursor_id"] = decode_cursor(cursor)
             having.append("(last_seen, sid) < ({cursor_ts:Int64}, {cursor_id:String})")
-        session_traces = f"""project_id = {{project_id:String}} AND trace_id IN (
+        candidates = f"""trace_id IN (
             SELECT trace_id FROM {self.table}
             WHERE project_id = {{project_id:String}} AND session_id != ''
         )"""
+        if session_id is not None:
+            candidates = self._traces_with("session_id")
+        session_traces = f"project_id = {{project_id:String}} AND {candidates}"
         sql = f"""
             SELECT
                 sid,
@@ -1051,10 +1077,12 @@ SETTINGS index_granularity = 8192
     def get_session(
         self, project_id: str, session_id: str, limit: int = 50, cursor: str | None = None
     ) -> tuple[SessionSummary, list[TraceSummary], str | None] | None:
-        rows = self._session_rows(project_id, session_id=session_id, limit=1, cursor=None)
+        rows, (traces, next_cursor) = self._together(
+            lambda: self._session_rows(project_id, session_id=session_id, limit=1, cursor=None),
+            lambda: self.list_traces(project_id, session_id=session_id, limit=limit, cursor=cursor),
+        )
         if not rows:
             return None
-        traces, next_cursor = self.list_traces(project_id, session_id=session_id, limit=limit, cursor=cursor)
         return self._session_from_row(rows[0]), traces, next_cursor
 
     def overview(self, project_id: str, since: datetime | None = None) -> dict[str, Any]:
@@ -1078,8 +1106,7 @@ SETTINGS index_granularity = 8192
             GROUP BY trace_id
             {having}
         """
-        totals = self._rows(
-            f"""
+        totals_sql = f"""
             SELECT
                 count() AS trace_count,
                 avg(has_error) AS error_rate,
@@ -1089,22 +1116,20 @@ SETTINGS index_granularity = 8192
                 sum(in_tok) AS input_tokens,
                 sum(out_tok) AS output_tokens
             FROM ({traces})
-            """,
-            params,
-        )[0]
-        if not totals["trace_count"]:
-            return _empty_overview()
+        """
         trace_filter = f"AND trace_id IN (SELECT trace_id FROM ({traces}))" if since is not None else ""
-        models = self._rows(
-            f"""
+        models_sql = f"""
             SELECT model, count() AS calls, sum(cost_usd) AS model_cost
             FROM {self._dedup(_LIGHT_COLUMNS, f"project_id = {{project_id:String}} {trace_filter}")}
             WHERE model != ''
             GROUP BY model
             ORDER BY model_cost DESC, model ASC
-            """,
-            params,
+        """
+        (totals,), models = self._together(
+            lambda: self._rows(totals_sql, params), lambda: self._rows(models_sql, params)
         )
+        if not totals["trace_count"]:
+            return _empty_overview()
         return {
             "trace_count": int(totals["trace_count"]),
             "error_rate": _finite(totals["error_rate"]),
