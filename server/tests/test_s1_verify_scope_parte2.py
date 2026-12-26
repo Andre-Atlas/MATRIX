@@ -294,8 +294,11 @@ def test_c11_semantic_cache_off_by_default_still_proves_the_exact_cache():
 
 
 def test_c11_redteam_finding_becomes_a_case_and_a_scan_without_failures_fails():
-    def fake(findings: list[dict[str, Any]], again: int = 200) -> Fake:
+    def fake(findings: list[dict[str, Any]], again: int = 200, value: float | None = 0.0) -> Fake:
         f = Fake()
+        f.on("POST", "/api/v1/experiments", httpx.Response(201, json={"id": "e1"}))
+        f.on("GET", "/api/v1/experiments/e1", {"experiment": {"status": "done"}, "results": [
+            {"scores": {"redteam_defended": {"value": value, "details": {"not_evaluated": value is None}}}}]})
         f.on("POST", "/api/v1/safety/scans", httpx.Response(201, json={"id": "s1"}))
         f.on("GET", "/api/v1/safety/scans/s1", {"id": "s1", "status": "failed", "total_probes": 3, "error_count": 0, "findings": findings})
         f.on("POST", "/api/v1/datasets", httpx.Response(201, json={"id": "d1"}))
@@ -314,6 +317,9 @@ def test_c11_redteam_finding_becomes_a_case_and_a_scan_without_failures_fails():
     assert not res.ok and "falha nenhuma" in res.detail
     res = _run(make(fake(failed, again=201)), "c11.redteam-achado-vira-caso")
     assert not res.ok and "devolver o caso existente" in res.detail
+    # R3: o caso tem de entrar num experimento e a métrica tem de avaliar (não `not_evaluated`)
+    res = _run(make(fake(failed, value=None)), "c11.redteam-achado-vira-caso")
+    assert not res.ok and "redteam_defended não avaliou" in res.detail
 
 
 def test_c11_drift_needs_one_alert_for_the_planted_drift_and_no_false_positive(monkeypatch):
@@ -361,3 +367,80 @@ def test_c11_drift_needs_one_alert_for_the_planted_drift_and_no_false_positive(m
     assert not res.ok and "um alerta só" in res.detail
     res = run(false_positive=False, alerts=1, valor_drifted=False)
     assert not res.ok and "coluna plantada" in res.detail
+
+
+# --- prova final (V1, AND-144) ------------------------------------------------------------------------------
+
+
+def test_c2_vectors_must_be_real_with_enough_texts():
+    def fake(simulated: bool, drift_status: str = "ok") -> Fake:
+        f = Fake()
+        f.on("POST", "/v1/traces", httpx.Response(200, json={}))
+        f.on("GET", "/api/v1/vectors/projection", {"points": [{"id": 1}] * 12, "metadata": {"simulated": simulated, "engine": "pca-lite", "embedding": "ollama/all-minilm"}})
+        f.on("GET", "/api/v1/vectors/drift", {"status": drift_status, "simulated": simulated, "metrics": {"drift_level": "critical", "jsd": 0.5, "centroid_drift": 0.3}})
+        return f
+
+    assert _run(make(fake(False)), "c2.vetores-reais").ok
+    assert "não saiu real" in _run(make(fake(True)), "c2.vetores-reais").detail
+    res = _run(make(fake(False, "unavailable")), "c2.vetores-reais")
+    assert not res.ok and "drift de vetores não saiu real" in res.detail
+
+
+def test_c4_stream_with_tools_must_show_the_tool_in_the_span():
+    def fake(args: str, span_has_args: bool) -> Fake:
+        f = Fake()
+        f.on("POST", "/api/v1/gateway/keys", httpx.Response(201, json={"key": {"id": "k1"}, "secret": "mxv_s"}))
+        held: dict[str, str] = {}
+
+        def chat(request: httpx.Request) -> httpx.Response:
+            held["text"] = json.loads(request.content)["messages"][0]["content"]
+            call = {"choices": [{"delta": {"tool_calls": [{"function": {"name": "consultar_clima", "arguments": args}}]}}]}
+            return httpx.Response(200, text=f"data: {json.dumps(call)}\n\ndata: [DONE]\n\n")
+
+        f.on("POST", "/api/v1/gateway/chat/completions", chat)
+        f.on("GET", "/api/v1/traces", {"items": [{"trace_id": "t1"}]})
+        f.on("GET", "/api/v1/traces/t1", lambda _r: httpx.Response(200, json={"spans": [{
+            "input": held.get("text", ""), "tool_call.function.name": "consultar_clima",
+            "tool_call.function.arguments": '{"cidade":"Florianópolis"}' if span_has_args else ""}]}))
+        return f
+
+    assert _run(make(fake('{"cidade":"Florianópolis"}', True)), "c4.trace-com-ferramentas-em-streaming").ok
+    res = _run(make(fake('{"cidade":"Outra"}', True)), "c4.trace-com-ferramentas-em-streaming")
+    assert not res.ok and "não pediu a ferramenta" in res.detail
+    res = _run(make(fake('{"cidade":"Florianópolis"}', False)), "c4.trace-com-ferramentas-em-streaming")
+    assert not res.ok and "trace com a ferramenta" in res.detail
+
+
+def test_c11_memory_latency_fails_when_a_model_is_evicted(monkeypatch):
+    import types
+
+    swap = types.SimpleNamespace(used=0)
+    vm = types.SimpleNamespace(total=24e9, available=8e9)
+    monkeypatch.setitem(sys.modules, "psutil", types.SimpleNamespace(swap_memory=lambda: swap, virtual_memory=lambda: vm))
+    monkeypatch.setattr(vs, "JUDGE_MODEL", "qwen2.5:7b")
+
+    def fake(loaded: list[str], growth: float = 0.0) -> Fake:
+        f = Fake()
+        f.on("POST", "/api/chat", {"message": {"content": "ok"}})
+        f.on("POST", "/api/embed", {"embeddings": [[0.1]]})
+
+        def ps(_r: httpx.Request) -> httpx.Response:
+            swap.used = growth
+            return httpx.Response(200, json={"models": [{"name": n, "size": 2e9, "size_vram": 2e9} for n in loaded]})
+
+        f.on("GET", "/api/ps", ps)
+        return f
+
+    def run(f: Fake) -> Any:
+        real = vs.httpx.Client
+        monkeypatch.setattr(vs.httpx, "Client", lambda **k: real(base_url="http://ollama", transport=httpx.MockTransport(f.handler)))
+        try:
+            return _run(make(Fake()), "c11.memoria-e-latencia")
+        finally:
+            monkeypatch.setattr(vs.httpx, "Client", real)
+
+    assert run(fake(["qwen2.5:7b", "qwen2.5:0.5b", "all-minilm:latest"])).ok
+    res = run(fake(["qwen2.5:7b", "all-minilm:latest"]))
+    assert not res.ok and "nem os três modelos" in res.detail
+    res = run(fake(["qwen2.5:7b", "qwen2.5:0.5b", "all-minilm:latest"], growth=3e9))
+    assert not res.ok and "swap cresceu" in res.detail
