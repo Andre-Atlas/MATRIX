@@ -121,6 +121,17 @@ class Span(BaseModel):
     project_id: str = Field(default="", exclude=True)
 
 
+def input_text(span: Span) -> str | None:
+    """What the span was asked, as one text: its `input`, else its last user message. Gateway spans keep the call as
+    `input_messages` and leave `input` empty. `storage.spans._INPUT_TEXT` is the same rule in SQL."""
+    if (span.input or "").strip():
+        return span.input
+    for message in reversed(span.input_messages):
+        if message.role == "user" and message.content.strip():
+            return message.content
+    return span.input
+
+
 class TraceSummary(BaseModel):
     trace_id: str
     name: str

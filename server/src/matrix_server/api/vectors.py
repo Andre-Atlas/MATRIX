@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from matrix_server import audit
 from matrix_server.auth import Principal, Role, require
-from matrix_server.domain.spans import SpanKind
+from matrix_server.domain.spans import Span, SpanKind, input_text
 from matrix_server.egress.local_models import (
     aggregate_success_audit,
     get_local_model_settings,
@@ -98,15 +98,10 @@ class VectorProjectionResponse(BaseModel):
 # --- Helpers for Span Extraction and Synthetic Fallbacks ---
 
 
-def _span_text(span: Any) -> str | None:
-    """What the span was asked. Gateway spans keep the call as `input_messages` and leave `input` empty, so without
-    this the map and the drift never saw the traffic that goes through the gateway: the last user message stands in."""
-    if not is_blank_text(span.input):
-        return span.input
-    for message in reversed(span.input_messages or []):
-        if message.role == "user" and not is_blank_text(message.content):
-            return message.content
-    return None
+def _span_text(span: Span) -> str | None:
+    """What the span was asked (`input_text`), None when there is nothing to embed."""
+    text = input_text(span)
+    return None if is_blank_text(text) else text
 
 
 def _extract_items_from_spans(
