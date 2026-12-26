@@ -13,6 +13,7 @@ import json
 import random
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fake_ollama import clear_local_env
@@ -167,7 +168,11 @@ def test_sessions_are_split_and_each_one_keeps_its_arm(env):
         assert events[-1]["x_matrix"]["route"] == {"name": "chat", "arm": first[s]}
 
 
-def test_without_a_session_the_trace_keeps_the_arm(env):
+def test_without_a_session_the_trace_keeps_the_arm(env, monkeypatch):
+    # The arm is drawn from the trace's id. Real ids are random, and once in 2 048 runs all twelve fell on one arm.
+    rng = random.Random(7)
+    seeded = SimpleNamespace(token_hex=lambda n: rng.randbytes(n).hex())
+    monkeypatch.setattr("matrix_server.gateway.tracing.secrets", seeded)
     _route(env, _arm("a", A), _arm("b", B))
     seen = set()
     for i in range(12):
