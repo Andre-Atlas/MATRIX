@@ -9,9 +9,9 @@ import time
 import traceback
 from collections.abc import Callable
 from pathlib import Path
-from typing import Self
+from typing import Any, Self
 
-from sqlalchemy import select, text
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from matrix_server import metrics
@@ -252,6 +252,53 @@ def run_once(
 SYSTEM_JOB_KINDS: tuple[str, ...] = ("runs.reaper", "artifacts.gc", "webhooks.deliver", "webhooks.rule_deliver")
 
 
+class _Wake:
+    """Wakes the idle slots of this process when a job is queued. A slot reads `generation` before it looks at the
+    queue, so a job queued between that look and the wait is not missed."""
+
+    def __init__(self) -> None:
+        self._changed = threading.Condition()
+        self.generation = 0
+
+    def set(self) -> None:
+        with self._changed:
+            self.generation += 1
+            self._changed.notify_all()
+
+    def wait(self, seen: int, timeout: float) -> None:
+        with self._changed:
+            self._changed.wait_for(lambda: self.generation != seen, timeout)
+
+
+_LISTEN_RETRY_SECONDS = 5.0
+_LISTEN_STOP_CHECK_SECONDS = 1.0
+
+
+def _listen_loop(engine: Engine, wake: _Wake, stop_event: threading.Event) -> None:
+    """Wake the slots on each `NOTIFY` of `jobs.enqueue`, on a connection of its own (outside the pool). While the
+    connection is down the slots find jobs at their next poll, as without this thread."""
+    while not stop_event.is_set():
+        try:
+            pooled = engine.raw_connection()
+            connection: Any = pooled.driver_connection
+            pooled.detach()
+            try:
+                connection.rollback()
+                connection.autocommit = True
+                connection.execute(f"LISTEN {jobs.NOTIFY_CHANNEL}")
+                wake.set()  # a job queued while nobody listened
+                while not stop_event.is_set():
+                    for _ in connection.notifies(timeout=_LISTEN_STOP_CHECK_SECONDS):
+                        wake.set()
+                        if stop_event.is_set():
+                            break
+            finally:
+                pooled.close()
+        except Exception as exc:  # noqa: BLE001 - the poll still finds the jobs
+            log.warning("worker: not listening for new jobs (%s); polling until it reconnects", type(exc).__name__)
+            stop_event.wait(_LISTEN_RETRY_SECONDS)
+
+
 def _slot_loop(
     session_factory: sessionmaker[Session],
     worker_id: str,
@@ -260,16 +307,21 @@ def _slot_loop(
     stop_event: threading.Event,
     lease_seconds: float,
     died: list[BaseException] | None = None,
+    wake: _Wake | None = None,
 ) -> None:
     try:
         while not stop_event.is_set():
+            seen = wake.generation if wake else 0
             try:
                 worked = run_once(session_factory, worker_id, lease_seconds=lease_seconds, kinds=kinds)
             except Exception:
                 log.exception("worker %s: error while polling the job queue", worker_id)
                 worked = False
             if not worked:
-                stop_event.wait(poll_interval)
+                if wake is None:
+                    stop_event.wait(poll_interval)
+                elif not stop_event.is_set():
+                    wake.wait(seen, poll_interval)  # `run_forever` also wakes the slots when asked to stop
     except BaseException as exc:
         # Not an ordinary job error (those are caught above): a slot that dies must not leave the
         # worker running with fewer slots in silence. Stop them all; the process exits non-zero.
@@ -380,7 +432,8 @@ def run_forever(
     shutdown_grace: float | None = None,
     release_wait: float = 5.0,
 ) -> None:
-    """Loop until `stop_event` is set; each slot sleeps `poll_interval` when it finds no job.
+    """Loop until `stop_event` is set; each slot sleeps `poll_interval` when it finds no job, or less: on
+    PostgreSQL a newly queued job wakes the slots at once (`_listen_loop`).
 
     `slots` general slots run jobs at once (of `kinds`, if given), each in its own thread with its own
     worker id (`<worker_id>/<n>`), so every claim, heartbeat and completion is checked against the
@@ -415,11 +468,14 @@ def run_forever(
         " + system slot" if system_slot else "",
         ", ".join(kinds or sorted(HANDLERS)) or "none",
     )
+    with session_factory() as session:
+        engine = session.get_bind().engine
+    wake = _Wake() if engine.dialect.name == "postgresql" else None
     died: list[BaseException] = []
     threads = [
         threading.Thread(
             target=_slot_loop,
-            args=(session_factory, wid, lane_kinds, poll_interval, stop_event, lease_seconds, died),
+            args=(session_factory, wid, lane_kinds, poll_interval, stop_event, lease_seconds, died, wake),
             name=f"worker-slot-{wid}",
             daemon=True,
         )
@@ -427,6 +483,10 @@ def run_forever(
     ]
     for t in threads:
         t.start()
+    if wake is not None:
+        threading.Thread(
+            target=_listen_loop, args=(engine, wake, stop_event), name="worker-listen", daemon=True
+        ).start()
     if health_file is not None:
         threading.Thread(
             target=_liveness_loop,
@@ -438,6 +498,8 @@ def run_forever(
     for t in threads:
         while t.is_alive():
             t.join(0.2)
+            if wake is not None and stop_event.is_set():
+                wake.set()
             if deadline is None and stop_event.is_set() and shutdown_grace is not None:
                 deadline = time.monotonic() + shutdown_grace
             if deadline is not None and time.monotonic() >= deadline:
