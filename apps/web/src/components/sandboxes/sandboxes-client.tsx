@@ -455,7 +455,6 @@ export function SandboxesClient({
               <option value="all">All Runtimes</option>
               <option value="inspect">Inspect AI</option>
               <option value="docker">Docker</option>
-              <option value="local_sandbox">Local Sandbox</option>
             </select>
           </div>
         </div>
@@ -605,7 +604,7 @@ export function SandboxesClient({
                     {/* Scorer */}
                     <td className={tableTd}>
                       <span className="inline-flex items-center rounded-sm border border-violet-800/70 bg-violet-950/40 px-1.5 py-0.5 font-mono text-[11px] text-violet-300">
-                        {String(r.scorer_config?.type || "pytest")}
+                        {String(r.scorer_config?.name ?? r.scorer_config?.type ?? "—")}
                       </span>
                     </td>
 

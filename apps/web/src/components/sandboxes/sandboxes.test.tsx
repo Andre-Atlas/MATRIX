@@ -56,6 +56,15 @@ describe("SandboxesClient", () => {
     expect(within(table).getByText("Web Scraper Fix")).toBeTruthy();
   });
 
+  it("shows the scorer the run was created with, and never an invented one (Mac, 26/12)", () => {
+    const run = { ...MOCK_SANDBOX_RUNS[0], scorer_config: { name: "file_exists", files: ["a.py"] } };
+    render(<SandboxesClient initialRuns={[run]} initialTranscripts={[]} initialSelectedRunId={null} />);
+    const table = screen.getByRole("table", { name: "Sandbox Runs" });
+    expect(within(table).getByText("file_exists")).toBeTruthy();
+    expect(within(table).queryByText("pytest")).toBeNull();
+    expect(screen.queryByText("Local Sandbox")).toBeNull();
+  });
+
   it("filters runs by search term, status, and runtime", () => {
     const runs = [...MOCK_SANDBOX_RUNS];
     render(<SandboxesClient initialRuns={runs} initialSelectedRunId={null} />);
