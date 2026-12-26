@@ -24,29 +24,27 @@ Resposta de um acerto: cabeçalho `x-matrix-cache: SEMANTIC`, `x_matrix.cache = 
 
 ## Medição neste Mac (M5 Pro, Metal, `all-minilm`)
 
-`scripts/semantic_threshold.py` com `server/tests/fixtures/semantic_cache_pairs.json`: 80 pares (20 paráfrases e 20 quase-iguais-com-outra-resposta, em português e em inglês). "Errados" são pares quase iguais que o cache serviria com a resposta do outro.
+`scripts/semantic_threshold.py` com `server/tests/fixtures/semantic_cache_pairs.json`: 86 pares (20 paráfrases e 20 quase-iguais-com-outra-resposta em português e em inglês, mais 6 quase-iguais em português de acento e emoji: "avó"/"avô", "pôr"/"por", 😀/😡, 👍/👎, ❤️/💔). "Errados" são pares quase iguais que o cache serviria com a resposta do outro. Medido de novo em 26/12/2026 com as travas do #129 (números, códigos, símbolos, negações, ordem e acento):
 
-model all-minilm; 160 texts; embedding median 8.5 ms, p95 11.5 ms
+model all-minilm; 172 texts; embedding median 7.8 ms, p95 11.4 ms
 
 | limiar | pt acertos | pt errados (sem trava) | pt errados (com trava) | en acertos | en errados (sem trava) | en errados (com trava) |
 |---|---|---|---|---|---|---|
-| 0.70 | 8/20 | 19/20 | 9/20 | 17/20 | 16/20 | 6/20 |
-| 0.75 | 6/20 | 19/20 | 9/20 | 16/20 | 15/20 | 5/20 |
-| 0.80 | 4/20 | 16/20 | 6/20 | 13/20 | 14/20 | 4/20 |
-| 0.85 | 3/20 | 12/20 | 2/20 | 8/20 | 11/20 | 4/20 |
-| 0.88 | 1/20 | 11/20 | 1/20 | 7/20 | 8/20 | 2/20 |
-| 0.90 | 1/20 | 10/20 | 1/20 | 3/20 | 8/20 | 2/20 |
-| 0.92 | 0/20 | 8/20 | 1/20 | 2/20 | 7/20 | 2/20 |
-| 0.94 | 0/20 | 7/20 | 1/20 | 1/20 | 4/20 | 1/20 |
-| 0.95 | 0/20 | 7/20 | 1/20 | 1/20 | 4/20 | 1/20 |
-| 0.96 | 0/20 | 6/20 | 1/20 | 1/20 | 4/20 | 1/20 |
-| 0.97 | 0/20 | 6/20 | 1/20 | 0/20 | 2/20 | 1/20 |
-| 0.98 | 0/20 | 4/20 | 1/20 | 0/20 | 2/20 | 1/20 |
-| 0.99 | 0/20 | 2/20 | 1/20 | 0/20 | 1/20 | 1/20 |
+| 0.70 | 8/20 | 25/26 | 8/26 | 17/20 | 16/20 | 5/20 |
+| 0.75 | 6/20 | 25/26 | 8/26 | 16/20 | 15/20 | 4/20 |
+| 0.80 | 4/20 | 22/26 | 5/26 | 13/20 | 14/20 | 3/20 |
+| 0.85 | 3/20 | 18/26 | 1/26 | 8/20 | 11/20 | 3/20 |
+| 0.88 | 1/20 | 16/26 | 0/26 | 7/20 | 8/20 | 1/20 |
+| 0.90 | 1/20 | 14/26 | 0/26 | 3/20 | 8/20 | 1/20 |
+| 0.92 | 0/20 | 12/26 | 0/26 | 2/20 | 7/20 | 1/20 |
+| 0.94 | 0/20 | 11/26 | 0/26 | 1/20 | 4/20 | 0/20 |
+| 0.95 | 0/20 | 11/26 | 0/26 | 1/20 | 4/20 | 0/20 |
+| 0.96 | 0/20 | 10/26 | 0/26 | 1/20 | 4/20 | 0/20 |
+| 0.97 | 0/20 | 10/26 | 0/26 | 0/20 | 2/20 | 0/20 |
+| 0.98 | 0/20 | 8/26 | 0/26 | 0/20 | 2/20 | 0/20 |
+| 0.99 | 0/20 | 6/26 | 0/26 | 0/20 | 1/20 | 0/20 |
 
 Pares quase iguais que passam o limiar mesmo com as travas (pior casos):
-- en 0.995: How do I convert Celsius to Fahrenheit? / How do I convert Fahrenheit to Celsius?
-- pt 0.994: Como converter Celsius em Fahrenheit? / Como converter Fahrenheit em Celsius?
 - en 0.931: How do I turn on dark mode? / How do I turn off dark mode?
 - en 0.862: Translate 'good morning' into Spanish. / Translate 'good morning' into French.
 - pt 0.859: Como ativar o modo escuro? / Como desativar o modo escuro?
@@ -57,16 +55,18 @@ Pares quase iguais que passam o limiar mesmo com as travas (pior casos):
 - pt 0.800: Quais são os benefícios do plano básico? / Quais são os benefícios do plano premium?
 - pt 0.795: Qual a capital da França? / Qual a capital da Itália?
 - pt 0.794: Escreva uma função que soma dois números em Python. / Escreva uma função que soma dois números em JavaScript.
+- pt 0.792: Qual a população do Brasil? / Qual a população de Portugal?
+- en 0.785: Write a Python function that adds two numbers. / Write a JavaScript function that adds two numbers.
 
-> A tabela e a lista acima são da medição original. Depois dela entraram as travas de ordem, símbolos e acentos: nestes 80 pares elas passam a recusar os dois de Celsius/Fahrenheit (0,995 e 0,994) e nenhuma paráfrase a mais. Pela conta, sobra zero errado com trava a partir de 0,94 nos dois idiomas; falta repetir a medição com o modelo no Mac para confirmar.
+Com as travas novas, **sobra zero errado a partir de 0,88 em português e de 0,94 em inglês**, como a conta previa. Os seis pares novos (avó/avô, pôr/por e os três de emoji) são todos recusados pelas travas, mesmo com cosseno de 0,86 a 1,0 (os de emoji e "pôr/por" dão 1,0: o modelo local não os distingue). Os pares de Celsius/Fahrenheit, que passavam em 0,995 e 0,994, agora são recusados.
 
 Latência do embedding: ver a primeira linha. Pelo caminho sem busca semântica (chaves `exact`/`off`) nada de embedding roda.
 
 ## Conclusão: desligado por padrão
 
-- Na medição original nenhum limiar zerava os errados **e** mantinha acertos úteis. As travas novas tiram os errados mais próximos, mas em 0,92 ou mais o pt continua perdendo todas as paráfrases, e abaixo disso continuam passando pares como `ativar`/`desativar o modo escuro` (0,859).
-- Em inglês sobra `turn on`/`turn off dark mode` (0,93).
+- Com as travas, o limiar que zera os errados (0,88 em pt, 0,94 em en) **só mantém 1 paráfrase de 20** em cada idioma: o `all-minilm` mal reconhece paráfrases em português (0 a 3 de 20 acima de 0,85). Abaixo disso passam pares como `ativar`/`desativar o modo escuro` (0,859) e `turn on`/`turn off dark mode` (0,93), que as travas não pegam.
 - Por isso `MATRIX_GATEWAY_SEMANTIC_ENABLED=false` por padrão: criar ou alterar uma chave com `cache_mode: semantic` devolve 422 explicando. Um operador que aceite o risco liga a variável, ajusta o limiar para o seu domínio e deve medir com os próprios pares (`scripts/semantic_threshold.py` aceita outro modelo com `--model`).
+- **Pares que só mudam numa palavra ficam assim, de propósito.** O limiar padrão (0,95) recusa todos os da medição, inclusive `ativar`/`desativar` e `turn on`/`turn off`. Uma lista de opostos nas travas não resolveria: ela nunca termina e não cobre "capital da França" × "capital da Itália" nem "em Python" × "em JavaScript". O risco cresce com o tamanho do pedido, porque uma palavra pesa menos num texto longo: por isso o modo fica desligado e só serve a quem aceita uma resposta trocada de vez em quando.
 - Um embedding multilíngue maior (sem download nesta leva) é o caminho natural para melhorar o pt; o código aceita qualquer `Embedder`.
 
 ## Operação

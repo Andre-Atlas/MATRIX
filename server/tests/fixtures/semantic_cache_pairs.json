@@ -480,6 +480,42 @@
    "kind": "near_different",
    "a": "What is the best time to visit Tokyo?",
    "b": "What is the best time to visit Reykjavik?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Minha avó mora em Recife.",
+   "b": "Meu avô mora em Recife."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Quando é o aniversário da minha avó?",
+   "b": "Quando é o aniversário do meu avô?"
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Dê um parecer sobre o pôr do sol.",
+   "b": "Dê um parecer sobre o por do sol."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "O cliente disse 😀 sobre o atendimento.",
+   "b": "O cliente disse 😡 sobre o atendimento."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Responda com 👍 se concordar.",
+   "b": "Responda com 👎 se concordar."
+  },
+  {
+   "lang": "pt",
+   "kind": "near_different",
+   "a": "Qual é o significado do emoji ❤️?",
+   "b": "Qual é o significado do emoji 💔?"
   }
  ]
 }

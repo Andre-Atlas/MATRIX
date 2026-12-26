@@ -46,6 +46,7 @@ Os monitores aparecem em cima da lista, com o estado, a última fração e a lin
 | `golden_dataset` | `dataset_id` ou `dataset_id@commit_id` | `input.*`, `expected_output`, `context_chunks`, `metadata.*` |
 | `traces` | nome do trace, opcional; `window: {from, to}` | `latency_ms`, `input_tokens`, `output_tokens`, `cost_usd`, `status`, `model`, `input`, `output` |
 
+- Numa chamada do gateway, que guarda a conversa em mensagens, a coluna `input` é a última mensagem do usuário.
 - Só entram fontes do próprio projeto. A versão do data set, o arquivo e o fim da janela ficam gravados no `config` do relatório. Um golden dataset sem commit é lido como está na hora em que o worker roda.
 - `sample` (padrão 10 000, máximo 50 000) é o número de linhas por lado. Acima disso a amostra é uniforme e se repete igual; `summary.rows` mostra a amostra e o total.
 - A janela de traces é `[from, to)`: duas janelas seguidas não contam o mesmo trace duas vezes.

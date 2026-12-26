@@ -86,6 +86,8 @@ describe("SandboxesClient", () => {
     expect(screen.getByText("No Sandbox Runs Found")).toBeTruthy();
     expect(screen.getByText(/MATRIX Agent Sandboxes evaluate autonomous agents/)).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "+ New Sandbox Run" })).toHaveLength(2);
+    // Only Docker runs a task: the screen must not say that another runtime is ready.
+    expect(document.body.textContent).not.toMatch(/k8s|kubernetes|local ready/i);
   });
 
   it("renders Error state with Retry button when initialError is present", () => {

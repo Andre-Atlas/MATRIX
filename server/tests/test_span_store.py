@@ -6,7 +6,7 @@ import pytest
 from otlp_payloads import AGENT_ID, AGENT_TRACE_ID, ERROR_TRACE_ID, GENAI_TRACE_ID, LLM1_ID, T0, full_request
 
 from matrix_server.config import Settings
-from matrix_server.domain.spans import Span, SpanKind
+from matrix_server.domain.spans import Message, Span, SpanKind
 from matrix_server.ingest.openinference import normalize
 from matrix_server.ingest.otlp import decode_request
 from matrix_server.storage.spans import (
@@ -219,6 +219,26 @@ def test_preview_truncated_to_300(store, project):
     (item,), _ = store.list_traces(project)
     assert item.input_preview == "é" * 300
     assert item.output_preview == "o" * 10
+
+
+def test_a_span_with_only_messages_shows_and_samples_its_last_user_message(store, project):
+    """Every gateway span: the call is in `input_messages`, `input` is empty (audit 26/12, F11-12)."""
+    def talk(*turns):
+        return [Message(role=r, content=c) for r, c in turns]
+
+    store.insert([
+        mk(project, 1, start_s=1, input_messages=talk(("system", "seja breve"), ("user", "primeira"), ("assistant", "ok"),
+                                                      ("user", 'a "última" pergunta é essa? ' + "é" * 400), ("tool", "42"))),
+        mk(project, 2, start_s=2, input=" \n", input_messages=talk(("user", "vale a mensagem"), ("user", " \n"))),
+        mk(project, 3, start_s=3, input="vale o input", input_messages=talk(("user", "e não a mensagem"))),
+        mk(project, 4, start_s=4, input_messages=talk(("system", "sem pergunta"))),
+        mk(project, 5, start_s=5),
+    ])
+    wanted = {1: ('a "última" pergunta é essa? ' + "é" * 400)[:300], 2: "vale a mensagem", 3: "vale o input", 4: None, 5: None}
+    items, _ = store.list_traces(project)
+    assert {int(i.trace_id, 16): i.input_preview for i in items} == wanted
+    rows, _ = store.sample_traces(project, since=T0, until=T0 + timedelta(minutes=1), max_chars=300)
+    assert {int(r["trace_id"], 16): r["input"] for r in rows} == wanted
 
 
 def test_sessions(store, project):

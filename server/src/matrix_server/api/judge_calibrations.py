@@ -11,6 +11,7 @@ operator did not configure.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from importlib import resources
 from typing import Annotated, Any, Literal
 
@@ -105,8 +106,23 @@ def _resolve_commit(db: Session, project_id: str, dataset_id: str, commit_id: st
     return commit
 
 
-def _out(cal: JudgeCalibration, *, with_cases: bool = False) -> dict[str, Any]:
+def _unreviewed_for(db: Session, cals: Sequence[JudgeCalibration]) -> dict[str, list[str]]:
+    """Per run id, the metrics whose starter labels still wait for review. Only a run over the starter set
+    (items carrying `STARTER_MARK`) has any; a member's own set has none, whatever its name. Runs over the same
+    version share one read, and the starter document is read once."""
+    starter: dict[tuple[str, str], bool] = {}
+    for key in {(c.project_id, c.commit_id) for c in cals if c.commit_id is not None}:
+        metas = db.scalars(select(DatasetCommitItem.metadata_).where(
+            DatasetCommitItem.commit_id == key[1], DatasetCommitItem.project_id == key[0]).limit(1000)).all()
+        starter[key] = any(isinstance(m, dict) and isinstance(m.get(STARTER_MARK), dict) for m in metas)
+    waiting = _unreviewed(_starter_document()) if any(starter.values()) else []
+    return {c.id: [m for m in waiting if m in (c.metric_types or [])] if starter.get((c.project_id, c.commit_id or ""))
+            else [] for c in cals}
+
+
+def _out(cal: JudgeCalibration, *, with_cases: bool = False, unreviewed: list[str] | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {
+        "unreviewed_metrics": unreviewed or [],
         "id": cal.id,
         "name": cal.name,
         "status": cal.status,
@@ -205,7 +221,8 @@ def list_calibrations(
     rows = db.scalars(
         query.order_by(JudgeCalibration.created_at.desc(), JudgeCalibration.id).limit(limit)
     ).all()
-    return {"items": [_out(c) for c in rows]}
+    unreviewed = _unreviewed_for(db, rows)
+    return {"items": [_out(c, unreviewed=unreviewed[c.id]) for c in rows]}
 
 
 @router.get("/calibrations/{calibration_id}")
@@ -214,7 +231,7 @@ def get_calibration(calibration_id: str, db: DbSession, project_id: ProjectId) -
         JudgeCalibration.id == calibration_id, JudgeCalibration.project_id == project_id)).first()
     if cal is None:
         raise HTTPException(status_code=404, detail="calibration not found")
-    return _out(cal, with_cases=True)
+    return _out(cal, with_cases=True, unreviewed=_unreviewed_for(db, [cal])[cal.id])
 
 
 def _starter_document() -> dict[str, Any]:
