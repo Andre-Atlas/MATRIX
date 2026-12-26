@@ -63,7 +63,7 @@ test.describe("judge provenance (E3)", () => {
   });
 
   test("online evals: who scored and the not-evaluated rate", async ({ page }) => {
-    await page.goto("/annotations");
+    await page.goto("/alerts/online-evals");
     const section = page.getByRole("region", { name: "Online evals" });
     await expect(section.getByRole("columnheader", { name: "Not evaluated" })).toBeVisible();
     await expect(section.getByTitle(/^Judge: real model/).first()).toBeVisible();

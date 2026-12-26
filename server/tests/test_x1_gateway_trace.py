@@ -138,6 +138,28 @@ def test_chat_call_becomes_an_llm_span_in_the_callers_project(env):
     assert span.duration_ms >= 0 and span.end_time >= span.start_time
 
 
+@pytest.mark.parametrize("extra", [{}, {"stream": True}, {"provider": "nope"}])
+def test_span_names_its_own_request_log(env, extra):
+    """The trace screen opens the gateway log of the call by this id, in the caller's project only."""
+    app, client, pid, heads = env
+    resp = _chat(client, heads, "Which log is mine?", **extra)
+    app.state.gateway_router.tracer.drain(5.0)
+    if "provider" in extra:  # refused before any log row: the span promises no log
+        assert resp.status_code >= 400
+        summaries, _ = app.state.span_store.list_traces(pid)
+        spans = [s for t in summaries for s in app.state.span_store.get_trace(pid, t.trace_id)[1]]
+    else:
+        spans = [_span(app, pid, resp.headers["x-matrix-trace-id"])]
+    ids = [s.attributes.get("matrix.gateway.request_id") for s in spans]
+    logs = client.get("/api/v1/gateway/logs", headers=heads).json()["logs"]
+    assert [i for i in ids if i] == [entry["id"] for entry in logs]
+    for entry in logs:
+        one = client.get("/api/v1/gateway/logs", params={"request_id": entry["id"]}, headers=heads).json()
+        assert one == {"logs": [entry], "total": 1}
+    unknown = client.get("/api/v1/gateway/logs", params={"request_id": "gw-000000000000"}, headers=heads).json()
+    assert unknown == {"logs": [], "total": 0}
+
+
 def test_cache_hit_is_traced_as_a_free_call(env):
     app, client, pid, heads = env
     assert _chat(client, heads, "same").status_code == 200

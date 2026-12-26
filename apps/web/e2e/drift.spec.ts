@@ -122,8 +122,8 @@ test.describe("drift monitors (W1)", () => {
     await page.waitForURL(/\/drift\/dmr_support_\d$/);
   });
 
-  test("a rule on a monitor, from the annotations page", async ({ page }) => {
-    await page.goto("/annotations");
+  test("a rule on a monitor, from the rules page", async ({ page }) => {
+    await page.goto("/alerts/rules");
     const form = page.getByRole("form", { name: "Create rule" });
     // By role: the text of a label around a select has its options in it too.
     await form.getByRole("combobox", { name: "When", exact: true }).selectOption("drift");

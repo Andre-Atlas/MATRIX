@@ -1,25 +1,24 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { apiGet } from "@/lib/api";
 import { formatCost, formatDuration, formatPercent, formatTokens } from "@/lib/format";
+import { WINDOWS, isWindow, windowStart, type Window } from "@/lib/time-window";
 import type { OverviewStats } from "@/lib/types";
 import { EmptyState, Kpi, Mono, PageHeader, Segmented, Skeleton, td, th } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-const WINDOWS = { "1h": 3600_000, "24h": 86_400_000, "7d": 7 * 86_400_000 } as const;
-type Window = keyof typeof WINDOWS;
 
 async function OverviewBody({ win }: { win: Window }) {
-  const since = new Date(Date.now() - WINDOWS[win]).toISOString();
-  const stats = await apiGet<OverviewStats>("/api/v1/stats/overview", { since });
+  const stats = await apiGet<OverviewStats>("/api/v1/stats/overview", { since: windowStart(win) });
   const maxCost = Math.max(0, ...stats.by_model.map((m) => m.cost_usd));
   const errTone = stats.error_rate >= 0.05 ? "error" : stats.error_rate > 0 ? "warn" : "default";
 
   return (
     <>
       <section aria-label="Key metrics" className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi label="Traces" value={stats.trace_count.toLocaleString("en-US")} />
-        <Kpi label="Error rate" value={formatPercent(stats.error_rate)} tone={errTone} />
+        <Kpi label="Traces" value={stats.trace_count.toLocaleString("en-US")} href={`/traces?since=${win}`} />
+        <Kpi label="Error rate" value={formatPercent(stats.error_rate)} tone={errTone} href={`/traces?status=error&since=${win}`} />
         <Kpi label="p50 latency" value={formatDuration(stats.p50_latency_ms)} />
         <Kpi label="p95 latency" value={formatDuration(stats.p95_latency_ms)} />
         <Kpi label="Cost" value={formatCost(stats.total_cost_usd)} />
@@ -55,7 +54,12 @@ async function OverviewBody({ win }: { win: Window }) {
                   return (
                     <tr key={m.model} className="hover:bg-zinc-900/60">
                       <td className={td}>
-                        <Mono className="text-zinc-200">{m.model}</Mono>
+                        <Link
+                          href={`/traces?model=${encodeURIComponent(m.model)}&since=${win}`}
+                          className="font-mono text-zinc-200 hover:text-emerald-300 hover:underline"
+                        >
+                          {m.model}
+                        </Link>
                       </td>
                       <td className={`${td} text-right`}>
                         <Mono>{m.calls.toLocaleString("en-US")}</Mono>
@@ -102,7 +106,7 @@ function OverviewSkeleton() {
 
 export default async function Overview({ searchParams }: { searchParams: Promise<{ since?: string }> }) {
   const sp = await searchParams;
-  const win: Window = sp.since && sp.since in WINDOWS ? (sp.since as Window) : "24h";
+  const win: Window = isWindow(sp.since) ? sp.since : "24h";
   return (
     <div className="max-w-6xl">
       <PageHeader

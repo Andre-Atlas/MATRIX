@@ -550,6 +550,8 @@ export function getMockGatewayLogs(params?: Record<string, string | number | und
 } {
   let logs = [...MOCK_GATEWAY_LOGS];
 
+  if (params?.request_id) logs = logs.filter((l) => (l.request_id ?? l.id) === params.request_id);
+
   if (params?.status && params.status !== "all") {
     logs = logs.filter((l) => l.status === params.status);
   }

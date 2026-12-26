@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { runsOnDataHref } from "@/lib/entity-links";
 import { useCan } from "@/components/auth/role-context";
 import { EmptyState, InlineErrorAlert, Mono, PageHeader, td, th } from "@/components/ui";
 import { formatTimestamp } from "@/lib/format";
@@ -419,7 +420,7 @@ export function DataSetDetailClient({
           href="/data-sets"
           className="text-emerald-300 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
-          Data Sets
+          Data files
         </Link>
         <span aria-hidden="true">/</span>
         <span className="font-mono text-zinc-200">{dataSet.name}</span>
@@ -651,6 +652,9 @@ export function DataSetDetailClient({
                   >
                     {copiedKey === "manifest" ? "Copied" : "Copy SHA-256"}
                   </button>
+                  <Link href={runsOnDataHref(versionSummary.id)} className="text-emerald-300 hover:underline">
+                    Runs that used v{versionSummary.version} →
+                  </Link>
                 </div>
               )}
             </div>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { proxy } from "@/lib/proxy-client";
 import { useCan } from "@/components/auth/role-context";
-import type { Dataset, DatasetItem, ListResponse } from "@/lib/types";
+import type { CreateDatasetItemRequest, Dataset, DatasetItem, ListResponse } from "@/lib/types";
 import { field, primaryBtn, secondaryBtn } from "./ui";
 
 type Load = { state: "idle" } | { state: "loading" } | { state: "error"; message: string } | { state: "ready"; datasets: Dataset[] };
@@ -12,7 +12,15 @@ type Toast = { dataset: Dataset } | null;
 
 const NEW = "__new__";
 
-export function AddToDataset({ traceId, spanId }: { traceId: string; spanId: string }) {
+/** What is saved: a span of a trace, or a case written from something else (a question nobody answered). */
+export type DatasetSource = { traceId: string; spanId: string } | { item: CreateDatasetItemRequest };
+
+export function AddToDataset({
+  label = "Add to dataset",
+  hint = "Save this span as a golden case: input, output as expected answer, retrieved docs as context.",
+  dialogLabel = "Add span to dataset",
+  ...source
+}: DatasetSource & { label?: string; hint?: string; dialogLabel?: string }) {
   const [open, setOpen] = useState(false);
   const [load, setLoad] = useState<Load>({ state: "idle" });
   const [selected, setSelected] = useState("");
@@ -84,10 +92,9 @@ export function AddToDataset({ traceId, spanId }: { traceId: string; spanId: str
         setNewName("");
       }
       if (!dataset) throw new Error("Pick a dataset.");
-      await proxy<DatasetItem>("POST", `datasets/${encodeURIComponent(dataset.id)}/items/from-span`, {
-        trace_id: traceId,
-        span_id: spanId,
-      });
+      const items = `datasets/${encodeURIComponent(dataset.id)}/items`;
+      if ("item" in source) await proxy<DatasetItem>("POST", items, source.item);
+      else await proxy<DatasetItem>("POST", `${items}/from-span`, { trace_id: source.traceId, span_id: source.spanId });
       setOpen(false);
       setToast({ dataset });
     } catch (err) {
@@ -110,20 +117,18 @@ export function AddToDataset({ traceId, spanId }: { traceId: string; spanId: str
         className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-zinc-700 bg-zinc-800/60 px-2.5 text-xs text-zinc-200 hover:bg-zinc-700"
       >
         <span aria-hidden className="text-emerald-300">+</span>
-        Add to dataset
+        {label}
       </button>
 
       {open && (
         <form
           id={popId}
           role="dialog"
-          aria-label="Add span to dataset"
+          aria-label={dialogLabel}
           onSubmit={submit}
           className="absolute right-0 top-full z-30 mt-1.5 w-72 rounded-md border border-zinc-700 bg-zinc-900 p-3 text-xs shadow-xl shadow-black/50"
         >
-          <p className="mb-2 text-zinc-400">
-            Save this span as a golden case: input, output as expected answer, retrieved docs as context.
-          </p>
+          <p className="mb-2 text-left text-zinc-400">{hint}</p>
           {load.state === "loading" || load.state === "idle" ? (
             <div role="status" className="h-7 animate-pulse rounded-sm bg-zinc-800/70">
               <span className="sr-only">Loading datasets…</span>

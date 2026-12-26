@@ -278,21 +278,44 @@ export function Mono({ children, className = "" }: { children: React.ReactNode; 
   return <span className={`font-mono tabular-nums ${className}`}>{children}</span>;
 }
 
+/** Says that a list arrived filtered from another screen, with the way out. */
+export function FilterNotice({ children, clearHref, clearLabel }: { children: React.ReactNode; clearHref: string; clearLabel: string }) {
+  return (
+    <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-zinc-800 bg-zinc-900/50 px-3 py-2 text-xs text-zinc-300">
+      <span>{children}</span>
+      <Link href={clearHref} className="text-emerald-300 hover:underline">
+        {clearLabel}
+      </Link>
+    </p>
+  );
+}
+
 export function Kpi({
   label,
   value,
   sub,
   tone = "default",
+  href,
 }: {
   label: string;
   value: React.ReactNode;
   sub?: React.ReactNode;
   tone?: "default" | "error" | "warn";
+  /** The list behind the number: the whole tile opens it. */
+  href?: string;
 }) {
   const color = tone === "error" ? "text-red-300" : tone === "warn" ? "text-amber-300" : "text-zinc-50";
   return (
-    <div className="rounded-md border border-zinc-800 bg-zinc-900/50 px-3 py-2.5">
-      <div className="text-[11px] uppercase tracking-wider text-zinc-400">{label}</div>
+    <div className={`rounded-md border border-zinc-800 bg-zinc-900/50 px-3 py-2.5 ${href ? "relative hover:border-zinc-600" : ""}`}>
+      <div className="text-[11px] uppercase tracking-wider text-zinc-400">
+        {href ? (
+          <Link href={href} className="hover:text-emerald-300 after:absolute after:inset-0 after:content-['']">
+            {label}
+          </Link>
+        ) : (
+          label
+        )}
+      </div>
       <div className={`mt-1 font-mono text-xl tabular-nums ${color}`}>{value}</div>
       {sub && <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">{sub}</div>}
     </div>

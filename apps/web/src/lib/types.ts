@@ -702,7 +702,7 @@ export type DriftMetrics = {
   baseline_period: string | null;
   target_period: string | null;
   last_calculated: string | null;
-  total_queries_analyzed: number;
+  total_queries_analyzed: number | null;
 };
 
 export type VectorProjectionResponse = {
@@ -1163,6 +1163,8 @@ export type GatewayLogEntry = {
   route_name?: string | null;
   /** Arm of the A/B route that took the call (G1, ciclo 11). */
   route_arm?: string | null;
+  /** Recorded on the calls of an A/B route. */
+  trace_id?: string | null;
   model?: string;
   requested_model?: string;
   served_model?: string;

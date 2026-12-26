@@ -1,36 +1,30 @@
 "use client";
 
 import { useState } from "react";
-import type { VectorDriftResponse, VectorProjectionResponse } from "@/lib/types";
+import type { VectorProjectionResponse } from "@/lib/types";
 import { VectorProjector } from "./vector-projector";
-import { DriftMonitor } from "./drift-monitor";
 import { ClusterGapList } from "./cluster-gap-list";
-import { formatDriftMetric } from "@/lib/vectors";
 import { EngineProvenanceBadge, Kpi } from "@/components/ui";
 
 interface VectorsDashboardProps {
   projection: VectorProjectionResponse;
-  drift: VectorDriftResponse;
-  /** The drift route answered 403: it needs the member role (W1). The projection still shows. */
-  driftLocked?: boolean;
 }
 
-export function VectorsDashboard({ projection, drift, driftLocked = false }: VectorsDashboardProps) {
+export function VectorsDashboard({ projection }: VectorsDashboardProps) {
   const [selectedClusterId, setSelectedClusterId] = useState<string | null>(null);
 
   const selectedCluster = selectedClusterId
     ? projection.clusters.find((c) => c.id === selectedClusterId)
     : null;
 
-  // The page banner covers projection and drift together; the projector gets only its own provenance,
-  // exactly as the server sent it (no drift conditions, no invented engine; "—" when missing, Z1-L16).
+  // The provenance is exactly what the server sent (no invented engine; "—" when missing, Z1-L16).
   // The server decides what is simulated: PCA over real embeddings (the compose image has no UMAP) is not.
-  const isSimulated = projection.simulated === true || drift.simulated === true || drift.mode === "demo";
+  const isSimulated = projection.simulated === true;
 
   // AND-134: too few real texts, or the local model is down. No made-up points; say what is missing.
   const notReady =
-    projection.unavailable ?? drift.unavailable
-      ? { title: "Local embedding model unavailable", body: projection.unavailable ?? drift.unavailable ?? "" }
+    projection.unavailable
+      ? { title: "Local embedding model unavailable", body: projection.unavailable }
       : projection.insufficient_data
         ? {
             title: "Not enough data yet",
@@ -64,12 +58,12 @@ export function VectorsDashboard({ projection, drift, driftLocked = false }: Vec
           simulated={isSimulated}
           engine={projection.engine}
           embedding={projection.embedding}
-          reason={isSimulated ? projection.engine || (drift.mode === "demo" ? "drift demo mode" : undefined) : undefined}
+          reason={isSimulated ? projection.engine || undefined : undefined}
         />
         <span>
           {isSimulated
-            ? "Vector projection and drift metrics are running in simulated demo mode."
-            : `Vector projection and statistical drift metrics computed on real embeddings.${
+            ? "The vector projection is running in simulated demo mode."
+            : `Vector projection computed on real embeddings.${
                 projection.engine === "pca-lite"
                   ? " The map uses PCA and k-means, because UMAP and HDBSCAN are not installed on this server."
                   : ""
@@ -78,7 +72,7 @@ export function VectorsDashboard({ projection, drift, driftLocked = false }: Vec
       </div>
 
       {/* Top KPI Cards Row */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Kpi
           label="Total Vectors"
           value={projection.total_points}
@@ -101,16 +95,6 @@ export function VectorsDashboard({ projection, drift, driftLocked = false }: Vec
           sub="Uncovered query topics"
           tone={projection.gaps.length > 0 ? "warn" : "default"}
         />
-        {driftLocked ? (
-          <Kpi label="Drift Status" value="—" sub="Needs the member role" />
-        ) : (
-          <Kpi
-            label="Drift Status"
-            value={drift.status ? drift.status.toUpperCase() : "—"}
-            sub={`JS: ${formatDriftMetric(drift.metrics.jensen_shannon.value, { decimals: 3 })} | PSI: ${formatDriftMetric(drift.metrics.psi.value, { decimals: 3 })}`}
-            tone={drift.status === "critical" ? "error" : drift.status === "warning" ? "warn" : "default"}
-          />
-        )}
       </div>
 
       {/* Main Vector Space Canvas */}
@@ -125,18 +109,6 @@ export function VectorsDashboard({ projection, drift, driftLocked = false }: Vec
           embedding={projection.embedding}
           totalPoints={projection.total_points}
         />
-      </section>
-
-      {/* Drift Observatory Panel */}
-      <section aria-label="Drift Observatory">
-        {driftLocked ? (
-          <p className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 text-sm text-zinc-300">
-            Drift metrics embed this project&apos;s traces with the local model, so they need the member role
-            in this project. Ask a project admin for access.
-          </p>
-        ) : (
-          <DriftMonitor driftData={drift} />
-        )}
       </section>
 
       {/* Clusters and Knowledge Gaps List */}

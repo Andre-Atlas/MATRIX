@@ -5,35 +5,10 @@ import { ProjectSwitcher } from "@/components/auth/project-switcher";
 import { RoleProvider } from "@/components/auth/role-context";
 import { UserMenu } from "@/components/auth/user-menu";
 import { getActive } from "@/lib/me";
+import { NAV } from "@/lib/nav";
 import { roleAtLeast } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-
-const NAV = [
-  { href: "/", label: "Overview" },
-  { href: "/traces", label: "Traces" },
-  { href: "/sessions", label: "Sessions" },
-  { href: "/prompts", label: "Prompts" },
-  { href: "/playground", label: "Playground" },
-  { href: "/datasets", label: "Datasets" },
-  { href: "/data-sets", label: "Data Sets" },
-  { href: "/experiments", label: "Experiments" },
-  { href: "/blind-comparisons", label: "Blind Comparison" },
-  { href: "/judge", label: "Judge Calibration" },
-  { href: "/runs", label: "Runs" },
-  { href: "/sweeps", label: "Sweeps" },
-  { href: "/training", label: "Training" },
-  { href: "/models", label: "Models" },
-  { href: "/lineage", label: "Lineage" },
-  { href: "/benchmarks", label: "Benchmarks" },
-  { href: "/sandboxes", label: "Sandboxes" },
-  { href: "/vectors", label: "Vector Space" },
-  { href: "/drift", label: "Drift" },
-  { href: "/safety", label: "Safety & OWASP" },
-  { href: "/gateway", label: "AI Gateway" },
-  { href: "/annotations", label: "Annotations" },
-  { href: "/alerts", label: "Alerts" },
-];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { me, projectId, membership, role } = await getActive();
@@ -58,15 +33,24 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <ProjectSwitcher memberships={me.memberships} activeId={membership?.project.id ?? null} />
         {membership && (
           <nav aria-label="Primary" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pr-0.5">
-            {NAV.map((n) => (
-              <NavLink key={n.href} href={n.href}>
-                {n.label}
-              </NavLink>
-            ))}
-            <div className="my-2 border-t border-zinc-800" />
-            {/* W1: platform-wide numbers, admins only (the page checks the role too). */}
-            {roleAtLeast(role, "admin") && <NavLink href="/operations">Operations</NavLink>}
-            <NavLink href="/settings">Settings</NavLink>
+            {NAV.map(({ group, items }) => {
+              const shown = items.filter((n) => !n.admin || roleAtLeast(role, "admin"));
+              const links = shown.map((n) => (
+                <NavLink key={n.href} href={n.href} also={n.also}>
+                  {n.label}
+                </NavLink>
+              ));
+              if (!group) return links;
+              const id = `nav-${group.toLowerCase()}`;
+              return (
+                <div key={group} role="group" aria-labelledby={id} className="mt-3 flex flex-col gap-0.5">
+                  <div id={id} className="px-2 pb-0.5 text-[11px] font-semibold text-zinc-400">
+                    {group}
+                  </div>
+                  {links}
+                </div>
+              );
+            })}
           </nav>
         )}
         <UserMenu email={me.user.email} name={me.user.name} />

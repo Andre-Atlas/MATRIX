@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -341,12 +341,20 @@ def _check_baseline(db: Session, project_id: str, baseline_id: str, dataset_id: 
 
 
 @router.get("/experiments")
-def list_experiments(db: DbSession, project_id: ProjectId) -> dict[str, Any]:
+def list_experiments(
+    db: DbSession,
+    project_id: ProjectId,
+    prompt: Annotated[str | None, Query(max_length=200)] = None,
+) -> dict[str, Any]:
+    """The project's experiments, newest first. `prompt` keeps those with a variant that runs a version of that
+    registered prompt (an inline template has no name, so it never matches)."""
     rows = db.scalars(
         select(Experiment)
         .where(Experiment.project_id == project_id)
         .order_by(Experiment.created_at.desc(), Experiment.id)
     ).all()
+    if prompt is not None:
+        rows = [e for e in rows if any((v.get("prompt") or {}).get("name") == prompt for v in e.variants or [])]
     return {
         "items": [
             {

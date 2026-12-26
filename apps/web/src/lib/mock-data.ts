@@ -406,6 +406,7 @@ function ragSeeds(question: string, answer: string): SpanSeed[] {
       ],
       output_messages: [{ role: "assistant", content: answer }],
       invocation_parameters: { temperature: 0, max_tokens: 300 },
+      attributes: { "matrix.gateway.request_id": "req-gw-a9b1c2d3" },
     },
   ];
 }

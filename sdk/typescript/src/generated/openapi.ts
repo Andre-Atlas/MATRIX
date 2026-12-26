@@ -531,7 +531,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Experiments */
+        /**
+         * List Experiments
+         * @description The project's experiments, newest first. `prompt` keeps those with a variant that runs a version of that
+         *     registered prompt (an inline template has no name, so it never matches).
+         */
         get: operations["list_experiments_api_v1_experiments_get"];
         put?: never;
         /** Create Experiment */
@@ -2494,7 +2498,9 @@ export interface operations {
     };
     list_experiments_api_v1_experiments_get: {
         parameters: {
-            query?: never;
+            query?: {
+                prompt?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2510,6 +2516,15 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2937,6 +2952,7 @@ export interface operations {
                 name?: string | null;
                 status?: string | null;
                 kind?: string | null;
+                model?: string | null;
                 since?: string | null;
                 until?: string | null;
                 limit?: number;

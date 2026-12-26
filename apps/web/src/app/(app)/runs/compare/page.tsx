@@ -51,7 +51,7 @@ export default async function ComparePage({ searchParams }: { searchParams: SP }
       {runs.length < 2 ? (
         <EmptyState title="Pick at least two runs">
           Select 2–20 runs in the{" "}
-          <Link href="/runs" className="text-emerald-300 hover:underline">runs table</Link> and press Compare.
+          <Link href="/runs" className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200">runs table</Link> and press Compare.
         </EmptyState>
       ) : (
         <CompareView key={runs.map((r) => r.run.id).join(",")} runs={runs.map((r) => r.run)} keys={keys} />

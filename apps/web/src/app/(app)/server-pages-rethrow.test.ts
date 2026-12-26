@@ -167,7 +167,7 @@ describe("(app) Server Component unstable_rethrow & error surfacing", () => {
     expect(el.props.initialLineageError).toContain("API 500: Sweep has no attribute method");
   });
 
-  it("TrainingPage rethrows NEXT_REDIRECT from main catch, allSettled, and sweep detail catch", async () => {
+  it("TrainingPage rethrows NEXT_REDIRECT from main catch and allSettled", async () => {
     apiGetMock.mockImplementation(() => throwRedirect());
     await expect(TrainingPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
       "NEXT_REDIRECT",
@@ -175,21 +175,8 @@ describe("(app) Server Component unstable_rethrow & error surfacing", () => {
 
     apiGetMock.mockImplementation((path: string) => {
       if (path === "/api/v1/runs") return Promise.resolve({ items: [{ id: "r1", summary_metrics: {} }] });
-      if (path === "/api/v1/sweeps") return Promise.resolve({ items: [] });
       if (path === "/api/v1/runs/r1/reports") return throwRedirect();
       return Promise.resolve({ items: [] });
-    });
-    await expect(TrainingPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
-      "NEXT_REDIRECT",
-    );
-
-    apiGetMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/runs") return Promise.resolve({ items: [] });
-      if (path === "/api/v1/sweeps") {
-        return Promise.resolve({ items: [{ id: "sw1", config: { method: "random", metric: { key: "loss", goal: "minimize" }, parameters: {} } }] });
-      }
-      if (path === "/api/v1/sweeps/sw1") return throwRedirect();
-      return Promise.resolve({});
     });
     await expect(TrainingPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
       "NEXT_REDIRECT",
@@ -198,7 +185,7 @@ describe("(app) Server Component unstable_rethrow & error surfacing", () => {
 
   it("SweepsPage and SweepDetailPage rethrow NEXT_REDIRECT", async () => {
     apiGetMock.mockImplementation(() => throwRedirect());
-    await expect(SweepsPage()).rejects.toThrow("NEXT_REDIRECT");
+    await expect(SweepsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT");
     await expect(
       SweepDetailPage({ params: Promise.resolve({ sweepId: "sw-1" }) }),
     ).rejects.toThrow("NEXT_REDIRECT");

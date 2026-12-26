@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatScore, formatTimestamp } from "@/lib/format";
 import { adaptLineageGraph, filterModels } from "@/lib/mlops";
@@ -39,6 +40,8 @@ export interface ModelsRegistryClientProps {
   initialHistory?: ModelStageHistoryItem[];
   initialArtifacts: ArtifactRecord[];
   initialSelectedId: string | null;
+  /** Version that a link from another screen (`/models?version=`) asked for. */
+  linkedVersionId?: string | null;
   initialError?: string | null;
   initialWarnings?: string[];
   initialTab?: DetailTabId;
@@ -72,6 +75,7 @@ export function ModelsRegistryClient({
   initialHistory = [],
   initialArtifacts,
   initialSelectedId,
+  linkedVersionId = null,
   initialError = null,
   initialWarnings = [],
   initialTab = "versions",
@@ -416,10 +420,10 @@ export function ModelsRegistryClient({
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="truncate text-base font-semibold text-zinc-50">
-            Model & LoRA Registry
+            Model registry
           </h1>
           <p className="mt-0.5 text-sm text-zinc-400">
-            Immutable model versions, stage promotions, @champion/@challenger aliases, and end-to-end lineage DAG.
+            Immutable model and LoRA versions, stage promotions, @champion/@challenger aliases, and end-to-end lineage DAG.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -865,6 +869,7 @@ export function ModelsRegistryClient({
                 {activeTab === "versions" && (
                   <VersionsTab
                     model={detail}
+                    currentVersionId={linkedVersionId}
                     onPromoteStage={(ver) =>
                       setPromoteState({ open: true, mode: "stage", version: ver })
                     }
@@ -906,12 +911,22 @@ export function ModelsRegistryClient({
                   <WebhooksTab modelId={detail.id} />
                 )}
                 {activeTab === "lineage" && (
+                  <>
+                  {detail.versions?.[0] && (
+                    <Link
+                      href={`/lineage?node=${encodeURIComponent(`model_version:${(detail.versions.find((v) => v.id === linkedVersionId) ?? detail.versions[0]).id}`)}`}
+                      className="mb-3 inline-block text-xs text-emerald-300 hover:underline"
+                    >
+                      Open on the Lineage screen →
+                    </Link>
+                  )}
                   <LineageDagTab
                     lineage={lineage}
                     loading={detailLoading}
                     error={lineageError}
                     onRetry={() => void loadModelDetail(detail.id)}
                   />
+                  </>
                 )}
                 {activeTab === "card" && (
                   <ModelCardTab model={detail} artifacts={artifacts} lineage={lineage} />

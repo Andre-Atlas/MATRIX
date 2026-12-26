@@ -13,7 +13,7 @@ export default async function DatasetsPage() {
   return (
     <div>
       <PageHeader
-        title="Datasets"
+        title="Golden datasets"
         subtitle="Golden cases for offline experiments and regression checks"
         actions={
           <Link href="/datasets/synthetic" className={`${secondaryBtn} leading-7`}>

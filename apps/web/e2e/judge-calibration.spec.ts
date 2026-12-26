@@ -79,7 +79,7 @@ test.describe("judge calibration (J4)", () => {
   });
 
   test("online evals: the not-evaluated alert links to the alerts page with its source", async ({ page }) => {
-    await page.goto("/annotations");
+    await page.goto("/alerts/online-evals");
     const section = page.getByRole("region", { name: "Online evals" });
     const alert = section.getByRole("link", { name: /Alert: too many not evaluated/ });
     await expect(alert).toBeVisible();

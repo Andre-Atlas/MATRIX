@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import type { GatewayLogEntry, GatewayLogStatus } from "@/lib/types";
-import { SimulatedBadge } from "@/components/ui";
+import Link from "next/link";
+import { FilterNotice, SimulatedBadge } from "@/components/ui";
 import { formatClock } from "@/lib/format";
 import {
   filterGatewayLogs,
@@ -14,13 +15,15 @@ import {
 
 export interface GatewayLogsTableProps {
   logs: GatewayLogEntry[];
+  /** The one call that a trace asked for: `logs` then holds it alone, or nothing if the log no longer keeps it. */
+  requestId?: string | null;
 }
 
-export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
+export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTableProps) {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [providerFilter, setProviderFilter] = useState<string>("all");
   const [search, setSearch] = useState<string>("");
-  const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
+  const [expandedLogId, setExpandedLogId] = useState<string | null>((requestId && logs.find((l) => (l.request_id ?? l.id) === requestId)?.id) || null);
 
   const providers = useMemo(() => {
     const set = new Set<string>();
@@ -68,6 +71,12 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
             Exibindo {filteredLogs.length} de {logs.length} requisições
           </div>
         </div>
+
+        {requestId && (
+          <FilterNotice clearHref="/gateway" clearLabel="Show all calls">
+            {logs.length > 0 ? "Only the call" : "The log no longer keeps the call"} <span className="font-mono text-zinc-100">{requestId}</span>
+          </FilterNotice>
+        )}
 
         {/* Filter Toolbar */}
         <div className="flex flex-wrap items-center gap-2.5">
@@ -358,6 +367,11 @@ export function GatewayLogsTable({ logs }: GatewayLogsTableProps) {
                 <div className="text-zinc-400 text-[11px] flex flex-wrap gap-4 pt-1">
                   {item.client_ip && <span>Client IP: {item.client_ip}</span>}
                   <span>Status Code: HTTP {itemStatusCode}</span>
+                  {item.trace_id && (
+                    <Link href={`/traces/${encodeURIComponent(item.trace_id)}`} className="text-emerald-300 hover:underline">
+                      Open its trace →
+                    </Link>
+                  )}
                   <span>
                     Cache Hit: {itemCacheHit ? "Sim (Zero Inference Cost)" : "Não"}
                     {item.cache_kind === "semantic" && ", com a resposta de um pedido parecido"}
