@@ -191,7 +191,7 @@ describe("training and benchmarks", () => {
 describe("lineage", () => {
   it("each record of the graph opens its own screen", async () => {
     render(await LineagePage({ searchParams: P({ node: "model_version:mv-lora-v3" }) }));
-    fireEvent.click(screen.getByRole("button", { name: "node run:run-lora-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "node run:run-lora-01" })); // the graph loads by itself
     expect(screen.getByRole("link", { name: /^Open run/ }).getAttribute("href")).toBe("/runs/run-lora-01");
     fireEvent.click(screen.getByRole("button", { name: "Accessible Tree List" }));
     const to = screen.getAllByRole("link").map((a) => a.getAttribute("href"));

@@ -9,7 +9,7 @@ import type { TraceDetail } from "@/lib/types";
 import { SimulatedScoresMark } from "@/components/evals/ui";
 import { EmptyState, KindBadge, Mono, ScoreChips, StatusBadge } from "@/components/ui";
 import { AnnotateButton } from "@/components/annotations/annotate-button";
-import { AgentGraph } from "@/components/trace/agent-graph";
+import { LazyAgentGraph } from "@/components/trace/agent-graph-lazy";
 import { SpanPanel } from "@/components/trace/span-panel";
 import { Waterfall } from "@/components/trace/waterfall";
 
@@ -130,7 +130,7 @@ async function traceBody({ traceId, sp }: { traceId: string; sp: SP }) {
                 hrefFor={(id) => href("waterfall", id)}
               />
             ) : (
-              <AgentGraph {...agentGraph(spans)} selectedSpanId={selected?.span_id ?? null} />
+              <LazyAgentGraph {...agentGraph(spans)} selectedSpanId={selected?.span_id ?? null} />
             )}
           </section>
           <aside
