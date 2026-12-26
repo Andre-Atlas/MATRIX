@@ -84,7 +84,6 @@ def run(ctx: vs.Ctx) -> dict[str, Any]:
             "input": {"question": q, "contexto": " ".join(c)}, "expected_output": a, "context": c}), "item")
     base = _experiment(ctx, "noise-base-7b", JUDGE, BASE_PROMPT, ds)
     cand = _experiment(ctx, "noise-candidato-0.5b", SMALL, CAND_PROMPT, ds, baseline=base["experiment"]["id"] if "experiment" in base else base["id"])
-    base_id = (base.get("experiment") or base)["id"]
     cand_id = (cand.get("experiment") or cand)["id"]
     inverse = _experiment(ctx, "noise-inverso-7b", JUDGE, BASE_PROMPT, ds, baseline=cand_id)
     mean = lambda d: ((d.get("experiment") or d).get("summary") or {}).get("candidato", {}).get("noise_sensitivity", {}).get("mean")
