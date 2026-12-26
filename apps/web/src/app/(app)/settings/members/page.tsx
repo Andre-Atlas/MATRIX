@@ -1,10 +1,10 @@
-import { Suspense } from "react";
 import { apiGet } from "@/lib/api";
 import { getActive } from "@/lib/me";
 import { roleAtLeast, type ProjectMember } from "@/lib/types";
 import { TableSkeleton } from "@/components/ui";
 import { MembersManager } from "@/components/settings/members-manager";
 import { Forbidden, Panel } from "@/components/settings/ui";
+import { Soon } from "@/components/soon";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +18,7 @@ export default async function MembersPage() {
   if (!projectId || !roleAtLeast(role, "admin")) return <Forbidden min="admin" what="members" />;
   return (
     <Panel title="Members" id="members" description="Viewers read, members change data, admins manage the project, owners can do everything.">
-      <Suspense fallback={<TableSkeleton rows={4} />}>
-        <Members projectId={projectId} myUserId={me.user.id} myRole={role as "admin" | "owner"} />
-      </Suspense>
+      <Soon fallback={<TableSkeleton rows={4} />} work={Members({ projectId, myUserId: me.user.id, myRole: role as "admin" | "owner" })} />
     </Panel>
   );
 }

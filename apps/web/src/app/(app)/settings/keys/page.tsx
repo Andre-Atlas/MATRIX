@@ -1,10 +1,10 @@
-import { Suspense } from "react";
 import { apiGet } from "@/lib/api";
 import { getActive } from "@/lib/me";
 import { roleAtLeast, type ApiKeyItem } from "@/lib/types";
 import { TableSkeleton } from "@/components/ui";
 import { KeysManager } from "@/components/settings/keys-manager";
 import { Forbidden, Panel } from "@/components/settings/ui";
+import { Soon } from "@/components/soon";
 
 export const dynamic = "force-dynamic";
 
@@ -22,9 +22,7 @@ export default async function KeysPage() {
       id="keys"
       description="Keys identify this project for the SDK and OTLP exporters. A key never has admin power, and the secret is shown only when it is created."
     >
-      <Suspense fallback={<TableSkeleton rows={4} />}>
-        <Keys projectId={projectId} />
-      </Suspense>
+      <Soon fallback={<TableSkeleton rows={4} />} work={Keys({ projectId })} />
     </Panel>
   );
 }

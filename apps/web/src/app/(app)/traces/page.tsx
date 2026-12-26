@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { apiGet } from "@/lib/api";
 import { formatCost, formatDuration, formatTimestamp, formatTokens, truncate } from "@/lib/format";
 import { WINDOWS, isWindow, windowStart } from "@/lib/time-window";
@@ -7,6 +6,7 @@ import { SPAN_KINDS, type ListResponse, type TraceSummary } from "@/lib/types";
 import { SimulatedScoresMark } from "@/components/evals/ui";
 import { EmptyState, KindBadge, Mono, PageHeader, ScoreChips, StatusBadge, TableSkeleton, td, th } from "@/components/ui";
 import { SectionTabs } from "@/components/section-tabs";
+import { Soon } from "@/components/soon";
 
 export const dynamic = "force-dynamic";
 
@@ -214,9 +214,7 @@ export default async function TracesPage({ searchParams }: { searchParams: Promi
         )}
       </form>
 
-      <Suspense key={qs(sp, { cursor: sp.cursor })} fallback={<TableSkeleton />}>
-        <TraceList sp={sp} />
-      </Suspense>
+      <Soon key={qs(sp, { cursor: sp.cursor })} fallback={<TableSkeleton />} work={TraceList({ sp })} />
     </div>
   );
 }

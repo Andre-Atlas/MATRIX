@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { apiGet } from "@/lib/api";
 import { formatTimestamp } from "@/lib/format";
 import { getActive } from "@/lib/me";
 import { AUDIT_ACTIONS, roleAtLeast, type AuditEntry, type ProjectMember } from "@/lib/types";
 import { EmptyState, Mono, TableSkeleton, td, th } from "@/components/ui";
 import { Forbidden, Panel, inputCls, primaryBtn } from "@/components/settings/ui";
+import { Soon } from "@/components/soon";
 
 export const dynamic = "force-dynamic";
 
@@ -126,9 +126,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           </Link>
         )}
       </form>
-      <Suspense key={`${action ?? ""}|${sp.cursor ?? ""}`} fallback={<TableSkeleton rows={8} />}>
-        <AuditTable projectId={projectId} sp={{ action, cursor: sp.cursor }} />
-      </Suspense>
+      <Soon key={`${action ?? ""}|${sp.cursor ?? ""}`} fallback={<TableSkeleton rows={8} />} work={AuditTable({ projectId, sp: { action, cursor: sp.cursor } })} />
     </Panel>
   );
 }
