@@ -635,7 +635,8 @@ def preflight(args: argparse.Namespace) -> None:
     if {"telas", "navegador"} & set(args.flows) and not (WEB / "node_modules/next").is_dir():
         sys.exit("faltam os pacotes da web: rode `npm ci` em apps/web")
     if "navegador" in args.flows:
-        check = "process.exit(require('fs').existsSync(require('@playwright/test').chromium.executablePath()) ? 0 : 1)"
+        # MATRIX_CHROMIUM aponta para um Chromium já instalado (o cache pode ter outra revisão que a do pacote).
+        check = "process.exit(require('fs').existsSync(process.env.MATRIX_CHROMIUM || require('@playwright/test').chromium.executablePath()) ? 0 : 1)"
         if subprocess.run(["node", "-e", check], cwd=WEB, capture_output=True, check=False).returncode:
             sys.exit("falta o Chromium do Playwright (`npx playwright install chromium` em apps/web), ou tire `navegador` de --flows")
     if "sdk" in args.flows and not (ROOT / "sdk/typescript/node_modules").is_dir() and not (ROOT / "sdk/typescript/dist/index.js").exists():
