@@ -105,6 +105,27 @@ docker compose -f deploy/compose.yaml -f deploy/compose.ollama-native.yaml up -d
 docker compose -f deploy/compose.yaml --profile llm up -d --build                          # Linux
 ```
 
+### 2.3.1 Ligar e desligar no dia a dia (`make start` / `make stop`)
+
+```bash
+make start           # liga em segundo plano, sem refazer imagens, e volta quando a tela responde
+make start BUILD=1   # o mesmo, refazendo as imagens: use depois de um git pull
+make stop            # desliga tudo, inclusive Prometheus e RustFS, e mantém todos os dados
+```
+
+Com a stack ligada e sem uso, a máquina virtual do Docker Desktop prendia 8,25 GB no MacBook de 24 GB (medido em
+26/12/2026), embora os serviços somem cerca de 2,7 GB. Ela só devolve a memória quando para, e o Docker Desktop a para
+sozinho cerca de 5 minutos depois que o último contêiner desliga (Resource Saver, ligado por padrão). Um contêiner de
+outro projeto ainda ligado impede isso, e o `make stop` avisa quantos há.
+
+- **`make up` ou `make start`?** O `make up` refaz as imagens e mostra os logs no terminal, que fica preso. O
+  `make start` usa as imagens que já existem (na primeira vez ele as constrói).
+- **O que fica parado com `make stop`:** gateway, ingestão de traces, monitores e a fila. Um job em andamento tem até
+  120 s para terminar; depois volta para a fila e continua no próximo `make start`.
+- **Prometheus e RustFS** são opcionais e não voltam com o `make start`: use `make observability-up` ou o perfil `dev`.
+- **No Mac**, se o Docker estiver fechado, o `make start` abre o Docker Desktop (ou o OrbStack, se for o contexto ativo).
+- O Ollama do Mac fica de fora: ele já descarrega os modelos depois de 5 minutos sem uso.
+
 **O que o compose executa de verdade:** gateway, safety e dados. **Benchmarks reais e sandboxes não rodam nos contêineres, e o mapa de vetores usa PCA e k-means no lugar de UMAP e HDBSCAN:** a imagem não instala `lm-eval`, `umap-learn` nem `scikit-learn`, não traz o CLI do Docker e o socket do Docker não é montado no worker, por decisão de segurança. No compose, um run desses não vira número inventado: um benchmark que precisa do `lm-eval` fica **na fila** (job `benchmark.run.lm_eval`, que só o worker com o extra registra; a API mostra `waiting_reason`), um sandbox volta `sandbox_unavailable` e os vetores respondem "dados insuficientes" ou "modelo local fora do ar". Com textos e o Ollama no ar, o mapa e o drift saem dos embeddings reais, com `engine: "pca-lite"` e `simulated: false`.
 
 **Nada simulado no caminho normal (AND-134).** `POST /benchmarks/runs` sem `runner_backend` usa o motor real (`lm_eval`, ou `vlmeval` para tarefas de visão) e falha com erro claro se ele não existe; a simulação só sai com `runner_backend: local_sim` ou `runner_config.allow_simulation: true`. Os backends `http` e `vllm` não têm quem corrija as respostas (a nota sai do hash), então também pedem `allow_simulation: true`. Na web, **Launch Benchmark** abre no motor real, e a simulação só roda na opção "Demo". `/vectors/projection` e `/vectors/drift` respondem `insufficient_data` (quantos faltam) quando o projeto tem poucos textos, e `unavailable` quando o Ollama não responde; o embedding por hash só aparece com `?demo=true`, rotulado. `scripts/scan_simulated.py` varre as rotas de leitura e acusa qualquer `simulated: true`.

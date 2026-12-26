@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api dev-web up demo llm-up llm-pull sandbox-image worker-host verify-local verify-scope perf perf-compare perf-baseline ui-map backup restore backup-verify observability-up
+.PHONY: test lint dev-api dev-web up start stop demo llm-up llm-pull sandbox-image worker-host verify-local verify-scope perf perf-compare perf-baseline ui-map backup restore backup-verify observability-up
 
 test:
 	cd server && uv run pytest -q
@@ -39,6 +39,46 @@ up:
 	@python3 scripts/ensure_app_password.py deploy/.env
 	@$(_OLLAMA_ENV_CHECK)
 	$(COMPOSE) up --build
+
+# Day-to-day use (docs/local.md, 2.3.1): `make start` turns the stack on in the background, without rebuilding images,
+# and returns when the web answers; `make stop` turns everything off, the services of the optional profiles too, and
+# keeps every volume. With no container running, Docker Desktop stops its virtual machine a few minutes later and
+# gives the memory back. After a `git pull`, `make start BUILD=1` (or `make up`) rebuilds the images.
+START_WEB_URL ?= http://127.0.0.1:3000
+START_WEB_SECONDS ?= 60
+START_DOCKER_SECONDS ?= 90
+# On macOS, opens Docker Desktop (or OrbStack, when its context is the active one) if the engine is not running.
+_DOCKER_AWAKE = docker info >/dev/null 2>&1 || { \
+	if [ "$(UNAME_S)" != Darwin ]; then echo "start: o Docker nao esta respondendo; ligue-o e rode de novo." >&2; exit 1; fi; \
+	app=Docker; if [ "$$(docker context show 2>/dev/null)" = orbstack ]; then app=OrbStack; fi; \
+	echo "start: abrindo o $$app"; open -ga "$$app" || exit 1; \
+	n=0; until docker info >/dev/null 2>&1; do \
+		n=$$((n + 1)); [ $$n -lt $(START_DOCKER_SECONDS) ] || { echo "start: o $$app nao respondeu em $(START_DOCKER_SECONDS) s" >&2; exit 1; }; \
+		sleep 1; \
+	done; }
+
+start:
+	@test -f deploy/.env || { echo "Missing deploy/.env. Run: cp deploy/.env.example deploy/.env (and replace change-me)" >&2; exit 1; }
+	@python3 scripts/ensure_app_password.py deploy/.env
+	@$(_OLLAMA_ENV_CHECK)
+	@t0=$$(date +%s); \
+	$(_DOCKER_AWAKE); \
+	$(COMPOSE) up -d $(if $(filter 1,$(BUILD)),--build )--wait api worker web || exit 1; \
+	n=0; until curl -fsS -o /dev/null --max-time 2 $(START_WEB_URL)/ 2>/dev/null; do \
+		n=$$((n + 1)); [ $$n -lt $(START_WEB_SECONDS) ] || { echo "start: a web nao respondeu em $(START_WEB_URL) em $(START_WEB_SECONDS) s; veja: $(COMPOSE) logs web" >&2; exit 1; }; \
+		sleep 1; \
+	done; \
+	origin=$$(sed -n 's/^[[:space:]]*MATRIX_WEB_ORIGIN=//p' deploy/.env | tail -n1); \
+	echo "start: MATRIX no ar em $$(( $$(date +%s) - t0 )) s. Abra $${origin:-$(START_WEB_URL)}"
+
+stop:
+	@test -f deploy/.env || { echo "Missing deploy/.env: nothing to stop from this folder." >&2; exit 1; }
+	$(COMPOSE) --profile '*' stop
+	@left=$$(docker ps -q | wc -l | tr -d ' '); \
+	echo "stop: MATRIX desligado; os dados continuam nos volumes. Para ligar: make start"; \
+	if [ "$$left" -gt 0 ]; then \
+		echo "stop: ainda ha $$left conteiner(es) ligados fora do MATRIX; o Docker so devolve a memoria quando nenhum estiver rodando."; \
+	fi
 
 # Prometheus and the alert rules (docs/local.md, 2.9), with the same compose files as `make up`: calling the compose
 # without deploy/compose.ollama-native.yaml would recreate api and worker pointing at the container's Ollama, which

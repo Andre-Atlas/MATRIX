@@ -600,6 +600,39 @@ jobs:
           $dc up -d --wait rustfs
           uv run --project server python scripts/verify_mvp.py
           $dc up -d --wait api worker
+      # Day-to-day use: `make start` on a fresh install (builds the images, comes back with the web answering), a row
+      # written, `make stop` with an optional service running (nothing left running, every volume kept) and
+      # `make start` again, which must not rebuild and must find the row.
+      - name: make start, make stop and make start again
+        run: |
+          set -euo pipefail
+          cp deploy/.env.example deploy/.env
+          sed -i -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-owner-pw/' \
+            -e 's/^POSTGRES_APP_PASSWORD=.*/POSTGRES_APP_PASSWORD=ci-app-pw/' \
+            -e 's/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=ci-ch-pw/' \
+            -e 's/^RUSTFS_ACCESS_KEY=.*/RUSTFS_ACCESS_KEY=ci-rustfs-access/' \
+            -e 's/^RUSTFS_SECRET_KEY=.*/RUSTFS_SECRET_KEY=ci-rustfs-secret/' \
+            -e 's|^MATRIX_WEB_ORIGIN=.*|MATRIX_WEB_ORIGIN=http://localhost:3000|' \
+            -e 's/^MATRIX_INSECURE_COOKIES=.*/MATRIX_INSECURE_COOKIES=1/' deploy/.env
+          export COMPOSE="docker compose -p matrix-day -f deploy/compose.yaml"
+          trap '$COMPOSE --profile "*" down -v >/dev/null 2>&1 || true; rm -f deploy/.env' EXIT
+          volumes() { docker volume ls -q --filter label=com.docker.compose.project=matrix-day | sort; }
+          running() { docker ps -q --filter label=com.docker.compose.project=matrix-day | wc -l; }
+          psql() { $COMPOSE exec -T postgres psql -U matrix -d matrix -v ON_ERROR_STOP=1 -Atc "$1"; }
+
+          make start
+          $COMPOSE --profile dev up -d rustfs
+          psql "INSERT INTO projects (id, name, created_at) VALUES ('day-probe', 'day-probe', now())"
+          before=$(volumes)
+          images=$(docker images -q --no-trunc | sort -u)
+          make stop | tee "$RUNNER_TEMP/stop.out"
+          test "$(running)" = 0
+          test "$(volumes)" = "$before"
+          grep -q "MATRIX desligado" "$RUNNER_TEMP/stop.out"
+          make start | tee "$RUNNER_TEMP/start.out"
+          grep -q "MATRIX no ar em" "$RUNNER_TEMP/start.out"
+          test "$(docker images -q --no-trunc | sort -u)" = "$images"
+          test "$(psql "SELECT count(*) FROM projects WHERE id = 'day-probe'")" = 1
       # P1 (Ciclo 8, AND-103): Prometheus in the `observability` profile. promtool on the config and on the alert
       # rules (with their unit tests), then the real stack: api, worker and backup-status scraped, the rules loaded,
       # the time of a backup written by scripts/backup.py reaching Prometheus, and the /metrics token in none of the
