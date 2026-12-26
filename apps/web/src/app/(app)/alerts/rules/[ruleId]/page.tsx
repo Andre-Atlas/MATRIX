@@ -46,7 +46,7 @@ export default async function RuleDeliveriesPage({ params, searchParams }: { par
     throw e;
   }
   const rule = (await apiGet<{ items: Rule[] }>("/api/v1/rules")).items.find((r) => r.id === ruleId);
-  const base = `/annotations/rules/${encodeURIComponent(ruleId)}`;
+  const base = `/alerts/rules/${encodeURIComponent(ruleId)}`;
   const href = (next: SP) => {
     const p = new URLSearchParams(Object.entries(next).filter((e): e is [string, string] => !!e[1]));
     return p.size ? `${base}?${p}` : base;
@@ -54,10 +54,10 @@ export default async function RuleDeliveriesPage({ params, searchParams }: { par
   return (
     <div className="space-y-4">
       <nav aria-label="Breadcrumb" className="mb-1 text-xs text-zinc-400">
-        <Link href="/annotations" className="hover:text-zinc-200">
-          Annotations
+        <Link href="/alerts/rules" className="hover:text-zinc-200">
+          Rules
         </Link>{" "}
-        / Rules / <Mono>{ruleId}</Mono>
+        / <Mono>{ruleId}</Mono>
       </nav>
       <header className="flex flex-wrap items-center gap-3 border-b border-zinc-800 pb-3">
         <h1 className="text-base font-semibold text-zinc-50">Webhook deliveries{rule ? ` · ${rule.name}` : ""}</h1>

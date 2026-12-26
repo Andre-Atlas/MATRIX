@@ -187,7 +187,7 @@ export function SweepsListClient({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Hyperparameter Sweeps"
+        title="Sweeps"
         subtitle={
           <span className="text-zinc-400">
             Deterministic Grid, Random, and TPE optimization with ASHA / Hyperband early stopping

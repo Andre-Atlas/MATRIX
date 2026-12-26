@@ -105,7 +105,7 @@ test.describe("new metrics, synthetic datasets and sandbox trace (W2)", () => {
   });
 
   test("rule with a local webhook: refused outside, created, and its deliveries", async ({ page }) => {
-    await page.goto("/annotations");
+    await page.goto("/alerts/rules");
     const form = page.getByRole("form", { name: "Create rule" });
     await form.getByLabel("Name", { exact: true }).fill("Errors call my receiver");
     await form.getByLabel("When").selectOption("error");

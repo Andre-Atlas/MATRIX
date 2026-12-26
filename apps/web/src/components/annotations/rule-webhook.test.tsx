@@ -24,7 +24,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/components/auth/role-context", () => ({ useCan: () => true }));
 
-import RuleDeliveriesPage from "@/app/(app)/annotations/rules/[ruleId]/page";
+import RuleDeliveriesPage from "@/app/(app)/alerts/rules/[ruleId]/page";
 import { RulesSection } from "./rules-section";
 
 beforeEach(() => {
@@ -64,7 +64,7 @@ describe("rule form with a webhook", () => {
   it("links to the deliveries only for a rule with a webhook", () => {
     render(<RulesSection rules={rules()} datasets={[]} />);
     const links = screen.getAllByRole("link", { name: /^Webhook deliveries of/ });
-    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/annotations/rules/rule_slow_webhook"]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/alerts/rules/rule_slow_webhook"]);
   });
 });
 

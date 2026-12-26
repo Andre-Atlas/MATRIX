@@ -5,6 +5,7 @@ import { formatCost, formatDuration, formatTimestamp, formatTokens, truncate } f
 import { SPAN_KINDS, type ListResponse, type TraceSummary } from "@/lib/types";
 import { SimulatedScoresMark } from "@/components/evals/ui";
 import { EmptyState, KindBadge, Mono, PageHeader, ScoreChips, StatusBadge, TableSkeleton, td, th } from "@/components/ui";
+import { SectionTabs } from "@/components/section-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -99,7 +100,7 @@ async function TraceList({ sp }: { sp: SP }) {
                     {t.session_id ? (
                       <Link
                         href={`/sessions/${encodeURIComponent(t.session_id)}`}
-                        className="relative z-10 font-mono text-xs text-zinc-400 hover:text-emerald-300"
+                        className="relative z-10 inline-flex min-h-6 items-center font-mono text-xs text-zinc-400 hover:text-emerald-300"
                         title={t.session_id}
                       >
                         {truncate(t.session_id, 18)}
@@ -146,6 +147,7 @@ export default async function TracesPage({ searchParams }: { searchParams: Promi
 
   return (
     <div>
+      <SectionTabs section="traces" current="traces" />
       <PageHeader title="Traces" subtitle="Most recent first" />
 
       <form method="get" role="search" aria-label="Filter traces" className="mb-3 flex flex-wrap items-end gap-2">

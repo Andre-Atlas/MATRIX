@@ -50,7 +50,7 @@ const waitCharts = (page, n) => page.waitForFunction((min) => document.querySele
   await page.waitForSelector("main table tbody tr");
   const rows = await page.locator("main table tbody tr").count();
   check(rows === 12, `runs table lists 12 runs (${rows})`);
-  check((await page.locator('nav[aria-label="Primary"] a[aria-current="page"]').textContent()).trim() === "Runs", "Runs is active in the navigation");
+  check((await page.locator('nav[aria-label="Primary"] a[aria-current="page"]').textContent()).trim() === "Training", "Training is active in the navigation");
   check((await page.locator('[role="status"]:has-text("auto-refresh")').count()) === 1, "poller is on while a run is running");
   await shot(page, "01-runs");
 

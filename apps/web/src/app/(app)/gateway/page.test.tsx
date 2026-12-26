@@ -125,7 +125,7 @@ describe("GatewayPage", () => {
     const el = await GatewayPage(props());
     render(el);
 
-    expect(screen.getByText("AI Gateway & Inference Proxy")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "AI Gateway" })).toBeTruthy();
     expect(screen.getByText("12")).toBeTruthy();
     expect(screen.getByText("Real engine")).toBeTruthy();
     expect(screen.queryByText(/displaying simulated\/mock data/i)).toBeNull();

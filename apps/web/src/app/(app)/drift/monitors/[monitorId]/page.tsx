@@ -117,11 +117,11 @@ export default async function DriftMonitorPage({ params }: { params: Promise<{ m
         </h2>
         {m.events.length === 0 ? (
           <p className="text-xs text-zinc-400">
-            The state has not changed yet. To be told when it does, add a rule on this monitor on the{" "}
-            <Link href="/annotations" className="text-emerald-300 underline hover:text-emerald-200">
-              Annotations
-            </Link>{" "}
-            page.
+            The state has not changed yet. To be told when it does, add a rule on this monitor in{" "}
+            <Link href="/alerts/rules" className="text-emerald-300 underline hover:text-emerald-200">
+              Rules
+            </Link>
+            .
           </p>
         ) : (
           <div className="overflow-x-auto rounded-md border border-zinc-800">

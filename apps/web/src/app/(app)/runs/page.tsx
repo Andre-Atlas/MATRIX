@@ -1,6 +1,7 @@
 import Form from "next/form";
 import Link from "next/link";
 import { apiGet } from "@/lib/api";
+import { SectionTabs } from "@/components/section-tabs";
 import { runFilters, runListParams, runsHref } from "@/lib/runs/query";
 import { RUN_STATUSES, type RunPage } from "@/lib/runs/types";
 import { EmptyState, PageHeader, Segmented } from "@/components/ui";
@@ -29,6 +30,7 @@ export default async function RunsPage({ searchParams }: { searchParams: SP }) {
 
   return (
     <div>
+      <SectionTabs section="training" current="runs" />
       <PageHeader
         title="Runs"
         subtitle="Training runs: parameters, metrics, system telemetry and evaluation reports"
