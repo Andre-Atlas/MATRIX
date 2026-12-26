@@ -27,7 +27,7 @@ from typing import Any, Protocol, runtime_checkable
 from urllib.parse import unquote, urlsplit
 
 from matrix_server.config import Settings
-from matrix_server.domain.spans import SessionSummary, Span, SpanKind, TraceSummary
+from matrix_server.domain.spans import SessionSummary, Span, SpanKind, TraceSummary, input_text
 
 PREVIEW_CHARS = 300
 MAX_LIMIT = 500
@@ -92,7 +92,7 @@ class SpanStore(Protocol):
     ) -> tuple[list[dict[str, Any]], int]:
         """`(rows, total)`: up to `limit` of the `total` traces that start in `[since, until)`, chosen by a hash of
         their id (spread over the window, and the same ones each time), one dict per trace with latency, tokens, cost,
-        status, first model used and the root's input and output cut to `max_chars` (drift, D1 of the ciclo 11). It
+        status, first model used and the root's input (`input_text`) and output cut to `max_chars` (drift, D1 of the ciclo 11). It
         stops early once the texts add up to `max_total_chars`; `check` runs before each batch and may raise."""
         ...
 
@@ -166,7 +166,7 @@ def summarize_trace(spans: Sequence[Span]) -> TraceSummary:
         output_tokens=sum(s.output_tokens for s in spans if s.kind in USAGE_KINDS),
         total_cost_usd=sum(s.cost_usd for s in spans),
         root_kind=root.kind,
-        input_preview=_preview(root.input),
+        input_preview=_preview(input_text(root)),
         output_preview=_preview(root.output),
         tags=sorted({t for s in spans for t in s.tags}),
     )
@@ -415,6 +415,7 @@ class MemorySpanStore:
                 break
             ordered = sorted(spans, key=_root_key)
             root = ordered[0]
+            asked = input_text(root)
             rows.append({
                 "trace_id": summary.trace_id,
                 "latency_ms": summary.duration_ms,
@@ -423,7 +424,7 @@ class MemorySpanStore:
                 "cost_usd": summary.total_cost_usd,
                 "status": summary.status,
                 "model": next((s.model for s in ordered if s.model), None),
-                "input": None if root.input is None else root.input[:max_chars],
+                "input": None if asked is None else asked[:max_chars],
                 "output": None if root.output is None else root.output[:max_chars],
             })
             chars += _text_chars(rows[-1])
@@ -507,7 +508,13 @@ _LIGHT_COLUMNS = (
     "project_id, trace_id, span_id, parent_span_id, name, kind, start_time, end_time, status, "
     "model, input_tokens, output_tokens, cost_usd, session_id, user_id"
 )
-_SUMMARY_COLUMNS = f"{_LIGHT_COLUMNS}, input, output, tags"
+# `domain.spans.input_text` in SQL: the input, else the last user message (gateway spans have only messages).
+_INPUT_TEXT = (
+    "if(match(ifNull(input, ''), '[^[:space:]]'), input, ifNull(nullIf(JSONExtractString(arrayLast("
+    "m -> JSONExtractString(m, 'role') = 'user' AND match(JSONExtractString(m, 'content'), '[^[:space:]]'), "
+    "JSONExtractArrayRaw(input_messages)), 'content'), ''), input))"
+)
+_SUMMARY_COLUMNS = f"{_LIGHT_COLUMNS}, leftUTF8({_INPUT_TEXT}, {PREVIEW_CHARS}) AS input_cut, output, tags"
 _TRACE_AGG = f"""
     toUnixTimestamp64Micro(min(start_time)) AS ts,
     toUnixTimestamp64Micro(max(end_time)) AS te,
@@ -518,7 +525,7 @@ _TRACE_AGG = f"""
     max(status = 'error') AS has_error,
     argMin(name, {_ROOT_KEY}) AS root_name,
     argMin(kind, {_ROOT_KEY}) AS root_kind,
-    argMin(tuple(leftUTF8(input, {PREVIEW_CHARS})), {_ROOT_KEY}).1 AS input_preview,
+    argMin(tuple(input_cut), {_ROOT_KEY}).1 AS input_preview,
     argMin(tuple(leftUTF8(output, {PREVIEW_CHARS})), {_ROOT_KEY}).1 AS output_preview,
     argMinIf(session_id, {_ROOT_KEY}, session_id != '') AS sid,
     argMinIf(user_id, {_ROOT_KEY}, user_id != '') AS uid,
@@ -953,7 +960,7 @@ SETTINGS index_granularity = 8192
         rows: list[dict[str, Any]] = []
         chars = 0
         texts = (
-            f"{_LIGHT_COLUMNS}, leftUTF8(input, {int(max_chars)}) AS input_cut, "
+            f"{_LIGHT_COLUMNS}, leftUTF8({_INPUT_TEXT}, {int(max_chars)}) AS input_cut, "
             f"leftUTF8(output, {int(max_chars)}) AS output_cut"
         )
         for start in range(0, len(ids), MAX_LIMIT):

@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from matrix_server import audit
 from matrix_server.auth import Principal, Role, require
-from matrix_server.domain.spans import SpanKind
+from matrix_server.domain.spans import Span, SpanKind, input_text
 from matrix_server.egress.local_models import (
     aggregate_success_audit,
     get_local_model_settings,
@@ -98,6 +98,12 @@ class VectorProjectionResponse(BaseModel):
 # --- Helpers for Span Extraction and Synthetic Fallbacks ---
 
 
+def _span_text(span: Span) -> str | None:
+    """What the span was asked (`input_text`), None when there is nothing to embed."""
+    text = input_text(span)
+    return None if is_blank_text(text) else text
+
+
 def _extract_items_from_spans(
     store: SpanStore,
     project_id: str,
@@ -134,13 +140,14 @@ def _extract_items_from_spans(
                 break
             # Extract query from LLM/CHAIN/AGENT root spans
             # Z1-L8: a blank input or document has nothing to embed and no place on the map
-            if not is_blank_text(s.input) and (
+            text = _span_text(s)
+            if text is not None and (
                 s.kind in (SpanKind.LLM, SpanKind.CHAIN, SpanKind.AGENT) or not s.parent_span_id
             ):
                 queries.append(
                     QueryItem(
                         id=f"q-{s.span_id}",
-                        text=s.input,
+                        text=text,
                         score=avg_score,
                         trace_id=s.trace_id,
                         timestamp=s.start_time.isoformat(),
@@ -479,16 +486,16 @@ def _compute_drift(
         for t in traces_ref:
             res = by_trace.get(t.trace_id)
             if res and res[1]:
-                s = next((sp for sp in res[1] if not is_blank_text(sp.input)), None)
-                if s and s.input:
-                    ref_queries.append(QueryItem(id=s.span_id, text=s.input))
+                s = next((sp for sp in res[1] if _span_text(sp) is not None), None)
+                if s:
+                    ref_queries.append(QueryItem(id=s.span_id, text=_span_text(s) or ""))
 
         for t in traces_prod:
             res = by_trace.get(t.trace_id)
             if res and res[1]:
-                s = next((sp for sp in res[1] if not is_blank_text(sp.input)), None)
-                if s and s.input:
-                    prod_queries.append(QueryItem(id=s.span_id, text=s.input))
+                s = next((sp for sp in res[1] if _span_text(sp) is not None), None)
+                if s:
+                    prod_queries.append(QueryItem(id=s.span_id, text=_span_text(s) or ""))
 
         if len(ref_queries) >= 5 and len(prod_queries) >= 3:
             session_factory = getattr(request.app.state, "session_factory", None)

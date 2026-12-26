@@ -112,6 +112,8 @@ async function axe(page, name) {
     await axe(page, "run-fine-tune");
   }
 
+  // auditoria de 25/12 (AND-144): com traces reais o mapa vem do PCA do modelo local e a tela diz isso, sem selo de simulação
+  await visit("vectors", `/vectors`, [["o mapa usa PCA", /PCA/], ["sem dados simulados", /^(?![\s\S]*simulated)/i]]);
   for (const [name, url] of [
     ["experiments", "/experiments"], ["blind-comparisons", "/blind-comparisons"], ["playground", "/playground"],
     ["traces", "/traces"], ["drift", "/drift"], ["gateway", "/gateway"], ["safety", "/safety"],

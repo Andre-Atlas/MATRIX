@@ -1,0 +1,31 @@
+PASS  projeto verify-scope-* existe (4)
+PASS  models: modelo registrado
+PASS  axe models: sem violações
+PASS  versões: tag servida do Ollama na coluna Served As
+PASS  versões: alias @champion
+PASS  axe models-versions: sem violações
+PASS  avaliação: juiz local qwen2.5:7b
+PASS  avaliação: selo 'fixture própria, não comparável'
+PASS  axe models-evaluation: sem violações
+PASS  leaderboard: coluna Base e a linhagem do modelo
+PASS  axe models-leaderboard: sem violações
+PASS  axe benchmarks: sem violações
+PASS  runs: run de fine-tune
+PASS  axe runs: sem violações
+PASS  run: telemetria de GPU/Metal na aba de sistema
+PASS  axe run-fine-tune: sem violações
+PASS  vectors: o mapa usa PCA
+PASS  vectors: sem dados simulados
+PASS  axe vectors: sem violações
+PASS  axe experiments: sem violações
+PASS  axe blind-comparisons: sem violações
+PASS  axe playground: sem violações
+PASS  axe traces: sem violações
+PASS  axe drift: sem violações
+PASS  axe gateway: sem violações
+PASS  axe safety: sem violações
+PASS  axe sandboxes: sem violações
+PASS  axe datasets: sem violações
+PASS  axe lineage: sem violações
+PASS  axe operations: sem violações
+PASS  sem erros de página no navegador (0)
