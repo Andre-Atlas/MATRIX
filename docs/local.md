@@ -126,6 +126,33 @@ outro projeto ainda ligado impede isso, e o `make stop` avisa quantos há.
 - **No Mac**, se o Docker estiver fechado, o `make start` abre o Docker Desktop (ou o OrbStack, se for o contexto ativo).
 - O Ollama do Mac fica de fora: ele já descarrega os modelos depois de 5 minutos sem uso.
 
+### 2.3.2 Perfil leve, opcional (`MATRIX_LIGHT=1`)
+
+Para o MATRIX pesar menos enquanto você usa a máquina para outra coisa, ponha `MATRIX_LIGHT=1` em `deploy/.env` e rode
+`make start`. Para voltar, deixe `MATRIX_LIGHT=` vazia e rode `make start` de novo. Os dados são os mesmos nos dois
+sentidos: só os contêineres são recriados, nenhum volume é tocado.
+
+**Sem essa variável nada muda:** a stack completa continua com a configuração de sempre. Ligado, o `make` soma
+`deploy/compose.light.yaml` (em `start`, `stop`, `up`, `backup` e `restore`), que muda só isto:
+
+| O quê | Padrão | Perfil leve |
+|---|---|---|
+| Memória do ClickHouse | sem limite (ele usa até 90 % da memória do Docker) | 1,5 GB (`MATRIX_LIGHT_CLICKHOUSE_MEMORY`) |
+| Threads de fundo do ClickHouse | 512 de agendamento e 16 de merge, entre outras | 32 de agendamento e 4 de merge |
+| Núcleos por consulta do ClickHouse | todos | até 4 |
+| Cache de marcas do ClickHouse | até 5 GB | até 512 MB |
+| Tabelas de log internas do ClickHouse | gravam o tempo todo | desligadas, menos `query_log` e `crash_log` |
+| Checagem de saúde do ClickHouse, PostgreSQL e API | a cada 5 s (worker: 15 s) | a cada 30 s |
+
+O que se perde: uma consulta que varre muitos traces pode demorar mais, por usar menos núcleos, e uma muito grande pode
+falhar com `MEMORY_LIMIT_EXCEEDED` (aumente `MATRIX_LIGHT_CLICKHOUSE_MEMORY` ou volte ao padrão). Um serviço que trava
+leva até 2,5 min para aparecer como `unhealthy`. Para depurar o próprio ClickHouse, volte ao padrão: sem `trace_log` e
+`text_log` há menos o que olhar. API, worker, web e PostgreSQL ficam sem limite de memória, porque um limite ali
+derrubaria um job grande no meio. Para medir desempenho (`make perf`) contra os números já publicados, use o padrão.
+
+O perfil precisa do Docker Engine 25 ou mais novo (`start_interval`). Sem o `make`, some
+`-f deploy/compose.light.yaml` depois dos outros arquivos.
+
 **O que o compose executa de verdade:** gateway, safety e dados. **Benchmarks reais e sandboxes não rodam nos contêineres, e o mapa de vetores usa PCA e k-means no lugar de UMAP e HDBSCAN:** a imagem não instala `lm-eval`, `umap-learn` nem `scikit-learn`, não traz o CLI do Docker e o socket do Docker não é montado no worker, por decisão de segurança. No compose, um run desses não vira número inventado: um benchmark que precisa do `lm-eval` fica **na fila** (job `benchmark.run.lm_eval`, que só o worker com o extra registra; a API mostra `waiting_reason`), um sandbox volta `sandbox_unavailable` e os vetores respondem "dados insuficientes" ou "modelo local fora do ar". Com textos e o Ollama no ar, o mapa e o drift saem dos embeddings reais, com `engine: "pca-lite"` e `simulated: false`.
 
 **Nada simulado no caminho normal (AND-134).** `POST /benchmarks/runs` sem `runner_backend` usa o motor real (`lm_eval`, ou `vlmeval` para tarefas de visão) e falha com erro claro se ele não existe; a simulação só sai com `runner_backend: local_sim` ou `runner_config.allow_simulation: true`. Os backends `http` e `vllm` não têm quem corrija as respostas (a nota sai do hash), então também pedem `allow_simulation: true`. Na web, **Launch Benchmark** abre no motor real, e a simulação só roda na opção "Demo". `/vectors/projection` e `/vectors/drift` respondem `insufficient_data` (quantos faltam) quando o projeto tem poucos textos, e `unavailable` quando o Ollama não responde; o embedding por hash só aparece com `?demo=true`, rotulado. `scripts/scan_simulated.py` varre as rotas de leitura e acusa qualquer `simulated: true`.

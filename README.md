@@ -62,7 +62,8 @@ make dev-web   # web em :3000
    ```
 
    No dia a dia, `make start` liga tudo em segundo plano sem refazer as imagens, e `make stop` desliga tudo sem apagar
-   dados e devolve a memória do Docker ([docs/local.md](docs/local.md), 2.3.1).
+   dados e devolve a memória do Docker ([docs/local.md](docs/local.md), 2.3.1). Para a stack pesar menos ligada,
+   há um perfil leve opcional, `MATRIX_LIGHT=1` (2.3.2).
 
 3. Crie o primeiro usuário e o projeto (o CLI lê a senha do terminal; ela não vai na linha de comando):
 

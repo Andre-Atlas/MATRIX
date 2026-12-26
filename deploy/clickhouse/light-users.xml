@@ -1,0 +1,8 @@
+<!-- Perfil leve: uma consulta usa até 4 núcleos, não todos os da máquina. -->
+<clickhouse>
+    <profiles>
+        <default>
+            <max_threads>4</max_threads>
+        </default>
+    </profiles>
+</clickhouse>
