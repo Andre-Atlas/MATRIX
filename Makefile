@@ -146,7 +146,7 @@ perf-compare:
 
 # Mapa das telas, dos menus e das ligações entre áreas, lido do código da web.
 ui-map:
-	python3 scripts/perf/ui_map.py
+	uv run --project server python scripts/perf/ui_map.py
 
 # Backup e restauração da stack do compose (Ciclo 7 H1; docs/local.md, "Backup e restauração").
 # make backup [BACKUP=pasta-nova]; make restore BACKUP=pasta CONFIRM=1 [ALLOW_REMOTE_DOCKER=1]; make backup-verify BACKUP=pasta [LIVE=1]

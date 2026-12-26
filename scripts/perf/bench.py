@@ -46,7 +46,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 import flame
 import stats
 
-TOOL_VERSION = 1  # suba quando mudar o que é medido: medições de versões diferentes não se comparam
+TOOL_VERSION = 2  # suba quando mudar o que é medido: medições de versões diferentes não se comparam
 WEB = ROOT / "apps" / "web"
 DEFAULT_OUT = ROOT / "docs" / "atlas" / "2026-12-25-otimizacao" / "medidas"
 PERF_DB = "matrix_perf"

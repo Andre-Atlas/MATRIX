@@ -42,6 +42,9 @@ for (const j of JOURNEYS) {
     await page.waitForURL((u) => `${new URL(u).pathname}${new URL(u).search}`.startsWith(j.to));
     await expect(page.getByRole("main").getByText(j.sees).first()).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    // After a click, Next takes the old <title> away before the new one arrives; axe in that gap reports a page
+    // without a title. A page that never gets one still fails here.
+    await expect(page).toHaveTitle(/\S/);
     const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
     const bad = violations.filter((v) => v.impact === "moderate" || v.impact === "serious" || v.impact === "critical");
     expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);

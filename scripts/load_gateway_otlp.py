@@ -446,20 +446,26 @@ async def run_scenario(
     `duration` seconds are measured, and requests/s is their count over `duration` (C1-02). `transport` is for tests."""
     import httpx
 
-    limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
-    async with httpx.AsyncClient(base_url=base, limits=limits, timeout=30.0, transport=transport) as client:
-        started = time.perf_counter()
-        samples = Samples(window_end=started + warmup + duration)
+    # One client, and so one connection, per simulated client. With a pool shared by all of them, httpx looks at every
+    # idle connection on each request: once the server got faster, the generator spent its time there and held calls
+    # for seconds that the server had answered in milliseconds (measured with 64 clients, 2026-12-26).
+    limits = httpx.Limits(max_connections=1, max_keepalive_connections=1)
+    ssl_context = httpx.create_ssl_context()  # built once: it takes longer than a request
+    started = time.perf_counter()
+    samples = Samples(window_end=started + warmup + duration)
 
-        async def worker() -> None:
+    async def worker() -> None:
+        async with httpx.AsyncClient(
+            base_url=base, limits=limits, timeout=30.0, transport=transport, verify=ssl_context
+        ) as client:
             while time.perf_counter() < samples.window_end:
                 await one_request(client, scenario, headers, samples)
 
-        tasks = [asyncio.create_task(worker()) for _ in range(concurrency)]
-        await asyncio.sleep(max(0.0, started + warmup - time.perf_counter()))
-        samples.window_start = time.perf_counter()
-        await asyncio.gather(*tasks)
-        seconds = samples.window_end - samples.window_start
+    tasks = [asyncio.create_task(worker()) for _ in range(concurrency)]
+    await asyncio.sleep(max(0.0, started + warmup - time.perf_counter()))
+    samples.window_start = time.perf_counter()
+    await asyncio.gather(*tasks)
+    seconds = samples.window_end - samples.window_start
     return summarize(scenario, concurrency, seconds, samples)
 
 
