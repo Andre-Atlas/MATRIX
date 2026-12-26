@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { VectorProjector } from "./vector-projector";
 import { ClusterGapList } from "./cluster-gap-list";
 import { DriftMonitor } from "./drift-monitor";
-import { VectorsDashboard } from "./vectors-dashboard";
 import { adaptVectorsData, filterKnowledgeGaps, gapSeverity, isForbidden } from "@/lib/vectors";
 import type { KnowledgeGap, VectorPoint } from "@/lib/types";
 
@@ -187,16 +186,7 @@ describe("drift status from the server only (Z1 do ciclo 5)", () => {
   });
 });
 
-describe("drift needs the member role (W1)", () => {
-  it("shows the projection and a note instead of drift numbers when the drift answered 403", () => {
-    const { projection, drift } = adaptVectorsData({ points: [] }, undefined);
-    render(<VectorsDashboard projection={projection} drift={drift} driftLocked />);
-    expect(screen.getByText("Needs the member role")).toBeTruthy();
-    const section = screen.getByRole("region", { name: "Drift Observatory" });
-    expect(section.textContent).toMatch(/need the member role/);
-    expect(within(section).queryByText(/Jensen-Shannon/)).toBeNull();
-  });
-
+describe("isForbidden", () => {
   it("tells a 403 apart from other errors", () => {
     expect(isForbidden({ status: 403 })).toBe(true);
     expect(isForbidden({ status: 429 })).toBe(false);

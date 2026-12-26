@@ -4,6 +4,7 @@ import { apiGet } from "@/lib/api";
 import { formatCost, formatDuration, formatTimestamp } from "@/lib/format";
 import type { ListResponse, SessionSummary } from "@/lib/types";
 import { EmptyState, Mono, PageHeader, TableSkeleton, td, th } from "@/components/ui";
+import { SectionTabs } from "@/components/section-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -85,6 +86,7 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   return (
     <div className="max-w-6xl">
+      <SectionTabs section="traces" current="sessions" />
       <PageHeader title="Sessions" subtitle="Multi-turn conversations grouped by session.id" />
       <Suspense key={sp.cursor ?? ""} fallback={<TableSkeleton />}>
         <SessionList cursor={sp.cursor} />

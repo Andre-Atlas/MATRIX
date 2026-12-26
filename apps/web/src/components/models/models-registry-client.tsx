@@ -416,10 +416,10 @@ export function ModelsRegistryClient({
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="truncate text-base font-semibold text-zinc-50">
-            Model & LoRA Registry
+            Model registry
           </h1>
           <p className="mt-0.5 text-sm text-zinc-400">
-            Immutable model versions, stage promotions, @champion/@challenger aliases, and end-to-end lineage DAG.
+            Immutable model and LoRA versions, stage promotions, @champion/@challenger aliases, and end-to-end lineage DAG.
           </p>
         </div>
         <div className="flex items-center gap-2">

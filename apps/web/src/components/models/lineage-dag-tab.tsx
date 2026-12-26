@@ -222,7 +222,7 @@ export function LineageDagTab({
         >
           <span>
             <strong>Graph truncated:</strong> This lineage view reached the 500-node safety limit.
-            Open the full Lineage Explorer to narrow direction or depth.
+            Open the full Lineage screen to narrow direction or depth.
           </span>
         </div>
       )}

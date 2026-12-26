@@ -177,7 +177,7 @@ export function DataSetsListClient({
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Data Sets"
+        title="Data files"
         subtitle="Versioned file manifests, SHA-256 artifact tracking, tags, and diffs"
         actions={
           <div className="flex flex-wrap items-center gap-2">

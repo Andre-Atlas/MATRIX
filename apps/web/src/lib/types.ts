@@ -702,7 +702,7 @@ export type DriftMetrics = {
   baseline_period: string | null;
   target_period: string | null;
   last_calculated: string | null;
-  total_queries_analyzed: number;
+  total_queries_analyzed: number | null;
 };
 
 export type VectorProjectionResponse = {

@@ -386,8 +386,10 @@ export function adaptVectorsData(rawProj: any, rawDrift: any): { projection: any
     target_period: rm?.target_period ?? windowLabel(rawDrift?.metadata?.production_window_days),
     last_calculated: rm?.last_calculated ?? null,
     total_queries_analyzed:
-      rm?.total_queries_analyzed ??
-      points.filter((p: any) => p.type === "query").length,
+      finiteOrNull(rm?.total_queries_analyzed) ??
+      (finiteOrNull(rawDrift?.metadata?.production_sample_count) === null
+        ? null
+        : rawDrift.metadata.production_sample_count + (finiteOrNull(rawDrift.metadata.reference_sample_count) ?? 0)),
     jensen_shannon: driftMetric(rm?.jensen_shannon, jsdVal, {
       name: "Jensen-Shannon Divergence",
       description: "Measures symmetric divergence between baseline and current query embedding distributions.",

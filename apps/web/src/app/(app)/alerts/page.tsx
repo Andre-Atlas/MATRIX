@@ -3,6 +3,7 @@ import { apiGet } from "@/lib/api";
 import { formatTimestamp } from "@/lib/format";
 import type { Alert, ListResponse, OnlineEval, Rule } from "@/lib/types";
 import { EmptyState, Mono, PageHeader, td, th } from "@/components/ui";
+import { SectionTabs } from "@/components/section-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +20,11 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
 
   return (
     <div>
+      <SectionTabs section="alerts" current="alerts" />
       <PageHeader title="Alerts" subtitle="Raised by rules when a trace matches or a drift monitor changes, and by online evals when the judge could not score too many spans. Most recent first" />
       {alerts.items.length === 0 ? (
         <EmptyState title="No alerts">
-          Add a rule with the “Raise alert” action on the <Link href="/annotations" className="text-emerald-300 hover:underline">Annotations</Link> page.
+          Add a rule with the “Raise alert” action in <Link href="/alerts/rules" className="text-emerald-300 hover:underline">Rules</Link>.
         </EmptyState>
       ) : (
         <div className="overflow-x-auto rounded-md border border-zinc-800">

@@ -419,7 +419,7 @@ export function DataSetDetailClient({
           href="/data-sets"
           className="text-emerald-300 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
-          Data Sets
+          Data files
         </Link>
         <span aria-hidden="true">/</span>
         <span className="font-mono text-zinc-200">{dataSet.name}</span>

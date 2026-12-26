@@ -6,6 +6,7 @@ import type { ExperimentListItem, ListResponse } from "@/lib/types";
 import { EmptyState, Mono, PageHeader, td, th } from "@/components/ui";
 import { CreateBlindComparisonForm } from "@/components/blind/create-form";
 import { ComparisonStatusBadge } from "@/components/blind/ui";
+import { SectionTabs } from "@/components/section-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,7 @@ export default async function BlindComparisonsPage({ searchParams }: { searchPar
 
   return (
     <div>
+      <SectionTabs section="experiments" current="blind" />
       <PageHeader title="Blind comparison" subtitle="Vote on two answers to the same item without knowing which variant wrote which" />
       <CreateBlindComparisonForm experiments={experiments.items} initialA={typeof a === "string" ? a : undefined} />
       {data.items.length === 0 ? (

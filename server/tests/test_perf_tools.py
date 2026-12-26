@@ -188,3 +188,25 @@ def test_ui_map_follows_components_helpers_and_parameters(tmp_path):
     assert result["areas"]["/runs"]["leads_to"] == ["/models"]
     assert result["totals"]["menu_items"] == 3 and result["totals"]["area_links"] == 1
     assert result["totals"]["areas_only_by_menu"] == ["/judge", "/runs"]
+
+
+def test_ui_map_reads_the_grouped_menu_and_joins_the_screens_of_an_item(tmp_path):
+    files = {
+        "lib/nav.ts": 'group: null, items: [{ href: "/", label: "Overview" }]\ngroup: "Models", items: ['
+        '{ href: "/runs", label: "Training", also: ["/sweeps"] }, { href: "/models", label: "Model registry" }]\n'
+        'group: "System", items: [{ href: "/settings", label: "Settings" }]\n'
+        'export const SECTIONS = { tabs: [{ href: "/nope", label: "Nope" }] }',
+        "app/(app)/runs/page.tsx": 'href="/sweeps"',
+        "app/(app)/sweeps/page.tsx": 'href="/models"',
+        "app/(app)/models/page.tsx": "nada",
+        "app/(app)/settings/page.tsx": "nada",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    ui_map = _load("ui_map")
+    result = ui_map.build(tmp_path)
+    assert (result["totals"]["menu_items"], result["totals"]["menu_groups"]) == (3, 1)
+    # runs e sweeps são o mesmo item: o link entre elas não é uma ligação entre áreas.
+    assert result["areas"]["/runs"]["leads_to"] == ["/models"] and result["totals"]["area_links"] == 1
+    assert "em 1 grupos" in ui_map.render(result)
