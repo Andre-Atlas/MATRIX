@@ -13,11 +13,11 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select, text
+from test_r1_c7_gateway import MSG, Env, env  # noqa: F401 - `env` is the fixture (SQLite and PostgreSQL)
 
 from matrix_server.api import gateway as gateway_api
 from matrix_server.auth import create_project
 from matrix_server.gateway.models import GatewayRateWindow, GatewayRequest
-from test_r1_c7_gateway import MSG, Env, env  # noqa: F401 - `env` is the fixture (SQLite and PostgreSQL)
 
 
 def _window(e: Env) -> tuple[int, int] | None:
