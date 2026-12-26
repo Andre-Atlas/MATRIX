@@ -59,7 +59,7 @@ export default async function ExperimentsPage({ searchParams }: { searchParams?:
       {data.items.length === 0 ? (
         <EmptyState title={prompt ? "No experiment runs this prompt yet" : "No experiments yet"}>
           Pick a dataset and define variants and metrics in{" "}
-          <Link href="/experiments/new" className="text-emerald-300 hover:underline">
+          <Link href="/experiments/new" className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
             New experiment
           </Link>
           .
