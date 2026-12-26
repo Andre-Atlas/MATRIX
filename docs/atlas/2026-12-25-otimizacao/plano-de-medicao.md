@@ -4,7 +4,7 @@ Pedido do André (2026-12-25): "Após a finalização do escopo vamos criar um F
 
 Este documento diz como medir. Os achados estão em [`catalogo-de-achados.md`](catalogo-de-achados.md), o mapa das telas em [`mapa-de-telas.md`](mapa-de-telas.md) e a proposta de menus em [`proposta-de-menus.md`](proposta-de-menus.md).
 
-**Situação em 2026-12-25:** só preparo. Nenhuma otimização e nenhum menu mudou. O André aprovou a proposta inteira de menus; ela também só entra depois do antes. O "antes" é medido no Mac depois que o escopo fechar (AND-145), para que as mudanças do Ciclo 11 não entrem na conta.
+**Situação em 2026-12-26:** o antes está medido no Mac ([`medidas/`](medidas/LEIAME.md)) e as melhorias entram uma vertente por PR, na ordem do catálogo. Falta o depois (AND-156).
 
 ## 1. O comando do Mac
 
@@ -22,7 +22,16 @@ make perf LABEL=depois
 make perf-compare A=antes B=depois
 ```
 
-Tempo esperado (estimativa, a confirmar na primeira rodada): cerca de 4 minutos por rodada, 25 minutos para `make perf` e 45 para `make perf-baseline`.
+### O depois precisa das mesmas condições do antes
+
+O antes foi medido com o Mac em uso por fora: Spotlight indexando e a VM do Docker ligada, carga inicial de 3,5. Para a comparação valer:
+
+1. **Mesmo navegador:** `export MATRIX_CHROMIUM=<caminho do Chromium do Playwright, revisão 1255>`. Outra revisão muda os números de `navegador.*`. Se ela não estiver mais no cache, essas métricas ficam fora da comparação.
+2. **Mesmas versões:** Python 3.14.9, Node 22.24.0 e as mesmas imagens do PostgreSQL e do ClickHouse.
+3. **Mesma preparação:** na tomada, sem pouca energia, `ollama ps` vazio, web, api e worker do compose parados e os outros contêineres de apoio ligados.
+4. **Carga inicial parecida:** esperar o Spotlight acalmar. Se a carga inicial passar de 4, anotar.
+5. **O antes de novo, no mesmo dia:** com 64 clientes o ruído foi alto demais. Num worktree em `10239caf`, com as duas edições da ferramenta, medir só a carga alternando com o `main`: `make perf LABEL=antes-c64 PERF_ARGS="--flows carga --rounds 15 --no-profile"`, e o mesmo com `LABEL=depois-c64` no `main`.
+6. **As leituras com mais dados:** `PERF_ARGS="--flows leituras --scale 4 --no-profile"` nos dois códigos (`LABEL=antes-x4` e `depois-x4`), para ver quanto as listas crescem com o volume.
 
 Preparação da máquina, igual no antes e no depois: na tomada, sem modo de pouca energia, navegador e outros aplicativos fechados, Ollama sem modelo carregado (`ollama ps` vazio). O script segura o sono do Mac com `caffeinate`, avisa quando está na bateria e quando a máquina já começa ocupada, e confere antes de gastar tempo se faltam pacotes ou o Chromium do Playwright. Ele não instala nada.
 
@@ -81,7 +90,7 @@ Os HTML abrem sem internet, com zoom e busca. A comparação gera também o grá
 1. Escolher no catálogo o achado com maior peso medido no antes.
 2. Fazer a mudança num PR só dela, com os testes de sempre.
 3. Medir o fluxo afetado antes e depois, por exemplo `make perf LABEL=regras-depois PERF_ARGS="--flows leituras,carga"`, e colar a tabela no PR.
-4. Sem melhora fora do ruído, o PR não entra, e o achado fica no catálogo como descartado, com o número.
+4. Sem melhora fora do ruído, o PR não entra, e o achado fica no catálogo como descartado, com o número. Quando o Mac não está livre, o PR entra com a medição da nuvem e o depois confirma: o que não melhorar no Mac é explicado ou desfeito.
 5. No fim, `make perf LABEL=depois` completo e a comparação com o antes.
 
 Uma melhora numa parte não pode piorar outra: qualquer "piorou" na comparação completa é explicado ou desfeito.
