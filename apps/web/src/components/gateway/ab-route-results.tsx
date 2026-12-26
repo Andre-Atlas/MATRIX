@@ -8,8 +8,8 @@ import { formatLatencyOrNull, formatRate, formatWindowHours, routeScoreKeys } fr
 import { explain, proxy } from "@/lib/proxy-client";
 import type { GatewayRouteArmResults, GatewayRouteResults } from "@/lib/types";
 
-const count = (n: number) => n.toLocaleString("pt-BR");
-const samples = (n: number) => `${count(n)} ${n === 1 ? "amostra" : "amostras"}`;
+const count = (n: number) => n.toLocaleString("en-US");
+const samples = (n: number) => `${count(n)} ${n === 1 ? "sample" : "samples"}`;
 
 function Measure({ value, n }: { value: string | null; n: number }) {
   if (value === null) return <>—</>;
@@ -50,21 +50,21 @@ export function AbRouteResults({ name, windowHours, version }: { name: string; w
     };
   }, [load, version]);
 
-  if (error) return <InlineErrorAlert title="Resultados da rota" message={error} onRetry={() => void load()} />;
+  if (error) return <InlineErrorAlert title="Results of route" message={error} onRetry={() => void load()} />;
   if (!data) return <TableSkeleton rows={4} />;
 
   const rows: [string, (a: GatewayRouteArmResults) => React.ReactNode][] = [
     ["Conta desde (UTC)", (a) => formatTimestamp(a.since).slice(0, 16)],
     [
-      "Chamadas",
+      "Calls",
       (a) => (
         <>
           {count(a.requests)}
           {(a.cache_hits > 0 || a.cancelled > 0) && (
             <span className="block text-[11px] text-zinc-400">
               {[
-                a.cache_hits > 0 ? `${count(a.cache_hits)} do cache` : null,
-                a.cancelled > 0 ? `${count(a.cancelled)} cancelada${a.cancelled === 1 ? "" : "s"}` : null,
+                a.cache_hits > 0 ? `${count(a.cache_hits)} from cache` : null,
+                a.cancelled > 0 ? `${count(a.cancelled)} cancelled` : null,
               ]
                 .filter(Boolean)
                 .join(", ")}
@@ -74,25 +74,25 @@ export function AbRouteResults({ name, windowHours, version }: { name: string; w
       ),
     ],
     [
-      "Taxa de erro",
+      "Error rate",
       (a) => (
         <>
           <Measure value={formatRate(a.error_rate)} n={a.successes + a.errors} />
           {a.errors > 0 && (
             <span className="block text-[11px] text-zinc-400">
-              {count(a.errors)} erro{a.errors === 1 ? "" : "s"}
-              {a.errors_not_called > 0 ? `, ${count(a.errors_not_called)} sem chegar ao modelo` : ""}
+              {count(a.errors)} error{a.errors === 1 ? "" : "s"}
+              {a.errors_not_called > 0 ? `, ${count(a.errors_not_called)} before reaching the model` : ""}
             </span>
           )}
         </>
       ),
     ],
-    ["Latência p50", (a) => <Measure value={formatLatencyOrNull(a.latency_p50_ms)} n={a.latency_samples} />],
-    ["Latência p95", (a) => <Measure value={formatLatencyOrNull(a.latency_p95_ms)} n={a.latency_samples} />],
-    ["Primeiro token p50", (a) => <Measure value={formatLatencyOrNull(a.ttft_p50_ms)} n={a.ttft_samples} />],
-    ["Primeiro token p95", (a) => <Measure value={formatLatencyOrNull(a.ttft_p95_ms)} n={a.ttft_samples} />],
+    ["Latency p50", (a) => <Measure value={formatLatencyOrNull(a.latency_p50_ms)} n={a.latency_samples} />],
+    ["Latency p95", (a) => <Measure value={formatLatencyOrNull(a.latency_p95_ms)} n={a.latency_samples} />],
+    ["First token p50", (a) => <Measure value={formatLatencyOrNull(a.ttft_p50_ms)} n={a.ttft_samples} />],
+    ["First token p95", (a) => <Measure value={formatLatencyOrNull(a.ttft_p95_ms)} n={a.ttft_samples} />],
     [
-      "Tokens (entrada / saída)",
+      "Tokens (in / out)",
       (a) => (a.successes > 0 ? `${count(a.input_tokens)} / ${count(a.output_tokens)}` : "—"),
     ],
   ];
@@ -103,23 +103,23 @@ export function AbRouteResults({ name, windowHours, version }: { name: string; w
       <div
         tabIndex={0}
         role="region"
-        aria-label={`Resultados da rota ${data.route}`}
+        aria-label={`Results of route ${data.route}`}
         className="overflow-x-auto rounded-md border border-zinc-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
       >
         <table className="w-full text-xs text-zinc-300">
           <caption className="sr-only">
-            Resultados por braço da rota {data.route} na janela de {formatWindowHours(data.window_hours)}
+            Results per arm of route {data.route} in the last {formatWindowHours(data.window_hours)}
           </caption>
           <thead>
             <tr className="border-b border-zinc-800">
-              <th scope="col" className={th}>Medida</th>
+              <th scope="col" className={th}>Measure</th>
               {data.arms.map((a) => (
                 <th key={a.arm} scope="col" className={`${td} text-right align-bottom`}>
                   <span className="block font-mono text-xs font-semibold text-zinc-100">{a.arm}</span>
                   <span className="block font-mono text-[11px] font-normal text-zinc-400">{a.model}</span>
                   {a.models.some((m) => m.model !== a.model.replace(/^ollama\//, "") && m.model !== a.model) && (
                     <span className="block text-[11px] font-normal text-zinc-400">
-                      chamou {a.models.map((m) => `${m.model} (${count(m.requests)})`).join(", ")}
+                      called {a.models.map((m) => `${m.model} (${count(m.requests)})`).join(", ")}
                     </span>
                   )}
                 </th>
@@ -140,8 +140,8 @@ export function AbRouteResults({ name, windowHours, version }: { name: string; w
             {scores.map((s) => (
               <tr key={JSON.stringify([s.name, s.judge_model])} className="border-b border-zinc-800/60">
                 <th scope="row" className={`${td} text-left font-medium text-zinc-300`}>
-                  Nota: {s.name}{" "}
-                  {s.judge_model && <span className="block text-[11px] font-normal text-zinc-400">juiz {s.judge_model}</span>}
+                  Score: {s.name}{" "}
+                  {s.judge_model && <span className="block text-[11px] font-normal text-zinc-400">judge {s.judge_model}</span>}
                 </th>
                 {data.arms.map((a) => {
                   const got = a.scores.find((x) => x.name === s.name && x.judge_model === s.judge_model);
@@ -155,14 +155,14 @@ export function AbRouteResults({ name, windowHours, version }: { name: string; w
             ))}
             {scores.length === 0 && (
               <tr className="border-b border-zinc-800/60">
-                <th scope="row" className={`${td} text-left font-medium text-zinc-300`}>Notas</th>
+                <th scope="row" className={`${td} text-left font-medium text-zinc-300`}>Scores</th>
                 {data.arms.map((a) => (
                   <td key={a.arm} className={`${td} text-right font-mono text-zinc-100`}>—</td>
                 ))}
               </tr>
             )}
             <tr>
-              <th scope="row" className={`${td} text-left font-medium text-zinc-300`}>Traces recentes</th>
+              <th scope="row" className={`${td} text-left font-medium text-zinc-300`}>Recent traces</th>
               {data.arms.map((a) => (
                 <td key={a.arm} className={`${td} text-right align-top`}>
                   {a.recent_traces && a.recent_traces.length > 0 ? (
@@ -171,7 +171,7 @@ export function AbRouteResults({ name, windowHours, version }: { name: string; w
                         <li key={t.trace_id}>
                           <Link
                             href={`/traces/${encodeURIComponent(t.trace_id)}`}
-                            aria-label={`Trace ${t.trace_id.slice(0, 8)} do braço ${a.arm}, ${formatTimestamp(t.ts)} UTC`}
+                            aria-label={`Trace ${t.trace_id.slice(0, 8)} of arm ${a.arm}, ${formatTimestamp(t.ts)} UTC`}
                             className="inline-flex min-h-6 items-center font-mono text-emerald-300 underline hover:text-emerald-200"
                           >
                             {t.trace_id.slice(0, 8)}
@@ -189,12 +189,12 @@ export function AbRouteResults({ name, windowHours, version }: { name: string; w
         </table>
       </div>
       <p className="text-[11px] text-zinc-400">
-        Últimas {formatWindowHours(data.window_hours)}. Com poucas amostras, a diferença entre os braços pode ser acaso.
-        {data.arms.some((a) => a.latency_sampled) && " Percentis das 5.000 respostas mais recentes de cada braço."}
+        Last {formatWindowHours(data.window_hours)}. With few samples, a difference between arms can be chance.
+        {data.arms.some((a) => a.latency_sampled) && " Percentiles of the 5,000 most recent answers of each arm."}
         {data.arms.some((a) => a.simulated_scores > 0) &&
-          ` Fora das médias: ${count(data.arms.reduce((n, a) => n + a.simulated_scores, 0))} notas simuladas.`}
+          ` Left out of the means: ${count(data.arms.reduce((n, a) => n + a.simulated_scores, 0))} simulated scores.`}
         {data.mixed_traces > 0 &&
-          ` ${count(data.mixed_traces)} ${data.mixed_traces === 1 ? "trace passou" : "traces passaram"} por mais de um braço e não ${data.mixed_traces === 1 ? "entra" : "entram"} nas notas.`}
+          ` ${count(data.mixed_traces)} ${data.mixed_traces === 1 ? "trace went" : "traces went"} through more than one arm and ${data.mixed_traces === 1 ? "is" : "are"} left out of the scores.`}
       </p>
     </div>
   );

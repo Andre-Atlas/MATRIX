@@ -61,14 +61,14 @@ export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTablePro
                   d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
                 />
               </svg>
-              Logs de Requisições Recentes do Gateway
+              Recent gateway requests
             </h2>
             <p className="text-xs text-zinc-400">
-              Rastreamento em tempo real de inferências, decisões de cache e ativação de fallbacks resilientes.
+              Every call, what the cache decided and whether a fallback answered.
             </p>
           </div>
           <div className="text-xs text-zinc-400 font-mono">
-            Exibindo {filteredLogs.length} de {logs.length} requisições
+            Showing {filteredLogs.length} of {logs.length} requests
           </div>
         </div>
 
@@ -85,7 +85,7 @@ export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTablePro
             <input
               type="text"
               aria-label="Filter request logs"
-              placeholder="Buscar por modelo, ID ou rota..."
+              placeholder="Search by model, ID or route..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
@@ -106,7 +106,7 @@ export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTablePro
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                {st === "all" ? "Todos" : st}
+                {st === "all" ? "All" : st}
               </button>
             ))}
           </div>
@@ -115,10 +115,10 @@ export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTablePro
           <select
             value={providerFilter}
             onChange={(e) => setProviderFilter(e.target.value)}
-            aria-label="Filtrar por Provedor"
+            aria-label="Filter by provider"
             className="rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1.5 text-xs text-zinc-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
-            <option value="all">Todos os Provedores</option>
+            <option value="all">All providers</option>
             {providers.map((p) => (
               <option key={p} value={p}>
                 {p}
@@ -136,7 +136,7 @@ export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTablePro
               }}
               className="text-xs text-zinc-400 hover:text-zinc-200 underline"
             >
-              Limpar filtros
+              Clear filters
             </button>
           )}
         </div>
@@ -154,19 +154,19 @@ export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTablePro
             <tr className="border-b border-zinc-800/80 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               <th scope="col" className="py-2.5 px-3">Status</th>
               <th scope="col" className="py-2.5 px-3">Timestamp (UTC)</th>
-              <th scope="col" className="py-2.5 px-3">Rota / Request ID</th>
-              <th scope="col" className="py-2.5 px-3">Modelo (Solicitado &rarr; Servido)</th>
-              <th scope="col" className="py-2.5 px-3">Provedor</th>
+              <th scope="col" className="py-2.5 px-3">Route / Request ID</th>
+              <th scope="col" className="py-2.5 px-3">Model (requested &rarr; served)</th>
+              <th scope="col" className="py-2.5 px-3">Provider</th>
               <th scope="col" className="py-2.5 px-3 text-right">Tokens</th>
-              <th scope="col" className="py-2.5 px-3 text-right">Latência</th>
-              <th scope="col" className="py-2.5 px-3 text-right">Custo / Economia</th>
+              <th scope="col" className="py-2.5 px-3 text-right">Latency</th>
+              <th scope="col" className="py-2.5 px-3 text-right">Cost / Saved</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-800/60 font-mono">
             {filteredLogs.length === 0 ? (
               <tr>
                 <td colSpan={8} className="py-8 text-center text-sm text-zinc-400 font-sans">
-                  Nenhuma requisição corresponde aos filtros aplicados.
+                  No request matches these filters.
                 </td>
               </tr>
             ) : (
@@ -215,7 +215,7 @@ export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTablePro
                       </span>
                       {log.cache_kind && (
                         <div className="mt-0.5 text-[10px] text-zinc-400">
-                          {log.cache_kind === "semantic" ? "acerto semântico" : "acerto exato"}
+                          {log.cache_kind === "semantic" ? "semantic hit" : "exact hit"}
                         </div>
                       )}
                     </td>
@@ -253,7 +253,7 @@ export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTablePro
                         {isRerouted && (
                           <span
                             className="rounded-sm bg-amber-950/80 border border-amber-800/60 px-1 py-0.5 text-[9px] text-amber-300"
-                            title={`Solicitado originalmente: ${reqModel}`}
+                            title={`Originally requested: ${reqModel}`}
                           >
                             rerouted
                           </span>
@@ -344,24 +344,24 @@ export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTablePro
             return (
               <div className="space-y-1.5 font-mono">
                 <div className="flex items-center justify-between text-zinc-400 font-sans">
-                  <span className="font-semibold text-zinc-200">Detalhes da Requisição {itemReqId}</span>
+                  <span className="font-semibold text-zinc-200">Request {itemReqId}</span>
                   <button
                     type="button"
                     onClick={() => setExpandedLogId(null)}
                     className="text-zinc-400 hover:text-zinc-300 text-xs"
                   >
-                    Fechar &times;
+                    Close &times;
                   </button>
                 </div>
                 {item.fallback_chain_traversed && item.fallback_chain_traversed.length > 0 && (
                   <div className="rounded-sm bg-amber-950/30 border border-amber-800/50 p-2 text-amber-200">
-                    <span className="font-semibold text-amber-300">Trajetória do Fallback:</span>{" "}
+                    <span className="font-semibold text-amber-300">Fallback path:</span>{" "}
                     {item.fallback_chain_traversed.join(" -> ")}
                   </div>
                 )}
                 {itemError && (
                   <div className="rounded-sm bg-rose-950/30 border border-rose-800/50 p-2 text-rose-300">
-                    <span className="font-semibold text-rose-400">Mensagem de Erro:</span> {itemError}
+                    <span className="font-semibold text-rose-400">Error message:</span> {itemError}
                   </div>
                 )}
                 <div className="text-zinc-400 text-[11px] flex flex-wrap gap-4 pt-1">
@@ -373,10 +373,10 @@ export function GatewayLogsTable({ logs, requestId = null }: GatewayLogsTablePro
                     </Link>
                   )}
                   <span>
-                    Cache Hit: {itemCacheHit ? "Sim (Zero Inference Cost)" : "Não"}
-                    {item.cache_kind === "semantic" && ", com a resposta de um pedido parecido"}
+                    Cache Hit: {itemCacheHit ? "Yes (no inference cost)" : "No"}
+                    {item.cache_kind === "semantic" && ", with the answer of a similar request"}
                   </span>
-                  <span>Fallback Ativado: {itemFallbackTriggered ? "Sim" : "Não"}</span>
+                  <span>Fallback used: {itemFallbackTriggered ? "Yes" : "No"}</span>
                 </div>
               </div>
             );

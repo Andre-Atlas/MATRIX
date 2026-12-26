@@ -79,7 +79,7 @@ async function axe(page, name) {
     await page.waitForTimeout(2500);
     const panel = await text();
     check(/qwen2\.5:7b/.test(panel), "avaliação: juiz local qwen2.5:7b");
-    check(/fixture própria/.test(panel), "avaliação: selo 'fixture própria, não comparável'");
+    check(/own fixture/.test(panel), "avaliação: selo 'own fixture, not comparable'");
     await shot("models-evaluation");
     await axe(page, "models-evaluation");
   } else {

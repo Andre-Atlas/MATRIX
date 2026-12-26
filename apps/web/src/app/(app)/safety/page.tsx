@@ -49,7 +49,7 @@ export default async function SafetyPage() {
     <div className="space-y-6">
       <PageHeader
         title="Safety"
-        subtitle="Auditorias defensivas contínuas contra injeção de prompts, vazamento de contexto, consumo excessivo e agência desregulada em LLMs."
+        subtitle="Defensive audits against prompt injection, context leaks, runaway consumption and excessive agency in LLMs."
       />
       <SafetyDashboard
         categories={adapted.categories}

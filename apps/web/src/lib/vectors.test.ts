@@ -380,6 +380,6 @@ describe("Vector Mock API responses", () => {
       { points: [] },
       { status: "healthy", metrics: { jsd: 0.02, psi: 0.03 }, metadata: { reference_window_days: 7, production_window_days: 1 } },
     );
-    expect(drift.metrics).toMatchObject({ baseline_period: "Últimos 7 dias", target_period: "Último dia" });
+    expect(drift.metrics).toMatchObject({ baseline_period: "Last 7 days", target_period: "Last day" });
   });
 });

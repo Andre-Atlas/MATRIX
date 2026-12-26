@@ -122,8 +122,8 @@ describe("log of the gateway", () => {
     });
     render(<GatewayLogsTable logs={[log("a", { cache_kind: "semantic", cache_score: 0.962 }), log("b", { cache_kind: "exact", cache_score: null })]} />);
     const rows = screen.getAllByRole("row").slice(1);
-    expect(rows[0].textContent).toMatch(/acerto semântico.*sim: 96\.2%/);
-    expect(rows[1].textContent).toContain("acerto exato");
+    expect(rows[0].textContent).toMatch(/semantic hit.*sim: 96\.2%/);
+    expect(rows[1].textContent).toContain("exact hit");
     expect(rows[1].textContent).not.toContain("sim:");
   });
 });

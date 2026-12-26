@@ -101,7 +101,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, `g0-${name}.
   await page.fill('input[type="email"]', "dario@example.com");
   await page.click('button:has-text("Add member")');
   await page.waitForSelector('select[aria-label="Role of dario@example.com"]');
-  check((await page.textContent('main [role="status"]')).includes("Se este e-mail tiver uma conta"), "202 shows the neutral notice and the list is refreshed with the member");
+  check((await page.textContent('main [role="status"]')).includes("If this email has an account"), "202 shows the neutral notice and the list is refreshed with the member");
   await page.fill('input[type="email"]', "ghost@example.com");
   await page.click('button:has-text("Add member")');
   await page.waitForSelector('main [role="status"]');

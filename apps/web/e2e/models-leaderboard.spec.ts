@@ -38,7 +38,7 @@ test.describe("model registry: evaluation and leaderboard (L1)", () => {
     await expect(panel.getByText("3f1c9a7be2d0")).toBeVisible();
     const result = panel.getByRole("table", { name: /Benchmark of v3/ });
     await expect(result.getByRole("row", { name: /IFEval/ })).toContainText("0.667");
-    await expect(result.getByText("fixture própria, não comparável").first()).toBeVisible();
+    await expect(result.getByText("own fixture, not comparable").first()).toBeVisible();
     await expect(panel.getByText("qwen2.5:1.5b (local LLM judge)")).toBeVisible();
     await noAxeViolations(page);
 
@@ -62,7 +62,7 @@ test.describe("model registry: evaluation and leaderboard (L1)", () => {
     const bbh = table.getByRole("row", { name: /BBH/ });
     await expect(bbh.getByRole("cell").first()).toHaveText("exact_match(primary)");
     await expect(bbh.getByRole("cell").nth(1)).toHaveText("—");
-    await expect(table.getByText("fixture própria, não comparável").first()).toBeVisible();
+    await expect(table.getByText("own fixture, not comparable").first()).toBeVisible();
     await noAxeViolations(page);
 
     // v3 may have a newer run from the other test; base × v2 is stable
