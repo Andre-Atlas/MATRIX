@@ -23,7 +23,7 @@ import type {
 } from "@/lib/types";
 import { InlineErrorAlert } from "@/components/ui";
 import { LeaderboardTab } from "./leaderboard-tab";
-import { LineageDagTab } from "./lineage-dag-tab";
+import { LineageDag } from "./lineage-dag-lazy";
 import { ModelCardTab } from "./model-card-tab";
 import { PromoteModal } from "./promote-modal";
 import { StageHistoryTab } from "./stage-history-tab";
@@ -920,7 +920,7 @@ export function ModelsRegistryClient({
                       Open on the Lineage screen →
                     </Link>
                   )}
-                  <LineageDagTab
+                  <LineageDag
                     lineage={lineage}
                     loading={detailLoading}
                     error={lineageError}

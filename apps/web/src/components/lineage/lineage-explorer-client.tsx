@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { EmptyState, PageHeader, Skeleton } from "@/components/ui";
-import { LineageDagTab } from "@/components/models/lineage-dag-tab";
+import { LineageDag } from "@/components/models/lineage-dag-lazy";
 import { adaptLineageGraph } from "@/lib/mlops";
 import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
 import { explain, proxy } from "@/lib/proxy-client";
@@ -248,7 +248,7 @@ export function LineageExplorerClient({
           </p>
         </EmptyState>
       ) : (
-        <LineageDagTab lineage={filteredGraph} loading={false} hideTruncatedBanner />
+        <LineageDag lineage={filteredGraph} loading={false} hideTruncatedBanner />
       )}
     </div>
   );
