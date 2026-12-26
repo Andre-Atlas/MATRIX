@@ -20,8 +20,10 @@ function safeDecode(value: string): string {
 
 export default async function DataSetDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ name: string }>;
+  searchParams?: Promise<{ version?: string }>;
 }) {
   const { name } = await params;
   const decodedName = safeDecode(name);
@@ -52,26 +54,31 @@ export default async function DataSetDetailPage({
     versionsNextCursor = versionsRes.value.next_cursor ?? null;
   }
 
-  const latestVersionNum =
-    detailRes.value.latest_version?.version ?? versions[0]?.version ?? null;
+  const asked = Number((await searchParams)?.version);
+  const shownVersion =
+    (Number.isInteger(asked) && asked > 0 ? versions.find((v) => v.version === asked)?.version : undefined) ??
+    detailRes.value.latest_version?.version ??
+    versions[0]?.version ??
+    null;
   let initialVersionDetail: DataSetVersionDetail | null = null;
 
-  if (latestVersionNum !== null) {
+  if (shownVersion !== null) {
     try {
       initialVersionDetail = await apiGet<DataSetVersionDetail>(
-        `/api/v1/data-sets/${encName}/versions/${latestVersionNum}`,
+        `/api/v1/data-sets/${encName}/versions/${shownVersion}`,
         { limit: 50 },
       );
     } catch (err) {
       unstable_rethrow(err);
       warnings.push(
-        `Files unavailable for v${latestVersionNum} (${err instanceof Error ? err.message : "unknown error"})`,
+        `Files unavailable for v${shownVersion} (${err instanceof Error ? err.message : "unknown error"})`,
       );
     }
   }
 
   return (
     <DataSetDetailClient
+      key={shownVersion ?? "none"}
       initialDataSet={detailRes.value}
       initialVersions={versions}
       initialVersionsNextCursor={versionsNextCursor}

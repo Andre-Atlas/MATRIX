@@ -12,11 +12,25 @@ import type {
 
 export const dynamic = "force-dynamic";
 
+async function modelOfVersion(versionId: string): Promise<string | null> {
+  const ref = `model_version:${versionId}`;
+  try {
+    const graph = adaptLineageGraph(await apiGet<LineageGraph>("/api/v1/lineage", { node: ref, depth: 0 }));
+    const id = graph.nodes.find((n) => n.id === ref)?.metadata.model_id;
+    return typeof id === "string" ? id : null;
+  } catch (err) {
+    unstable_rethrow(err);
+    return null;
+  }
+}
+
 export default async function ModelsPage({
   searchParams,
 }: {
   searchParams?: Promise<{
     model?: string;
+    /** A model version by its own id: selects the model it belongs to. */
+    version?: string;
     tab?: "versions" | "leaderboard" | "history" | "webhooks" | "lineage" | "card";
   }>;
 }) {
@@ -47,7 +61,9 @@ export default async function ModelsPage({
       err instanceof Error ? err.message : "Could not load registered models.";
   }
 
-  const requestedId = sp?.model?.trim();
+  const linkedVersionId = sp?.version?.trim() || null;
+  const requestedId = sp?.model?.trim() || (linkedVersionId ? await modelOfVersion(linkedVersionId) : null);
+  if (linkedVersionId && !requestedId && !initialError) initialWarnings.push("That model version is not in this project's registry");
   const initialSelectedId =
     requestedId && initialModels.some((m) => m.id === requestedId)
       ? requestedId
@@ -84,7 +100,7 @@ export default async function ModelsPage({
     initialDetail = detailResult;
     initialHistory = historyResult;
 
-    const latestVersion = detailResult?.versions?.[0];
+    const latestVersion = detailResult?.versions?.find((v) => v.id === linkedVersionId) ?? detailResult?.versions?.[0];
     if (latestVersion?.id) {
       try {
         const rawLineage = await apiGet<LineageGraph>("/api/v1/lineage", {
@@ -117,7 +133,8 @@ export default async function ModelsPage({
 
   return (
     <ModelsRegistryClient
-      key={`${sp.tab ?? "versions"}:${initialSelectedId ?? ""}`}
+      key={`${sp.tab ?? "versions"}:${initialSelectedId ?? ""}:${linkedVersionId ?? ""}`}
+      linkedVersionId={linkedVersionId}
       initialModels={initialModels}
       initialDetail={initialDetail}
       initialLineage={initialLineage}

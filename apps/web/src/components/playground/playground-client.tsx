@@ -170,11 +170,14 @@ function PromptFields({ source, values, onChange }: { source: Extract<Playground
   );
 }
 
-export function PlaygroundClient({ source, options }: { source: PlaygroundSource; options: ModelOption[] }) {
+export function PlaygroundClient({ source, options, models = [] }: { source: PlaygroundSource; options: ModelOption[]; models?: string[] }) {
   const canRun = useCan("member");
-  const [extra, setExtra] = useState<ModelOption[]>([]);
+  const [extra, setExtra] = useState<ModelOption[]>(() =>
+    // Asked for by a link and not in the lists: offered as a typed name is, and the server says if it cannot run.
+    models.filter((m) => !options.some((o) => o.model === m)).map((m) => ({ key: `local:${m}`, model: m, label: m, group: "local" })),
+  );
   const all = useMemo(() => [...options, ...extra], [options, extra]);
-  const [selected, setSelected] = useState<string[]>(() => defaultSelection(options, source.kind === "span" ? source.model : null));
+  const [selected, setSelected] = useState<string[]>(() => defaultSelection(options, source.kind === "span" ? source.model : null, models));
   const [messages, setMessages] = useState<PlaygroundMessage[]>(() => (source.kind === "span" ? source.messages : [{ role: "user", content: "" }]));
   const [variables, setVariables] = useState<Record<string, string>>(() =>
     source.kind === "prompt" ? Object.fromEntries(extractVariables(source.template).map((v) => [v, sampleValue(v)])) : {},

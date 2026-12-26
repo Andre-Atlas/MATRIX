@@ -3,7 +3,7 @@ import { apiGet } from "@/lib/api";
 import { calibrationJudge, latestByJudge, METRIC_LABEL, short } from "@/lib/calibration";
 import { formatTimestamp } from "@/lib/format";
 import { CALIBRATION_METRICS, type Dataset, type JudgeCalibration, type ListResponse } from "@/lib/types";
-import { EmptyState, Mono, PageHeader, td, th } from "@/components/ui";
+import { EmptyState, FilterNotice, Mono, PageHeader, td, th } from "@/components/ui";
 import { ExperimentStatusBadge, JudgeBadge } from "@/components/evals/ui";
 import { StatusPoller } from "@/components/evals/status-poller";
 import { AGREEMENT_HEADERS, AgreementCells, ComparisonJudgeLink, DraftSetBadge } from "@/components/evals/calibration";
@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
 
 const STARTER_NAME = "judge-calibration-starter";
 
-export default async function JudgeCalibrationPage() {
+export default async function JudgeCalibrationPage({ searchParams }: { searchParams?: Promise<{ model?: string }> } = {}) {
+  const model = (await searchParams)?.model?.trim() || null;
   const [data, datasets] = await Promise.all([
     apiGet<{ items: JudgeCalibration[] }>("/api/v1/judge/calibrations", { limit: 100 }),
     apiGet<ListResponse<Dataset>>("/api/v1/datasets"),
@@ -21,7 +22,8 @@ export default async function JudgeCalibrationPage() {
   const dsName = new Map(datasets.items.map((d) => [d.id, d.name]));
   const starterId =
     datasets.items.find((d) => d.name === STARTER_NAME)?.id ?? data.items.find((c) => c.name.startsWith(STARTER_NAME))?.set.dataset_id ?? null;
-  const comparison = latestByJudge(data.items);
+  const shown = model ? data.items.filter((c) => c.judge_model === model) : data.items;
+  const comparison = latestByJudge(shown);
   const active = data.items.some((c) => c.status === "queued" || c.status === "running");
 
   return (
@@ -33,8 +35,13 @@ export default async function JudgeCalibrationPage() {
       />
       <CalibrationForm datasets={datasets.items} starterId={starterId} />
 
-      {data.items.length === 0 ? (
-        <EmptyState title="No calibrations yet">
+      {model && (
+        <FilterNotice clearHref="/judge" clearLabel="Show every judge">
+          Calibrations of the judge <Mono className="text-zinc-100">{model}</Mono>
+        </FilterNotice>
+      )}
+      {shown.length === 0 ? (
+        <EmptyState title={model ? "This judge has not been calibrated yet" : "No calibrations yet"}>
           Create the starter set, or label a dataset with <code className="font-mono">metadata.calibration</code>, commit it and calibrate.
         </EmptyState>
       ) : (
@@ -109,7 +116,7 @@ export default async function JudgeCalibrationPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/70">
-                  {data.items.map((c) => (
+                  {shown.map((c) => (
                     <tr key={c.id} className="hover:bg-zinc-900/70">
                       <td className={td}>
                         <Link href={`/judge/${encodeURIComponent(c.id)}`} className="font-medium text-emerald-300 hover:underline">
@@ -128,7 +135,9 @@ export default async function JudgeCalibrationPage() {
                       </td>
                       <td className={`${td} text-xs`}>
                         <span className="inline-flex items-center gap-1.5">
-                          <span className="text-zinc-300">{dsName.get(c.set.dataset_id) ?? <Mono className="text-zinc-400">{short(c.set.dataset_id, 12)}</Mono>}</span>
+                          <Link href={`/datasets/${encodeURIComponent(c.set.dataset_id)}`} className="text-zinc-300 hover:text-emerald-300 hover:underline">
+                            {dsName.get(c.set.dataset_id) ?? <Mono className="text-zinc-400">{short(c.set.dataset_id, 12)}</Mono>}
+                          </Link>
                           {c.set.draft && <DraftSetBadge />}
                         </span>
                       </td>

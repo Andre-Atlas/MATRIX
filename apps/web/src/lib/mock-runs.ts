@@ -179,7 +179,7 @@ function specs(): Spec[] {
     sysEvery: 5,
     git: gitOf(r, "sweep/resnet-lr", false),
     env: envOf("gpu-a10g-03", visPkgs),
-    sweep_id: "swp_resnet_lr",
+    sweep_id: "swp-tpe-01",
     dataset_version_id: "dsv_imagenet1k_v2",
     created_by: "u_bruno",
     artifacts: [
@@ -243,7 +243,7 @@ function specs(): Spec[] {
       sysEvery: 5,
       git: gitOf(r, "main", false),
       env: envOf("gpu-a100-01", llmPkgs),
-      dataset_version_id: "dsv_openhermes_v1",
+      dataset_version_id: "dsfv-support-v2",
       created_by: "u_ana",
       artifacts: [
         { name: "adapter_model.safetensors", kind: "model", media_type: "application/octet-stream", size: 671_088_640 },
@@ -852,6 +852,7 @@ export function runsGet(path: string, params: Params): unknown {
           (!params.tag || r.tags.includes(String(params.tag))) &&
           (!params.name || r.name === params.name) &&
           (!params.sweep_id || r.sweep_id === params.sweep_id) &&
+          (!params.dataset_version_id || r.dataset_version_id === params.dataset_version_id) &&
           (!q || r.name.toLowerCase().includes(q) || (r.group ?? "").toLowerCase().includes(q) || r.tags.some((t) => t.toLowerCase().includes(q))),
       );
     const by = sort.replace(/^-/, "");

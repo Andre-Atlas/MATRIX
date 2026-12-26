@@ -232,7 +232,7 @@ def test_list_filters_search_and_summary(client, two):
     one, two_ = two
     s1 = make_sweep(client, one)
     a = new_run(client, one, name="alpha", group="g1", tags=["base"], sweep_id=s1)
-    b = new_run(client, one, name="beta", group="g2", tags=["Tuned_x"])
+    b = new_run(client, one, name="beta", group="g2", tags=["Tuned_x"], dataset_version_id="corpus-v1")
     c = new_run(client, one, name="gamma", group="g1")
     new_run(client, two_, name="alpha", group="g1", tags=["base"])
     client.patch(f"/api/v1/runs/{c['id']}", json={"status": "finished"}, headers=one.key)
@@ -256,6 +256,8 @@ def test_list_filters_search_and_summary(client, two):
     assert names(tag="bas") == []
     assert names(name="beta") == ["beta"]
     assert names(sweep_id=s1) == ["alpha"]
+    assert names(dataset_version_id="corpus-v1") == ["beta"]
+    assert names(dataset_version_id="corpus") == []
     assert names(q="ALP") == ["alpha"]
     assert names(q="g2") == ["beta"]
     assert names(q="tuned_") == ["beta"]  # matches the tag; `_` is literal

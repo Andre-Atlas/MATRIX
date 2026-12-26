@@ -21,9 +21,16 @@ describe("parseIds", () => {
 });
 
 describe("filters", () => {
+  it("keeps the data version of a link through sorting and paging, under the API's own name", () => {
+    const f = runFilters({ dataset_version: "dsfv-1" });
+    expect(runListParams(f)).toMatchObject({ dataset_version_id: "dsfv-1" });
+    expect(runsHref(f, { sort: "name" })).toBe("/runs?dataset_version=dsfv-1&sort=name");
+    expect(runsHref(f, { dataset_version: null })).toBe("/runs");
+  });
+
   it("reads valid values and drops invalid ones", () => {
     const f = runFilters({ status: "running", sort: "name", q: "  llm ", tag: ["dpo", "x"], group: "", cursor: "abc" });
-    expect(f).toEqual({ status: "running", group: null, tag: "dpo", q: "llm", sort: "name", cursor: "abc" });
+    expect(f).toEqual({ status: "running", group: null, tag: "dpo", dataset_version: null, q: "llm", sort: "name", cursor: "abc" });
     expect(runFilters({ status: "weird", sort: "drop table" })).toMatchObject({ status: null, sort: "-started_at" });
   });
   it("builds API params and hrefs", () => {

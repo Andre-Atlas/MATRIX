@@ -905,6 +905,7 @@ class GatewayRequestLog:
             "error_sanitized": self.error_sanitized,
             "route_name": self.route_name,
             "route_arm": self.route_arm,
+            "trace_id": self.trace_id,
         }
 
 
@@ -944,6 +945,7 @@ def _row_to_log_dict(row: GatewayRequest) -> dict[str, Any]:
         "error_sanitized": row.error_sanitized,
         "route_name": row.route_name,
         "route_arm": row.route_arm,
+        "trace_id": row.trace_id,
     }
 
 
@@ -2724,10 +2726,11 @@ class GatewayRouter:
         route_arm: str | None = None,
         trace_id: str | None = None,
         cache_similarity: float | None = None,
+        log_id: str | None = None,  # the id its span already carries (`CallTrace.record`)
     ) -> GatewayRequestLog:
         now_dt = datetime.now(UTC)
         return GatewayRequestLog(
-            id=f"gw-{uuid.uuid4().hex[:12]}",
+            id=log_id or f"gw-{uuid.uuid4().hex[:12]}",
             timestamp=now_dt.isoformat().replace("+00:00", "Z"),
             project_id=project_id,
             route=route,
@@ -3097,14 +3100,18 @@ class GatewayRouter:
             },
         ]
 
-    def get_logs(self, limit: int = 50, project_id: str | None = None) -> list[dict[str, Any]]:
-        """Returns the most recent request audit logs (strictly filtered by project_id)."""
+    def get_logs(
+        self, limit: int = 50, project_id: str | None = None, request_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Returns the most recent request audit logs (strictly filtered by project_id), or only the one asked for."""
         safe_limit = max(1, min(int(limit), 1000))
         if self.session_factory is not None:
             with self.session_factory() as db:
                 stmt = select(GatewayRequest).where(_REQUEST_ROW)
                 if project_id is not None:
                     stmt = stmt.where(GatewayRequest.project_id == project_id)
+                if request_id is not None:
+                    stmt = stmt.where(GatewayRequest.id == request_id)
                 stmt = stmt.order_by(GatewayRequest.ts.desc()).limit(safe_limit)
                 rows = db.scalars(stmt).all()
             return [_row_to_log_dict(r) for r in rows]
@@ -3113,6 +3120,8 @@ class GatewayRouter:
             all_logs = list(self._logs)
         if project_id is not None:
             all_logs = [log for log in all_logs if log.project_id == project_id]
+        if request_id is not None:
+            all_logs = [log for log in all_logs if log.id == request_id]
         all_logs.reverse()
         return [log.to_dict() for log in all_logs[:safe_limit]]
 

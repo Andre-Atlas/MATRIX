@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { apiGet, isNotFound } from "@/lib/api";
 import { isDotSegment } from "@/lib/path-segment";
-import { gatewayOptions, registryOption, sourceFromPrompt, sourceFromSpan, type ModelOption, type PlaygroundSource } from "@/lib/playground";
+import { MAX_MODELS, gatewayOptions, registryOption, sourceFromPrompt, sourceFromSpan, type ModelOption, type PlaygroundSource } from "@/lib/playground";
 import { promptPath } from "@/lib/prompt-template";
 import type { GatewayProvidersResponse, PromptVersion, PromptVersionList, RegisteredModel, TraceDetail } from "@/lib/types";
 import { PageHeader } from "@/components/ui";
@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 /** Each alias costs one request to resolve; a registry with more than this shows the champions first. */
 const MAX_ALIASES = 24;
 
-type SP = { trace?: string; span?: string; prompt?: string; version?: string };
+type SP = { trace?: string; span?: string; prompt?: string; version?: string; model?: string | string[] };
 
 /** The aliases that a local model serves right now. One that is not served (409) or not found is left out. */
 async function registryOptions(): Promise<ModelOption[]> {
@@ -61,6 +61,7 @@ export default async function PlaygroundPage({ searchParams }: { searchParams: P
   const raw = await searchParams;
   const one = (v: unknown) => (typeof v === "string" && v ? v : undefined);
   const sp: SP = { trace: one(raw.trace), span: one(raw.span), prompt: one(raw.prompt), version: one(raw.version) };
+  const models = [...new Set([raw.model ?? []].flat().map((m) => m.trim()).filter(Boolean))].slice(0, MAX_MODELS);
   let warning: string | null = null;
   const [source, gateway, registry] = await Promise.all([
     loadSource(sp),
@@ -108,7 +109,7 @@ export default async function PlaygroundPage({ searchParams }: { searchParams: P
           {warning}
         </p>
       )}
-      <PlaygroundClient key={JSON.stringify(sp)} source={source} options={[...registry, ...gateway]} />
+      <PlaygroundClient key={JSON.stringify([sp, models])} source={source} models={models} options={[...registry, ...gateway]} />
     </div>
   );
 }

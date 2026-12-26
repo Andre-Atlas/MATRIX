@@ -158,7 +158,11 @@ class CallTrace:
         return f"00-{self.trace_id}-{self.span_id}-01"
 
     def record(self, log: dict[str, Any]) -> None:
-        """The final request-log fields (model, provider, status, tokens, cost, latency, error)."""
+        """The final request-log fields (model, provider, status, tokens, cost, latency, error).
+
+        Names the row that will hold them (`log_id`, written back to `log`), so the span says which request-log
+        entry is its own and the trace screen can open it."""
+        log["log_id"] = f"gw-{secrets.token_hex(6)}"
         self._log = dict(log)
 
     def attempt(self, provider: str, model: str, error: str) -> None:
@@ -229,6 +233,8 @@ class CallTrace:
             "matrix.gateway.latency_ms": round(float(log.get("latency_ms") or (end_ns - self.start_ns) / 1e6), 3),
             "matrix.gateway.simulated": bool(log.get("simulated", False)),
         }
+        if log.get("log_id"):
+            attrs["matrix.gateway.request_id"] = log["log_id"]
         if self._cache is not None:
             attrs["matrix.gateway.cache"] = self._cache
             if self._cache_similarity is not None:

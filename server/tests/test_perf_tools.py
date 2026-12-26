@@ -175,9 +175,10 @@ def test_ui_map_follows_components_helpers_and_parameters(tmp_path):
         "app/(app)/runs/page.tsx": 'import { T } from "@/components/t";\napiGet("/api/v1/runs");',
         "app/(app)/runs/[id]/page.tsx": 'import { hrefOf } from "@/lib/links";\n<Link href={modelHref(x)}>',
         "app/(app)/models/page.tsx": 'proxy("GET", `mlops/models/${id}`)',
-        "app/(app)/judge/page.tsx": "nada",
+        "app/(app)/judge/page.tsx": "originLinks(trace)",
         "components/t.tsx": "<Link href={`/runs/${id}`}>",
         "lib/links.ts": "export const modelHref = (x: string) => `/models?${new URLSearchParams({ model: x })}`;",
+        "lib/origin.ts": "export function originLinks(x: string) {\n  return [{ href: modelHref(x) }];\n}",
     }
     for name, text in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
@@ -186,7 +187,8 @@ def test_ui_map_follows_components_helpers_and_parameters(tmp_path):
     assert result["screens"]["/runs"]["links"] == ["/runs/*"] and result["screens"]["/runs"]["api"] == ["runs"]
     assert result["screens"]["/models"]["api"] == ["mlops/models/*"]
     assert result["areas"]["/runs"]["leads_to"] == ["/models"]
-    assert result["totals"]["menu_items"] == 3 and result["totals"]["area_links"] == 1
+    assert result["areas"]["/judge"]["leads_to"] == ["/models"]  # a helper that calls another
+    assert result["totals"]["menu_items"] == 3 and result["totals"]["area_links"] == 2
     assert result["totals"]["areas_only_by_menu"] == ["/judge", "/runs"]
 
 

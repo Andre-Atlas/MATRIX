@@ -24,7 +24,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
       <PageHeader title="Alerts" subtitle="Raised by rules when a trace matches or a drift monitor changes, and by online evals when the judge could not score too many spans. Most recent first" />
       {alerts.items.length === 0 ? (
         <EmptyState title="No alerts">
-          Add a rule with the “Raise alert” action in <Link href="/alerts/rules" className="text-emerald-300 hover:underline">Rules</Link>.
+          Add a rule with the “Raise alert” action in <Link href="/alerts/rules" className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200">Rules</Link>.
         </EmptyState>
       ) : (
         <div className="overflow-x-auto rounded-md border border-zinc-800">

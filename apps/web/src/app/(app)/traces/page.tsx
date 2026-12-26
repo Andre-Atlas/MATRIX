@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { apiGet } from "@/lib/api";
 import { formatCost, formatDuration, formatTimestamp, formatTokens, truncate } from "@/lib/format";
+import { WINDOWS, isWindow, windowStart } from "@/lib/time-window";
 import { SPAN_KINDS, type ListResponse, type TraceSummary } from "@/lib/types";
 import { SimulatedScoresMark } from "@/components/evals/ui";
 import { EmptyState, KindBadge, Mono, PageHeader, ScoreChips, StatusBadge, TableSkeleton, td, th } from "@/components/ui";
@@ -9,9 +10,9 @@ import { SectionTabs } from "@/components/section-tabs";
 
 export const dynamic = "force-dynamic";
 
-type SP = { name?: string; status?: string; session_id?: string; kind?: string; cursor?: string };
+type SP = { name?: string; status?: string; session_id?: string; kind?: string; model?: string; since?: string; cursor?: string };
 
-const FILTER_KEYS = ["name", "status", "session_id", "kind"] as const;
+const FILTER_KEYS = ["name", "status", "session_id", "kind", "model", "since"] as const;
 
 function qs(sp: SP, extra: Record<string, string | undefined> = {}): string {
   const p = new URLSearchParams();
@@ -30,6 +31,8 @@ async function TraceList({ sp }: { sp: SP }) {
     status: sp.status,
     session_id: sp.session_id,
     kind: sp.kind,
+    model: sp.model,
+    since: isWindow(sp.since) ? windowStart(sp.since) : undefined,
     cursor: sp.cursor,
     limit: 50,
   });
@@ -170,6 +173,21 @@ export default async function TracesPage({ searchParams }: { searchParams: Promi
             {SPAN_KINDS.map((k) => (
               <option key={k} value={k}>
                 {k}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-400">
+          Model
+          <input name="model" defaultValue={sp.model} placeholder="qwen2.5:7b" className={`${input} w-40 font-mono`} />
+        </label>
+        <label className="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-zinc-400">
+          Started
+          <select name="since" defaultValue={isWindow(sp.since) ? sp.since : ""} className={input}>
+            <option value="">any time</option>
+            {Object.keys(WINDOWS).map((w) => (
+              <option key={w} value={w}>
+                last {w}
               </option>
             ))}
           </select>

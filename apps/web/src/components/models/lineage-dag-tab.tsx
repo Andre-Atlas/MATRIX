@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
   Background,
@@ -14,6 +15,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { computeConnectedPath, layoutLineageNodes } from "@/lib/model-lineage";
+import { lineageNodeHref, nodeNoun } from "@/lib/entity-links";
 import { getDagNodeStyle } from "@/lib/mlops-tokens";
 import type { LineageGraph, LineageNode } from "@/lib/types";
 
@@ -76,6 +78,18 @@ export interface LineageDagTabProps {
   error?: string | null;
   onRetry?: () => void;
   hideTruncatedBanner?: boolean;
+}
+
+/** Leaves the graph for the record's own screen; nothing for a record that has none. */
+function OpenNode({ node }: { node: LineageNode }) {
+  const href = lineageNodeHref(node);
+  if (!href) return null;
+  return (
+    <Link href={href} className="inline-flex min-h-6 items-center text-xs text-emerald-300 hover:underline">
+      Open {nodeNoun(node.node_type)}
+      <span className="sr-only"> {node.label}</span> →
+    </Link>
+  );
 }
 
 export function LineageDagTab({
@@ -348,6 +362,7 @@ export function LineageDagTab({
                         ({node.entity_id})
                       </span>
                     </button>
+                    <OpenNode node={node} />
                   </div>
 
                   {(incoming.length > 0 || outgoing.length > 0) && (
@@ -386,8 +401,11 @@ export function LineageDagTab({
                 [{selectedNode.node_type} · {selectedNode.entity_id}]
               </span>
             </div>
-            <span className="font-mono text-[11px] text-zinc-400">
-              {connectedPath.nodeIds.size} connected nodes · {connectedPath.edgeIds.size} edges
+            <span className="flex flex-wrap items-center gap-3">
+              <span className="font-mono text-[11px] text-zinc-400">
+                {connectedPath.nodeIds.size} connected nodes · {connectedPath.edgeIds.size} edges
+              </span>
+              <OpenNode node={selectedNode} />
             </span>
           </div>
           {Object.keys(selectedNode.metadata ?? {}).length > 0 && (

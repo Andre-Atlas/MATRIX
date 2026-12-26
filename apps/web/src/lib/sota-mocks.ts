@@ -386,7 +386,7 @@ export const MOCK_BENCHMARK_RUNS: BenchmarkRun[] = [
     eval_mode: "generate_until",
     num_fewshot: 5,
     target_model: "mistralai/Mistral-7B-Instruct-v0.3",
-    model_version_id: "mv-mistral-v1",
+    model_version_id: "mv-llm-v2",
     dataset_id: null,
     dataset_commit_id: null,
     status: "completed",
