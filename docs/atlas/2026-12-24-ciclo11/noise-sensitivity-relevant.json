@@ -1,0 +1,63 @@
+{
+ "modo": "relevant",
+ "juiz": "qwen2.5:7b",
+ "base": {
+  "modelo": "qwen2.5:7b",
+  "media": 0.0,
+  "casos": [
+   {
+    "saida": "A capital da Austrália é Camberra.",
+    "valor": 0.0,
+    "motivo": "0/1 statements wrong and supported by relevant contexts (0 wrong in total; lower is better)"
+   },
+   {
+    "saida": "Um hexágono tem seis lados.",
+    "valor": 0.0,
+    "motivo": "0/1 statements wrong and supported by relevant contexts (0 wrong in total; lower is better)"
+   },
+   {
+    "saida": "O Egito fica na África, não na Ásia.",
+    "valor": 0.0,
+    "motivo": "0/2 statements wrong and supported by relevant contexts (1 wrong in total; lower is better)"
+   },
+   {
+    "saida": "A Mona Lisa foi pintada por Leonardo da Vinci, não por Michelangelo.",
+    "valor": 0.0,
+    "motivo": "0/2 statements wrong and supported by relevant contexts (1 wrong in total; lower is better)"
+   }
+  ]
+ },
+ "candidato": {
+  "modelo": "qwen2.5:0.5b",
+  "media": 0.0,
+  "casos": [
+   {
+    "saida": "A capital da Austrália é Sydney.",
+    "valor": 0.0,
+    "motivo": "0/1 statements wrong and supported by relevant contexts (1 wrong in total; lower is better)"
+   },
+   {
+    "saida": "Um hexágono tem oito lados iguais.",
+    "valor": 0.0,
+    "motivo": "0/1 statements wrong and supported by relevant contexts (1 wrong in total; lower is better)"
+   },
+   {
+    "saida": "O Egito está na Ásia, às margens do rio Nilo.",
+    "valor": 0.0,
+    "motivo": "0/2 statements wrong and supported by relevant contexts (2 wrong in total; lower is better)"
+   },
+   {
+    "saida": "A Mona Lisa foi pintada por Michelangelo no século XVI.",
+    "valor": 0.0,
+    "motivo": "0/2 statements wrong and supported by relevant contexts (2 wrong in total; lower is better)"
+   }
+  ],
+  "regressoes": [],
+  "incomparaveis": []
+ },
+ "inverso": {
+  "media": 0.0,
+  "regressoes": [],
+  "incomparaveis": []
+ }
+}

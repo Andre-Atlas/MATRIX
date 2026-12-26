@@ -105,8 +105,23 @@ def _resolve_commit(db: Session, project_id: str, dataset_id: str, commit_id: st
     return commit
 
 
-def _out(cal: JudgeCalibration, *, with_cases: bool = False) -> dict[str, Any]:
+def _unreviewed_for(db: Session, cal: JudgeCalibration) -> list[str]:
+    """Metrics of this run whose starter labels still wait for review. Only a run over the starter set
+    (items carrying `STARTER_MARK`) has any; a member's own set has none, whatever its name."""
+    if cal.commit_id is None:
+        return []
+    metas = db.scalars(select(DatasetCommitItem.metadata_).where(
+        DatasetCommitItem.commit_id == cal.commit_id, DatasetCommitItem.project_id == cal.project_id)
+        .limit(1000)).all()
+    if not any(isinstance(m, dict) and isinstance(m.get(STARTER_MARK), dict) for m in metas):
+        return []
+    wanted = set(cal.metric_types or [])
+    return [m for m in _unreviewed(_starter_document()) if m in wanted]
+
+
+def _out(cal: JudgeCalibration, *, with_cases: bool = False, unreviewed: list[str] | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {
+        "unreviewed_metrics": unreviewed or [],
         "id": cal.id,
         "name": cal.name,
         "status": cal.status,
@@ -205,7 +220,7 @@ def list_calibrations(
     rows = db.scalars(
         query.order_by(JudgeCalibration.created_at.desc(), JudgeCalibration.id).limit(limit)
     ).all()
-    return {"items": [_out(c) for c in rows]}
+    return {"items": [_out(c, unreviewed=_unreviewed_for(db, c)) for c in rows]}
 
 
 @router.get("/calibrations/{calibration_id}")
@@ -214,7 +229,7 @@ def get_calibration(calibration_id: str, db: DbSession, project_id: ProjectId) -
         JudgeCalibration.id == calibration_id, JudgeCalibration.project_id == project_id)).first()
     if cal is None:
         raise HTTPException(status_code=404, detail="calibration not found")
-    return _out(cal, with_cases=True)
+    return _out(cal, with_cases=True, unreviewed=_unreviewed_for(db, cal))
 
 
 def _starter_document() -> dict[str, Any]:
