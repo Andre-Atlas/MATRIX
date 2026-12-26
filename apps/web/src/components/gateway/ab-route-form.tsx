@@ -67,7 +67,7 @@ export function AbRouteForm({
     }
   }
 
-  const title = route ? `Editar a rota ${route.name}` : "Nova rota A/B";
+  const title = route ? `Edit route ${route.name}` : "New A/B route";
   return (
     <form
       onSubmit={(e) => void submit(e)}
@@ -81,7 +81,7 @@ export function AbRouteForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {!route && (
           <label className="block space-y-1 text-xs font-medium text-zinc-300">
-            Nome da rota
+            Route name
             <input
               value={draft.name}
               onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
@@ -92,12 +92,12 @@ export function AbRouteForm({
               className={`${INPUT} font-mono`}
             />
             <span id={`${id}-name-hint`} className="block font-normal text-zinc-400">
-              O app chama <code className="font-mono text-zinc-300">route/{draft.name.trim() || "nome"}</code> no lugar do modelo.
+              The app calls <code className="font-mono text-zinc-300">route/{draft.name.trim() || "name"}</code> instead of the model.
             </span>
           </label>
         )}
         <label className="block space-y-1 text-xs font-medium text-zinc-300">
-          Descrição (opcional)
+          Description (optional)
           <input
             value={draft.description}
             onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
@@ -108,10 +108,10 @@ export function AbRouteForm({
       </div>
 
       <fieldset className="space-y-2">
-        <legend className="text-xs font-medium text-zinc-300">Braços</legend>
+        <legend className="text-xs font-medium text-zinc-300">Arms</legend>
         <p id={`${id}-arms-hint`} className="text-xs text-zinc-400">
-          Só modelos locais: <code className="font-mono text-zinc-300">ollama/nome</code> ou{" "}
-          <code className="font-mono text-zinc-300">matrix/modelo@alias</code>. Peso 0 pausa o braço.
+          Local models only: <code className="font-mono text-zinc-300">ollama/name</code> or{" "}
+          <code className="font-mono text-zinc-300">matrix/model@alias</code>. Weight 0 pauses the arm.
         </p>
         <datalist id={`${id}-models`}>
           {modelSuggestions.map((m) => (
@@ -126,7 +126,7 @@ export function AbRouteForm({
             >
               <label className="block space-y-1 text-xs text-zinc-300">
                 <span>
-                  Braço <span className="sr-only">{i + 1}: nome</span>
+                  Arm <span className="sr-only">{i + 1}: name</span>
                 </span>
                 <input
                   value={arm.name}
@@ -139,7 +139,7 @@ export function AbRouteForm({
               </label>
               <label className="col-span-2 row-start-2 block space-y-1 text-xs text-zinc-300 sm:col-span-1 sm:row-start-auto">
                 <span>
-                  Modelo <span className="sr-only">do braço {i + 1}</span>
+                  Model <span className="sr-only">of arm {i + 1}</span>
                 </span>
                 <input
                   value={arm.model}
@@ -154,7 +154,7 @@ export function AbRouteForm({
               </label>
               <label className="block space-y-1 text-xs text-zinc-300">
                 <span>
-                  Peso <span className="sr-only">do braço {i + 1}</span>
+                  Weight <span className="sr-only">of arm {i + 1}</span>
                 </span>
                 <input
                   value={arm.weight}
@@ -164,17 +164,17 @@ export function AbRouteForm({
                 />
               </label>
               <p className="py-2 text-right font-mono text-xs tabular-nums text-zinc-200">
-                <span className="sr-only">Parte das sessões: </span>
+                <span className="sr-only">Share of sessions: </span>
                 {formatRate(shares[i], 0) ?? "—"}
               </p>
               <button
                 type="button"
                 disabled={draft.arms.length === 1}
-                aria-label={`Remover o braço ${arm.name.trim() || i + 1}`}
+                aria-label={`Remove arm ${arm.name.trim() || i + 1}`}
                 onClick={() => setDraft((d) => ({ ...d, arms: d.arms.filter((_, j) => j !== i) }))}
                 className={SECONDARY}
               >
-                Remover
+                Remove
               </button>
             </li>
           ))}
@@ -185,14 +185,14 @@ export function AbRouteForm({
           onClick={() => setDraft((d) => ({ ...d, arms: [...d.arms, { name: "", model: "", weight: "1" }] }))}
           className={SECONDARY}
         >
-          Adicionar braço
+          Add arm
         </button>
       </fieldset>
 
       {restarted.length > 0 && (
         <p role="status" className="text-xs text-amber-200">
-          {restarted.length === 1 ? `O braço ${restarted[0]} muda` : `Os braços ${restarted.join(", ")} mudam`} de modelo, e a
-          contagem dos resultados recomeça do zero.
+          {restarted.length === 1 ? `Arm ${restarted[0]} changes` : `Arms ${restarted.join(", ")} change`} model, so the
+          count of its results starts over.
         </p>
       )}
       {error && (
@@ -202,14 +202,14 @@ export function AbRouteForm({
       )}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className={SECONDARY}>
-          Cancelar
+          Cancel
         </button>
         <button
           type="submit"
           disabled={busy}
           className={`min-h-10 rounded-md px-4 py-2 text-xs font-medium disabled:opacity-50 ${PRIMARY_BTN_CLASS}`}
         >
-          {busy ? "Salvando…" : route ? "Salvar rota" : "Criar rota"}
+          {busy ? "Saving…" : route ? "Save route" : "Create route"}
         </button>
       </div>
     </form>

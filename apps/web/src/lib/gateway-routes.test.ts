@@ -42,13 +42,13 @@ describe("the route form", () => {
   });
 
   it("refuses what the server refuses, saying which arm", () => {
-    expect(error({ ...DRAFT, name: "Chat Novo" })).toMatch(/nome da rota/);
-    expect(error({ ...DRAFT, arms: [] })).toMatch(/1 a 8/);
-    expect(error({ ...DRAFT, arms: Array.from({ length: 9 }, (_, i) => ({ name: `a${i}`, model: "local", weight: "1" })) })).toMatch(/1 a 8/);
-    expect(error(arm({ name: "base" }))).toMatch(/Dois braços/);
-    expect(error(arm({ model: " " }))).toMatch(/modelo do braço "tuned"/);
-    expect(error(arm({ weight: "-1" }))).toMatch(/peso do braço "tuned"/);
-    expect(error({ ...DRAFT, arms: DRAFT.arms.map((a) => ({ ...a, weight: "0" })) })).toMatch(/maior que zero/);
+    expect(error({ ...DRAFT, name: "Chat Novo" })).toMatch(/route name/);
+    expect(error({ ...DRAFT, arms: [] })).toMatch(/1 to 8/);
+    expect(error({ ...DRAFT, arms: Array.from({ length: 9 }, (_, i) => ({ name: `a${i}`, model: "local", weight: "1" })) })).toMatch(/1 to 8/);
+    expect(error(arm({ name: "base" }))).toMatch(/Two arms/);
+    expect(error(arm({ model: " " }))).toMatch(/model of arm "tuned"/);
+    expect(error(arm({ weight: "-1" }))).toMatch(/weight of arm "tuned"/);
+    expect(error({ ...DRAFT, arms: DRAFT.arms.map((a) => ({ ...a, weight: "0" })) })).toMatch(/above zero/);
     expect(error(arm({ weight: "0" }))).toBeNull();
   });
 

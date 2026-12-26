@@ -78,12 +78,12 @@ test.describe("red-team and A/B routes (W2, ciclo 11)", () => {
 
   test("the arms of a route side by side, from the results to a trace", async ({ page }) => {
     await page.goto("/gateway?window=168");
-    await page.getByRole("tab", { name: "Rotas A/B" }).click();
-    const table = page.getByRole("table", { name: /Resultados por braço da rota chat/ });
-    await expect(table.getByRole("row", { name: /^Latência p50/ })).toContainText("301 amostras");
-    await expect(table.getByRole("row", { name: /^Primeiro token p50/ }).getByRole("cell").nth(1)).toHaveText("—");
+    await page.getByRole("tab", { name: "A/B routes" }).click();
+    const table = page.getByRole("table", { name: /Results per arm of route chat/ });
+    await expect(table.getByRole("row", { name: /^Latency p50/ })).toContainText("301 samples");
+    await expect(table.getByRole("row", { name: /^First token p50/ }).getByRole("cell").nth(1)).toHaveText("—");
     await noAxeViolations(page);
-    await table.getByRole("link", { name: /do braço base/ }).first().click();
+    await table.getByRole("link", { name: /of arm base/ }).first().click();
     await page.waitForURL(/\/traces\/[^/]+/);
     await expect(page.locator("#main")).toBeVisible();
   });
@@ -107,26 +107,26 @@ test.describe("red-team and A/B routes (W2, ciclo 11)", () => {
 
   test("create, edit and delete a route", async ({ page }) => {
     await page.goto("/gateway");
-    await page.getByRole("tab", { name: "Rotas A/B" }).click();
-    await page.getByRole("button", { name: "Nova rota" }).click();
-    await page.getByRole("textbox", { name: /Nome da rota/ }).fill("e2e");
-    await page.getByRole("combobox", { name: "Modelo do braço 1" }).fill("ollama/qwen2.5:0.5b");
-    await page.getByRole("combobox", { name: "Modelo do braço 2" }).fill("ollama/qwen2.5:7b");
-    await page.getByRole("textbox", { name: "Peso do braço 1" }).fill("4");
+    await page.getByRole("tab", { name: "A/B routes" }).click();
+    await page.getByRole("button", { name: "New route" }).click();
+    await page.getByRole("textbox", { name: /Route name/ }).fill("e2e");
+    await page.getByRole("combobox", { name: "Model of arm 1" }).fill("ollama/qwen2.5:0.5b");
+    await page.getByRole("combobox", { name: "Model of arm 2" }).fill("ollama/qwen2.5:7b");
+    await page.getByRole("textbox", { name: "Weight of arm 1" }).fill("4");
     await expect(page.getByText("80%")).toBeVisible();
     await noAxeViolations(page);
-    await page.getByRole("button", { name: "Criar rota" }).click();
-    await expect(page.getByText("Rota e2e criada.")).toBeVisible();
+    await page.getByRole("button", { name: "Create route" }).click();
+    await expect(page.getByText("Route e2e created.")).toBeVisible();
     await expect(page.getByRole("heading", { name: "route/e2e" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Editar a rota e2e" }).click();
-    await page.getByRole("textbox", { name: "Peso do braço 2" }).fill("0");
-    await page.getByRole("button", { name: "Salvar rota" }).click();
-    await expect(page.getByRole("list", { name: "Braços da rota e2e" })).toContainText("pausado");
+    await page.getByRole("button", { name: "Edit route e2e" }).click();
+    await page.getByRole("textbox", { name: "Weight of arm 2" }).fill("0");
+    await page.getByRole("button", { name: "Save route" }).click();
+    await expect(page.getByRole("list", { name: "Arms of route e2e" })).toContainText("paused");
 
-    await page.getByRole("button", { name: "Apagar a rota e2e" }).click();
-    await page.getByRole("button", { name: "Apagar e2e", exact: true }).click();
-    await expect(page.getByText("Rota e2e apagada.")).toBeVisible();
+    await page.getByRole("button", { name: "Delete route e2e" }).click();
+    await page.getByRole("button", { name: "Delete e2e", exact: true }).click();
+    await expect(page.getByText("Route e2e deleted.")).toBeVisible();
     await expect(page.getByRole("heading", { name: "route/e2e" })).toHaveCount(0);
   });
 });

@@ -16,7 +16,7 @@ export interface ProviderCircuitBoardProps {
 
 function MetricValue({ value, className }: { value: string | null; className: string }) {
   return value == null ? (
-    <div className="mt-0.5 text-xs italic text-zinc-400">sem dados</div>
+    <div className="mt-0.5 text-xs italic text-zinc-400">no data</div>
   ) : (
     <div className={`mt-0.5 font-mono text-xs font-bold ${className}`}>{value}</div>
   );
@@ -38,10 +38,10 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-800/80 pb-4">
         <div>
           <h2 className="text-base font-semibold text-zinc-100 flex items-center gap-2">
-            Saúde dos Provedores & Circuit Breakers
+            Provider health & circuit breakers
           </h2>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Estado atual do disjuntor por provedor e métricas da janela selecionada (latência das chamadas bem-sucedidas).
+            Current circuit breaker state per provider, and metrics of the selected window (latency of successful calls).
           </p>
         </div>
 
@@ -63,7 +63,7 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
       </div>
 
       {providers.length === 0 && (
-        <p className="mt-4 text-sm text-zinc-400">Nenhum provedor configurado neste servidor.</p>
+        <p className="mt-4 text-sm text-zinc-400">No provider configured on this server.</p>
       )}
 
       {/* Grid of Providers */}
@@ -158,15 +158,15 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
                 {/* Metrics Grid */}
                 <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-zinc-950/60 p-2.5 text-center border border-zinc-800/60">
                   <div>
-                    <div className="text-[10px] uppercase font-semibold text-zinc-400">p50 Latência</div>
+                    <div className="text-[10px] uppercase font-semibold text-zinc-400">p50 latency</div>
                     <MetricValue value={p50} className="text-sky-400" />
                   </div>
                   <div>
-                    <div className="text-[10px] uppercase font-semibold text-zinc-400">p99 Latência</div>
+                    <div className="text-[10px] uppercase font-semibold text-zinc-400">p99 latency</div>
                     <MetricValue value={p99} className="text-amber-400" />
                   </div>
                   <div>
-                    <div className="text-[10px] uppercase font-semibold text-zinc-400">Disponibilidade</div>
+                    <div className="text-[10px] uppercase font-semibold text-zinc-400">Availability</div>
                     <MetricValue value={availability} className="text-emerald-400" />
                   </div>
                 </div>
@@ -174,7 +174,7 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
                 {/* Failure Threshold Progress (only when the server reports the threshold) */}
                 <div className="mt-3">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-400">Falhas consecutivas</span>
+                    <span className="text-zinc-400">Consecutive failures</span>
                     <span
                       className={`font-mono font-semibold ${
                         failureThreshold != null && p.failure_count >= failureThreshold
@@ -185,7 +185,7 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
                       }`}
                     >
                       {p.failure_count}
-                      {failureThreshold != null ? ` / ${failureThreshold} máx` : ""}
+                      {failureThreshold != null ? ` / ${failureThreshold} max` : ""}
                     </span>
                   </div>
                   {failureThreshold != null && failureThreshold > 0 && (
@@ -210,7 +210,7 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
               {/* Models list & Health tag */}
               <div className="mt-3 border-t border-zinc-800/80 pt-2.5">
                 <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1.5">
-                  <span>Modelos Registrados ({modelCount}):</span>
+                  <span>Registered models ({modelCount}):</span>
                   <span className={`inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[10px] ${health.badgeClass}`}>
                     <span className={`h-1.5 w-1.5 rounded-full ${health.dotClass}`} />
                     {health.label}
@@ -219,7 +219,7 @@ export function ProviderCircuitBoard({ providers, metrics }: ProviderCircuitBoar
                 <div
                   tabIndex={0}
                   role="region"
-                  aria-label={`Modelos registrados para ${p.name}`}
+                  aria-label={`Models registered for ${p.name}`}
                   className="flex flex-wrap gap-1 max-h-16 overflow-y-auto focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-emerald-400"
                 >
                   {models.map((m) => (

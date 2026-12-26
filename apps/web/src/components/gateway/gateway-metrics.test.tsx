@@ -24,25 +24,25 @@ const prov = (over: Partial<GatewayProviderStats>): GatewayProviderStats => ({
 describe("GatewayMetrics", () => {
   it("shows explicit empty states for an empty window, never 0% or 0ms", () => {
     const { container } = render(<GatewayMetrics stats={EMPTY} />);
-    expect(screen.getAllByText("Sem dados").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getAllByText("No data").length).toBeGreaterThanOrEqual(3);
     expect(container.textContent).not.toMatch(/0\.0%|0ms/);
     expect(container.textContent).not.toMatch(/<15ms|SLO|Threshold|v2\.4/);
-    expect(screen.getByText(/Nenhuma chamada nas últimas 24h/)).toBeTruthy();
+    expect(screen.getByText(/No calls in the last 24h/)).toBeTruthy();
   });
 
   it("separates semantic hits from exact ones, and says nothing when the server does not", () => {
     const cache = { ...EMPTY.cache!, hits: 7, requests: 10, hit_rate: 0.7 };
     const { rerender } = render(<GatewayMetrics stats={{ ...EMPTY, total_requests: 10, cache: { ...cache, semantic_hits: 2 } }} />);
-    expect(screen.getByText("Exatos").nextElementSibling?.textContent).toBe("5");
-    expect(screen.getByText("Semânticos").nextElementSibling?.textContent).toBe("2");
+    expect(screen.getByText("Exact").nextElementSibling?.textContent).toBe("5");
+    expect(screen.getByText("Semantic").nextElementSibling?.textContent).toBe("2");
     rerender(<GatewayMetrics stats={{ ...EMPTY, total_requests: 10, cache }} />);
-    expect(screen.queryByText("Semânticos")).toBeNull();
+    expect(screen.queryByText("Semantic")).toBeNull();
   });
 
   it("marks a window that mixes real and simulated calls", () => {
     render(<GatewayMetrics stats={{ ...EMPTY, total_requests: 10, simulated_requests: 4, latency_p50_ms: 100, latency_p99_ms: 300, avg_latency_ms: 120 }} />);
-    expect(screen.getByText("Real + simulado")).toBeTruthy();
-    expect(screen.getByText(/misturam real e simulado/)).toBeTruthy();
+    expect(screen.getByText("Real + simulated")).toBeTruthy();
+    expect(screen.getByText(/mix real and simulated/)).toBeTruthy();
     expect(screen.getByText("100ms")).toBeTruthy();
   });
 
@@ -62,10 +62,10 @@ describe("GatewayMetrics (K0: Z1-M8 and Z1-L16)", () => {
 
   it("labels provider outcomes as attempts, not requests", () => {
     const { container } = render(<GatewayMetrics stats={busy} />);
-    expect(screen.getByText("Tentativas ok").nextElementSibling!.textContent).toBe("9");
-    expect(screen.getByText("Tentativas com erro").nextElementSibling!.textContent).toBe("3");
-    expect(screen.getByText(/Tentativas por provedor, sem o cache/)).toBeTruthy();
-    expect(container.textContent).not.toMatch(/\bSucesso\b/);
+    expect(screen.getByText("Attempts ok").nextElementSibling!.textContent).toBe("9");
+    expect(screen.getByText("Attempts with error").nextElementSibling!.textContent).toBe("3");
+    expect(screen.getByText(/Attempts per provider, without the cache/)).toBeTruthy();
+    expect(container.textContent).not.toMatch(/\bSuccess\b/);
   });
 
   it("labels fallbacks with min(window, 24h) and shows — when the field is missing", () => {
@@ -80,18 +80,18 @@ describe("GatewayMetrics (K0: Z1-M8 and Z1-L16)", () => {
   it("marks simulated cache hits on the cache card", () => {
     const cache = { ...EMPTY.cache!, hits: 4, requests: 10, hit_rate: 0.4, simulated: true, simulated_requests: 1 };
     render(<GatewayMetrics stats={{ ...busy, cache }} />);
-    expect(screen.getByTitle("Real + simulado (1 de 4 acertos repetiram resposta simulada)")).toBeTruthy();
+    expect(screen.getByTitle("Real + simulated (1 of 4 hits replayed a simulated answer)")).toBeTruthy();
   });
 
   it("does not call the window real when the server sends no simulation fields", () => {
     const { container } = render(<GatewayMetrics stats={{ ...busy, simulated_requests: undefined }} />);
-    expect(screen.getByText(/Origem das chamadas/).textContent).toContain("—");
-    expect(container.textContent).not.toMatch(/Real \+ simulado/);
+    expect(screen.getByText(/Origin of the calls/).textContent).toContain("—");
+    expect(container.textContent).not.toMatch(/Real \+ simulated/);
   });
 });
 
 describe("ProviderMetricsTable", () => {
-  it("renders nulls as 'sem dados' and marks real, simulated and mixed providers", () => {
+  it("renders nulls as 'no data' and marks real, simulated and mixed providers", () => {
     render(
       <ProviderMetricsTable
         windowHours={24}
@@ -106,14 +106,14 @@ describe("ProviderMetricsTable", () => {
     );
     expect(screen.getByText("Real")).toBeTruthy();
     expect(screen.getByText("Simulated")).toBeTruthy();
-    expect(screen.getByText("Real + simulado")).toBeTruthy();
-    expect(screen.getByText("sem chamadas")).toBeTruthy();
-    expect(screen.getAllByText("sem dados").length).toBe(4);
-    expect(screen.getByText(/2 erro\(s\) sem provedor/)).toBeTruthy();
+    expect(screen.getByText("Real + simulated")).toBeTruthy();
+    expect(screen.getByText("no calls")).toBeTruthy();
+    expect(screen.getAllByText("no data").length).toBe(4);
+    expect(screen.getByText(/2 error\(s\) without a provider/)).toBeTruthy();
   });
 
   it("says so when the server sends no per-provider metrics", () => {
     render(<ProviderMetricsTable windowHours={24} providers={undefined} />);
-    expect(screen.getByText(/não envia métricas por provedor/)).toBeTruthy();
+    expect(screen.getByText(/does not send metrics per provider/)).toBeTruthy();
   });
 });

@@ -74,15 +74,15 @@ const sent = (method: string) => fetchMock.mock.calls.filter(([, init]) => init.
 describe("AbRoutesPanel", () => {
   it("compares the arms with the number of samples, a dash where there is no data and links to the traces", async () => {
     panel("viewer");
-    const table = await screen.findByRole("table", { name: /Resultados por braço da rota chat/ });
+    const table = await screen.findByRole("table", { name: /Results per arm of route chat/ });
     const row = (name: string) => within(within(table).getByRole("rowheader", { name }).closest("tr")!).getAllByRole("cell").map((c) => c.textContent);
-    expect(row("Latência p50")).toEqual(["420ms 10 amostras", "—"]);
-    expect(row("Taxa de erro")).toEqual(["9.1% 11 amostras1 erro", "—"]);
-    expect(row("Tokens (entrada / saída)")).toEqual(["1.000 / 50", "—"]);
-    expect(row("Nota: quality juiz qwen2.5:7b")).toEqual(["0.75 1 amostra", "—"]);
-    expect(row("Traces recentes")).toEqual(["abcdef01", "—"]);
-    expect(within(table).getByRole("link", { name: /do braço a/ }).getAttribute("href")).toBe("/traces/abcdef0123456789");
-    expect(screen.getByText(/2 traces passaram por mais de um braço/)).toBeTruthy();
+    expect(row("Latency p50")).toEqual(["420ms 10 samples", "—"]);
+    expect(row("Error rate")).toEqual(["9.1% 11 samples1 error", "—"]);
+    expect(row("Tokens (in / out)")).toEqual(["1,000 / 50", "—"]);
+    expect(row("Score: quality judge qwen2.5:7b")).toEqual(["0.75 1 sample", "—"]);
+    expect(row("Recent traces")).toEqual(["abcdef01", "—"]);
+    expect(within(table).getByRole("link", { name: /of arm a/ }).getAttribute("href")).toBe("/traces/abcdef0123456789");
+    expect(screen.getByText(/2 traces went through more than one arm/)).toBeTruthy();
     expect(String(fetchMock.mock.calls.at(-1)![0])).toContain("window_hours=24");
   });
 
@@ -97,19 +97,19 @@ describe("AbRoutesPanel", () => {
     const created: GatewayRoute = { ...ROUTE, name: "novo", model: "route/novo" };
     answer = (method) => (method === "POST" ? json(created, 201) : undefined);
     panel();
-    await screen.findByText("Nenhuma rota A/B ainda");
-    fireEvent.click(screen.getByRole("button", { name: "Nova rota" }));
-    fireEvent.change(screen.getByRole("textbox", { name: /Nome da rota/ }), { target: { value: "novo" } });
-    fireEvent.click(screen.getByRole("button", { name: "Criar rota" }));
-    expect(screen.getByRole("alert").textContent).toMatch(/modelo do braço "a"/);
+    await screen.findByText("No A/B route yet");
+    fireEvent.click(screen.getByRole("button", { name: "New route" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Route name/ }), { target: { value: "novo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create route" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/model of arm "a"/);
     expect(sent("POST")).toHaveLength(0);
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Modelo do braço 1" }), { target: { value: "ollama/one" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Modelo do braço 2" }), { target: { value: "ollama/two" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Peso do braço 1" }), { target: { value: "3" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Model of arm 1" }), { target: { value: "ollama/one" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Model of arm 2" }), { target: { value: "ollama/two" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Weight of arm 1" }), { target: { value: "3" } });
     expect(screen.getByText("75%")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Criar rota" }));
-    expect(await screen.findByText("Rota novo criada.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Create route" }));
+    expect(await screen.findByText("Route novo created.")).toBeTruthy();
     expect(JSON.parse(sent("POST")[0][1].body)).toEqual({
       name: "novo",
       description: null,
@@ -121,24 +121,24 @@ describe("AbRoutesPanel", () => {
     answer = (method) =>
       method === "PATCH" ? json({ detail: { code: "model_not_allowed", message: "model 'gpt-4o' is not local" } }, 400) : undefined;
     panel();
-    fireEvent.click(await screen.findByRole("button", { name: "Editar a rota chat" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Modelo do braço 2" }), { target: { value: "gpt-4o" } });
-    expect(screen.getByText(/O braço b muda de modelo/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Salvar rota" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit route chat" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Model of arm 2" }), { target: { value: "gpt-4o" } });
+    expect(screen.getByText(/Arm b changes model/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save route" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/is not local/);
     expect(JSON.parse(sent("PATCH")[0][1].body)).not.toHaveProperty("name");
-    expect(screen.getByRole("button", { name: "Salvar rota" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save route" })).toBeTruthy();
   });
 
   it("asks before deleting", async () => {
     answer = (method) => (method === "DELETE" ? json(null, 204) : undefined);
     panel();
-    fireEvent.click(await screen.findByRole("button", { name: "Apagar a rota chat" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete route chat" }));
     expect(sent("DELETE")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Apagar chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete chat" }));
     await waitFor(() => expect(sent("DELETE")).toHaveLength(1));
-    expect(await screen.findByText("Nenhuma rota A/B ainda")).toBeTruthy();
-    expect(screen.getByText("Rota chat apagada.")).toBeTruthy();
+    expect(await screen.findByText("No A/B route yet")).toBeTruthy();
+    expect(screen.getByText("Route chat deleted.")).toBeTruthy();
   });
 
   it("shows a failed load with a way to try again", async () => {

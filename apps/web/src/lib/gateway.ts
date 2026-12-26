@@ -418,24 +418,24 @@ export function draftShares(arms: RouteArmDraft[]): (number | null)[] {
 
 /** The request of a route form, or what to fix first (in the words of the screen). The server checks it all again. */
 export function buildRouteRequest(draft: RouteDraft): { request: RouteRequest } | { error: string } {
-  const rule = "letras minúsculas, números, ponto, hífen e sublinhado (até 63)";
+  const rule = "lowercase letters, numbers, dots, hyphens and underscores (up to 63)";
   const name = draft.name.trim();
-  if (!ROUTE_NAME.test(name)) return { error: `O nome da rota usa ${rule}.` };
+  if (!ROUTE_NAME.test(name)) return { error: `The route name takes ${rule}.` };
   if (draft.arms.length < 1 || draft.arms.length > ROUTE_MAX_ARMS)
-    return { error: `Uma rota tem de 1 a ${ROUTE_MAX_ARMS} braços.` };
+    return { error: `A route has 1 to ${ROUTE_MAX_ARMS} arms.` };
   const arms: RouteRequest["arms"] = [];
   for (const [i, a] of draft.arms.entries()) {
     const arm = a.name.trim();
     const model = a.model.trim();
-    if (!ROUTE_NAME.test(arm)) return { error: `O nome do braço ${i + 1} usa ${rule}.` };
-    if (arms.some((x) => x.name === arm)) return { error: `Dois braços têm o nome "${arm}".` };
-    if (!model) return { error: `Escolha o modelo do braço "${arm}".` };
+    if (!ROUTE_NAME.test(arm)) return { error: `The name of arm ${i + 1} takes ${rule}.` };
+    if (arms.some((x) => x.name === arm)) return { error: `Two arms are named "${arm}".` };
+    if (!model) return { error: `Pick the model of arm "${arm}".` };
     const weight = parseWeight(a.weight);
     if (weight === null)
-      return { error: `O peso do braço "${arm}" é 0 (pausado) ou um número entre 0,001 e 1.000.000.` };
+      return { error: `The weight of arm "${arm}" is 0 (paused) or a number from 0.001 to 1,000,000.` };
     arms.push({ name: arm, model, weight });
   }
-  if (!arms.some((a) => a.weight > 0)) return { error: "Pelo menos um braço precisa de peso maior que zero." };
+  if (!arms.some((a) => a.weight > 0)) return { error: "At least one arm needs a weight above zero." };
   return { request: { name, description: draft.description.trim() || null, arms } };
 }
 

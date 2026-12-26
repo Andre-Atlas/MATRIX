@@ -91,7 +91,7 @@ export function GatewayDashboard({
   const tabs: Array<{ key: GatewayTab; label: string }> = [
     { key: "all", label: "All Views" },
     { key: "providers", label: `Providers & Circuit Breakers (${providers.length})` },
-    { key: "routes", label: "Rotas A/B" },
+    { key: "routes", label: "A/B routes" },
     { key: "rules", label: `Fallback Rules (${rules.length})` },
     { key: "logs", label: `Recent Logs (${logs.length})` },
     { key: "keys", label: "Virtual Keys" },
@@ -122,7 +122,7 @@ export function GatewayDashboard({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <nav aria-label="Janela das métricas" className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5">
+        <nav aria-label="Metrics window" className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5">
           {GATEWAY_WINDOW_OPTIONS.map((o) => {
             const active = o.hours === effectiveWindow;
             return (
@@ -131,7 +131,7 @@ export function GatewayDashboard({
                 href={`?window=${o.hours}`}
                 scroll={false}
                 aria-current={active ? "true" : undefined}
-                aria-label={`Janela de ${o.label}`}
+                aria-label={`Last ${o.label}`}
                 className={`rounded px-2.5 py-1 font-mono text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   active ? "bg-zinc-700 text-zinc-50" : "text-zinc-400 hover:text-zinc-100"
                 }`}
@@ -144,11 +144,11 @@ export function GatewayDashboard({
         <p className="font-mono text-xs text-zinc-400">
           {stats.generated_at ? (
             <>
-              Janela de {formatWindowHours(effectiveWindow)} · calculado em{" "}
+              Last {formatWindowHours(effectiveWindow)} · computed at{" "}
               <time dateTime={stats.generated_at}>{stats.generated_at.replace("T", " ").slice(0, 19)} UTC</time>
             </>
           ) : (
-            <>Janela de {formatWindowHours(effectiveWindow)}</>
+            <>Last {formatWindowHours(effectiveWindow)}</>
           )}
         </p>
       </div>
@@ -189,7 +189,7 @@ export function GatewayDashboard({
 
         {stats.active_providers != null && (
           <p className="hidden font-mono text-xs text-zinc-400 sm:block">
-            {stats.healthy_providers ?? "—"} de {stats.active_providers} provedores com circuito fechado
+            {stats.healthy_providers ?? "—"} of {stats.active_providers} providers with a closed circuit
           </p>
         )}
       </div>

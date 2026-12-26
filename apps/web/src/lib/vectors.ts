@@ -183,10 +183,10 @@ export function filterKnowledgeGaps(
   });
 }
 
-/** "Últimos N dias" from a drift window the server sent; null (shown as "—") when it sent none. */
+/** "Last N days" from a drift window the server sent; null (shown as "—") when it sent none. */
 function windowLabel(days: unknown): string | null {
   if (typeof days !== "number" || !Number.isFinite(days) || days <= 0) return null;
-  return days === 1 ? "Último dia" : `Últimos ${days} dias`;
+  return days === 1 ? "Last day" : `Last ${days} days`;
 }
 
 const DRIFT_LEVELS: ReadonlyArray<DriftMetricStatus> = ["healthy", "warning", "critical"];

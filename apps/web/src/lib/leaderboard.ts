@@ -12,10 +12,10 @@ import type { BenchmarkRun, BenchmarkTaskResult, Experiment, RegisteredModelDeta
 export const MISSING = "—";
 
 /** Short badge on tasks that ran on an own fixture (B1). The long form is the server's `fixture_label`. */
-export const OWN_FIXTURE_BADGE = "fixture própria, não comparável";
+export const OWN_FIXTURE_BADGE = "own fixture, not comparable";
 
 /** Long form, as the server writes it (`benchmarks/catalog.py`, `OWN_FIXTURE_LABEL`). */
-export const OWN_FIXTURE_LABEL = "fixture própria, não comparável com números publicados";
+export const OWN_FIXTURE_LABEL = "own fixture, not comparable with published numbers";
 
 /** Tasks a version evaluation may run (A1: `real_eval_tasks()`), in the order the form lists them. */
 export const VERSION_EVAL_TASKS: { key: string; label: string; defaultOn: boolean; note?: string }[] = [

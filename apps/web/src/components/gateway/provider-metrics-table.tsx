@@ -10,18 +10,18 @@ export interface ProviderMetricsTableProps {
 }
 
 function Cell({ value }: { value: string | null }) {
-  return value == null ? <span className="italic text-zinc-400">sem dados</span> : <span>{value}</span>;
+  return value == null ? <span className="italic text-zinc-400">no data</span> : <span>{value}</span>;
 }
 
 /** Provenance of one provider's numbers, in text (never colour alone). */
 export function ProvenanceTag({ p }: { p: GatewayProviderStats }) {
   const kind = metricsProvenance(p.requests, p.simulated_requests, p.simulated);
-  if (kind === "none") return <span className="italic text-zinc-400">sem chamadas</span>;
+  if (kind === "none") return <span className="italic text-zinc-400">no calls</span>;
   if (kind === "unknown") {
     return (
       <span className="text-zinc-400">
         <span aria-hidden="true">—</span>
-        <span className="sr-only">origem não informada</span>
+        <span className="sr-only">origin not reported</span>
       </span>
     );
   }
@@ -32,11 +32,11 @@ export function ProvenanceTag({ p }: { p: GatewayProviderStats }) {
       </span>
     );
   }
-  if (kind === "simulated") return <SimulatedBadge reason="todas as chamadas simuladas" />;
+  if (kind === "simulated") return <SimulatedBadge reason="every call simulated" />;
   return (
     <SimulatedBadge
-      label="Real + simulado"
-      reason={`${p.simulated_requests} de ${p.requests} chamadas simuladas`}
+      label="Real + simulated"
+      reason={`${p.simulated_requests} of ${p.requests} calls simulated`}
     />
   );
 }
@@ -49,34 +49,34 @@ export function ProviderMetricsTable({ providers, windowHours, unattributedError
       className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-xs"
     >
       <h2 id="gw-provider-metrics-title" className="text-base font-semibold text-zinc-100">
-        Métricas por provedor
+        Metrics per provider
       </h2>
       <p className="mt-0.5 text-xs text-zinc-400">
-        Calculadas sobre as chamadas registradas nas últimas {windowLabel}. Latência só das chamadas bem-sucedidas;
-        acertos de cache não entram (o cache vale para o projeto).
+        Computed from the calls logged in the last {windowLabel}. Latency covers successful calls only;
+        cache hits are left out (the cache belongs to the whole project).
       </p>
 
       {providers === undefined ? (
         <p className="mt-4 text-sm text-zinc-400">
-          Este servidor não envia métricas por provedor (anterior ao contrato de <code className="font-mono">/gateway/stats</code> com <code className="font-mono">providers</code>).
+          This server does not send metrics per provider (it predates the <code className="font-mono">/gateway/stats</code> contract with <code className="font-mono">providers</code>).
         </p>
       ) : providers.length === 0 ? (
-        <p className="mt-4 text-sm text-zinc-400">Nenhum provedor registrado nem chamado nas últimas {windowLabel}.</p>
+        <p className="mt-4 text-sm text-zinc-400">No provider registered or called in the last {windowLabel}.</p>
       ) : (
-        <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Tabela de métricas por provedor">
+        <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Metrics per provider table">
           <table className="w-full text-xs text-zinc-300">
-            <caption className="sr-only">Métricas por provedor nas últimas {windowLabel}</caption>
+            <caption className="sr-only">Metrics per provider in the last {windowLabel}</caption>
             <thead>
               <tr className="border-b border-zinc-800">
-                <th scope="col" className={th}>Provedor</th>
-                <th scope="col" className={`${th} text-right`}>Chamadas</th>
-                <th scope="col" className={`${th} text-right`}>Sucesso / Erro</th>
-                <th scope="col" className={`${th} text-right`}>Taxa de erro</th>
-                <th scope="col" className={`${th} text-right`}>Disponibilidade</th>
+                <th scope="col" className={th}>Provider</th>
+                <th scope="col" className={`${th} text-right`}>Calls</th>
+                <th scope="col" className={`${th} text-right`}>Success / Error</th>
+                <th scope="col" className={`${th} text-right`}>Error rate</th>
+                <th scope="col" className={`${th} text-right`}>Availability</th>
                 <th scope="col" className={`${th} text-right`}>p50</th>
                 <th scope="col" className={`${th} text-right`}>p99</th>
-                <th scope="col" className={th}>Origem</th>
-                <th scope="col" className={th}>Circuito</th>
+                <th scope="col" className={th}>Origin</th>
+                <th scope="col" className={th}>Circuit</th>
               </tr>
             </thead>
             <tbody className="font-mono tabular-nums">
@@ -85,9 +85,9 @@ export function ProviderMetricsTable({ providers, windowHours, unattributedError
                   <th scope="row" className={`${td} text-left font-sans font-medium text-zinc-100`}>
                     {p.name}
                   </th>
-                  <td className={`${td} text-right`}>{p.requests.toLocaleString("pt-BR")}</td>
+                  <td className={`${td} text-right`}>{p.requests.toLocaleString("en-US")}</td>
                   <td className={`${td} text-right`}>
-                    {p.successes.toLocaleString("pt-BR")} / {p.errors.toLocaleString("pt-BR")}
+                    {p.successes.toLocaleString("en-US")} / {p.errors.toLocaleString("en-US")}
                   </td>
                   <td className={`${td} text-right`}>
                     <Cell value={formatRate(p.error_rate)} />
@@ -100,26 +100,26 @@ export function ProviderMetricsTable({ providers, windowHours, unattributedError
                   </td>
                   <td className={`${td} text-right`}>
                     <Cell value={formatLatencyOrNull(p.latency_p99_ms)} />
-                    {p.latency_sampled && <span className="sr-only"> (amostra)</span>}
+                    {p.latency_sampled && <span className="sr-only"> (sample)</span>}
                   </td>
                   <td className={`${td} font-sans`}>
                     <ProvenanceTag p={p} />
                   </td>
-                  <td className={`${td} font-sans`}>{p.circuit_breaker ?? <span className="italic text-zinc-400">não criado</span>}</td>
+                  <td className={`${td} font-sans`}>{p.circuit_breaker ?? <span className="italic text-zinc-400">not created</span>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           {providers.some((p) => p.latency_sampled) && (
             <p className="mt-2 text-[11px] text-zinc-400">
-              Percentis calculados sobre as 5000 chamadas mais recentes de cada provedor.
+              Percentiles computed from the 5,000 most recent calls of each provider.
             </p>
           )}
         </div>
       )}
       {unattributedErrors ? (
         <p className="mt-3 text-xs text-amber-300">
-          {unattributedErrors.toLocaleString("pt-BR")} erro(s) sem provedor (nenhum configurado ou todos falharam antes da escolha).
+          {unattributedErrors.toLocaleString("en-US")} error(s) without a provider (none configured, or all failed before one was picked).
         </p>
       ) : null}
     </section>

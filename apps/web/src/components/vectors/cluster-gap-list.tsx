@@ -134,12 +134,12 @@ export function ClusterGapList({
             <thead className="border-b border-zinc-800 bg-zinc-950/40 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               <tr>
                 <th className="px-4 py-3">Cluster</th>
-                <th className="px-3 py-3">Assertividade</th>
-                <th className="px-3 py-3">Pontos</th>
+                <th className="px-3 py-3">Confidence</th>
+                <th className="px-3 py-3">Points</th>
                 <th className="px-3 py-3">Gaps</th>
                 <th className="px-3 py-3">Status</th>
                 <th className="px-3 py-3">Keywords</th>
-                <th className="px-4 py-3 text-right">Ação</th>
+                <th className="px-4 py-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/60">
@@ -168,7 +168,7 @@ export function ClusterGapList({
                     {/* Taxa de Assertividade com barra de progresso */}
                     <td className="px-3 py-3">
                       {assertivenessPercent == null ? (
-                        <span className="font-mono text-zinc-400" title="O servidor não envia a assertividade do cluster">—</span>
+                        <span className="font-mono text-zinc-400" title="The server does not send the confidence of the cluster">—</span>
                       ) : (
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-semibold tabular-nums text-zinc-200">
@@ -247,7 +247,7 @@ export function ClusterGapList({
                             : "border border-zinc-700 bg-zinc-800 text-zinc-300 hover:text-zinc-100 hover:border-zinc-600"
                         }`}
                       >
-                        {isSelected ? "Selected" : "Focar"}
+                        {isSelected ? "Selected" : "Focus"}
                       </button>
                     </td>
                   </tr>
@@ -263,7 +263,7 @@ export function ClusterGapList({
         <div className="divide-y divide-zinc-800/60">
           {filteredGaps.length === 0 ? (
             <div className="p-8 text-center text-xs text-zinc-400">
-              Nenhum gap de conhecimento encontrado com os filtros atuais.
+              No knowledge gap matches these filters.
             </div>
           ) : (
             filteredGaps.map((gap) => {
@@ -300,7 +300,7 @@ export function ClusterGapList({
                     </div>
 
                     <div className="rounded-md border border-zinc-800 bg-zinc-950/70 p-2 text-xs">
-                      <span className="font-mono text-zinc-400">Query frequente: </span>
+                      <span className="font-mono text-zinc-400">Frequent query: </span>
                       {gap.query_text ? (
                         <span className="italic text-zinc-300">&ldquo;{gap.query_text}&rdquo;</span>
                       ) : (
@@ -310,7 +310,7 @@ export function ClusterGapList({
 
                     {gap.suggested_action && (
                       <div className="flex items-center gap-1.5 text-xs text-amber-300/90 pt-1">
-                        <span className="font-semibold">Ação recomendada:</span>
+                        <span className="font-semibold">Suggested action:</span>
                         <span>{gap.suggested_action}</span>
                       </div>
                     )}
@@ -322,15 +322,15 @@ export function ClusterGapList({
                         {gap.frequency === null ? (
                           // The server sends no frequency: a dash, never a made-up count (Z1 do ciclo 5).
                           <>
-                            <span aria-hidden>— queries sem resposta</span>
-                            <span className="sr-only">queries sem resposta: sem dado</span>
+                            <span aria-hidden>— unanswered queries</span>
+                            <span className="sr-only">unanswered queries: no data</span>
                           </>
                         ) : (
-                          `${gap.frequency} queries sem resposta`
+                          `${gap.frequency} unanswered queries`
                         )}
                       </div>
                       <div className="font-mono text-[11px] text-zinc-400">
-                        Detectado: {formattedDate}
+                        Detected: {formattedDate}
                       </div>
                     </div>
 
@@ -341,7 +341,7 @@ export function ClusterGapList({
                       }
                       className="rounded-sm border border-zinc-700 bg-zinc-800 px-3 py-1 font-mono text-xs text-zinc-200 hover:border-zinc-500 hover:text-white transition-colors"
                     >
-                      Ver no Projetor →
+                      Show on the map →
                     </button>
                     {gap.query_text && (
                       <AddToDataset

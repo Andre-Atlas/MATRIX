@@ -48,7 +48,7 @@ describe("LeaderboardTab", () => {
     expect(gsm.textContent).toContain("0.417");
     expect(gsm.textContent).toContain("0.583");
     expect(gsm.textContent).toContain("+0.166");
-    expect(within(gsm).getByText("fixture própria, não comparável")).toBeTruthy();
+    expect(within(gsm).getByText("own fixture, not comparable")).toBeTruthy();
     const mmlu = within(table).getByRole("row", { name: /MMLU-Pro/ });
     expect(mmlu.textContent).toContain("\u22120.083");
     // the base model never ran BBH: its cell and the delta read "—"

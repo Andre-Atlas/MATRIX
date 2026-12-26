@@ -110,7 +110,7 @@ export function JudgeBadge({ provenance, className = "" }: { provenance: JudgePr
 export function PartialBadge({ meta }: { meta: { cells_failed: number; cells_total: number } }) {
   return (
     <span className="inline-flex items-center rounded-sm border border-red-800/70 bg-red-950/50 px-1.5 text-[11px] leading-4 text-red-300">
-      parcial: {meta.cells_failed} de {meta.cells_total} células com erro
+      partial: {meta.cells_failed} of {meta.cells_total} cells failed
     </span>
   );
 }

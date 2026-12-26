@@ -115,8 +115,8 @@ describe("knowledge gap frequency (Z1 do ciclo 5)", () => {
 
     render(<ClusterGapList clusters={[]} gaps={projection.gaps} />);
     fireEvent.click(screen.getByRole("button", { name: /Knowledge Gaps/ }));
-    expect(screen.getByText("queries sem resposta: sem dado")).toBeTruthy();
-    expect(screen.getByText("7 queries sem resposta")).toBeTruthy();
+    expect(screen.getByText("unanswered queries: no data")).toBeTruthy();
+    expect(screen.getByText("7 unanswered queries")).toBeTruthy();
     expect(screen.queryByText(/^1 queries sem resposta/)).toBeNull();
   });
 });

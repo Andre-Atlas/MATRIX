@@ -22,10 +22,10 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
               d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"
             />
           </svg>
-          Regras de Roteamento Dinâmico & Cadeias de Fallback
+          Routing rules & fallback chains
         </h2>
         <p className="text-xs text-zinc-400">
-          Quando o provedor primário sofre timeout ou aciona o circuit breaker, o gateway desvia a chamada automaticamente pela cadeia declarada sem impacto para a aplicação cliente.
+          When the primary provider times out or trips its circuit breaker, the gateway sends the call down the declared chain, with no change to the client app.
         </p>
       </div>
 
@@ -47,11 +47,11 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
                 {rule.normalized_cache_enabled ? (
                   <span className="inline-flex items-center gap-1 rounded-sm bg-emerald-950/50 border border-emerald-800/60 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    Cache normalizado (&ge; {Math.round(rule.cache_similarity_threshold * 100)}%)
+                    Normalized cache (&ge; {Math.round(rule.cache_similarity_threshold * 100)}%)
                   </span>
                 ) : (
                   <span className="rounded-sm bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">
-                    Cache Desativado
+                    Cache off
                   </span>
                 )}
               </div>
@@ -70,7 +70,7 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
                       : "bg-zinc-800 text-zinc-400"
                   }`}
                 >
-                  {rule.is_active ? "Ativo" : "Inativo"}
+                  {rule.is_active ? "Active" : "Inactive"}
                 </span>
               </div>
             </div>
@@ -82,7 +82,7 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
             {/* Visual Fallback Pipeline Flow */}
             <div className="mt-3.5">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
-                Fluxo de Execução & Fallback Sequencial:
+                Execution order and fallbacks:
               </div>
 
               <div
@@ -96,7 +96,7 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
                   <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-300">
                     <span className="flex items-center gap-1.5">
                       <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                      Primário (P0)
+                      Primary (P0)
                     </span>
                     <span className="uppercase text-[10px] rounded-sm bg-emerald-900/60 px-1.5 py-0.5">
                       {rule.primary_provider}
@@ -123,7 +123,7 @@ export function RoutingRulesPanel({ rules }: RoutingRulesPanelProps) {
                         </svg>
                       </div>
                       <div className="md:hidden flex items-center text-zinc-600 gap-1 my-1">
-                        <span className="text-[10px] uppercase font-mono text-amber-500/80">&darr; fallback se erro/timeout</span>
+                        <span className="text-[10px] uppercase font-mono text-amber-500/80">&darr; fallback on error/timeout</span>
                       </div>
                     </div>
 
