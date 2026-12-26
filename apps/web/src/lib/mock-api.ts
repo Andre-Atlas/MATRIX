@@ -31,6 +31,7 @@ import {
 } from "./mock-gateway";
 import { gatewayRoutesGet, gatewayRoutesSend } from "./mock-gateway-routes";
 import { dataSetFileDownload, dataSetsGet, dataSetsSend } from "./mock-data-sets";
+import { linkedGet } from "./mock-links";
 import { mlopsGet, mlopsSend } from "./mock-mlops";
 import { dpoExportJsonl, opsGet, opsSend } from "./mock-ops";
 import { playgroundGet, playgroundSend } from "./mock-playground";
@@ -123,6 +124,7 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
           (!params.session_id || t.session_id === params.session_id) &&
           (!params.user_id || t.user_id === params.user_id) &&
           (!params.kind || t.root_kind === params.kind) &&
+          (!params.model || db.traces.find((x) => x.summary.trace_id === t.trace_id)?.spans.some((s) => s.model === params.model)) &&
           Date.parse(t.start_time) >= from,
       );
     return page(items, params) as T;
@@ -271,8 +273,11 @@ export async function mockGet<T>(path: string, params: Params = {}, ctx?: MockCt
   const syntheticResult = syntheticGet(p);
   if (syntheticResult !== undefined) return syntheticResult as T;
 
-  const evalResult = evalGet(p);
+  const evalResult = evalGet(p, params);
   if (evalResult !== undefined) return evalResult as T;
+
+  const linked = linkedGet(p, params);
+  if (linked !== undefined) return linked as T;
 
   const runsResult = runsGet(p, params);
   if (runsResult !== undefined) return runsResult as T;

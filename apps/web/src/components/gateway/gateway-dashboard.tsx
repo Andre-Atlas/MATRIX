@@ -13,7 +13,6 @@ import type {
 import { AbRoutesPanel } from "./ab-routes-panel";
 import { GatewayLogsTable } from "./gateway-logs-table";
 import { GatewayMetrics } from "./gateway-metrics";
-import { GatewayPlayground } from "./gateway-playground";
 import { ProviderCircuitBoard } from "./provider-circuit-board";
 import { ProviderMetricsTable } from "./provider-metrics-table";
 import { RoutingRulesPanel } from "./routing-rules-panel";
@@ -27,11 +26,13 @@ export interface GatewayDashboardProps {
   isSimulated?: boolean;
   /** Window (hours) requested via `?window=`; the server's `stats.window_hours` wins when present. */
   windowHours?: number;
+  /** One call of the log, asked for by a trace (`?request=`): the logs open on it. */
+  requestId?: string | null;
 }
 
-type GatewayTab = "all" | "providers" | "routes" | "rules" | "logs" | "playground" | "keys";
+type GatewayTab = "all" | "providers" | "routes" | "rules" | "logs" | "keys";
 
-const TAB_ORDER: GatewayTab[] = ["all", "providers", "routes", "rules", "logs", "playground", "keys"];
+const TAB_ORDER: GatewayTab[] = ["all", "providers", "routes", "rules", "logs", "keys"];
 
 export function GatewayDashboard({
   stats,
@@ -40,9 +41,10 @@ export function GatewayDashboard({
   logs,
   isSimulated = false,
   windowHours = 24,
+  requestId = null,
 }: GatewayDashboardProps) {
   const effectiveWindow = stats.window_hours ?? windowHours;
-  const [activeTab, setActiveTab] = useState<GatewayTab>("all");
+  const [activeTab, setActiveTab] = useState<GatewayTab>(requestId ? "logs" : "all");
   const tabRefs = useRef<Partial<Record<GatewayTab, HTMLButtonElement | null>>>({});
   const panelBaseId = useId();
 
@@ -92,7 +94,6 @@ export function GatewayDashboard({
     { key: "routes", label: "Rotas A/B" },
     { key: "rules", label: `Fallback Rules (${rules.length})` },
     { key: "logs", label: `Recent Logs (${logs.length})` },
-    { key: "playground", label: "Playground SSE" },
     { key: "keys", label: "Virtual Keys" },
   ];
 
@@ -220,11 +221,7 @@ export function GatewayDashboard({
         )}
 
         {(activeTab === "all" || activeTab === "logs") && (
-          <GatewayLogsTable logs={logs} />
-        )}
-
-        {(activeTab === "all" || activeTab === "playground") && (
-          <GatewayPlayground providers={providers} />
+          <GatewayLogsTable logs={logs} requestId={requestId} />
         )}
 
         {(activeTab === "all" || activeTab === "keys") && (

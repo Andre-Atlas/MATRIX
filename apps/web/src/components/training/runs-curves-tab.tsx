@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { filterRuns, smoothEma } from "@/lib/mlops";
 import {
   getRunStatusStyle,
@@ -746,7 +747,9 @@ export function RunsCurvesTab({
                         </label>
                       </td>
                       <td className="px-3 py-2">
-                        <div className="font-medium text-zinc-100">{run.name}</div>
+                        <Link href={`/runs/${encodeURIComponent(run.id)}`} className="font-medium text-zinc-100 hover:text-emerald-300 hover:underline">
+                          {run.name}
+                        </Link>
                         <div className="font-mono text-[11px] text-zinc-400">
                           {run.base_model ?? run.id}
                         </div>

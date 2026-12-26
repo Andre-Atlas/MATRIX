@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { apiGet, isNotFound } from "@/lib/api";
 import { isDotParam } from "@/lib/path-segment";
 import { formatCost, formatDuration, formatTimestamp, formatTokens } from "@/lib/format";
+import { traceOriginLinks } from "@/lib/trace-origins";
 import { agentGraph, traceBounds, waterfallRows } from "@/lib/trace-tree";
 import type { TraceDetail } from "@/lib/types";
 import { SimulatedScoresMark } from "@/components/evals/ui";
@@ -46,6 +47,7 @@ async function traceBody({ traceId, sp }: { traceId: string; sp: SP }) {
     return s ? `${base}?${s}` : base;
   };
   const errors = spans.filter((s) => s.status === "error").length;
+  const origins = traceOriginLinks(spans);
 
   return (
     <>
@@ -81,6 +83,16 @@ async function traceBody({ traceId, sp }: { traceId: string; sp: SP }) {
               </dd>
             </div>
           )}
+          {origins.map((o) => (
+            <div key={o.href} className="flex items-baseline gap-1.5">
+              <dt className="text-zinc-400">{o.label}</dt>
+              <dd>
+                <Link href={o.href} className="font-mono text-emerald-300 hover:underline">
+                  {o.value}
+                </Link>
+              </dd>
+            </div>
+          ))}
         </dl>
         <div className="ml-auto flex items-center gap-3">
           <ScoreChips scores={trace.scores} max={6} />

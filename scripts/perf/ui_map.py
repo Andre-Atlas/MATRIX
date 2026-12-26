@@ -32,15 +32,22 @@ _PATH = re.compile(r"""["'`](/(?!/|api/|_next)[a-z][^"'`\s?]*)""")
 
 
 def path_helpers(files: dict[str, str]) -> dict[str, set[str]]:
-    """Funções que montam endereços (`sourceHref`, `playgroundHref`…): nome -> endereços escritos no corpo delas."""
+    """Funções que montam endereços (`sourceHref`, `originLinks`…): nome -> endereços escritos no corpo delas ou das
+    funções desse tipo que elas chamam."""
     helpers: dict[str, set[str]] = {}
+    calls: dict[str, set[str]] = {}
     for text in files.values():
         marks = list(_FUNCTION.finditer(text))
         for mark, following in zip(marks, [*marks[1:], None], strict=False):
             name = mark[1] or mark[2]
-            if re.search(r"\w(?:Href|Link)$", name):
+            if re.search(r"\w(?:Href|Links?)$", name):
                 body = text[mark.end() : following.start() if following else len(text)]
                 helpers.setdefault(name, set()).update(_PATH.findall(body))
+                calls.setdefault(name, set()).update(re.findall(r"\b(\w+(?:Href|Links?))\(", body))
+    for _ in range(3):  # uma função que chama outra que chama outra
+        for name, called in calls.items():
+            for other in called & helpers.keys():
+                helpers[name] |= helpers[other]
     return {name: paths for name, paths in helpers.items() if paths}
 
 

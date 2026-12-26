@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCan } from "@/components/auth/role-context";
 import { EmptyState, InlineErrorAlert, TableSkeleton } from "@/components/ui";
 import { formatRate } from "@/lib/gateway";
+import { modelsPlaygroundHref } from "@/lib/playground";
 import { PRIMARY_BTN_CLASS } from "@/lib/mlops-tokens";
 import { explain, proxy } from "@/lib/proxy-client";
 import type { GatewayRoute, GatewayRoutesResponse } from "@/lib/types";
@@ -136,6 +138,13 @@ export function AbRoutesPanel({ modelSuggestions, windowHours }: { modelSuggesti
                     >
                       {open ? "Ocultar resultados" : "Ver resultados"}
                     </button>
+                    <Link
+                      href={modelsPlaygroundHref(r.arms.map((a) => a.model))}
+                      aria-label={`Try in Playground the models of ${r.name}`}
+                      className={`${BTN} inline-flex items-center`}
+                    >
+                      Try in Playground
+                    </Link>
                     {isAdmin && confirming !== r.name && (
                       <>
                         <button

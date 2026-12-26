@@ -26,7 +26,7 @@ export default async function NewExperimentPage({ searchParams }: { searchParams
       {datasets.items.length === 0 ? (
         <EmptyState title="Create a dataset first">
           Experiments run over a dataset.{" "}
-          <Link href="/datasets" className="text-emerald-300 hover:underline">
+          <Link href="/datasets" className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
             Go to datasets
           </Link>
           .

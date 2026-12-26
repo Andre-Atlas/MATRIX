@@ -316,7 +316,7 @@ jobs:
           done
           E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/a3-flows.spec.ts e2e/judge-calibration.spec.ts e2e/judge-provenance.spec.ts e2e/operations.spec.ts e2e/models-leaderboard.spec.ts e2e/blind-comparison.spec.ts e2e/playground.spec.ts e2e/new-metrics-synthetic.spec.ts e2e/redteam-routes.spec.ts --trace off
           node e2e/a3-a11y-shots.cjs http://127.0.0.1:3105 /tmp/a3-shots-ci
-          E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/drift.spec.ts e2e/nav.spec.ts --trace off
+          E2E_BASE_URL=http://127.0.0.1:3105 npx playwright test e2e/drift.spec.ts e2e/nav.spec.ts e2e/links.spec.ts --trace off
       # O benchmark do antes e depois só vale no Mac; aqui, uma rodada curta prova que a ferramenta mede todos os
       # fluxos nos bancos reais e que a comparação sai.
       - name: Benchmark tool check (short round, all flows; the numbers are not a baseline)

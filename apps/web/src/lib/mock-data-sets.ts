@@ -275,6 +275,15 @@ function makeSeedDataSets(): SeedDataSet[] {
   ];
 }
 
+/** Name and number of a version by its id, as the server resolves a run's `dataset_version_id`. */
+export function dataSetVersionName(versionId: string): { name: string; version: number } | null {
+  for (const ds of store().items) {
+    const v = ds.versions.find((x) => x.id === versionId);
+    if (v) return { name: ds.name, version: v.version };
+  }
+  return null;
+}
+
 function store(): { items: SeedDataSet[]; seq: number } {
   const g = globalThis as Record<string, unknown>;
   if (!g[STORE_KEY]) {

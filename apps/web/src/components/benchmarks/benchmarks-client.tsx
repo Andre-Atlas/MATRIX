@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { modelVersionHref } from "@/lib/entity-links";
 import {
   computeBenchmarkKpis,
   extractTaskBreakdown,
@@ -709,10 +711,24 @@ export function BenchmarksClient({
                                 )}
                                 <div>
                                   <div className="font-semibold text-zinc-200 truncate max-w-xs">
-                                    {run.target_model}
+                                    {run.model_version_id ? (
+                                      <Link href={modelVersionHref(run.model_version_id)} className="inline-flex min-h-6 items-center hover:text-emerald-300 hover:underline">
+                                        {run.target_model}
+                                      </Link>
+                                    ) : (
+                                      run.target_model
+                                    )}
                                   </div>
                                   <div className="text-[10px] text-zinc-400">
                                     {run.name}
+                                    {run.dataset_id && (
+                                      <>
+                                        {" · "}
+                                        <Link href={`/datasets/${encodeURIComponent(run.dataset_id)}`} className="inline-flex min-h-6 items-center text-emerald-300 hover:underline">
+                                          golden dataset
+                                        </Link>
+                                      </>
+                                    )}
                                   </div>
                                 </div>
                               </div>

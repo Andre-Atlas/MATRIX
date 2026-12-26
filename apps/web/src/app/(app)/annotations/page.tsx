@@ -36,6 +36,9 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
         <Link href="/alerts/rules" className="text-xs text-zinc-400 hover:text-zinc-100">
           Rules that fill this queue →
         </Link>
+        <Link href="/judge" className="text-xs text-zinc-400 hover:text-zinc-100">
+          Does the judge agree with people? →
+        </Link>
       </div>
 
       {queue.items.length === 0 ? (
@@ -43,7 +46,7 @@ export default async function AnnotationsPage({ searchParams }: { searchParams: 
           {status === "pending" ? (
             <>
               Create a{" "}
-              <Link href="/alerts/rules" className="text-emerald-300 hover:underline">
+              <Link href="/alerts/rules" className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
                 rule
               </Link>{" "}
               to route bad traces here, or use “Annotate” on any trace.

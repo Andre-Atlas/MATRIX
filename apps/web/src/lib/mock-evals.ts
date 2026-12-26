@@ -759,7 +759,7 @@ function regressionsFor(s: Store, rec: ExperimentRec, results: ExperimentResult[
 
 // ── handlers ─────────────────────────────────────────────────────────────────────────────
 
-export function evalGet(p: string): unknown {
+export function evalGet(p: string, params: Record<string, string | number | undefined> = {}): unknown {
   const s = store();
   let m: RegExpExecArray | null;
   if (p === "/api/v1/datasets") {
@@ -773,6 +773,7 @@ export function evalGet(p: string): unknown {
   }
   if (p === "/api/v1/experiments") {
     const items: ExperimentListItem[] = s.experiments
+      .filter((e) => !params.prompt || e.exp.variants.some((v) => "name" in v.prompt && v.prompt.name === params.prompt))
       .map((e) => experimentView(e).experiment)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map(({ id, name, dataset_id, status, created_at, finished_at, summary, error }) => ({

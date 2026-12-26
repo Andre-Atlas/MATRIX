@@ -427,6 +427,7 @@ def list_runs(
     tag: str | None = None,
     name: str | None = None,
     sweep_id: str | None = None,
+    dataset_version_id: Annotated[str | None, Query(max_length=128)] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
     sort: Literal["-started_at", "started_at", "-name", "name"] = "-started_at",
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 50,
@@ -442,6 +443,8 @@ def list_runs(
         query = query.where(Run.name == name)
     if sweep_id is not None:
         query = query.where(Run.sweep_id == sweep_id)
+    if dataset_version_id is not None:
+        query = query.where(Run.dataset_version_id == dataset_version_id)
     if tag is not None:
         query = query.where(
             exists().where(RunTag.run_id == Run.id, RunTag.project_id == project_id, RunTag.tag == tag)

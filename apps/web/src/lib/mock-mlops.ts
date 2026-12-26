@@ -1575,6 +1575,8 @@ function syncModelSummary(model: RegisteredModel): void {
   model.updated_at = new Date().toISOString();
 }
 
+export const mockTrainingRun = (id: string): TrainingRun | undefined => state().runs.find((r) => r.id === id);
+
 export function mlopsGet(path: string, params: Params = {}): unknown {
   const s = state();
   let m: RegExpExecArray | null;

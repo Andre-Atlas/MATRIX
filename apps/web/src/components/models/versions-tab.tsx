@@ -17,6 +17,8 @@ export interface VersionsTabProps {
   onShowEvaluation?: (version: ModelVersion) => void;
   /** Version whose evaluation is open, to mark its button as pressed. */
   evaluationVersion?: number | null;
+  /** Id of the version another screen linked to: its row is marked. */
+  currentVersionId?: string | null;
 }
 
 export function VersionsTab({
@@ -27,6 +29,7 @@ export function VersionsTab({
   onRegisterVersion,
   onShowEvaluation,
   evaluationVersion = null,
+  currentVersionId = null,
 }: VersionsTabProps) {
   const [selectedVersions, setSelectedVersions] = useState<number[]>([]);
   const versions = [...(model.versions ?? [])].sort((a, b) => b.version - a.version);
@@ -146,7 +149,7 @@ export function VersionsTab({
                 (v.lora_config.r !== undefined || v.lora_config.lora_alpha !== undefined);
 
               return (
-                <tr key={v.id} className="hover:bg-zinc-900/40">
+                <tr key={v.id} aria-current={v.id === currentVersionId ? "true" : undefined} className="hover:bg-zinc-900/40 aria-[current]:bg-emerald-950/30">
                   <td className="px-3 py-2 align-middle">
                     <input
                       type="checkbox"
@@ -206,7 +209,7 @@ export function VersionsTab({
                   <td className="whitespace-nowrap px-3 py-2 align-middle">
                     {v.run_id ? (
                       <Link
-                        href={`/training?run=${encodeURIComponent(v.run_id)}`}
+                        href={`/runs/${encodeURIComponent(v.run_id)}`}
                         className="inline-flex h-7 items-center rounded-sm border border-sky-800/60 bg-sky-950/30 px-2 font-mono text-[11px] text-sky-300 transition hover:bg-sky-950/60"
                       >
                         {v.run_id}

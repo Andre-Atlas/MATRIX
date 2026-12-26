@@ -95,6 +95,11 @@ export default async function CalibrationPage({
           Provenance
         </h2>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-md border border-zinc-800 bg-zinc-900/30 p-3 sm:grid-cols-4">
+          <Fact term="Golden dataset">
+            <Link href={`/datasets/${encodeURIComponent(cal.set.dataset_id)}`} className="text-emerald-300 hover:underline">
+              Open the labeled cases
+            </Link>
+          </Fact>
           <Fact term="Set version (commit)">
             <Hash value={cal.set.commit_id} />
           </Fact>

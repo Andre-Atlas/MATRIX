@@ -98,6 +98,25 @@ Cliques contados a partir da tela de origem. "Sem link" quer dizer voltar ao men
 
 **Como ficou no código.** O menu mora em `apps/web/src/lib/nav.ts`. As abas são links: cada tela juntada mantém o endereço que tinha (`/sessions`, `/sweeps`, `/training`, `/blind-comparisons`). Mudaram de endereço só as entregas de webhook de uma regra (`/annotations/rules/…` leva a `/alerts/rules/…`) e a aba de sweeps do treino (`/training?tab=sweeps` leva a `/sweeps?view=explore`), as duas com redirecionamento. São novos `/alerts/rules`, `/alerts/online-evals` e `/drift/embeddings`. Os testes `nav.test.ts` e `e2e/nav.spec.ts` garantem que toda tela pertence a um item só, que o nome do menu aparece na tela e que os endereços antigos abrem.
 
+**As ligações no código.** Os endereços de cada tipo de registro ficam em `apps/web/src/lib/entity-links.ts`, então uma run, uma versão de modelo ou um dataset abre sempre no mesmo lugar. Um registro que o servidor não reconhece (um dataset externo, uma run apagada) aparece como texto, sem um link que daria em erro.
+
+| Contagem de `make ui-map` | Antes | Menus | Menus e ligações |
+|---|---|---|---|
+| Itens no menu, sem contar System | 23 | 19 | 19 |
+| Ligações entre áreas | 37 | 33 | 59 |
+| Áreas sem saída | 6 | 4 | 0 |
+| Áreas a que só se chega pelo menu | 5 | 3 | 0 |
+
+A segunda coluna perde ligações porque telas que se ligavam passaram a ser a mesma área.
+
+O que mudou em relação ao plano:
+
+- **Filtros na API:** além dos dois previstos (experimentos por prompt, runs por versão de arquivo), os traces ganharam o filtro por modelo, que a Overview usa.
+- **Trace do gateway:** a chamada grava no trace o número do seu registro no log. Traces de antes da mudança não têm esse número e ficam sem o link.
+- **"Playground SSE":** virou um link para o Playground, e cada rota A/B abre os seus modelos lado a lado. O Playground só chama modelos locais, então a tela não testa mais um provedor pago; a API do gateway continua aceitando.
+
+Cada percurso tem um teste de clique em `apps/web/e2e/links.spec.ts`.
+
 Cada passo é um PR, com a contagem de `make ui-map` antes e depois.
 
 **Escolha do André:** a proposta inteira. A outra opção era só agrupar e ligar, sem juntar telas.

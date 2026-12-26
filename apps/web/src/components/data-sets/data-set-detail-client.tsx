@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { runsOnDataHref } from "@/lib/entity-links";
 import { useCan } from "@/components/auth/role-context";
 import { EmptyState, InlineErrorAlert, Mono, PageHeader, td, th } from "@/components/ui";
 import { formatTimestamp } from "@/lib/format";
@@ -651,6 +652,9 @@ export function DataSetDetailClient({
                   >
                     {copiedKey === "manifest" ? "Copied" : "Copy SHA-256"}
                   </button>
+                  <Link href={runsOnDataHref(versionSummary.id)} className="text-emerald-300 hover:underline">
+                    Runs that used v{versionSummary.version} →
+                  </Link>
                 </div>
               )}
             </div>

@@ -165,6 +165,30 @@ def test_filters(store, project):
     assert ids(session_id="nope") == []
 
 
+def test_filter_by_model_looks_at_every_span(store, project):
+    """What the overview's model links open: the traces with a call to that model, on any span."""
+    store.insert(
+        [
+            mk(project, 1, start_s=0, name="agent"),
+            mk(project, 1, 1, parent=f"{1:016x}", start_s=0.01, status="error", kind=SpanKind.LLM, model="qwen:7b"),
+            mk(project, 2, start_s=60, kind=SpanKind.LLM, model="qwen:7b"),
+            mk(project, 3, start_s=120, kind=SpanKind.LLM, model="qwen:7b-instruct"),
+            mk(project, 4, start_s=180, name="agent"),
+        ]
+    )
+
+    def ids(**kw):
+        return [int(t.trace_id, 16) for t in store.list_traces(project, **kw)[0]]
+
+    assert ids(model="qwen:7b") == [2, 1]
+    assert ids(model="qwen:7b", status="error") == [1]
+    assert ids(model="qwen:7b", since=T0 + timedelta(seconds=30)) == [2]
+    assert ids(model="qwen") == []
+    first, cursor = store.list_traces(project, model="qwen:7b", limit=1)
+    rest, end = store.list_traces(project, model="qwen:7b", limit=1, cursor=cursor)
+    assert [int(t.trace_id, 16) for t in first + rest] == [2, 1] and end is None
+
+
 def test_since_excludes_trace_started_before(store, project):
     # The trace started before `since` but has a span after it: it must not be listed.
     store.insert(

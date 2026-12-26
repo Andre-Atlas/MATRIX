@@ -1,4 +1,5 @@
 import type { RunStatus } from "@/lib/runs/types";
+import Link from "next/link";
 
 const STATUS_STYLE: Record<RunStatus, { cls: string; dot: string }> = {
   running: { cls: "border-sky-800/70 bg-sky-950/40 text-sky-300", dot: "bg-sky-400 motion-safe:animate-pulse" },
@@ -32,19 +33,20 @@ export function TagChips({ tags, max = 3 }: { tags: string[]; max?: number }) {
   );
 }
 
-/** A link to a G2/G3 screen that does not exist yet: shown, but disabled. */
-export function FutureLink({ label, value }: { label: string; value: string }) {
+/** Something the run is tied to. Without `href` the record has no screen here (e.g. an external dataset id). */
+export function LinkedRecord({ label, value, href }: { label: string; value: string; href?: string | null }) {
   return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="text-zinc-400">{label}</span>
-      <span
-        role="link"
-        aria-disabled="true"
-        title="Available in a later release"
-        className="cursor-not-allowed font-mono text-xs text-zinc-400 underline decoration-dotted decoration-zinc-600 underline-offset-2"
-      >
-        {value}
-      </span>
+    <span className="inline-flex min-h-6 min-w-0 items-center gap-1.5">
+      <span className="shrink-0 text-zinc-400">{label}</span>
+      {href ? (
+        <Link href={href} className="truncate font-mono leading-6 text-emerald-300 hover:underline" title={value}>
+          {value}
+        </Link>
+      ) : (
+        <span className="truncate font-mono text-zinc-200" title={value}>
+          {value}
+        </span>
+      )}
     </span>
   );
 }
