@@ -25,10 +25,11 @@ def home(tmp_path, monkeypatch):
     return tmp_path / "home"
 
 
-def _claude(home: Path, status: int = 0) -> Path:
+def _claude(home: Path, status: int = 0, program: Path | None = None) -> Path:
     """A `claude` that writes down how it was called."""
     log = home / "claude.log"
-    program = home.parent / "bin" / "claude"
+    program = program or home.parent / "bin" / "claude"
+    program.parent.mkdir(parents=True, exist_ok=True)
     program.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\n[ "$2" = add ] && exit {status}\nexit 0\n')
     program.chmod(0o755)
     return log
@@ -139,6 +140,21 @@ def test_claude_code_error_is_reported(home, capsys):
     _claude(home, status=3)
     assert connect.main(["--clients", "claude-code"]) == 1
     assert "falhou" in capsys.readouterr().err
+
+
+def test_finds_the_claude_code_inside_the_claude_app(home):
+    """On a Mac with only the Claude app, `claude` is not in the PATH: the app keeps its versions in its own folder."""
+    kept = connect._desktop_file(home).parent / "claude-code"
+    inside = "claude.app/Contents/MacOS/claude"
+    assert connect.claude_program(home) is None
+    for build in ("2.1.99/aaaa", "2.1.355/bbbb"):
+        log = _claude(home, program=kept / build / inside)
+    (kept / "2.1.400" / "cccc").mkdir(parents=True)  # a download that did not finish
+    assert connect.claude_program(home) == str(kept / "2.1.355" / "bbbb" / inside)
+    assert connect.main(["--clients", "claude-code"]) == 0
+    assert "mcp add --scope user" in log.read_text()
+    _claude(home)
+    assert connect.claude_program(home) == str(home.parent / "bin" / "claude")  # the one of the terminal comes first
 
 
 # --- scripts/mcp_key.py, with a docker compose that is a shell script ---------------------------------------
