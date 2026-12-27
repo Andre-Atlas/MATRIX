@@ -1,0 +1,13 @@
+2026-12-27T04:03:05Z starting folder=/Users/andreatlas/MATRIX rebuild=false
+2026-12-27T04:03:18Z failed Outro programa está usando o endereço do MATRIX
+2026-12-27T04:04:17Z stopped ok=true seconds=2
+2026-12-27T04:54:11Z starting folder=/Users/andreatlas/MATRIX rebuild=false
+2026-12-27T04:54:23Z ready seconds=12 url=http://localhost:3000
+2026-12-27T04:54:23Z models ok=true
+2026-12-27T04:54:23Z page /login Sign in · MATRIX true true
+2026-12-27T04:56:29Z stopped ok=true seconds=2
+2026-12-27T04:56:47Z starting folder=/Users/andreatlas/MATRIX rebuild=false
+2026-12-27T04:56:57Z ready seconds=10 url=http://localhost:3000
+2026-12-27T04:56:57Z models ok=true
+2026-12-27T04:56:57Z page /login Sign in · MATRIX true true
+2026-12-27T04:57:29Z stopped ok=true seconds=2
