@@ -10,6 +10,8 @@ em api/worker, ou com api/worker conectando como o superusuário do contêiner d
 `--pins` lista as imagens sem digest `@sha256:` (auditoria S-7); o teste do repositório exige que não haja nenhuma.
 deploy/compose.ollama-native.yaml (Ollama nativo no Mac, Ciclo 9 M0) só pode trocar o padrão das duas URLs do servidor de
 modelo de api e worker para http://host.docker.internal:11434 e mapear esse nome ao host-gateway (check_native_override).
+deploy/compose.light.yaml (perfil leve, opcional) só pode mudar a memória e a configuração do ClickHouse e o ritmo dos
+healthchecks (check_light_override).
 Requer PyYAML. Saída 1 se algo falhar."""
 
 from __future__ import annotations
@@ -380,6 +382,49 @@ def check_native_override(doc: dict) -> list[str]:
     return errors
 
 
+LIGHT_OVERRIDE = "compose.light.yaml"
+LIGHT_MEMORY = "${MATRIX_LIGHT_CLICKHOUSE_MEMORY:-3g}"
+LIGHT_MOUNTS = (
+    "./clickhouse/light.xml:/etc/clickhouse-server/config.d/matrix-light.xml:ro",
+    "./clickhouse/light-users.xml:/etc/clickhouse-server/users.d/matrix-light.xml:ro",
+)
+_LIGHT_SERVICES = ("clickhouse", "postgres", "api", "worker")
+_LIGHT_HEALTH = {"start_period", "start_interval", "interval", "timeout", "retries"}
+
+
+def check_light_override(doc: dict) -> list[str]:
+    """deploy/compose.light.yaml (perfil leve, MATRIX_LIGHT=1): somado ao compose.yaml, deixa o ClickHouse menor e os
+    healthchecks menos frequentes. Só isso: nem serviço novo, porta, rede, variável ou volume de dados, e o teste de cada
+    healthcheck continua o do compose.yaml. Só o ClickHouse tem limite de memória (em api e worker, derrubaria um job)."""
+    errors: list[str] = []
+    extra_top = sorted(k for k in doc if k != "services" and not str(k).startswith("x-"))
+    if extra_top:
+        errors.append(f"{LIGHT_OVERRIDE}: só a chave services, não {', '.join(extra_top)}")
+    services = doc.get("services") or {}
+    extra = sorted(set(services) - set(_LIGHT_SERVICES))
+    if extra:
+        errors.append(f"{LIGHT_OVERRIDE}: só {', '.join(_LIGHT_SERVICES)}, não {', '.join(extra)}")
+    for name in _LIGHT_SERVICES:
+        svc = services.get(name)
+        if not isinstance(svc, dict):
+            errors.append(f"{LIGHT_OVERRIDE}: falta o serviço {name}")
+            continue
+        allowed = {"healthcheck", "mem_limit", "volumes"} if name == "clickhouse" else {"healthcheck"}
+        keys = set(svc) - allowed
+        if keys:
+            errors.append(f"{LIGHT_OVERRIDE}: {name} só pode ter {', '.join(sorted(allowed))}, não {', '.join(sorted(keys))}")
+        health = set(svc.get("healthcheck") or {}) - _LIGHT_HEALTH
+        if health:
+            errors.append(f"{LIGHT_OVERRIDE}: {name}: o healthcheck só pode mudar de ritmo, não {', '.join(sorted(health))}")
+    clickhouse = services.get("clickhouse")
+    if isinstance(clickhouse, dict):
+        if clickhouse.get("mem_limit") != LIGHT_MEMORY:
+            errors.append(f"{LIGHT_OVERRIDE}: clickhouse: mem_limit deve ser {LIGHT_MEMORY}")
+        if sorted(map(str, clickhouse.get("volumes") or [])) != sorted(LIGHT_MOUNTS):
+            errors.append(f"{LIGHT_OVERRIDE}: clickhouse: só pode montar {' e '.join(LIGHT_MOUNTS)}")
+    return errors
+
+
 def main() -> int:
     doc = yaml.safe_load(PATH.read_text())
     example = PATH.parent / ".env.example"
@@ -389,6 +434,9 @@ def main() -> int:
     native = PATH.parent / NATIVE_OVERRIDE
     if native.exists():
         errors += check_native_override(yaml.safe_load(native.read_text()) or {})
+    light = PATH.parent / LIGHT_OVERRIDE
+    if light.exists():
+        errors += check_light_override(yaml.safe_load(light.read_text()) or {})
     prom = PATH.parent / "observability" / "prometheus.yml"
     if prom.exists():
         errors += check_prometheus_config(yaml.safe_load(prom.read_text()) or {})

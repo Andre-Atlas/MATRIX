@@ -470,6 +470,8 @@ jobs:
           docker compose -f deploy/compose.yaml --profile dev config --quiet
           docker compose -f deploy/compose.yaml --profile observability config --quiet
           docker compose -f deploy/compose.yaml -f deploy/compose.ollama-native.yaml config --quiet  # Mac (M0)
+          docker compose -f deploy/compose.yaml -f deploy/compose.light.yaml config --quiet  # light profile
+          docker compose -f deploy/compose.yaml -f deploy/compose.ollama-native.yaml -f deploy/compose.light.yaml config --quiet
           rm -f deploy/.env
       - name: Compose file checks (ports, volumes, depends_on; no database role warning, B1)
         run: |
@@ -633,6 +635,81 @@ jobs:
           grep -q "MATRIX no ar em" "$RUNNER_TEMP/start.out"
           test "$(docker images -q --no-trunc | sort -u)" = "$images"
           test "$(psql "SELECT count(*) FROM projects WHERE id = 'day-probe'")" = 1
+      # Light profile (MATRIX_LIGHT=1, deploy/compose.light.yaml), through `make` and deploy/.env: the default stack first,
+      # with data; the light one on the same volumes (the settings really applied, the internal log tables off, the same
+      # rows, verify_mvp again, less memory and fewer threads); then back to the default, which must be what it was.
+      - name: Light profile on the same data, and back
+        run: |
+          set -euo pipefail
+          cp deploy/.env.example deploy/.env
+          sed -i -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-owner-pw/' \
+            -e 's/^POSTGRES_APP_PASSWORD=.*/POSTGRES_APP_PASSWORD=ci-app-pw/' \
+            -e 's/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=ci-ch-pw/' \
+            -e 's|^MATRIX_WEB_ORIGIN=.*|MATRIX_WEB_ORIGIN=http://localhost:3000|' \
+            -e 's/^MATRIX_INSECURE_COOKIES=.*/MATRIX_INSECURE_COOKIES=1/' deploy/.env
+          export COMPOSE_PROJECT_NAME=matrix-light   # not COMPOSE: `make` has to choose the files by itself
+          trap 'docker compose -f deploy/compose.yaml down -v >/dev/null 2>&1 || true; rm -f deploy/.env' EXIT
+          export MATRIX_DATABASE_URL=postgresql+psycopg://matrix_app:ci-app-pw@localhost:5432/matrix
+          export MATRIX_CLICKHOUSE_URL=http://default:ci-ch-pw@localhost:8123 MATRIX_CLICKHOUSE_DATABASE=matrix
+          ch() { curl -fsS -u default:ci-ch-pw --data-binary "$1" http://localhost:8123/; }
+          setting() { ch "SELECT value FROM system.server_settings WHERE name = '$1'"; }
+          rows() { ch "SELECT count() FROM matrix.spans FINAL"; }
+          # verify_mvp runs its own API and worker; the ones of the stack would compete for the same jobs.
+          verify() { docker compose -f deploy/compose.yaml stop api worker; uv run --project server python scripts/verify_mvp.py; }
+          cid() { docker compose -f deploy/compose.yaml ps -q clickhouse; }
+          pids() { docker stats --no-stream --format '{{.PIDs}}' "$(cid)"; }
+          idle() { sleep 60; docker stats --no-stream --format "$1: {{.MemUsage}}, CPU {{.CPUPerc}}, {{.PIDs}} threads" "$(cid)" | tee -a "$GITHUB_STEP_SUMMARY"; }
+
+          make start
+          verify
+          make start
+          idle "ClickHouse, default"
+          default_pool=$(setting background_schedule_pool_size)
+          default_pids=$(pids)
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$(cid)")" = 0
+          before=$(rows)
+          test "$before" -gt 0
+
+          sed -i 's/^MATRIX_LIGHT=.*/MATRIX_LIGHT=1/' deploy/.env
+          make start
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$(cid)")" = 3221225472
+          test "$(setting background_schedule_pool_size)" = 32
+          test "$(setting background_pool_size)" = 4
+          test "$(setting mark_cache_size)" = 536870912
+          test "$(ch "SELECT value FROM system.settings WHERE name = 'max_threads'")" = 4
+          test "$(rows)" = "$before"
+          # The internal log tables exist from the first start and stop growing; query_log goes on.
+          noisy="table IN ('metric_log', 'asynchronous_metric_log', 'trace_log', 'text_log', 'part_log', 'processors_profile_log')"
+          log_rows() { ch "SELECT sum(rows) FROM system.parts WHERE database = 'system' AND active AND $1"; }
+          noisy_before=$(log_rows "$noisy")
+          verify
+          make start
+          ch "SYSTEM FLUSH LOGS"
+          test "$(log_rows "$noisy")" = "$noisy_before"
+          test "$(ch "SELECT count() > 0 FROM system.query_log WHERE event_time > now() - 300")" = 1
+          idle "ClickHouse, light"
+          # Heavy writes, twice from empty databases, with the light settings: the first limit chosen (1.5 GB) failed here
+          # on the Mac, with 503 on /v1/traces. No query or merge may hit the memory limit.
+          docker compose -f deploy/compose.yaml stop api worker web
+          peak="$RUNNER_TEMP/light-memory.txt"; : > "$peak"
+          (while sleep 1; do ch "SELECT value FROM system.metrics WHERE metric = 'MemoryTracking'" >> "$peak" 2>/dev/null || true; done) &
+          sampler=$!
+          uv run --project server --with opentelemetry-exporter-otlp-proto-http --with psutil python scripts/perf/bench.py \
+            --out "$RUNNER_TEMP/light-perf" medir --label light --rounds 2 --no-profile --flows gravacao,leituras,carga
+          kill "$sampler"
+          echo "ClickHouse, light, peak under load: $(( $(sort -n "$peak" | tail -n1) / 1048576 )) MiB" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(ch "SELECT sum(value) FROM system.errors WHERE name = 'MEMORY_LIMIT_EXCEEDED'")" = 0
+          make start
+          test "$(pids)" -lt "$((default_pids / 2))"
+          test "$(rows)" -ge "$before"
+          light_rows=$(rows)
+
+          sed -i 's/^MATRIX_LIGHT=.*/MATRIX_LIGHT=/' deploy/.env
+          make start
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$(cid)")" = 0
+          test "$(setting background_schedule_pool_size)" = "$default_pool"
+          test "$(rows)" = "$light_rows"
+          make stop
       # P1 (Ciclo 8, AND-103): Prometheus in the `observability` profile. promtool on the config and on the alert
       # rules (with their unit tests), then the real stack: api, worker and backup-status scraped, the rules loaded,
       # the time of a backup written by scripts/backup.py reaching Prometheus, and the /metrics token in none of the

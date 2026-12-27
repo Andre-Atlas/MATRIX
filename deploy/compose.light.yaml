@@ -1,0 +1,33 @@
+# Perfil leve, para o MATRIX pesar menos na máquina de quem desenvolve (docs/local.md, 2.3.2). Opcional: sem ele a
+# stack é a de sempre. Ligue com MATRIX_LIGHT=1 em deploy/.env (ou no ambiente) e use o `make`, que soma este arquivo
+# em start, stop, up, backup e restore. Sem o `make`:
+#   docker compose -f deploy/compose.yaml -f deploy/compose.light.yaml up -d
+#
+# Ele muda só isto: configuração e limite de memória do ClickHouse, e de quanto em quanto tempo os healthchecks
+# rodam. Serviços, portas, volumes de dados e variáveis são os mesmos, e dá para ligar e desligar sobre os mesmos dados.
+# API, worker e PostgreSQL não têm limite de memória: um limite ali derrubaria um job grande no meio.
+# scripts/check_compose.py (check_light_override) recusa qualquer outra mudança aqui.
+
+# Ligando: checagem a cada 2 s, por até start_period. Depois de saudável: a cada 30 s, não a cada 5 s.
+x-light-healthcheck: &light-healthcheck
+  start_period: 60s
+  start_interval: 2s
+  interval: 30s
+  retries: 5
+
+services:
+  clickhouse:
+    mem_limit: ${MATRIX_LIGHT_CLICKHOUSE_MEMORY:-3g}
+    volumes:
+      - ./clickhouse/light.xml:/etc/clickhouse-server/config.d/matrix-light.xml:ro
+      - ./clickhouse/light-users.xml:/etc/clickhouse-server/users.d/matrix-light.xml:ro
+    healthcheck: *light-healthcheck
+
+  postgres:
+    healthcheck: *light-healthcheck
+
+  api:
+    healthcheck: *light-healthcheck
+
+  worker:
+    healthcheck: *light-healthcheck

@@ -26,7 +26,13 @@ ifeq ($(filter native container,$(MATRIX_OLLAMA)),)
 $(error MATRIX_OLLAMA must be native or container, not '$(MATRIX_OLLAMA)')
 endif
 OLLAMA_NATIVE_URL ?= http://127.0.0.1:11434
-COMPOSE ?= docker compose -f deploy/compose.yaml$(if $(filter native,$(MATRIX_OLLAMA)), -f deploy/compose.ollama-native.yaml)
+# Light profile (docs/local.md, 2.3.2): MATRIX_LIGHT=1, here or in deploy/.env, adds deploy/compose.light.yaml (a smaller
+# ClickHouse and less frequent healthchecks). Off by default. The environment wins over deploy/.env.
+MATRIX_LIGHT ?= $(shell sed -n 's/^[[:space:]]*MATRIX_LIGHT=//p' deploy/.env 2>/dev/null | tail -n1 | tr -d "\"' \r")
+ifneq ($(filter-out 0 1,$(MATRIX_LIGHT)),)
+$(error MATRIX_LIGHT must be 1, 0 or empty, not '$(MATRIX_LIGHT)')
+endif
+COMPOSE ?= docker compose -f deploy/compose.yaml$(if $(filter native,$(MATRIX_OLLAMA)), -f deploy/compose.ollama-native.yaml)$(if $(filter 1,$(MATRIX_LIGHT)), -f deploy/compose.light.yaml)
 LOCAL_CHAT_MODEL ?= qwen2.5:0.5b
 LOCAL_EMBED_MODEL ?= all-minilm
 LOCAL_VISION_MODEL ?= moondream
