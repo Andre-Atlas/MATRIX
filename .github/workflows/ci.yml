@@ -201,6 +201,30 @@ jobs:
           uv run pytest -q -rxXs | tee "$RUNNER_TEMP/pytest-sdk.out"
           python3 ../../scripts/check_skips.py --strict-local "$RUNNER_TEMP/pytest-sdk.out"
 
+  # MCP server (ADR-023): the tools through a real MCP client, over a real API and worker (SQLite, fake Ollama), and
+  # what `make mcp-key` and `make mcp-connect` write. No test may skip.
+  mcp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Sync server virtualenv for the live tests
+        working-directory: server
+        run: uv sync --frozen
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - name: pytest (no skips)
+        run: |
+          set -o pipefail
+          uv run pytest -q -rxXs | tee "$RUNNER_TEMP/pytest-mcp.out"
+          python3 ../../scripts/check_skips.py --strict-local "$RUNNER_TEMP/pytest-mcp.out"
+      - name: The commands of the guide, with nothing installed to connect to
+        working-directory: .
+        run: make mcp-connect SHOW=1
+
   # X1 (ciclo 7): TypeScript SDK. Unit tests, the OpenAPI contract and generated types checked against the
   # server, then integration tests against a real API and worker (trace shows up, prompt read, experiment run).
   sdk-ts:

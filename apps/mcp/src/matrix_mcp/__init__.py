@@ -1,0 +1,3 @@
+"""MCP server of MATRIX: read and operate the MATRIX of this machine from Claude Code and other MCP clients."""
+
+__version__ = "0.1.0"

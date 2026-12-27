@@ -108,7 +108,10 @@ def _build_admin_parser() -> argparse.ArgumentParser:
     p.add_argument("email")
     p.add_argument("--role", choices=["viewer", "member", "admin", "owner"], default="member")
     p = sub.add_parser("create-key", help="create a new API key for a project")
-    p.add_argument("project_id")
+    p.add_argument("project", help="id or name")
+    p.add_argument("--name", default=None, help="shown in the keys page")
+    p.add_argument("--scopes", default=None, help="comma-separated subset of ingest,read,write (default: all)")
+    sub.add_parser("list-projects", help="print `<id><TAB><name>` of every project")
     p = sub.add_parser("revoke-key", help="revoke an API key by its prefix")
     p.add_argument("prefix")
     p = sub.add_parser(
@@ -156,6 +159,8 @@ def _fail(message: str) -> None:
 
 
 def admin(argv: list[str] | None = None) -> None:
+    from sqlalchemy import select
+
     from matrix_server import audit, auth, users
     from matrix_server.storage.db import init_db, make_engine, make_session_factory
     from matrix_server.storage.models import Membership, Project
@@ -214,13 +219,26 @@ def admin(argv: list[str] | None = None) -> None:
             session.commit()
             print(f"member: {user.id} {args.role}")
         elif args.command == "create-key":
-            if session.get(Project, args.project_id) is None:
-                print("error: project not found", file=sys.stderr)
-                sys.exit(1)
-            key = auth.create_api_key(session, args.project_id)
+            project = session.get(Project, args.project) or session.scalar(
+                select(Project).where(Project.name == args.project)
+            )
+            if project is None:
+                _fail("project not found")
+            scopes = None if args.scopes is None else [s.strip() for s in args.scopes.split(",")]
+            try:
+                row, key = auth.issue_api_key(session, project.id, name=args.name, scopes=scopes)
+            except ValueError as exc:
+                _fail(str(exc))
+            audit.record(
+                session, action="key.create", project_id=project.id, target=row.id,
+                detail={"prefix": row.prefix, "name": row.name, "scopes": row.scopes, "via": "cli"},
+            )
             session.commit()
             print(f"api_key: {key}")
             print("Store this key now; it will not be shown again.", file=sys.stderr)
+        elif args.command == "list-projects":
+            for project in session.scalars(select(Project).order_by(Project.name)):
+                print(f"{project.id}\t{project.name}")
         elif args.command == "revoke-key":
             if not auth.revoke_api_key(session, args.prefix):
                 print("error: key not found", file=sys.stderr)

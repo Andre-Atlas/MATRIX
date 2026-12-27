@@ -37,6 +37,7 @@ jobs:
           set -euo pipefail
           (cd server && uv export --frozen --all-extras --no-hashes --no-emit-project -o "$RUNNER_TEMP/server-requirements.txt")
           (cd sdk/python && uv export --frozen --all-extras --no-hashes --no-emit-project -o "$RUNNER_TEMP/sdk-requirements.txt")
+          (cd apps/mcp && uv export --frozen --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/mcp-requirements.txt")
       # PYSEC-2026-1939 (sqlitedict 2.1.0) has no fixed release. Re-checked 2026-12-19 (Ciclo 6 U3): sqlitedict 2.1.0
       # is still the newest release and lm-eval 0.4.13 (newest) still requires it, so it cannot be dropped or swapped.
       # It only comes in through the server's `engines` extra; MATRIX never imports it and calls
@@ -51,3 +52,5 @@ jobs:
       # Review by 2027-01-24, or as soon as a release newer than 4.7.0 is out: upgrade and drop the flag.
       - name: pip-audit (SDK)
         run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/sdk-requirements.txt" --no-deps --disable-pip --ignore-vuln CVE-2026-92786
+      - name: pip-audit (MCP server)
+        run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/mcp-requirements.txt" --no-deps --disable-pip
