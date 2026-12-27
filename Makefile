@@ -241,6 +241,4 @@ mac-app-install:
 	@apps/mac/build.sh install
 
 mac-app-test:
-	@mkdir -p apps/mac/build
-	swiftc -module-name MATRIXTests -o apps/mac/build/tests apps/mac/Sources/Core.swift apps/mac/Tests/main.swift
-	@apps/mac/build/tests
+	@apps/mac/build.sh test

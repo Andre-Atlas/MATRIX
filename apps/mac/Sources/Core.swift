@@ -47,7 +47,10 @@ func progress(from log: String) -> StartProgress {
     if log.contains("start: MATRIX no ar") {
         p.docker = .done; p.databases = .done; p.server = .done; p.web = .done
     } else if containers.isEmpty {
-        if firstMatch(#"(?m)^\s*#\d+ |Building|load build definition"#, in: log) != nil {
+        if waitsForBackup(log) {
+            p.docker = .done
+            p.note = backupNote
+        } else if firstMatch(#"(?m)^\s*#\d+ |Building|load build definition"#, in: log) != nil {
             p.docker = .done
             p.note = "Montando o MATRIX. Isso leva alguns minutos e só acontece na primeira vez ou depois de atualizar."
         } else if log.contains("Pulling") || log.contains("Pull complete") {
@@ -59,6 +62,11 @@ func progress(from log: String) -> StartProgress {
     }
     return p
 }
+
+let backupNote = "Um backup está terminando. Continuo assim que ele acabar."
+
+/// scripts/stack_lock.py says so when `make start` or `make stop` has to wait for its turn.
+func waitsForBackup(_ log: String) -> Bool { log.contains("está em andamento; espero ele terminar") }
 
 // MARK: - Problems
 

@@ -83,7 +83,7 @@
     }
     if (next.kind === "closing") {
       text("title", "Desligando o MATRIX"); buttons([]);
-      text("body", "Seus dados ficam guardados. Esta janela fecha sozinha.");
+      text("body", next.note || "Seus dados ficam guardados. Esta janela fecha sozinha.");
     } else {
       text("title", "Ligando o MATRIX"); buttons([{ id: "cancel", label: "Cancelar" }]);
       $("steps").replaceChildren(...next.steps.map((step) => {
