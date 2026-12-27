@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -162,16 +163,30 @@ def edit_toml(path: Path, entry: dict[str, Any] | None) -> str:
 # --- clients ---------------------------------------------------------------------------------------
 
 
+def claude_program(home: Path) -> str | None:
+    """The `claude` of the terminal, or the newest one that the Claude app keeps for itself, which no PATH shows."""
+    if found := shutil.which("claude"):
+        return found
+    inside = _desktop_file(home).parent / "claude-code"
+    own = [
+        path for pattern in ("*", "*/*") for path in inside.glob(f"{pattern}/claude.app/Contents/MacOS/claude")
+    ]  # <version>/<build>/claude.app
+    own.sort(key=lambda path: [int(n) for n in re.findall(r"\d+", path.relative_to(inside).parts[0])], reverse=True)
+    choices = [home / ".local" / "bin" / "claude", *own]
+    return next((str(path) for path in choices if path.is_file() and os.access(path, os.X_OK)), None)
+
+
 def _claude_code(home: Path, command: list[str], remove: bool) -> str:
     """Through its own command: `~/.claude.json` also holds the program's state and is rewritten while it runs."""
+    claude = claude_program(home) or "claude"
     run = subprocess.run(
-        ["claude", "mcp", "remove", "--scope", "user", NAME],
+        [claude, "mcp", "remove", "--scope", "user", NAME],
         check=False, capture_output=True, text=True, timeout=60,
     )
     if remove:
         return "removido do Claude Code" if run.returncode == 0 else "nada a mudar no Claude Code"
     added = subprocess.run(
-        ["claude", "mcp", "add", "--scope", "user", "--transport", "stdio", NAME, "--", *command],
+        [claude, "mcp", "add", "--scope", "user", "--transport", "stdio", NAME, "--", *command],
         check=False, capture_output=True, text=True, timeout=60,
     )
     if added.returncode != 0:
@@ -210,9 +225,11 @@ def _json_snippet(path: Path, entry: dict[str, Any]) -> str:
 CLIENTS: dict[str, Client] = {
     "claude-code": Client(
         "Claude Code", "abra uma sessão nova e digite /mcp",
-        lambda home: shutil.which("claude") is not None,
+        lambda home: claude_program(home) is not None,
         _claude_code,
-        lambda home, cmd: shlex.join(["claude", "mcp", "add", "--scope", "user", "--transport", "stdio", NAME, "--", *cmd]),
+        lambda home, cmd: shlex.join(
+            [claude_program(home) or "claude", "mcp", "add", "--scope", "user", "--transport", "stdio", NAME, "--", *cmd]
+        ),
     ),
     "claude-desktop": Client(
         "Claude (app)", "feche o app por completo (Cmd+Q) e abra de novo",

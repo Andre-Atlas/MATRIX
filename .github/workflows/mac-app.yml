@@ -15,6 +15,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # As on the owner's Mac: a `swiftc` from inside Xcode, called with no SDK, cannot load the standard library.
+      - name: The compiler of Xcode first in the PATH
+        run: |
+          export PATH="$(dirname "$(xcrun --find swiftc)"):$PATH"
+          make mac-app-test mac-app
       - run: make mac-app-test
       - run: make mac-app-install
       - name: What was installed
