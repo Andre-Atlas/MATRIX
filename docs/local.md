@@ -510,4 +510,16 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
   troque o digest no `deploy/compose.yaml` (ou no `FROM`) e rode `make verify-local`. Sem Docker, o cabeçalho `Docker-Content-Digest` da API do registro (pedindo `application/vnd.oci.image.index.v1+json`) dá o mesmo valor. As tags `24.8`, `pg16` e `22-alpine` recebem correções do fornecedor; com o digest fixo, elas só entram quando alguém atualizar o digest, então revise os digests a cada ciclo.
 
 - **Memória alta do Ollama após os testes**
-  `OLLAMA_KEEP_ALIVE=5m` descarrega o modelo da RAM após 5 minutos ocioso. Para descarregar mais rápido em máquinas com pouca RAM, reduza para `OLLAMA_KEEP_ALIVE=1m` em `deploy/.env`.
+  O Ollama tira o modelo da memória depois de 5 minutos sem uso, e mantém até 3 modelos carregados ao mesmo tempo. `ollama ps` mostra o que está carregado e até quando; `ollama stop qwen2.5:7b` descarrega um modelo na hora.
+  O lugar do ajuste depende de onde o Ollama roda (passo 2.2). **O Ollama do Mac não lê o `deploy/.env`:** `OLLAMA_KEEP_ALIVE` ali só vale para o contêiner do perfil `llm`.
+
+  No Mac, com o app do Ollama, defina a variável para o sistema, feche o app e abra de novo:
+  ```bash
+  launchctl setenv OLLAMA_KEEP_ALIVE 1m            # descarrega depois de 1 minuto sem uso
+  launchctl setenv OLLAMA_MAX_LOADED_MODELS 1      # opcional: um modelo por vez; a troca de modelo fica mais lenta
+  osascript -e 'quit app "Ollama"' && sleep 2 && open -a Ollama
+  ```
+  O `launchctl setenv` vale até o Mac reiniciar; depois disso, rode de novo. Para voltar ao padrão, `launchctl unsetenv` com o nome da variável e reabra o app. Para conferir, chame um modelo e veja a coluna `UNTIL` de `ollama ps`.
+  Se você inicia o Ollama pelo terminal, passe a variável no comando: `OLLAMA_KEEP_ALIVE=1m ollama serve`.
+
+  Com o contêiner (Linux, ou `MATRIX_OLLAMA=container`), mude `OLLAMA_KEEP_ALIVE` em `deploy/.env` e rode `make llm-up`, que recria o serviço.
