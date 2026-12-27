@@ -33,4 +33,6 @@ if [ -e "$target" ]; then
 	rm -rf "$target"
 fi
 ditto "$app" "$target"
+# Without this, Spotlight and `open -a MATRIX` may take a while to know the app.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target" || true
 echo "mac-app: instalado em $target. Abra pelo Launchpad, pelo Spotlight ou pela pasta Aplicativos."

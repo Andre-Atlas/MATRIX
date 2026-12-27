@@ -40,7 +40,7 @@ mkdir -p "$(dirname "$log")"
 step "Docker closed: the app opens it, turns MATRIX on and shows it"
 rm -f "$S/docker-up"
 echo 4 > "$S/slow"
-open -a MATRIX
+open /Applications/MATRIX.app
 sleep 7; shot 1-ligando
 wait_for "ready seconds=" 60
 wait_for "page / MATRIX true true" 20
@@ -57,7 +57,7 @@ wait_gone
 grep -q -- "--profile \* stop" "$S/calls"
 
 step "Opening again, with Docker on"
-open -a MATRIX
+open /Applications/MATRIX.app
 wait_for "ready seconds=" 30
 
 step "A running job: the app asks before turning off"
@@ -72,7 +72,7 @@ rm "$S/jobs"
 
 step "Set to stay on: closing leaves MATRIX running"
 defaults write local.matrix.app keepRunningWhenClosed -bool true
-open -a MATRIX
+open /Applications/MATRIX.app
 wait_for "ready seconds=" 30
 quit
 wait_gone
@@ -81,7 +81,7 @@ answers
 defaults delete local.matrix.app keepRunningWhenClosed
 
 step "MATRIX goes away while the app is open"
-open -a MATRIX
+open /Applications/MATRIX.app
 wait_for "ready seconds=" 30
 wait_for "page / MATRIX" 20
 kill "$(cat "$S/web.pid")"; rm "$S/web.pid"
@@ -89,7 +89,7 @@ quit; wait_gone
 
 step "Closing in the middle of turning on stops the command too"
 echo 60 > "$S/slow"
-open -a MATRIX
+open /Applications/MATRIX.app
 wait_for "starting folder=" 20
 sleep 4
 pgrep -f "docker compose .* up -d" >/dev/null
@@ -102,7 +102,7 @@ step "Port taken"
 printf 'Error response from daemon: ports are not available: exposing port TCP 127.0.0.1:3000 -> 127.0.0.1:0: listen tcp 127.0.0.1:3000: bind: address already in use\n' > "$S/fail"
 python3 -m http.server 3000 --bind 127.0.0.1 >/dev/null 2>&1 & other=$!
 sleep 1
-open -a MATRIX
+open /Applications/MATRIX.app
 wait_for "failed A porta 3000" 20
 sleep 1; shot 4-porta-ocupada
 quit; wait_gone
@@ -110,14 +110,14 @@ kill "$other"; rm "$S/fail"
 
 step "Another program answers instead of MATRIX"
 echo "Outro app" > "$S/title"
-open -a MATRIX
+open /Applications/MATRIX.app
 wait_for "failed Outro programa" 20
 quit; wait_gone
 rm "$S/title"
 
 step "No Docker on the Mac"
 sudo mv /usr/local/bin/docker "$S/docker-away"
-open -a MATRIX
+open /Applications/MATRIX.app
 wait_for "failed O Docker n" 20
 sleep 1; shot 5-sem-docker
 quit; wait_gone
@@ -125,7 +125,7 @@ sudo mv "$S/docker-away" /usr/local/bin/docker
 
 step "The folder moved"
 defaults write local.matrix.app repositoryFolder /nao/existe
-open -a MATRIX
+open /Applications/MATRIX.app
 wait_for "failed Não achei a pasta" 20
 quit; wait_gone
 defaults delete local.matrix.app repositoryFolder
