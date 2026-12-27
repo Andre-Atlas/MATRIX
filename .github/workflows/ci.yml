@@ -635,6 +635,7 @@ jobs:
           grep -q "MATRIX no ar em" "$RUNNER_TEMP/start.out"
           test "$(docker images -q --no-trunc | sort -u)" = "$images"
           test "$(psql "SELECT count(*) FROM projects WHERE id = 'day-probe'")" = 1
+          make -s jobs-running | grep -qx 'running=0'
       # Light profile (MATRIX_LIGHT=1, deploy/compose.light.yaml), through `make` and deploy/.env: the default stack first,
       # with data; the light one on the same volumes (the settings really applied, the internal log tables off, the same
       # rows, verify_mvp again, less memory and fewer threads); then back to the default, which must be what it was.

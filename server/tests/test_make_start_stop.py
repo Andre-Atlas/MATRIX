@@ -111,6 +111,14 @@ def test_stop_says_when_other_containers_hold_the_memory(stack):
     assert "ainda ha 2 conteiner(es)" in result.stdout
 
 
+def test_jobs_running_only_reads(stack):
+    result, calls = stack("-s", "jobs-running")
+    assert result.returncode == 0, result.stderr
+    (call,) = _compose(calls)
+    assert call.startswith("docker compose -f deploy/compose.yaml exec -T postgres psql -U matrix -d matrix -tAc SELECT ")
+    assert not any(word in call.lower() for word in ("insert", "update", "delete"))
+
+
 @pytest.mark.parametrize("target", ["start", "stop"])
 def test_missing_env_file_is_explained(stack, tmp_path, target):
     (tmp_path / "deploy" / ".env").rename(tmp_path / "deploy" / "other")

@@ -1,0 +1,42 @@
+name: mac-app
+
+on:
+  push:
+    paths: ["apps/mac/**", "Makefile", ".github/workflows/mac-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Builds the app on a real Mac, runs its tests, then opens and closes it against a fake docker (apps/mac/Tests/e2e).
+  mac-app:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: make mac-app-test
+      - run: make mac-app-install
+      - name: What was installed
+        run: |
+          set -euo pipefail
+          app=/Applications/MATRIX.app
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --strict "$app"
+          test "$(plutil -extract MatrixRepository raw "$app/Contents/Info.plist")" = "$PWD"
+          iconutil -c iconset "$app/Contents/Resources/MATRIX.icns" -o "$RUNNER_TEMP/icon.iconset"
+          du -sh "$app"
+          make mac-app-install   # over itself
+      - name: Open, close and fail on purpose
+        env:
+          SHOTS: ${{ runner.temp }}/shots
+        run: apps/mac/Tests/e2e/run.sh
+      - name: What the app wrote
+        if: always()
+        run: cat ~/Library/Logs/MATRIX/app.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-app-telas
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore

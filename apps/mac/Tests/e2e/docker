@@ -1,0 +1,21 @@
+#!/bin/sh
+# Stands in for docker in run.sh: it "runs" MATRIX as a small web server, so the app, the Makefile and WebKit are real.
+S=/tmp/matrix-app-e2e
+printf '%s\n' "$*" >> "$S/calls"
+line() { echo " Container matrix-$1-1  $2" >&2; }
+case "$*" in
+	info*) [ -f "$S/docker-up" ] && echo 29.0.0 ;;
+	"context show") echo desktop-linux ;;
+	"compose "*" up "*)
+		if [ -f "$S/fail" ]; then cat "$S/fail" >&2; exit 1; fi
+		line postgres Starting; line clickhouse Starting; sleep 1
+		line postgres Healthy; sleep "$(cat "$S/slow" 2>/dev/null || echo 1)"
+		line clickhouse Healthy; line migrate Exited; line api Started; sleep 1
+		line api Healthy; line worker Healthy; line web Started
+		if [ ! -f "$S/web.pid" ]; then
+			nohup python3 "$S/web.py" >"$S/web.log" 2>&1 &
+			echo $! > "$S/web.pid"
+		fi ;;
+	"compose "*" stop"*) [ ! -f "$S/web.pid" ] || kill "$(cat "$S/web.pid")"; rm -f "$S/web.pid" ;;
+	"compose "*" exec "*) printf 'running=%s\nqueued=0\n' "$(cat "$S/jobs" 2>/dev/null || echo 0)" ;;
+esac
