@@ -18,6 +18,8 @@
       type(el, "demo-password-123");
       setTimeout(() => el.form.requestSubmit(), 200);
     });
+  } else if (location.pathname === "/projects") {
+    when(() => [...document.querySelectorAll("li button")].find((b) => b.textContent.trim() === "Open"), (button) => button.click());
   } else if (location.pathname !== "/settings") {
     location.assign("/settings");
   } else {

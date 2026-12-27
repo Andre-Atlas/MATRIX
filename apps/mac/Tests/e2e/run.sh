@@ -114,26 +114,26 @@ test "$(stat -f %Lp "$HOME/Library/Application Support/MATRIX/touch-id.json")" =
 open /Applications/MATRIX.app
 wait_for "page /login" 30          # the session of before is gone
 wait_for "touch sign ok" 20
-wait_for "page /projects MATRIX" 20
+wait_for "page / " 20
 quit; wait_gone
 defaults write local.matrix.app fakeTouchCancel -bool true
 : > "$log"
 open /Applications/MATRIX.app
 wait_for "touch sign cancelled" 30
 sleep 1; shot 9-digital-cancelada
-! saw "page /projects"
+! saw "page / "
 osascript -e 'tell application "System Events"
 keystroke "demo@example.com"
 keystroke tab
 keystroke "demo-password-123"
 keystroke return
 end tell'
-wait_for "page /projects MATRIX" 20
+wait_for "page / " 20
 quit; wait_gone
 : > "$log"
 open /Applications/MATRIX.app
 wait_for "touch sign cancelled" 30 # not signed in by the password of before
-! saw "page /projects"
+! saw "page / "
 quit; wait_gone
 defaults delete local.matrix.app fakeTouchCancel
 defaults delete local.matrix.app keepRunningWhenClosed
