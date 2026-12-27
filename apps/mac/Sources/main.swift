@@ -207,8 +207,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         startedAt = Date()
         extraWindows.forEach { $0.orderOut(nil) }
         window.subtitle = ""
-        showSplash("closing", [:])
-        stack.stop { ok, log in
+        showSplash("closing", ["note": ""])
+        var waiting = false
+        stack.stop(onOutput: { log in
+            // The line of the wait stays in the output, so it only counts until compose starts to stop the containers.
+            let now = waitsForBackup(log) && !log.contains("Container ")
+            if now != waiting {
+                waiting = now
+                self.showSplash("closing", ["note": now ? backupNote : ""])
+            }
+        }, completion: { ok, log in
             self.stack.note("stopped ok=\(ok) seconds=\(Int(Date().timeIntervalSince(self.startedAt)))")
             if ok { return self.quitNow() }
             let alert = NSAlert()
@@ -217,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             alert.addButton(withTitle: "Tentar de novo")
             alert.addButton(withTitle: "Fechar assim mesmo")
             alert.beginSheetModal(for: self.window) { $0 == .alertFirstButtonReturn ? self.turnOffAndQuit() : self.quitNow() }
-        }
+        })
     }
 
     private func quitNow() {

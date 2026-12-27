@@ -21,6 +21,9 @@ check(states(web + "start: MATRIX no ar em 21 s. Abra http://localhost:3000\n"),
 check(states(databases + " Container matrix-clickhouse-1  Error\n"), [.done, .failed, .waiting, .waiting], "database failed")
 check(progress(from: "#1 [internal] load build definition from Dockerfile\n").note.hasPrefix("Montando"), true, "building")
 check(progress(from: " clickhouse Pulling \n").note.hasPrefix("Baixando"), true, "pulling")
+let locked = "Um backup, make start ou make stop está em andamento; espero ele terminar.\n"
+check(progress(from: locked).note, backupNote, "waiting for a backup")
+check(progress(from: locked + databases).note, "", "backup over")
 
 // What each failure says. The outputs are the ones Docker Desktop, OrbStack, compose and make print.
 func title(_ log: String, _ owner: String? = nil) -> String { diagnose(log: log, portOwner: owner).title }

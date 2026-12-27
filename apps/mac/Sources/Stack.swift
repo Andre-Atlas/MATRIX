@@ -74,7 +74,7 @@ final class Stack {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { command.cancel() }
     }
 
-    func stop(completion: @escaping (Bool, String) -> Void) {
+    func stop(onOutput: @escaping (String) -> Void, completion: @escaping (Bool, String) -> Void) {
         // Without the folder the app never turned anything on; with Docker closed there is nothing running.
         guard FileManager.default.fileExists(atPath: folder + "/deploy/.env") else { return completion(true, "") }
         DispatchQueue.global().async {
@@ -83,7 +83,9 @@ final class Stack {
                 guard awake else { return completion(true, "") }
                 let command = Command(logFile: self.logs.appendingPathComponent("stop.log"))
                 self.current = command
-                command.start(self.make(["stop"]), environment: self.environment) { code, log in completion(code == 0, log) }
+                command.start(self.make(["stop"]), environment: self.environment, onOutput: onOutput) { code, log in
+                    completion(code == 0, log)
+                }
             }
         }
     }

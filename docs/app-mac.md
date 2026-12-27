@@ -30,7 +30,7 @@ O perfil leve (`MATRIX_LIGHT=1` no `deploy/.env`) vale aqui também.
 
 **Fechar a janela, ou Command+Q, desliga o MATRIX** (`make stop`). Os dados ficam, e o Docker devolve a memória uns 6 minutos
 depois. Se houver um trabalho em andamento, o app pergunta antes. Um trabalho interrompido volta para a fila e recomeça na
-próxima abertura.
+próxima abertura. Se um backup estiver rodando, o app espera ele terminar, tanto para ligar quanto para desligar.
 
 Para fechar a janela e deixar o MATRIX ligado, escolha **MATRIX > Ao fechar > Deixar o MATRIX ligado**. É o caso de quem usa o
 gateway, a ingestão de traces ou o servidor MCP sem a tela aberta: com o MATRIX desligado, nada disso responde.
