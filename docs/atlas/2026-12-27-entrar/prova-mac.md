@@ -2,6 +2,12 @@
 
 Guia: `docs/entrar.md`. Decisão: ADR-025. PR #186, já no `main`. Mac M5 Pro, macOS 27.3, Xcode 27.3. Não entrei com a conta do André, não usei senha e não toquei no Touch ID.
 
+## Resultado com o dono
+
+Em 27/12, de manhã, o André ligou o Touch ID no app e reabriu: **o app pediu a digital e entrou**. A chave funciona, então, com a
+assinatura ad hoc. O erro `-25308` do passo 6 veio da forma como o teste rodou, sem ninguém no Mac; o mais provável é a tela
+bloqueada, porque a chave só pode ser criada com o Mac desbloqueado. Essa causa não foi provada.
+
 ## Resumo
 
 | Passo | Resultado |

@@ -43,5 +43,5 @@ tem a metade pública dela.
 | "This Mac has no fingerprint ready to use" | cadastre uma em Ajustes do Sistema, Touch ID e Senha; com a tampa fechada, só um teclado com Touch ID serve |
 | "Touch ID is off for this Mac" | a chave foi removida ou a senha mudou: entre com a senha e ligue de novo |
 
-Para conferir se este Mac consegue criar a chave, sem encostar o dedo:
+Para conferir se este Mac consegue criar a chave, sem encostar o dedo, rode isto com o Mac desbloqueado:
 `/Applications/MATRIX.app/Contents/MacOS/MATRIX --check-touch-id`. O motivo de uma falha fica em `~/Library/Logs/MATRIX/app.log`.
