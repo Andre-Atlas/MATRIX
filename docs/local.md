@@ -125,6 +125,8 @@ outro projeto ainda ligado impede isso, e o `make stop` avisa quantos há.
 - **Prometheus e RustFS** são opcionais e não voltam com o `make start`: use `make observability-up` ou o perfil `dev`.
 - **No Mac**, se o Docker estiver fechado, o `make start` abre o Docker Desktop (ou o OrbStack, se for o contexto ativo).
 - O Ollama do Mac fica de fora: ele já descarrega os modelos depois de 5 minutos sem uso.
+- **No Mac dá para fazer tudo isso por um ícone:** `make mac-app-install` instala o app do MATRIX, que liga ao abrir e desliga
+  ao fechar ([`docs/app-mac.md`](app-mac.md)).
 
 ### 2.3.2 Perfil leve, opcional (`MATRIX_LIGHT=1`)
 

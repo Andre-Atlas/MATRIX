@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>local.matrix.app</string>
+	<key>CFBundleName</key><string>MATRIX</string>
+	<key>CFBundleDisplayName</key><string>MATRIX</string>
+	<key>CFBundleExecutable</key><string>MATRIX</string>
+	<key>CFBundleIconFile</key><string>MATRIX</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleDevelopmentRegion</key><string>pt-BR</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>LSMinimumSystemVersion</key><string>13.0</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSSupportsAutomaticTermination</key><false/>
+	<key>NSSupportsSuddenTermination</key><false/>
+	<!-- The web is http://localhost: plain HTTP is allowed for this machine and the local network, and nowhere else. -->
+	<key>NSAppTransportSecurity</key>
+	<dict><key>NSAllowsLocalNetworking</key><true/></dict>
+	<key>MatrixRepository</key><string></string>
+</dict>
+</plist>

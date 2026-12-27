@@ -19,3 +19,5 @@ server/artifacts/
 apps/web/.u2-visual-shots/
 # make backup (Ciclo 7 H1): dumps with password hashes and data; never in git
 backups/
+# make mac-app
+apps/mac/build/

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- MATRIX: a 5 x 5 matrix whose lit cells draw an M. Body and margins follow the macOS icon grid (824 of 1024). -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2c31"/><stop offset="1" stop-color="#101013"/></linearGradient>
+    <linearGradient id="lit" gradientUnits="userSpaceOnUse" x1="0" y1="252" x2="0" y2="772"><stop offset="0" stop-color="#6ee7b7"/><stop offset="1" stop-color="#10b981"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity=".35"/></filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#body)" filter="url(#shadow)"/>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#fff" stroke-opacity=".10" stroke-width="4"/>
+  <g fill="#3f3f46" fill-opacity=".55"><rect x="360" y="252" width="88" height="88" rx="22"/><rect x="468" y="252" width="88" height="88" rx="22"/><rect x="576" y="252" width="88" height="88" rx="22"/><rect x="468" y="360" width="88" height="88" rx="22"/><rect x="360" y="468" width="88" height="88" rx="22"/><rect x="576" y="468" width="88" height="88" rx="22"/><rect x="360" y="576" width="88" height="88" rx="22"/><rect x="468" y="576" width="88" height="88" rx="22"/><rect x="576" y="576" width="88" height="88" rx="22"/><rect x="360" y="684" width="88" height="88" rx="22"/><rect x="468" y="684" width="88" height="88" rx="22"/><rect x="576" y="684" width="88" height="88" rx="22"/></g>
+  <g fill="url(#lit)"><rect x="252" y="252" width="88" height="88" rx="22"/><rect x="684" y="252" width="88" height="88" rx="22"/><rect x="252" y="360" width="88" height="88" rx="22"/><rect x="360" y="360" width="88" height="88" rx="22"/><rect x="576" y="360" width="88" height="88" rx="22"/><rect x="684" y="360" width="88" height="88" rx="22"/><rect x="252" y="468" width="88" height="88" rx="22"/><rect x="468" y="468" width="88" height="88" rx="22"/><rect x="684" y="468" width="88" height="88" rx="22"/><rect x="252" y="576" width="88" height="88" rx="22"/><rect x="684" y="576" width="88" height="88" rx="22"/><rect x="252" y="684" width="88" height="88" rx="22"/><rect x="684" y="684" width="88" height="88" rx="22"/></g>
+</svg>

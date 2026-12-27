@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src file: data:">
+<title>MATRIX</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { display: grid; place-items: center; padding: 32px; background: #09090b; color: #e4e4e7; cursor: default;
+         font: 14px/1.5 -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; }
+  main { width: min(440px, 100%); }
+  img { display: block; width: 96px; height: 96px; margin: 0 0 20px -9px; }
+  h1 { font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+  p { margin-top: 8px; color: #a1a1aa; text-wrap: pretty; }
+  ul { list-style: none; padding: 0; margin-top: 24px; }
+  li { display: flex; align-items: center; gap: 12px; padding: 7px 0; color: #a1a1aa; }
+  li::before { content: ""; flex: none; width: 12px; height: 12px; border-radius: 3px; background: #3f3f46; transition: background .2s; }
+  li.running { color: #e4e4e7; }
+  li.running::before { background: #34d399; animation: pulse 1.2s ease-in-out infinite; }
+  li.done { color: #e4e4e7; }
+  li.done::before { background: #34d399; }
+  li.failed::before { background: #f87171; }
+  li span { margin-left: auto; color: #a1a1aa; font-size: 12px; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .foot { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .time:empty { display: none; }
+  .time { margin-right: auto; color: #a1a1aa; font-variant-numeric: tabular-nums; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid #3f3f46; background: #18181b; color: #e4e4e7; }
+  button:hover { background: #27272a; }
+  button.main { background: #34d399; border-color: #34d399; color: #052e1c; font-weight: 600; }
+  button.main:hover { background: #6ee7b7; }
+  button:focus-visible, summary:focus-visible { outline: 2px solid #34d399; outline-offset: 2px; }
+  details { margin-top: 24px; color: #a1a1aa; }
+  pre { margin-top: 8px; max-height: 180px; overflow: auto; padding: 12px; border-radius: 8px; background: #18181b; color: #d4d4d8;
+        font: 11px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+  @media (prefers-reduced-motion: reduce) { li.running::before { animation: none; } }
+</style>
+<main>
+  <img src="icon.png" alt="">
+  <h1 id="title" role="status">Ligando o MATRIX</h1>
+  <p id="body" hidden></p>
+  <ul id="steps" hidden></ul>
+  <div class="foot"><span class="time" id="time"></span><span id="buttons" style="display:contents"></span></div>
+  <details id="details" hidden><summary>Ver detalhes</summary><pre id="log"></pre></details>
+</main>
+<script>
+  // The app calls render({kind, ...}) every time something changes, and gets the name of the button that was pressed.
+  const $ = (id) => document.getElementById(id);
+  const WORDS = { waiting: "", running: "ligando", done: "pronto", failed: "falhou" };
+  let started = 0, timer = null, state = null;
+  function text(id, value) { $(id).textContent = value || ""; $(id).hidden = !value; }
+  function press(name) { window.webkit?.messageHandlers?.app?.postMessage(name); }
+  function buttons(list) {
+    const key = JSON.stringify(list);
+    if ($("buttons").dataset.key === key) return;   // keep focus and hover while the steps change
+    $("buttons").dataset.key = key;
+    $("buttons").replaceChildren(...list.map((b) => {
+      const el = document.createElement("button");
+      el.textContent = b.label; el.className = b.main ? "main" : ""; el.onclick = () => press(b.id);
+      return el;
+    }));
+  }
+  function tick() {
+    const s = Math.max(0, Math.round((performance.now() - started) / 1000));
+    $("time").textContent = s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s";
+    if (state.kind === "starting") {
+      text("body", state.note || (s > 45 ? "Está demorando mais que o normal. Pode esperar: se algo falhar, eu aviso aqui."
+                                         : "A tela abre sozinha quando tudo estiver pronto."));
+    }
+  }
+  function render(next) {
+    state = next;
+    started = performance.now() - next.elapsed * 1000;
+    clearInterval(timer);
+    $("details").hidden = !next.details;
+    $("log").textContent = next.details || "";
+    $("steps").hidden = next.kind !== "starting";
+    $("time").textContent = "";
+    if (next.kind === "failed") {
+      text("title", next.title); text("body", next.body);
+      buttons([...next.actions.map((a, i) => ({ ...a, main: i === 0 })), ...(next.details ? [{ id: "openLog", label: "Abrir o registro" }] : [])]);
+      return;
+    }
+    if (next.kind === "closing") {
+      text("title", "Desligando o MATRIX"); buttons([]);
+      text("body", "Seus dados ficam guardados. Esta janela fecha sozinha.");
+    } else {
+      text("title", "Ligando o MATRIX"); buttons([{ id: "cancel", label: "Cancelar" }]);
+      $("steps").replaceChildren(...next.steps.map((step) => {
+        const li = document.createElement("li"), word = document.createElement("span");
+        li.className = step.state; li.append(step.name, word); word.textContent = WORDS[step.state];
+        return li;
+      }));
+    }
+    tick();
+    timer = setInterval(tick, 1000);
+  }
+</script>
+</html>

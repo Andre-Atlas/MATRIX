@@ -86,6 +86,11 @@ stop:
 		echo "stop: ainda ha $$left conteiner(es) ligados fora do MATRIX; o Docker so devolve a memoria quando nenhum estiver rodando."; \
 	fi
 
+# How many jobs are running and waiting, for whoever is about to run `make stop` (the Mac app asks first).
+.PHONY: jobs-running
+jobs-running:
+	@$(COMPOSE) exec -T postgres psql -U matrix -d matrix -tAc "SELECT 'running=' || count(*) FILTER (WHERE status = 'running') || chr(10) || 'queued=' || count(*) FILTER (WHERE status = 'queued') FROM jobs"
+
 # Prometheus and the alert rules (docs/local.md, 2.9), with the same compose files as `make up`: calling the compose
 # without deploy/compose.ollama-native.yaml would recreate api and worker pointing at the container's Ollama, which
 # does not run on the Mac (Z1 of ciclo 8, P1-01).
@@ -214,3 +219,17 @@ restore:
 backup-verify:
 	@test -n "$(BACKUP)" || { echo "Use: make backup-verify BACKUP=backups/<pasta> [LIVE=1]" >&2; exit 1; }
 	python3 scripts/backup.py --compose "$(COMPOSE)" verify "$(BACKUP)" $(if $(filter 1,$(LIVE)),--live)
+
+# MATRIX as a Mac app, with an icon (docs/app-mac.md): it runs `make start` when it opens and `make stop` when it closes.
+# Needs only the Apple command line tools.
+.PHONY: mac-app mac-app-install mac-app-test
+mac-app:
+	@apps/mac/build.sh
+
+mac-app-install:
+	@apps/mac/build.sh install
+
+mac-app-test:
+	@mkdir -p apps/mac/build
+	swiftc -module-name MATRIXTests -o apps/mac/build/tests apps/mac/Sources/Core.swift apps/mac/Tests/main.swift
+	@apps/mac/build/tests
