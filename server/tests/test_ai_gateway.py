@@ -574,6 +574,7 @@ def test_gateway_api_rate_limiting(app, auth_setup):
 
     # Configure tight rate limit: 1 RPM for this project
     app.state.gateway_router.rate_limiter.set_project_limits(project_id, rpm=1, tpm=10_000)
+    app.state.gateway_router.rate_limiter.clock = _frozen_clock
 
     payload = {
         "model": "gpt-4o",
@@ -909,6 +910,8 @@ def test_gateway_shared_rate_limit_across_two_app_instances(tmp_path):
     # Both workers have the same RPM=2 limit for this project
     app1.state.gateway_router.rate_limiter.set_project_limits(project_id, rpm=2, tpm=50_000)
     app2.state.gateway_router.rate_limiter.set_project_limits(project_id, rpm=2, tpm=50_000)
+    app1.state.gateway_router.rate_limiter.clock = _frozen_clock
+    app2.state.gateway_router.rate_limiter.clock = _frozen_clock
 
     client1 = TestClient(app1)
     client2 = TestClient(app2)
