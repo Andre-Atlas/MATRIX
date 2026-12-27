@@ -14,8 +14,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
-pytestmark = pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
-
 FAKE_DOCKER = """#!/bin/sh
 printf '%s\\n' "docker $*" >> "$CALLS"
 case "$*" in
