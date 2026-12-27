@@ -102,7 +102,7 @@ wait_gone
 step "Touch ID, with a key in software: turned on in Settings, asked for at the next opening, and the password still there"
 MATRIX_APP_FAKE_TOUCH_ID=1 make mac-app-install
 defaults write local.matrix.app keepRunningWhenClosed -bool true
-defaults write local.matrix.app e2eScript "$(cat "$here/touch.js")"
+defaults write local.matrix.app e2eScript -string "$(cat "$here/touch.js")"
 open /Applications/MATRIX.app
 wait_for "touch create ok" 60
 wait_for "touch on" 20

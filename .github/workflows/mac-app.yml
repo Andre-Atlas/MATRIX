@@ -45,6 +45,14 @@ jobs:
         env:
           SHOTS: ${{ runner.temp }}/shots
         run: apps/mac/Tests/e2e/run.sh
+      - name: TEMP shots in the log
+        if: always()
+        run: |
+          for f in 7-dentro 8-ligado 9-digital-cancelada erro; do
+            p="$RUNNER_TEMP/shots/$f.png"; [ -f "$p" ] || continue
+            sips -Z 1300 -s format jpeg -s formatOptions 60 "$p" --out /tmp/$f.jpg >/dev/null
+            echo "SHOT $f $(base64 -i /tmp/$f.jpg | tr -d '\n')"
+          done
       - name: What the app wrote
         if: always()
         run: cat ~/Library/Logs/MATRIX/app.log || true

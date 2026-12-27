@@ -41,7 +41,7 @@ struct EnclaveKey: SigningKey {
         context.localizedReason = "entrar na sua conta do MATRIX"
         context.localizedFallbackTitle = ""
         let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: stored, authenticationContext: context)
-        return try key.signature(for: message).derRepresentation
+        return try withExtendedLifetime(context) { try key.signature(for: message).derRepresentation }
     }
 
     static var available: Bool {
@@ -55,7 +55,7 @@ struct FakeKey: SigningKey {
     private let key: P256.Signing.PrivateKey
     var publicKey: Data { key.publicKey.x963Representation }
     var stored: Data { key.rawRepresentation }
-    init() { key = P256.Signing.PrivateKey() }
+    init() throws { key = P256.Signing.PrivateKey() }
     init(stored: Data) throws { key = try P256.Signing.PrivateKey(rawRepresentation: stored) }
     func sign(_ message: Data) throws -> Data {
         Thread.sleep(forTimeInterval: 0.5)

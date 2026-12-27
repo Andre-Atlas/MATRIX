@@ -10,7 +10,7 @@ O dono pediu para abrir o MATRIX pelo ícone, como um app tradicional que inicia
 2. **Sem conta da Apple.** Assinatura ad hoc: um app montado na máquina não passa pela quarentena do Gatekeeper.
 3. **O Makefile continua o dono da lógica.** O app chama `make start`, `make stop`, `make llm-up` e `make jobs-running`, lê a saída e a traduz. Nada de `docker compose` no app.
 4. **Fechar desliga.** É o que devolve a memória, e reabrir leva uns 20 s. Com trabalho em andamento ele pergunta; uma opção do menu deixa ligado.
-5. **A página não manda no app.** Os botões da tela de abertura só valem vindos do arquivo local do app, e só a origem de `MATRIX_WEB_ORIGIN` abre na janela. O resto vai para o navegador.
+5. **A página não manda no app.** Os botões da tela de abertura só valem vindos do arquivo local do app, e só a origem de `MATRIX_WEB_ORIGIN` abre na janela. O resto vai para o navegador. (Mudou no [ADR-025](025-manter-conectado-e-touch-id.md): a página pode pedir a assinatura do Touch ID.)
 
 ## Alternativas consideradas
 

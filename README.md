@@ -32,7 +32,7 @@ O caminho de uso é o do [guia local](docs/local.md): compose mais o Ollama nati
 suíte inteira contra PostgreSQL, ClickHouse, RustFS, Docker e Ollama de verdade, e o job `deploy` do CI sobe o compose,
 faz backup, apaga tudo e restaura a cada push.
 
-A web tem login próprio (usuários e sessões, cookie HttpOnly) e **não** guarda chave de API. O compose
+A web tem login próprio (usuários e sessões, cookie HttpOnly; [`docs/entrar.md`](docs/entrar.md) mostra como não digitar a senha toda vez) e **não** guarda chave de API. O compose
 publica todas as portas só em `127.0.0.1`; para expor, ponha um proxy reverso com TLS na frente
 (e defina `MATRIX_WEB_ORIGIN` com a origem pública `https://...`). A API (8000) fala HTTP puro: exponha-a
 só atrás de TLS.
