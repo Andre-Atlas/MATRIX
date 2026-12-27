@@ -24,6 +24,7 @@ Escopo e critério de pronto: [docs/atlas/2026-12-19-escopo/escopo-e-ciclos-rest
 | Drift de tabelas, textos e embeddings, com monitores | `/api/v1/drift/*` | `/drift` | [drift](docs/drift.md) |
 | Red-team de modelos e agentes | `/api/v1/safety/*` | `/safety` | [ciclo 11](docs/atlas/2026-12-24-ciclo11/r2-redteam-agentes.md) |
 | AI Gateway: chaves virtuais, trace das chamadas, rotas A/B e cache semântico (desligado por padrão) | `/api/v1/gateway/*` | `/gateway` | [trace](docs/gateway-trace.md), [rotas](docs/gateway-routes.md), [cache](docs/semantic-cache.md) |
+| MCP: Claude, Antigravity e ChatGPT consultam e operam o MATRIX deste Mac | `apps/mcp` (stdio) | — | [mcp](docs/mcp.md), [ADR-023](docs/adr/023-servidor-mcp-local.md) |
 
 ## Execução
 

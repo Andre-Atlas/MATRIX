@@ -3,11 +3,13 @@
 test:
 	cd server && uv run pytest -q
 	cd sdk/python && uv run pytest -q
+	cd apps/mcp && uv run pytest -q
 	cd apps/web && npm run test
 
 lint:
 	cd server && uv run ruff check .
 	cd sdk/python && uv run ruff check .
+	cd apps/mcp && uv run ruff check .
 	cd apps/web && npx tsc --noEmit
 
 dev-api:
@@ -194,6 +196,15 @@ perf-baseline:
 
 perf-compare:
 	$(PERF) comparar "$(A)" "$(B)"
+
+# MCP do MATRIX para Claude, Antigravity e ChatGPT (docs/mcp.md): só lê; com WRITE=1 também cria, nunca apaga.
+# make mcp-key [PROJECT=nome] [WRITE=1]; make mcp-connect [WRITE=1] [CLIENTS=claude-code,chatgpt] [SHOW=1] [REMOVE=1]
+.PHONY: mcp-key mcp-connect
+mcp-key:
+	@python3 scripts/mcp_key.py --compose "$(COMPOSE)" $(if $(PROJECT),--project "$(PROJECT)") $(if $(filter 1,$(WRITE)),--write)
+
+mcp-connect:
+	@cd apps/mcp && uv sync --frozen --no-dev --quiet && .venv/bin/matrix-mcp-connect $(if $(CLIENTS),--clients "$(CLIENTS)") $(if $(filter 1,$(WRITE)),--write) $(if $(filter 1,$(SHOW)),--show) $(if $(filter 1,$(REMOVE)),--remove)
 
 # Mapa das telas, dos menus e das ligações entre áreas, lido do código da web.
 ui-map:

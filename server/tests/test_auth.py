@@ -270,6 +270,33 @@ def test_cli_create_project_create_and_revoke_key(tmp_path, monkeypatch, capsys)
     engine.dispose()
 
 
+def test_cli_key_by_project_name_with_scopes(tmp_path, monkeypatch, capsys):
+    """What `make mcp-key` calls: the project by name, and a key that only reads."""
+    db_url = f"sqlite:///{tmp_path / 'cli.db'}"
+    monkeypatch.setenv("MATRIX_DATABASE_URL", db_url)
+    admin_cli(["create-project", "meu projeto"])
+    pid = re.search(r"project_id: (\w+)", capsys.readouterr().out).group(1)
+    admin_cli(["list-projects"])
+    assert capsys.readouterr().out == f"{pid}\tmeu projeto\n"
+
+    admin_cli(["create-key", "meu projeto", "--name", "MCP", "--scopes", "read"])
+    raw = re.search(r"^api_key: (\S+)$", capsys.readouterr().out, re.MULTILINE).group(1)
+    for bad in ("admin", "", "read,"):
+        with pytest.raises(SystemExit) as exc:
+            admin_cli(["create-key", pid, "--scopes", bad])
+        assert exc.value.code == 1
+    with pytest.raises(SystemExit):
+        admin_cli(["create-key", "outro"])
+
+    engine = make_engine(db_url)
+    with make_session_factory(engine)() as s:
+        key = auth.authenticate_key(s, raw)
+        assert (key.project_id, key.name, key.scopes) == (pid, "MCP", ["read"])
+        logged = s.execute(text("select detail from audit_log where action = 'key.create'")).scalars().all()
+        assert len(logged) == 1 and key.prefix in str(logged[0]) and raw not in str(logged[0])
+    engine.dispose()
+
+
 def test_sqlite_foreign_keys_enforced(session):
     from sqlalchemy.exc import IntegrityError
 
