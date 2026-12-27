@@ -1,6 +1,7 @@
 #!/bin/sh
-# Builds MATRIX.app from this folder and, with `install`, copies it to Applications; with `test`, only runs the tests. Needs only the Apple command line
-# tools (swiftc). The app is signed ad hoc: it was built on this Mac, so it opens without an Apple developer account.
+# Builds MATRIX.app from this folder. With `install`, copies it to Applications; with `test`, only runs the tests. Needs only
+# the Apple command line tools (swiftc). The app is signed ad hoc: it was built on this Mac, so it opens without an Apple
+# developer account.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repository=$(cd "$here/../.." && pwd)

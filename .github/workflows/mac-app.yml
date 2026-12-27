@@ -15,13 +15,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      # As on the owner's Mac, where the PATH finds the compiler inside Xcode and not /usr/bin/swiftc.
+      # As on the owner's Mac: a `swiftc` from inside Xcode, called with no SDK, cannot load the standard library.
       - name: The compiler of Xcode first in the PATH
         run: |
           export PATH="$(dirname "$(xcrun --find swiftc)"):$PATH"
-          command -v swiftc
-          printf 'print(1)\n' > "$RUNNER_TEMP/one.swift"
-          swiftc "$RUNNER_TEMP/one.swift" -o "$RUNNER_TEMP/one" || echo "swiftc alone fails here too"
           make mac-app-test mac-app
       - run: make mac-app-test
       - run: make mac-app-install
