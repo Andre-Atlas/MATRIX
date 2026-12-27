@@ -40,3 +40,7 @@ jobs:
           name: mac-app-telas
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
+      - name: TEMP shots in the log
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/shots" && for f in *.png; do sips -Z 1200 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" >/dev/null; echo "SHOT ${f%.png}.jpg $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
