@@ -47,7 +47,7 @@ export function PasswordForm() {
         New password
         <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} aria-describedby="pw-hint" className={inputCls} />
         <span id="pw-hint" className="normal-case tracking-normal text-zinc-500">
-          At least {PASSWORD_MIN} characters. Your other sessions are signed out.
+          At least {PASSWORD_MIN} characters. Your other sessions are signed out and Touch ID on your other Macs is turned off.
         </span>
       </label>
       <label className={labelCls}>
@@ -55,7 +55,7 @@ export function PasswordForm() {
         <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={inputCls} />
       </label>
       {error && <ErrorNote>{error}</ErrorNote>}
-      {done && <OkNote>Password changed. Other sessions were signed out.</OkNote>}
+      {done && <OkNote>Password changed. Other sessions were signed out and Touch ID keys of other Macs were removed.</OkNote>}
       <button type="submit" disabled={busy} className={primaryBtn}>
         {busy ? "Saving…" : "Change password"}
       </button>

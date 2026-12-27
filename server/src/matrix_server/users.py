@@ -233,7 +233,10 @@ def create_session(
     absolute_ttl: timedelta,
     user_agent: str | None = None,
     ip: str | None = None,
+    idle_ttl: timedelta | None = None,
+    device_key_id: str | None = None,
 ) -> tuple[str, WebSession]:
+    """`idle_ttl` only for a session with its own idle limit ("Keep me signed in"); None is the server's default."""
     token = generate_session_token()
     now = utcnow()
     row = WebSession(
@@ -244,6 +247,8 @@ def create_session(
         expires_at=now + absolute_ttl,
         user_agent=(user_agent or "")[:300] or None,
         ip=(ip or "")[:64] or None,
+        idle_ttl_seconds=int(idle_ttl.total_seconds()) if idle_ttl is not None else None,
+        device_key_id=device_key_id,
     )
     session.add(row)
     session.flush()
@@ -255,6 +260,8 @@ def session_is_active(row: WebSession, now: datetime, idle_ttl: timedelta) -> bo
         return False
     if now >= as_utc(row.expires_at):
         return False
+    if row.idle_ttl_seconds is not None:
+        idle_ttl = timedelta(seconds=row.idle_ttl_seconds)
     return now < as_utc(row.last_seen_at) + idle_ttl
 
 

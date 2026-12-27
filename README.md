@@ -126,7 +126,7 @@ está em `deploy/compose.yaml`. **Não repassadas pelo compose** (valem os padr�
 `MATRIX_PORT`, `MATRIX_CLICKHOUSE_DATABASE`, `MATRIX_S3_*`, `MATRIX_MAX_BODY_BYTES`,
 `MATRIX_MAX_JSON_BODY_BYTES`, `MATRIX_MAX_ATTRIBUTE_CHARS`, `MATRIX_MAX_NORMALIZED_FACTOR`,
 `MATRIX_MAX_POINTS_PER_RUN`, `MATRIX_MAX_POINTS_PER_KEY`, `MATRIX_SESSION_IDLE_TTL_SECONDS`,
-`MATRIX_SESSION_ABSOLUTE_TTL_SECONDS`, `MATRIX_VERIFY_HASH_MAX_BYTES`, `MATRIX_ARTIFACT_URL_TTL_SECONDS`,
+`MATRIX_SESSION_ABSOLUTE_TTL_SECONDS`, `MATRIX_SESSION_REMEMBER_*_TTL_SECONDS`, `MATRIX_VERIFY_HASH_MAX_BYTES`, `MATRIX_ARTIFACT_URL_TTL_SECONDS`,
 `MATRIX_EGRESS_MAX_REQUEST_BYTES`, `MATRIX_EGRESS_CONNECT_TIMEOUT`; para mudar uma delas no compose,
 acrescente-a ao `server-env`. A lista com os motivos fica em `NOT_PASSED` de `scripts/check_compose.py`,
 que falha quando o código passa a ler uma variável `MATRIX_*` que não está em nenhum dos dois lugares.
@@ -145,7 +145,8 @@ que falha quando o código passa a ler uma variável `MATRIX_*` que não está e
 | `MATRIX_MAX_ATTRIBUTE_CHARS` | `100000` | Tamanho máximo de um atributo de span |
 | `MATRIX_MAX_NORMALIZED_FACTOR` | `4` | Atributos decodificados de uma requisição ≤ fator × `MAX_BODY_BYTES` |
 | `MATRIX_MAX_POINTS_PER_RUN`, `MATRIX_MAX_POINTS_PER_KEY` | `50000000`, `10000000` | Pontos de métrica aceitos por run e por chave (*ciclo 2*) |
-| `MATRIX_SESSION_IDLE_TTL_SECONDS`, `MATRIX_SESSION_ABSOLUTE_TTL_SECONDS` | 7 dias, 30 dias | Validade das sessões web (*ciclo 2*) |
+| `MATRIX_SESSION_IDLE_TTL_SECONDS`, `MATRIX_SESSION_ABSOLUTE_TTL_SECONDS` | 7 dias, 30 dias | Validade das sessões web: sem uso e no total (*ciclo 2*) |
+| `MATRIX_SESSION_REMEMBER_IDLE_TTL_SECONDS`, `MATRIX_SESSION_REMEMBER_ABSOLUTE_TTL_SECONDS` | 90 dias, 365 dias | O mesmo para a sessão com "Keep me signed in" ligado ([`docs/entrar.md`](docs/entrar.md)) |
 | `MATRIX_ALLOW_PROJECT_CREATION` | `true` | Qualquer usuário logado pode criar projeto (*ciclo 2*) |
 | `MATRIX_MAX_PROJECTS_PER_USER` | `5` | Projetos que um usuário pode ter como dono, entre os criados por usuários em `POST /api/v1/projects`; acima disso, 403 `project_limit_reached`. Projetos criados pelo admin (API de admin e CLI) não contam; quem passa a ser dono de um projeto passa a contá-lo, e quem criou o projeto continua a contá-lo enquanto for membro, em qualquer papel. Fecha o contorno das cotas por projeto criando projetos novos (*ciclo 6*, K2) |
 | `MATRIX_TRUSTED_PROXY_HEADER` | — | Cabeçalho com o IP real, sobrescrito por um proxy confiável (entrada mais à direita). Só vale para conexões vindas de `MATRIX_TRUSTED_PROXIES`. Server e web devem usar o mesmo valor (no compose, a mesma variável vai aos dois) |

@@ -2,7 +2,8 @@ name: mac-app
 
 on:
   push:
-    paths: ["apps/mac/**", "apps/web/src/app/layout.tsx", "apps/web/src/app/login/**", "Makefile", ".github/workflows/mac-app.yml"]
+    paths: ["apps/mac/**", "apps/web/src/app/layout.tsx", "apps/web/src/app/login/**", "apps/web/src/app/api/auth/**", "apps/web/src/lib/touch-id.ts",
+            "apps/web/src/components/auth/login-form.tsx", "apps/web/src/components/settings/sign-in-options.tsx", "Makefile", ".github/workflows/mac-app.yml"]
   workflow_dispatch:
 
 permissions:

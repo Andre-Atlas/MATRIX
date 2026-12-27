@@ -36,13 +36,13 @@ function error(status: number, detail: string, extra?: (h: Headers) => void): Re
 }
 
 /**
- * Not reachable through the proxy: login/logout (their responses carry or kill a session token; only
+ * Not reachable through the proxy: the logins and logout (their responses carry or kill a session token; only
  * the dedicated /api/auth/* routes call them) and admin/* (platform-admin token routes; a browser
  * session never authorises them, and their 401 used to be a cross-site logout lever).
  */
 function blocked(path: string[]): boolean {
   if (path[0] === "admin") return true;
-  return path[0] === "auth" && (path[1] === "login" || path[1] === "logout");
+  return path[0] === "auth" && ["login", "logout", "device-login"].includes(path[1]);
 }
 
 function validSegment(seg: string): boolean {

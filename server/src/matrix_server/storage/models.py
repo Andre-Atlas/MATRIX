@@ -825,7 +825,8 @@ class Membership(Base):
 class WebSession(Base):
     """Opaque server-side session. `id` is the SHA-256 (hex) of the `mxs_` token; the token itself
     is never stored. Valid while not revoked, before `expires_at` (absolute) and while
-    `last_seen_at` is within the idle TTL."""
+    `last_seen_at` is within the idle TTL. `idle_ttl_seconds` is set only on a session the user asked to
+    keep (ADR-025); NULL means the server's default. `device_key_id`: the Touch ID key it belongs to."""
 
     __tablename__ = "web_sessions"
 
@@ -839,6 +840,28 @@ class WebSession(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    idle_ttl_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    device_key_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("device_keys.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+
+class DeviceKey(Base):
+    """Public half of a sign-in key kept in the Secure Enclave of a Mac and used only with Touch ID (ADR-025).
+    At most one challenge is open per key: only its SHA-256 is stored, it expires, and using it clears it."""
+
+    __tablename__ = "device_keys"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    public_key: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    challenge_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    challenge_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class LoginAttempt(Base):

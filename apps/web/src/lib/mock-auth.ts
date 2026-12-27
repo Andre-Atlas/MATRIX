@@ -2,7 +2,7 @@
 // Mirrors server/src/matrix_server/api/{auth,projects,egress}.py closely enough for the UI: same
 // shapes, status codes and role rules. State lives on globalThis so route handlers and Server
 // Components share it in one process. Demo login: demo@example.com / demo-password-123.
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { ApiError } from "./api-error";
 import { validateEgressEntry } from "./egress-host";
 import {
@@ -13,6 +13,7 @@ import {
   type ApiKeyItem,
   type AuditEntry,
   type AuthSession,
+  type DeviceKey,
   type EgressHost,
   type KeyScope,
   type Membership,
@@ -27,7 +28,8 @@ export type MockCtx = { token: string | null; projectId: string | null; ip?: str
 type Params = Record<string, string | number | undefined>;
 
 type MockUser = User & { password: string };
-type MockSession = { id: string; token: string; user_id: string; created_at: string; last_seen_at: string; expires_at: string; user_agent: string | null; ip: string | null };
+type MockSession = { id: string; token: string; user_id: string; created_at: string; last_seen_at: string; expires_at: string; user_agent: string | null; ip: string | null; remember?: boolean; device_key_id?: string | null };
+type DeviceKeyRow = DeviceKey & { user_id: string; public_key: string; challenge: string | null };
 type MemberRow = { user_id: string; project_id: string; role: Role; added_at: string };
 type KeyRow = ApiKeyItem & { project_id: string };
 type EgressRow = EgressHost & { project_id: string };
@@ -35,6 +37,7 @@ type AuditRow = AuditEntry & { project_id: string };
 type Store = {
   users: MockUser[];
   sessions: MockSession[];
+  deviceKeys: DeviceKeyRow[];
   projects: { id: string; name: string }[];
   members: MemberRow[];
   keys: KeyRow[];
@@ -173,7 +176,7 @@ function seed(now = Date.now()): Store {
       ip: "198.51.100.12",
     },
   ];
-  return { users, sessions, projects: [{ id: PROJECT_A, name: "Support Copilot" }, { id: PROJECT_B, name: "Research Sandbox" }], members, keys, egress, audit, failures: new Map() };
+  return { users, sessions, deviceKeys: [], projects: [{ id: PROJECT_A, name: "Support Copilot" }, { id: PROJECT_B, name: "Research Sandbox" }], members, keys, egress, audit, failures: new Map() };
 }
 
 function store(): Store {
@@ -238,6 +241,10 @@ function login(ctx: MockCtx, body: unknown) {
     throw new ApiError(401, JSON.stringify({ detail: "invalid email or password" }));
   }
   s.failures.delete(key);
+  return openSession(s, ctx, user, { remember: (body as { remember?: unknown }).remember === true });
+}
+
+function openSession(s: Store, ctx: MockCtx, user: MockUser, extra: { remember?: boolean; device_key_id?: string }) {
   const token = `mxs_${randomBytes(32).toString("base64url")}`;
   const now = Date.now();
   user.last_login_at = iso(now);
@@ -247,13 +254,80 @@ function login(ctx: MockCtx, body: unknown) {
     user_id: user.id,
     created_at: iso(now),
     last_seen_at: iso(now),
-    expires_at: iso(now + 30 * DAY),
+    expires_at: iso(now + (extra.remember ? 365 : 30) * DAY),
     user_agent: ctx.userAgent ?? null,
     ip: ctx.ip ?? "127.0.0.1",
+    ...extra,
   };
   s.sessions.unshift(session);
   for (const m of s.members.filter((m) => m.user_id === user.id)) record(s, m.project_id, user.id, "auth.login", user.id, { ip: session.ip });
   return { token, expires_at: session.expires_at, user: publicUser(user), memberships: membershipsOf(s, user.id) };
+}
+
+// ── Touch ID keys (server/src/matrix_server/device_keys.py) ────────────────────────────────
+
+function signedBy(publicKey: unknown, message: string, signature: unknown): boolean {
+  if (typeof publicKey !== "string" || typeof signature !== "string") return false;
+  const point = Buffer.from(publicKey, "base64");
+  if (point.length !== 65 || point[0] !== 4) return false;
+  try {
+    const jwk = { kty: "EC", crv: "P-256", x: point.subarray(1, 33).toString("base64url"), y: point.subarray(33).toString("base64url") };
+    return verify("sha256", Buffer.from(message), createPublicKey({ key: jwk, format: "jwk" }), Buffer.from(signature, "base64"));
+  } catch {
+    return false;
+  }
+}
+
+const publicKeyRow = ({ id, name, created_at, last_used_at }: DeviceKeyRow): DeviceKey => ({ id, name, created_at, last_used_at });
+
+function confirmPassword(a: Authed, body: unknown): void {
+  if (!isObject(body) || typeof body.current_password !== "string") bad("current_password is required");
+  if ((body as { current_password: string }).current_password !== a.user.password) {
+    throw new ApiError(403, JSON.stringify({ detail: "current password is incorrect" }));
+  }
+}
+
+function deviceKeySend(ctx: MockCtx, method: string, path: string, body: unknown): unknown {
+  const s = store();
+  const b = isObject(body) ? body : {};
+  const notFound = () => new ApiError(404, JSON.stringify({ detail: "device key not found" }));
+  if (method === "POST" && path === "/api/v1/auth/device-login") {
+    const row = s.deviceKeys.find((k) => k.id === b.key_id && k.challenge !== null && k.challenge === b.challenge);
+    if (row) row.challenge = null;
+    if (!row || !signedBy(row.public_key, `matrix-touch-id-login-v1\n${row.id}\n${b.challenge}`, b.signature)) {
+      throw new ApiError(401, JSON.stringify({ detail: "device login failed" }));
+    }
+    row.last_used_at = iso(Date.now());
+    s.sessions = s.sessions.filter((x) => x.device_key_id !== row.id);
+    return openSession(s, ctx, s.users.find((u) => u.id === row.user_id)!, { device_key_id: row.id });
+  }
+  const m = /^\/api\/v1\/auth\/device-keys(?:\/([^/]+)(\/challenge)?)?$/.exec(path);
+  if (!m) return undefined;
+  const [, id, challenge] = m;
+  if (method === "POST" && id && challenge) {
+    const row = s.deviceKeys.find((k) => k.id === id);
+    if (!row) throw notFound();
+    row.challenge = randomBytes(32).toString("base64url");
+    return { challenge: row.challenge, expires_in: 120 };
+  }
+  const a = authenticate(ctx);
+  if (method === "POST" && !id) {
+    confirmPassword(a, body);
+    if (!signedBy(b.public_key, `matrix-touch-id-register-v1\n${b.public_key}`, b.signature)) bad("invalid public key or signature");
+    const row: DeviceKeyRow = { id: randomBytes(16).toString("hex"), user_id: a.user.id, name: String(b.name), public_key: String(b.public_key), challenge: null, created_at: iso(Date.now()), last_used_at: null };
+    s.deviceKeys.unshift(row);
+    a.session.device_key_id = row.id;
+    return publicKeyRow(row);
+  }
+  if (method === "DELETE" && id && !challenge) {
+    const row = s.deviceKeys.find((k) => k.id === id && k.user_id === a.user.id);
+    if (!row) throw notFound();
+    s.deviceKeys.splice(s.deviceKeys.indexOf(row), 1);
+    s.sessions = s.sessions.filter((x) => x.device_key_id !== id || x.id === a.session.id);
+    if (a.session.device_key_id === id) a.session.device_key_id = null;
+    return NO_CONTENT;
+  }
+  return undefined;
 }
 
 // ── project scoping and roles ─────────────────────────────────────────────────────────────
@@ -278,7 +352,7 @@ const AUTH_OR_PROJECTS = /^\/api\/v1\/(auth\/|projects(\/|$))/;
  */
 export function mockGate(method: string, path: string, ctx: MockCtx): void {
   const p = path.replace(/\/+$/, "");
-  if (method === "POST" && p === "/api/v1/auth/login") return;
+  if (method === "POST" && (p === "/api/v1/auth/login" || p === "/api/v1/auth/device-login" || /^\/api\/v1\/auth\/device-keys\/[^/]+\/challenge$/.test(p))) return;
   const a = authenticate(ctx);
   if (AUTH_OR_PROJECTS.test(p)) return;
   if (!ctx.projectId) throw new ApiError(400, JSON.stringify({ detail: "X-Matrix-Project header required" }));
@@ -308,8 +382,12 @@ export function authGet(ctx: MockCtx, path: string, params: Params): unknown {
     const a = authenticate(ctx);
     const items: AuthSession[] = a.s.sessions
       .filter((x) => x.user_id === a.user.id)
-      .map((x) => ({ id: x.id, created_at: x.created_at, last_seen_at: x.last_seen_at, expires_at: x.expires_at, user_agent: x.user_agent, ip: x.ip, current: x.id === a.session.id }));
+      .map((x) => ({ id: x.id, created_at: x.created_at, last_seen_at: x.last_seen_at, expires_at: x.expires_at, user_agent: x.user_agent, ip: x.ip, current: x.id === a.session.id, remember: x.remember === true, touch_id: Boolean(x.device_key_id) }));
     return { items };
+  }
+  if (path === "/api/v1/auth/device-keys") {
+    const a = authenticate(ctx);
+    return { items: a.s.deviceKeys.filter((k) => k.user_id === a.user.id).map(publicKeyRow) };
   }
   if (path === "/api/v1/projects") {
     const a = authenticate(ctx);
@@ -344,6 +422,19 @@ export function authSend(ctx: MockCtx, method: string, path: string, body: unkno
   let m: RegExpExecArray | null;
   if (method === "POST" && path === "/api/v1/auth/login") return login(ctx, body);
 
+  const device = deviceKeySend(ctx, method, path, body);
+  if (device !== undefined) return device;
+
+  if (method === "POST" && path === "/api/v1/auth/remember") {
+    const a = authenticate(ctx);
+    if (!isObject(body) || typeof body.remember !== "boolean") bad("remember is required");
+    const { remember } = body as { remember: boolean };
+    if (remember) confirmPassword(a, body);
+    a.session.remember = remember;
+    a.session.expires_at = iso(Date.now() + (remember ? 365 : 30) * DAY);
+    return { remember, expires_at: a.session.expires_at };
+  }
+
   if (method === "POST" && path === "/api/v1/auth/logout") {
     const a = authenticate(ctx);
     a.session.token = `revoked_${a.session.id}`;
@@ -360,6 +451,7 @@ export function authSend(ctx: MockCtx, method: string, path: string, body: unkno
     if (new_password.length > PASSWORD_MAX) bad(`password must be at most ${PASSWORD_MAX} characters`);
     a.user.password = new_password;
     a.s.sessions = a.s.sessions.filter((x) => x.user_id !== a.user.id || x.id === a.session.id);
+    a.s.deviceKeys = a.s.deviceKeys.filter((k) => k.user_id !== a.user.id || k.id === a.session.device_key_id);
     return NO_CONTENT;
   }
 

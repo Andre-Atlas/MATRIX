@@ -43,6 +43,8 @@ PG_URL = os.environ.get("MATRIX_TEST_DATABASE_URL")
 ADMIN = {"Authorization": "Bearer adm"}
 PB = {"Content-Type": "application/x-protobuf"}
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
+# The login with Touch ID (ADR-025): the challenge and the signature over it, before there is a session.
+TOUCH_ID_LOGIN = {("POST", "/api/v1/auth/device-keys/{key_id}/challenge"), ("POST", "/api/v1/auth/device-login")}
 
 
 def _drop(url):
@@ -174,7 +176,7 @@ def _fill(path, project_id):
 
 def test_every_mutating_route_declares_rbac(tmp_path):
     app, _ = _make(f"sqlite:///{tmp_path}/m.db")
-    public = {("POST", "/api/v1/auth/login")}
+    public = {("POST", "/api/v1/auth/login"), *TOUCH_ID_LOGIN}
     seen = 0
     for route in _routes(app):
         if not (route.path.startswith("/api/v1/") or route.path == "/v1/traces"):
@@ -200,10 +202,10 @@ def test_every_mutating_route_declares_rbac(tmp_path):
 
 def test_every_route_is_authenticated_except_the_public_ones(tmp_path):
     """T3: ALL mounted routes, every method and prefix (`main`'s routers included), carry a guard:
-    `require(...)`, `require_user` or the platform `require_admin`. Public: health and login only
+    `require(...)`, `require_user` or the platform `require_admin`. Public: health and the logins only
     (FastAPI's /docs and /openapi.json are plain Starlette routes, not APIRoutes)."""
     app, _ = _make(f"sqlite:///{tmp_path}/m.db")
-    public = {("GET", "/health"), ("GET", "/ready"), ("POST", "/api/v1/auth/login")}
+    public = {("GET", "/health"), ("GET", "/ready"), ("POST", "/api/v1/auth/login"), *TOUCH_ID_LOGIN}
     unguarded = []
     for route in _routes(app):
         guards = _guards(route.dependant)

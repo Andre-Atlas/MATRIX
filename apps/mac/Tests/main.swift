@@ -63,5 +63,29 @@ check(sameOrigin(URL(string: "http://localhost:3001/")!, origin), false, "other 
 check(sameOrigin(URL(string: "http://localhost.evil.com:3000/")!, origin), false, "other host")
 check(sameOrigin(URL(string: "https://localhost:3000/")!, origin), false, "other scheme")
 
+check(sameOrigin("http", "localhost", 3000, origin), true, "page origin")
+check(sameOrigin("http", "localhost", 0, URL(string: "http://localhost")!), true, "page origin, port of the scheme")
+check(sameOrigin("http", "evil.example", 3000, origin), false, "page of another host")
+check(sameOrigin("file", "", 0, origin), false, "file page")
+
+// Touch ID.
+check(touchRegisterMessage(publicKey: "BPub="), "matrix-touch-id-register-v1\nBPub=", "register text")
+check(touchLoginMessage(keyId: "k1", challenge: "c1"), "matrix-touch-id-login-v1\nk1\nc1", "login text")
+check(isChallenge("aB3_-aB3_-aB3_-aB3"), true, "challenge")
+for bad in ["", "short", "aB3_-aB3_-aB3_-aB3\n", "aB3_-aB3_-aB3_-aB3\nmatrix-touch-id-register-v1", "com espaço com espaço"] {
+    check(isChallenge(bad), false, "bad challenge \(bad.debugDescription)")
+}
+check(isKeyId(String(repeating: "a", count: 32)), true, "key id")
+check(isKeyId("a/b"), false, "bad key id")
+check(isSessionCookie("matrix_session") && isSessionCookie("__Host-matrix_session"), true, "session cookies")
+check(isSessionCookie("matrix_project"), false, "another cookie")
+func failure(_ domain: String, _ code: Int, _ under: NSError? = nil) -> NSError {
+    NSError(domain: domain, code: code, userInfo: under.map { [NSUnderlyingErrorKey: $0] } ?? [:])
+}
+check(wasCancelled(failure("com.apple.LocalAuthentication", -2)), true, "closed by the person")
+check(wasCancelled(failure("CryptoTokenKit", -3, failure("com.apple.LocalAuthentication", -4))), true, "closed by the system, wrapped")
+check(wasCancelled(failure("com.apple.LocalAuthentication", -8)), false, "locked out")
+check(describe(failure("A", 1, failure("B", 2))), "A=1 < B=2", "error text")
+
 print(failures == 0 ? "mac-app: testes ok" : "mac-app: \(failures) falha(s)")
 exit(failures == 0 ? 0 : 1)

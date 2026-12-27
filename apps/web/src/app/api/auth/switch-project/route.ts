@@ -2,6 +2,7 @@
 import { callApi, noStore } from "@/lib/auth-calls";
 import { sameOrigin } from "@/lib/same-origin";
 import {
+  MAX_COOKIE_DAYS,
   PROJECT_ID_RE,
   clearSessionCookies,
   projectCookieName,
@@ -42,10 +43,10 @@ export async function POST(req: Request): Promise<Response> {
   const target = me.memberships.find((m) => m.project.id === id);
   if (!target) return noStore({ detail: "You are not a member of that project." }, 404);
 
-  // Same lifetime as the session cookie: the remaining one is unknown here, so reuse a long
-  // default bounded by the API's own absolute session limit (30 d). The token cookie is untouched.
+  // At least as long as the session cookie, whose lifetime is unknown here (up to a year with "Keep me signed in"): the
+  // project alone opens nothing. The token cookie is untouched.
   const out = noStore({ ok: true, project: target.project, role: target.role });
-  out.headers.append("set-cookie", serializeCookie(projectCookieName(), id, 30 * 86_400));
+  out.headers.append("set-cookie", serializeCookie(projectCookieName(), id, MAX_COOKIE_DAYS * 86_400));
   setLastProject(out.headers, me.user?.id, id);
   return out;
 }

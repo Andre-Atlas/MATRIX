@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { clearSessionCookies, safeNext, sessionCookieConflict, sessionFromCookieHeader } from "@/lib/session-cookie";
 
 // Reachable without a session. /api/auth/expired decides for itself (it clears and redirects).
-const PUBLIC = new Set(["/login", "/api/auth/login", "/api/auth/expired"]);
+const PUBLIC = new Set(["/login", "/api/auth/login", "/api/auth/device/challenge", "/api/auth/device/login", "/api/auth/expired"]);
 
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;

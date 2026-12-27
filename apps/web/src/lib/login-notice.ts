@@ -1,5 +1,7 @@
 // One-shot notices carried across a full navigation (login -> app, logout -> /login) in
 // sessionStorage. Text only, rendered as text; storage failures are ignored.
+import { markSignedOut } from "./touch-id";
+
 export const NOTICE_KEY = "matrix.notice";
 
 export const LOGOUT_UNREVOKED =
@@ -37,6 +39,7 @@ export async function performLogout(fetchImpl: typeof fetch = fetch): Promise<st
   const res = await fetchImpl("/api/auth/logout", { method: "POST", cache: "no-store" });
   const notice = logoutNotice(await res.json().catch(() => null));
   if (notice) saveNotice(notice);
+  markSignedOut();
   return notice;
 }
 

@@ -15,6 +15,7 @@ export const HOST_PREFIX = "__Host-";
 export const TOKEN_RE = /^mxs_[A-Za-z0-9_-]{8,256}$/;
 export const PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const USER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const DEVICE_KEY_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 export type Session = { token: string; projectId: string | null };
 
@@ -93,25 +94,28 @@ export function cookiesSecure(): boolean {
  * Set-Cookie value. HttpOnly always; SameSite=Lax (not Strict: a Strict cookie is not sent on the
  * first top-level navigation from another site, so a link into the app would look logged out;
  * mutations are protected by the same-origin check instead); Secure outside development.
- * `maxAge: 0` clears the cookie.
+ * `maxAge: 0` clears the cookie; `null` gives it no lifetime, so it ends with the browser and never goes to disk.
  */
-export function serializeCookie(name: string, value: string, maxAge: number): string {
+export function serializeCookie(name: string, value: string, maxAge: number | null): string {
   const parts = [`${name}=${value}`, "Path=/", "HttpOnly", "SameSite=Lax"];
   if (cookiesSecure()) parts.push("Secure");
+  if (maxAge === null) return parts.join("; ");
   if (maxAge <= 0) parts.push("Max-Age=0", "Expires=Thu, 01 Jan 1970 00:00:00 GMT");
   else parts.push(`Max-Age=${Math.floor(maxAge)}`);
   return parts.join("; ");
 }
 
-/** Seconds from now to `expiresAt`, clamped to [60 s, 31 d]; null when it is not a valid date. */
+export const MAX_COOKIE_DAYS = 400;
+
+/** Seconds from now to `expiresAt`, clamped to [60 s, 400 d] (the most a browser keeps a cookie); null when it is not a valid date. */
 export function lifetimeSeconds(expiresAt: unknown, now = Date.now()): number | null {
   if (typeof expiresAt !== "string") return null;
   const t = Date.parse(expiresAt);
   if (Number.isNaN(t)) return null;
-  return Math.min(31 * 86_400, Math.max(60, Math.floor((t - now) / 1000)));
+  return Math.min(MAX_COOKIE_DAYS * 86_400, Math.max(60, Math.floor((t - now) / 1000)));
 }
 
-export function setSessionCookies(headers: Headers, token: string, projectId: string | null, maxAge: number) {
+export function setSessionCookies(headers: Headers, token: string, projectId: string | null, maxAge: number | null) {
   headers.append("set-cookie", serializeCookie(sessionCookieName(), token, maxAge));
   if (projectId) headers.append("set-cookie", serializeCookie(projectCookieName(), projectId, maxAge));
   else headers.append("set-cookie", serializeCookie(projectCookieName(), "", 0));
