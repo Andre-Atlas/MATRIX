@@ -7,7 +7,6 @@ from __future__ import annotations
 import copy
 import importlib.util
 import os
-import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -32,8 +31,6 @@ def light():
 
 def _compose_of(tmp_path: Path, env_file: str | None, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
     """The compose command `make stop` would run, without running it."""
-    if shutil.which("make") is None:
-        pytest.skip("make not installed")
     (tmp_path / "deploy").mkdir()
     if env_file is not None:
         (tmp_path / "deploy" / ".env").write_text(env_file)
