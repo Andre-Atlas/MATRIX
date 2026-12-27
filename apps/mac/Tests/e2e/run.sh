@@ -9,6 +9,7 @@ log="$HOME/Library/Logs/MATRIX/app.log"
 shots=${SHOTS:-$S/shots}
 mkdir -p "$S" "$shots"
 cp "$here/other.py" "$S/"
+ln -sf "$(command -v node)" "$S/node"   # the app does not get the PATH of the workflow
 rm -rf "$S/web"
 cp -R apps/web/.next/standalone "$S/web"   # built by the workflow
 cp -R apps/web/.next/static "$S/web/.next/static"
