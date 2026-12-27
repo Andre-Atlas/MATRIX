@@ -633,6 +633,38 @@ jobs:
           grep -q "MATRIX no ar em" "$RUNNER_TEMP/start.out"
           test "$(docker images -q --no-trunc | sort -u)" = "$images"
           test "$(psql "SELECT count(*) FROM projects WHERE id = 'day-probe'")" = 1
+
+          # Automatic backup on the same stack: one, checked, with api and worker back; nothing while it is recent; past
+          # 24 h another one, MATRIX_BACKUP_KEEP=1 deletes only the older automatic one, and one made by hand stays.
+          export MATRIX_BACKUP_MIN_FREE_GB=1
+          autos() { find backups -maxdepth 1 -name '*-auto' | wc -l; }
+          age() { python3 - "$1" <<'PY'
+          import json, pathlib, sys
+          for path in pathlib.Path("backups").glob("*/manifest.json"):
+              manifest = json.loads(path.read_text())
+              manifest["created_at"] = sys.argv[1]
+              path.chmod(0o600)
+              path.write_text(json.dumps(manifest))
+          PY
+          }
+          make backup-auto
+          test "$(autos)" = 1
+          make backup-verify BACKUP="$(echo backups/*-auto)" LIVE=1
+          test "$($COMPOSE ps --status running --services | grep -cxE 'api|worker')" = 2
+          make backup-auto
+          test "$(autos)" = 1
+          make backup BACKUP=backups/by-hand
+          age 2026-01-01T00:00:00Z
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8000/ready && break; sleep 1; done
+          MATRIX_BACKUP_KEEP=1 make backup-auto | tee "$RUNNER_TEMP/auto.out"
+          grep -q "apagados por MATRIX_BACKUP_KEEP=1" "$RUNNER_TEMP/auto.out"
+          test "$(autos)" = 1
+          test -f backups/by-hand/manifest.json
+          make stop
+          age 2026-01-01T00:00:00Z
+          make backup-auto   # nothing to back up, and nothing turned on
+          test "$(running)" = 0
+          rm -rf backups
       # P1 (Ciclo 8, AND-103): Prometheus in the `observability` profile. promtool on the config and on the alert
       # rules (with their unit tests), then the real stack: api, worker and backup-status scraped, the rules loaded,
       # the time of a backup written by scripts/backup.py reaching Prometheus, and the /metrics token in none of the

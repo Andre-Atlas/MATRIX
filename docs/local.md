@@ -277,6 +277,31 @@ Na máquina nova, o caminho é: clonar o repositório na mesma versão (ou mais 
 
 A prova roda no job `deploy` do CI a cada push: stack do compose com dados do `verify_mvp`, artefato e objeto no RustFS, backup, `down -v`, recusas (sem `CONFIRM`, schema mais novo, checksum), restauração em volumes novos, contagens, o mesmo artefato e o mesmo objeto, e `verify_mvp` de novo sobre os dados restaurados.
 
+### 2.8.1 Backup automático (`make backup-schedule`)
+
+```bash
+make backup-schedule     # no Mac: um backup por dia, sozinho, enquanto a stack estiver ligada
+make backup-auto         # a mesma checagem agora: só faz um backup se o último tiver 24 h ou mais
+make backup-unschedule   # tira o agendamento; os backups ficam
+```
+
+O agendamento é um LaunchAgent do seu usuário (`~/Library/LaunchAgents/local.matrix.backup.plist`). De hora em hora ele vê
+se é preciso e, na maioria das vezes, não faz nada. Os backups vão para `backups/<data UTC>-auto/`, já conferidos, e se
+restauram como os outros. O log fica em `backups/auto.log`.
+
+- **O MATRIX para por instantes.** Como no `make backup`, `api` e `worker` param durante a cópia e voltam sozinhos. Com
+  job rodando ele espera a hora seguinte, até o último backup passar de 48 h.
+- **Stack desligada não tem backup.** Ele não liga nada; o próximo sai em até 1 h depois do `make start`, se o último
+  estiver vencido.
+- **Quantos ficam.** Todos, por padrão. Com `MATRIX_BACKUP_KEEP=7` em `deploy/.env`, ficam os 7 últimos automáticos. Os
+  que você fez à mão, e os de antes do agendamento, nunca são apagados.
+- **Se falhar**, aparece um aviso do macOS, a pasta incompleta sai e ele tenta de novo 6 h depois. A tela **Operations** e o
+  alerta `MatrixBackupStale` mostram a hora do último, como já faziam.
+- **O disco do Mac é o mesmo.** Isso protege de perder o volume do Docker, não de perder o Mac. Copie `backups/` para um
+  disco externo de vez em quando.
+
+No Linux, o `make backup-schedule` mostra a linha para pôr no `crontab`.
+
 ### 2.9 Observabilidade: Prometheus e alertas (perfil `observability`)
 
 O `/metrics` da API e do worker ([`docs/metrics.md`](metrics.md)) fica desligado sem `MATRIX_METRICS_TOKEN`. O perfil `observability` sobe um Prometheus que lê os dois e avalia regras de alerta. É opcional: nada depende dele.

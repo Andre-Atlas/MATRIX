@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api dev-web up start stop demo llm-up llm-pull sandbox-image worker-host verify-local verify-scope perf perf-compare perf-baseline ui-map backup restore backup-verify observability-up
+.PHONY: test lint dev-api dev-web up start stop demo llm-up llm-pull sandbox-image worker-host verify-local verify-scope perf perf-compare perf-baseline ui-map backup restore backup-verify backup-auto backup-schedule backup-unschedule observability-up
 
 test:
 	cd server && uv run pytest -q
@@ -192,6 +192,14 @@ ui-map:
 # make backup [BACKUP=pasta-nova]; make restore BACKUP=pasta CONFIRM=1 [ALLOW_REMOTE_DOCKER=1]; make backup-verify BACKUP=pasta [LIVE=1]
 backup:
 	python3 scripts/backup.py --compose "$(COMPOSE)" backup $(if $(BACKUP),--out "$(BACKUP)")
+
+# Automatic backup (docs/local.md, 2.8.1): `backup-auto` makes one only when the last is 24 h old or more;
+# `backup-schedule` has macOS call it every hour (a LaunchAgent of the user), `backup-unschedule` takes that off.
+backup-auto:
+	@python3 scripts/backup_auto.py --compose "$(COMPOSE)" run
+
+backup-schedule backup-unschedule:
+	@python3 scripts/backup_auto.py $(@:backup-%=%)
 
 restore:
 	@test -n "$(BACKUP)" || { echo "Use: make restore BACKUP=backups/<pasta> CONFIRM=1" >&2; exit 1; }
