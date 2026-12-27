@@ -1,33 +1,49 @@
 # Prova do app do Mac (27/12/2026)
 
-Guia: `docs/app-mac.md` (PR #178, já no main). Mac M5 Pro, macOS 27.3, `main` atualizado.
+Guia: `docs/app-mac.md` (PR #178). Mac M5 Pro, macOS 27.3, Xcode 27.3, `main` com a montagem corrigida (PR #180).
 
-## Resultado: parou no passo 1
+## Resumo
 
-`make mac-app-test` falhou ao compilar, antes de montar o app:
+| Passo | Resultado |
+|---|---|
+| 1. `make mac-app-test` | **Passou** ("testes ok", 3,6 s). A primeira tentativa, antes do PR #180, falhou com "unable to load standard library"; agora não. |
+| 1. `make mac-app-install` | **Passou:** montado (416 KB) e instalado em `/Applications/MATRIX.app` em 4,7 s. Os 20 volumes do Docker são os mesmos antes e depois. |
+| 2. Desligar tudo | **Passou:** `make stop`, nenhum contêiner de outro projeto (`docker ps` vazio), Docker Desktop fechado (nenhum processo `Docker.app`, VM parada). O Ollama **não fechou**: o `osascript quit` respondeu "Cancelado pelo usuário" e o app continuou aberto (2 processos); `ollama ps` estava vazio. |
+| 3. `open -a MATRIX` | **FALHOU.** O app mostrou "Outro programa está usando o endereço do MATRIX" 13 s depois de abrir. Sem `ready seconds`, sem `page`, sem `models ok=true`. |
+| 4 a 6 | **Não rodaram** (dependem do passo 3). |
+| 7. Restaurar | Feito: app instalado, MATRIX ligado, opcionais religados, mesmos volumes. |
+
+## O que falhou, e por quê
+
+`app.log` (completo em `registros/app.log`):
 
 ```
-swiftc -module-name MATRIXTests -o apps/mac/build/tests apps/mac/Sources/Core.swift apps/mac/Tests/main.swift
-<unknown>:0: error: unable to load standard library for target 'arm64-apple-macosx27.3.0'
-make: *** [mac-app-test] Error 1
+2026-12-27T04:03:05Z starting folder=/Users/andreatlas/MATRIX rebuild=false
+2026-12-27T04:03:18Z failed Outro programa está usando o endereço do MATRIX
 ```
 
-O erro não vem do código do MATRIX: um `print(1)` de uma linha, compilado com `swiftc` fora do projeto, dá o mesmo erro. O ambiente é:
+- O `make start` que o app rodou **deu certo** (`start.log`: "MATRIX no ar em 13 s", todos os contêineres `Healthy`; o Docker Desktop foi aberto pelo app). Quem falhou foi a conferência seguinte.
+- Essa conferência está em `apps/mac/Sources/main.swift` (`checkAndOpen`, linha 88): ela baixa `/login` e exige que a página contenha `<title>MATRIX`. A página real tem `<title>Sign in · MATRIX</title>`, então a conferência nunca acha o MATRIX e mostra o erro de "outro programa na porta", mesmo com o MATRIX respondendo (`curl http://localhost:3000/` dá 307 para `/login`, e `/login` devolve 200).
+- Quem escuta as portas 3000 e 8000 é o `com.docker.backend`, o repasse de portas do próprio Docker, como esperado; não havia outro programa.
 
-- `xcode-select -p` aponta para `/Applications/Xcode.app/Contents/Developer`; Xcode 27.3 (build 27C47), `swiftc` 6.4.4 (swift-driver 1.168.6), alvo `arm64-apple-macosx27.3.0`.
-- O SDK do Xcode (`xcrun --show-sdk-path`) é o `MacOSX.sdk` dentro do Xcode. As ferramentas de linha de comando (`/Library/Developer/CommandLineTools`) também estão instaladas, com SDKs 26, 26.5 e 27.3.
+É um defeito do app (a regra do título), não do Docker nem do MATRIX. Não contornei: não mudei o código nem o título da página.
 
-Ou seja, o compilador do Xcode instalado não encontra a biblioteca padrão do Swift para o macOS 27.3. Não tentei contornar (trocar `DEVELOPER_DIR`, `SDKROOT` ou `xcode-select`), porque isso muda a máquina além do combinado.
+## O que o app já provou
 
-## O que ficou sem prova
+- Abrir com tudo desligado, inclusive o Docker Desktop fechado: o app abriu o Docker sozinho e o `make start` terminou em 13 s.
+- Fechar (`osascript -e 'quit app "MATRIX"'`, resposta "User canceled" normal): `app.log` registra `stopped ok=true seconds=2` e nenhum contêiner ficou ligado.
 
-`make mac-app-install`, o desligar tudo, abrir e fechar o app, os tempos de abertura, a memória parada e a abertura com o Docker já ligado. Nada disso rodou.
+## O que não deu para verificar
 
-## O que se sabe do estado
+- Tempos de abertura (`ready seconds`), a linha `page`, `models ok=true`, memória e CPU do app e dos processos WebKit parado, e a abertura com o Docker já ligado.
+- O limite de 3 GiB do ClickHouse durante a abertura pelo app (conferi só depois de religar pelo `make start`: 3 GiB, perfil leve valendo).
+- Fotos da abertura e da tela pronta: o macOS não deixou (`screencapture`: "could not create image from display").
+- O login: é do André; não digitei senha.
 
-- O app **não foi instalado** (`/Applications/MATRIX.app` não existe) e nenhum arquivo do app foi criado em Aplicativos.
-- O MATRIX continuou ligado como estava, com os mesmos 20 volumes (`docker volume ls`); nada foi parado, apagado ou reconstruído neste passo.
+## Estado final
+
+App instalado em `/Applications/MATRIX.app`, MATRIX ligado em perfil leve (ClickHouse com 3 GiB), Prometheus, backup-status e RustFS religados, agendamento do backup ativo, 20 volumes iguais aos de antes. O Ollama segue aberto.
 
 ## O que falta
 
-Alguém com o Xcode 27.3 em ordem (por exemplo reabrir o Xcode para ele terminar a instalação dos componentes, ou apontar `xcode-select` para as ferramentas de linha de comando) e repetir: `make mac-app-test` e `make mac-app-install`.
+Ajustar a conferência do app para aceitar o título real (por exemplo `MATRIX` em qualquer posição do `<title>`), refazer o `make mac-app-install` e repetir os passos 3 a 6.
