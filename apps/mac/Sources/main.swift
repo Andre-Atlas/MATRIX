@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func show(_ problem: Problem, log: String) {
         phase = .failed
+        window.subtitle = ""
         stack.note("failed \(problem.title)")
         let labels: [Problem.Action: String] = [.retry: "Tentar de novo", .chooseFolder: "Escolher a pasta…", .openDocker: "Abrir o Docker"]
         showSplash("failed", [
