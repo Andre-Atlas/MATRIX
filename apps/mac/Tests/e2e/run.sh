@@ -1,5 +1,5 @@
 #!/bin/bash
-# Opens and closes the installed app on a Mac with nothing on it, against a fake docker (CI only: it writes
+# Opens and closes the installed app on a Mac with nothing on it, against a fake docker and the real web in mock mode (CI only: it writes
 # /usr/local/bin/docker, /Applications/Docker.app and deploy/.env). The app says what it did in ~/Library/Logs/MATRIX/app.log.
 set -euo pipefail
 [ "${CI:-}" = true ] || { echo "run.sh: only in CI" >&2; exit 1; }
@@ -8,7 +8,10 @@ S=/tmp/matrix-app-e2e
 log="$HOME/Library/Logs/MATRIX/app.log"
 shots=${SHOTS:-$S/shots}
 mkdir -p "$S" "$shots"
-cp "$here/web.py" "$S/"
+cp "$here/other.py" "$S/"
+rm -rf "$S/web"
+cp -R apps/web/.next/standalone "$S/web"   # built by the workflow
+cp -R apps/web/.next/static "$S/web/.next/static"
 sudo install -m 755 "$here/docker" /usr/local/bin/docker
 sed 's/change-me/ci-value/' deploy/.env.example | sed 's|^MATRIX_WEB_ORIGIN=.*|MATRIX_WEB_ORIGIN=http://localhost:3000|' > deploy/.env
 
@@ -43,7 +46,7 @@ echo 4 > "$S/slow"
 open /Applications/MATRIX.app
 sleep 7; shot 1-ligando
 wait_for "ready seconds=" 60
-wait_for "page / MATRIX true true" 20
+wait_for "page /login Sign in · MATRIX true true" 20   # title, secure context, clipboard
 wait_for "models ok=false" 40
 sleep 1; shot 2-no-ar
 answers
@@ -70,20 +73,35 @@ running
 pkill -f '^/Applications/MATRIX.app/Contents/MacOS/MATRIX'; wait_gone
 rm "$S/jobs"
 
-step "Set to stay on: closing leaves MATRIX running"
+step "Signing in, and set to stay on: closing leaves MATRIX running, and the session is there when it opens again"
 defaults write local.matrix.app keepRunningWhenClosed -bool true
 open /Applications/MATRIX.app
-wait_for "ready seconds=" 30
+wait_for "page /login" 30
+sleep 1
+osascript -e 'tell application "System Events"
+keystroke "demo@example.com"
+keystroke tab
+keystroke "demo-password-123"
+keystroke return
+end tell'
+wait_for "page /projects MATRIX" 20
+sleep 2; shot 7-dentro
 quit
 wait_gone
 saw "closed, left on"
 answers
+: > "$log"
+open /Applications/MATRIX.app
+wait_for "page /projects MATRIX" 30
 defaults delete local.matrix.app keepRunningWhenClosed
+quit
+wait_for "stopped ok=true" 20
+wait_gone
 
 step "MATRIX goes away while the app is open"
 open /Applications/MATRIX.app
 wait_for "ready seconds=" 30
-wait_for "page / MATRIX" 20
+wait_for "page /login" 20
 kill "$(cat "$S/web.pid")"; rm "$S/web.pid"
 osascript -e 'tell application "System Events" to keystroke "r" using command down'
 wait_for "failed O MATRIX parou de responder" 20

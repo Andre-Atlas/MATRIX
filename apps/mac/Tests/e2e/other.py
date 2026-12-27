@@ -1,12 +1,10 @@
-"""The page that stands in for the MATRIX web in run.sh."""
+"""Another program on the port of the MATRIX web, for run.sh."""
 
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from socketserver import ThreadingTCPServer
 
-TITLE = Path("/tmp/matrix-app-e2e/title")
-PAGE = """<!doctype html><title>{0}</title><body style="background:#09090b;color:#e4e4e7;font:16px system-ui;padding:40px">
-<h1>{0}</h1><p>Tela de teste no lugar da web.</p>"""
+PAGE = f"<!doctype html><title>{Path('/tmp/matrix-app-e2e/title').read_text().strip()}</title>"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -14,7 +12,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        self.wfile.write(PAGE.format(TITLE.read_text().strip() if TITLE.exists() else "MATRIX").encode())
+        self.wfile.write(PAGE.encode())
 
 
 # Not HTTPServer: it looks its own name up when it binds, which can take half a minute on macOS.
