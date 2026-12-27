@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 import uuid
 
 import pytest
@@ -177,6 +178,8 @@ async def test_a_refused_budget_rolls_back_both_windows(env):
 
 @pytest.mark.asyncio
 async def test_a_project_refusal_does_not_count_against_the_keys_window(env):
+    now = time.time()
+    env.gw.rate_limiter.clock = lambda: now  # one window for the whole test
     env.gw.rate_limiter.set_project_limits(env.pid, rpm=1, tpm=10**9)
     vk = env.key(rpm_limit=1_000)
     await env.gw.route_chat_completion(env.pid, "gpt-4o-mini", MSG, provider="mock", virtual_key=vk)

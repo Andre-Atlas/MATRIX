@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -350,6 +351,8 @@ def test_a_rate_limited_key_cannot_fill_the_log_with_a_dead_arm(env):
     mid = _served(env)
     _route(env, _arm("champion", "matrix/demo@champion"))
     env["client"].delete(f"/api/v1/models/{mid}/aliases/champion", headers=env["roles"]["admin"])
+    now = time.time()
+    env["app"].state.gateway_router.rate_limiter.clock = lambda: now  # one window for the whole test
     headers = _key(env, rpm_limit=2)
     assert [_chat(env, "s", headers=headers).status_code for _ in range(4)] == [404, 404, 429, 429]
     assert len(_rows(env)) == 2

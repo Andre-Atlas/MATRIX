@@ -554,6 +554,8 @@ def test_virtual_key_limits_budget_models_and_expiry(env):
     application, client, _pid, _oid, heads = env
     msg = {"messages": [{"role": "user", "content": "hello"}], "provider": "mock"}
 
+    now = time.time()
+    application.state.gateway_router.rate_limiter.clock = lambda: now  # one window for the whole test
     rpm = {"Authorization": f"Bearer {_create_key(client, heads, rpm_limit=1)['secret']}"}
     assert client.post(CHAT, headers=rpm, json={"model": "a", **msg}).status_code == 200
     resp = client.post(CHAT, headers=rpm, json={"model": "b", **msg})
