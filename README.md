@@ -61,6 +61,9 @@ make dev-web   # web em :3000
    make up   # docker compose -f deploy/compose.yaml up --build
    ```
 
+   No dia a dia, `make start` liga tudo em segundo plano sem refazer as imagens, e `make stop` desliga tudo sem apagar
+   dados e devolve a memória do Docker ([docs/local.md](docs/local.md), 2.3.1).
+
 3. Crie o primeiro usuário e o projeto (o CLI lê a senha do terminal; ela não vai na linha de comando):
 
    ```bash
