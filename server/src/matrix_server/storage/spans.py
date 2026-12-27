@@ -17,6 +17,7 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import math
 import re
 import threading
@@ -29,6 +30,8 @@ from urllib.parse import unquote, urlsplit
 
 from matrix_server.config import Settings
 from matrix_server.domain.spans import SessionSummary, Span, SpanKind, TraceSummary, input_text
+
+logger = logging.getLogger(__name__)
 
 PREVIEW_CHARS = 300
 MAX_LIMIT = 500
@@ -637,6 +640,10 @@ def _finite(value: Any) -> float:
 _READ_THREADS = 8
 
 
+# The TTL `apply_retention` writes, as ClickHouse prints it back.
+_RETENTION_TTL = re.compile(r"\bTTL toDateTime\(start_time\) \+ toIntervalDay\((\d+)\)")
+
+
 class ClickHouseSpanStore:
     """Spans in a ClickHouse `ReplacingMergeTree(version)` table, parameterized queries only.
 
@@ -657,7 +664,6 @@ class ClickHouseSpanStore:
         url: str,
         database: str = "matrix",
         *,
-        ttl_days: int | None = None,
         async_insert: bool = True,
         client: Any = None,
     ) -> None:
@@ -665,7 +671,6 @@ class ClickHouseSpanStore:
             raise ValueError("invalid ClickHouse database name")
         self.database = database
         self.table = f"`{database}`.`spans`"
-        self.ttl_days = ttl_days
         self._insert_settings = dict(ASYNC_INSERT_SETTINGS) if async_insert else {}
         self._client = client if client is not None else self._connect(url)
         self._version_lock = threading.Lock()
@@ -700,9 +705,6 @@ class ClickHouseSpanStore:
 
     def ensure_schema(self) -> None:
         columns = ",\n    ".join(f"`{name}` {ctype}" for name, ctype in _COLUMNS)
-        ttl = ""
-        if self.ttl_days is not None:
-            ttl = f"\nTTL toDateTime(start_time) + INTERVAL {int(self.ttl_days)} DAY"
         self._client.command(f"CREATE DATABASE IF NOT EXISTS `{self.database}`")
         self._client.command(
             f"""
@@ -715,7 +717,7 @@ CREATE TABLE IF NOT EXISTS {self.table} (
 )
 ENGINE = ReplacingMergeTree(version)
 PARTITION BY toYYYYMM(start_time)
-ORDER BY (project_id, trace_id, start_time, span_id){ttl}
+ORDER BY (project_id, trace_id, start_time, span_id)
 SETTINGS index_granularity = 8192
 """
         )
@@ -729,6 +731,34 @@ SETTINGS index_granularity = 8192
             raise RuntimeError(
                 f"{self.table} uses {engine[0][0]}; drop it so it is recreated as ReplacingMergeTree"
             )
+
+    def retention_days(self) -> int | None:
+        """Days the table keeps a span, or `None` when it keeps them all."""
+        ttl = _RETENTION_TTL.search(self._table_ddl())
+        return int(ttl.group(1)) if ttl else None
+
+    def _table_ddl(self) -> str:
+        rows = self._client.query(
+            "SELECT create_table_query FROM system.tables WHERE database = {db:String} AND name = 'spans'",
+            parameters={"db": self.database},
+        ).result_rows
+        return str(rows[0][0]) if rows else ""
+
+    def apply_retention(self, days: int | None) -> bool:
+        """Make the table keep spans for `days` (by `start_time`), or for good with `None`; `True` if it changed.
+
+        ClickHouse deletes the expired spans by itself, in background merges, within hours of a new deadline and as
+        days go by. Only a changed deadline alters the table, so restarts cost nothing. `None` only takes off a TTL
+        written here: one an operator wrote by hand stays."""
+        if self.retention_days() == days:
+            return False
+        if days is None:
+            self._client.command(f"ALTER TABLE {self.table} REMOVE TTL")
+        else:
+            self._client.command(
+                f"ALTER TABLE {self.table} MODIFY TTL toDateTime(start_time) + toIntervalDay({int(days)})"
+            )
+        return True
 
     def drop_database(self) -> None:
         self._client.command(f"DROP DATABASE IF EXISTS `{self.database}`")
@@ -1190,11 +1220,28 @@ def build_span_store(settings: Settings) -> SpanStore:
     return MemorySpanStore()
 
 
+def apply_span_retention(store: SpanStore, days: int | None) -> None:
+    """Apply `MATRIX_SPAN_RETENTION_DAYS` when the API starts. Only the API does it, so a worker started without the
+    variable never undoes it. A failure is logged and the API starts anyway: the traces just stay."""
+    if not isinstance(store, ClickHouseSpanStore):
+        return
+    try:
+        changed = store.apply_retention(days)
+    except Exception:
+        logger.exception("could not apply MATRIX_SPAN_RETENTION_DAYS; the spans table keeps its current retention")
+        return
+    if changed and days is None:
+        logger.warning("spans are now kept forever (MATRIX_SPAN_RETENTION_DAYS is empty)")
+    elif changed:
+        logger.warning("spans older than %d days are now deleted (MATRIX_SPAN_RETENTION_DAYS)", days)
+
+
 __all__ = [
     "ClickHouseSpanStore",
     "InvalidCursor",
     "MemorySpanStore",
     "SpanStore",
+    "apply_span_retention",
     "build_span_store",
     "decode_cursor",
     "encode_cursor",
