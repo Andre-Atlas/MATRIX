@@ -623,16 +623,6 @@ jobs:
           make start
           $COMPOSE --profile dev up -d rustfs
           psql "INSERT INTO projects (id, name, created_at) VALUES ('day-probe', 'day-probe', now())"
-          before=$(volumes)
-          images=$(docker images -q --no-trunc | sort -u)
-          make stop | tee "$RUNNER_TEMP/stop.out"
-          test "$(running)" = 0
-          test "$(volumes)" = "$before"
-          grep -q "MATRIX desligado" "$RUNNER_TEMP/stop.out"
-          make start | tee "$RUNNER_TEMP/start.out"
-          grep -q "MATRIX no ar em" "$RUNNER_TEMP/start.out"
-          test "$(docker images -q --no-trunc | sort -u)" = "$images"
-          test "$(psql "SELECT count(*) FROM projects WHERE id = 'day-probe'")" = 1
 
           # Automatic backup on the same stack: one, checked, with api and worker back; nothing while it is recent; past
           # 24 h another one, MATRIX_BACKUP_KEEP=1 deletes only the older automatic one, and one made by hand stays.
@@ -660,11 +650,21 @@ jobs:
           grep -q "apagados por MATRIX_BACKUP_KEEP=1" "$RUNNER_TEMP/auto.out"
           test "$(autos)" = 1
           test -f backups/by-hand/manifest.json
-          make stop
           age 2026-01-01T00:00:00Z
-          make backup-auto   # nothing to back up, and nothing turned on
+
+          before=$(volumes)
+          images=$(docker images -q --no-trunc | sort -u)
+          make stop | tee "$RUNNER_TEMP/stop.out"
+          test "$(running)" = 0
+          test "$(volumes)" = "$before"
+          make backup-auto   # the stack is off: nothing to back up, and nothing turned on
           test "$(running)" = 0
           rm -rf backups
+          grep -q "MATRIX desligado" "$RUNNER_TEMP/stop.out"
+          make start | tee "$RUNNER_TEMP/start.out"
+          grep -q "MATRIX no ar em" "$RUNNER_TEMP/start.out"
+          test "$(docker images -q --no-trunc | sort -u)" = "$images"
+          test "$(psql "SELECT count(*) FROM projects WHERE id = 'day-probe'")" = 1
       # P1 (Ciclo 8, AND-103): Prometheus in the `observability` profile. promtool on the config and on the alert
       # rules (with their unit tests), then the real stack: api, worker and backup-status scraped, the rules loaded,
       # the time of a backup written by scripts/backup.py reaching Prometheus, and the /metrics token in none of the
