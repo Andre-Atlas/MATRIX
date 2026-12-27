@@ -130,6 +130,17 @@ def test_rewrite_create_table_targets_the_staging_database(ddl):
     assert out.split("(", 1)[1] == ddl.split("(", 1)[1]  # columns and engine untouched
 
 
+def test_rewrite_create_table_drops_the_retention():
+    """A restored old backup must not lose rows on the way in; the API puts the retention back when it starts."""
+    ddl = (
+        "CREATE TABLE matrix.spans\n(\n    `start_time` DateTime64(6, 'UTC')\n)\nENGINE = ReplacingMergeTree(version)\n"
+        "ORDER BY start_time\nTTL toDateTime(start_time) + toIntervalDay(90)\nSETTINGS index_granularity = 8192"
+    )
+    out = backup.rewrite_create_table(ddl, "matrix_restore", "spans")
+    assert "TTL" not in out
+    assert out.endswith("ORDER BY start_time\nSETTINGS index_granularity = 8192")
+
+
 def test_rewrite_create_table_refuses_other_statements():
     with pytest.raises(backup.BackupError):
         backup.rewrite_create_table("CREATE VIEW matrix.v AS SELECT 1", "x", "v")

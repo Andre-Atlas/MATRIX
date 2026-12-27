@@ -418,6 +418,11 @@ e no host `MATRIX_WORKER_KINDS=benchmark.run.lm_eval,mlops.evaluate.lm_eval,sand
 
 Com a stack no ar e `web`, `api` e `worker` parados (ficam só os bancos), `make perf-baseline` mede o antes e confere o ruído da máquina; depois das mudanças, `make perf LABEL=depois` e `make perf-compare A=antes B=depois`. O script só cria e apaga o banco `matrix_perf`; os dados do dia a dia não são tocados. Plano, métricas e regra de ruído: [plano de medição](atlas/2026-12-25-otimizacao/plano-de-medicao.md). `make ui-map` lista as telas, as rotas de cada uma e as ligações entre as áreas do menu.
 
+### 2.12 Prazo para guardar traces (`MATRIX_SPAN_RETENTION_DAYS`)
+
+Por padrão os traces ficam para sempre. Para o disco parar de crescer, escolha um prazo em dias; os mais velhos são
+apagados de vez, inclusive os que já estão gravados. Como ligar, o que some e o que fica: [`docs/retention.md`](retention.md).
+
 ## 3. Tempos esperados em CPU
 
 Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade da rede e número de núcleos):

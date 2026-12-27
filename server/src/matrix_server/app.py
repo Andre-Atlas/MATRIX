@@ -56,7 +56,7 @@ from matrix_server.storage.db import (
 )
 from matrix_server.storage.db_roles import superuser_warning
 from matrix_server.storage.jobs import JobQuotaExceeded
-from matrix_server.storage.spans import build_span_store
+from matrix_server.storage.spans import apply_span_retention, build_span_store
 
 logger = logging.getLogger(__name__)
 
@@ -180,6 +180,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db_engine = engine
     app.state.session_factory = make_session_factory(engine)
     app.state.span_store = build_span_store(settings)
+    apply_span_retention(app.state.span_store, settings.span_retention_days)
     app.state.otlp_queue = build_otlp_queue(settings, app.state.span_store)
     app.state.metric_store = build_metric_store(settings)
     app.state.gateway_router = GatewayRouter(
