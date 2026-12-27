@@ -23,6 +23,11 @@ from sqlalchemy.orm import Session
 
 from matrix_server.egress.local_models import local_model_client, resolve_local_model_base_url
 from matrix_server.egress.policy import EgressError
+from matrix_server.gateway.errors import (
+    ProviderBadAnswerError,
+    ProviderExecutionError,
+    ProviderNotConfiguredError,
+)
 from matrix_server.gateway.local_catalog import (
     LOCAL_ENDPOINTS_ENV,
     GatewayLocalSettings,
@@ -31,14 +36,7 @@ from matrix_server.gateway.local_catalog import (
 )
 from matrix_server.gateway.local_gate import DEFAULT_CONCURRENCY, GateLease, local_model_gate
 from matrix_server.gateway.local_stream import LocalStream, LocalStreamError, open_local_stream
-from matrix_server.gateway.router import (
-    OPENAI_ALLOWED_PARAMS,
-    BaseProvider,
-    ProviderBadAnswerError,
-    ProviderExecutionError,
-    ProviderNotConfiguredError,
-    filter_provider_params,
-)
+from matrix_server.gateway.providers import OPENAI_ALLOWED_PARAMS, BaseProvider, filter_provider_params
 from matrix_server.gateway.streaming import UpstreamStream, iter_sse_json
 from matrix_server.gateway.tokens import estimate_input_tokens
 
