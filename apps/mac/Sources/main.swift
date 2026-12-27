@@ -185,8 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         stack.note("closing with running jobs=\(jobs)")
         let alert = NSAlert()
         alert.messageText = jobs == 1 ? "Há um trabalho em andamento" : "Há \(jobs) trabalhos em andamento"
-        alert.informativeText = "Se você desligar, ele tem até 2 minutos para terminar. O que não terminar volta para a fila e "
-            + "recomeça quando você abrir o MATRIX de novo."
+        alert.informativeText = "Se você desligar, \(jobs == 1 ? "ele tem" : "eles têm") até 2 minutos para terminar. O que não "
+            + "terminar volta para a fila e recomeça quando você abrir o MATRIX de novo."
         alert.addButton(withTitle: "Fechar e deixar ligado")
         alert.addButton(withTitle: "Desligar")
         alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}"

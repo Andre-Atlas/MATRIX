@@ -85,6 +85,9 @@ open /Applications/MATRIX.app
 wait_for "ready seconds=" 30
 wait_for "page / MATRIX" 20
 kill "$(cat "$S/web.pid")"; rm "$S/web.pid"
+osascript -e 'tell application "System Events" to keystroke "r" using command down'
+wait_for "failed O MATRIX parou de responder" 20
+sleep 1; shot 6-parou
 quit; wait_gone
 
 step "Closing in the middle of turning on stops the command too"

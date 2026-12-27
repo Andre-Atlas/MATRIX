@@ -75,7 +75,8 @@ final class Stack {
     }
 
     func stop(completion: @escaping (Bool, String) -> Void) {
-        // With Docker closed there is nothing running, and `make stop` would only fail.
+        // Without the folder the app never turned anything on; with Docker closed there is nothing running.
+        guard FileManager.default.fileExists(atPath: folder + "/deploy/.env") else { return completion(true, "") }
         DispatchQueue.global().async {
             let awake = capture(["docker", "info", "--format", "{{.ServerVersion}}"], environment: self.environment) != nil
             DispatchQueue.main.async {
