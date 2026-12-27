@@ -44,7 +44,7 @@ import anyio
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from matrix_server.gateway.router import ProviderBusyError
+from matrix_server.gateway.errors import ProviderBusyError
 
 DEFAULT_CONCURRENCY = 8
 
