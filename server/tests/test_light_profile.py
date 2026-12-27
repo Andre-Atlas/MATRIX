@@ -108,9 +108,9 @@ def test_the_mounted_files_exist(light):
 
 def test_clickhouse_accepts_the_small_merge_pool():
     """ClickHouse refuses to start when a `number_of_free_entries_in_pool_*` is above background_pool_size times
-    background_merges_mutations_concurrency_ratio (2 by default)."""
+    background_merges_mutations_concurrency_ratio."""
     root = ET.parse(ROOT / "deploy" / "clickhouse" / "light.xml").getroot()
-    tasks = int(root.findtext("background_pool_size")) * 2
+    tasks = int(root.findtext("background_pool_size")) * int(root.findtext("background_merges_mutations_concurrency_ratio"))
     entries = [int(node.text) for node in root.find("merge_tree")]
     assert len(entries) == 3 and all(e <= tasks for e in entries)
 

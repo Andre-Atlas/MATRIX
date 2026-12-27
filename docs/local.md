@@ -137,12 +137,15 @@ sentidos: só os contêineres são recriados, nenhum volume é tocado.
 
 | O quê | Padrão | Perfil leve |
 |---|---|---|
-| Memória do ClickHouse | sem limite (ele usa até 90 % da memória do Docker) | 1,5 GB (`MATRIX_LIGHT_CLICKHOUSE_MEMORY`) |
+| Memória do ClickHouse | sem limite (ele usa até 90 % da memória do Docker) | 3 GB (`MATRIX_LIGHT_CLICKHOUSE_MEMORY`) |
 | Threads de fundo do ClickHouse | 512 de agendamento e 16 de merge, entre outras | 32 de agendamento e 4 de merge |
 | Núcleos por consulta do ClickHouse | todos | até 4 |
 | Cache de marcas do ClickHouse | até 5 GB | até 512 MB |
 | Tabelas de log internas do ClickHouse | gravam o tempo todo | desligadas, menos `query_log` e `crash_log` |
 | Checagem de saúde do ClickHouse, PostgreSQL e API | a cada 5 s (worker: 15 s) | a cada 30 s |
+
+O limite é um teto, não o uso: parado, o ClickHouse fica bem abaixo dele. Com 1,5 GB, a carga de gravação do `make perf`
+no Mac passou do limite e a API respondeu 503 aos traces; por isso são 3 GB. Não baixe sem repetir essa medida.
 
 O que se perde: uma consulta que varre muitos traces pode demorar mais, por usar menos núcleos, e uma muito grande pode
 falhar com `MEMORY_LIMIT_EXCEEDED` (aumente `MATRIX_LIGHT_CLICKHOUSE_MEMORY` ou volte ao padrão). Um serviço que trava

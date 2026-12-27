@@ -6,6 +6,8 @@
 
     <!-- Threads de fundo. O padrão soma centenas de threads paradas (só a de agendamento são 512). -->
     <background_pool_size>4</background_pool_size>
+    <!-- Um merge por thread, não dois: o que sobe a memória na ingestão pesada são os merges ao mesmo tempo. -->
+    <background_merges_mutations_concurrency_ratio>1</background_merges_mutations_concurrency_ratio>
     <background_schedule_pool_size>32</background_schedule_pool_size>
     <background_common_pool_size>4</background_common_pool_size>
     <background_move_pool_size>2</background_move_pool_size>
@@ -14,7 +16,7 @@
     <background_message_broker_schedule_pool_size>2</background_message_broker_schedule_pool_size>
     <background_distributed_schedule_pool_size>2</background_distributed_schedule_pool_size>
     <max_thread_pool_free_size>64</max_thread_pool_free_size>
-    <!-- O ClickHouse não sobe se estes três passarem do número de tarefas do pool (4 x 2 = 8); o padrão é 20, 8 e 25. -->
+    <!-- O ClickHouse não sobe se estes três passarem do número de tarefas do pool (4 x 1 = 4); o padrão é 20, 8 e 25. -->
     <merge_tree>
         <number_of_free_entries_in_pool_to_execute_mutation>2</number_of_free_entries_in_pool_to_execute_mutation>
         <number_of_free_entries_in_pool_to_lower_max_size_of_merge>2</number_of_free_entries_in_pool_to_lower_max_size_of_merge>

@@ -672,7 +672,7 @@ jobs:
 
           sed -i 's/^MATRIX_LIGHT=.*/MATRIX_LIGHT=1/' deploy/.env
           make start
-          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$(cid)")" = 1610612736
+          test "$(docker inspect -f '{{.HostConfig.Memory}}' "$(cid)")" = 3221225472
           test "$(setting background_schedule_pool_size)" = 32
           test "$(setting background_pool_size)" = 4
           test "$(setting mark_cache_size)" = 536870912
@@ -688,6 +688,18 @@ jobs:
           test "$(log_rows "$noisy")" = "$noisy_before"
           test "$(ch "SELECT count() > 0 FROM system.query_log WHERE event_time > now() - 300")" = 1
           idle "ClickHouse, light"
+          # Heavy writes, twice from empty databases, with the light settings: the first limit chosen (1.5 GB) failed here
+          # on the Mac, with 503 on /v1/traces. No query or merge may hit the memory limit.
+          docker compose -f deploy/compose.yaml stop api worker web
+          peak="$RUNNER_TEMP/light-memory.txt"; : > "$peak"
+          (while sleep 1; do ch "SELECT value FROM system.metrics WHERE metric = 'MemoryTracking'" >> "$peak" 2>/dev/null || true; done) &
+          sampler=$!
+          uv run --project server --with opentelemetry-exporter-otlp-proto-http --with psutil python scripts/perf/bench.py \
+            --out "$RUNNER_TEMP/light-perf" medir --label light --rounds 2 --no-profile --flows gravacao,leituras,carga
+          kill "$sampler"
+          echo "ClickHouse, light, peak under load: $(( $(sort -n "$peak" | tail -n1) / 1048576 )) MiB" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(ch "SELECT sum(value) FROM system.errors WHERE name = 'MEMORY_LIMIT_EXCEEDED'")" = 0
+          make start
           test "$(pids)" -lt "$((default_pids / 2))"
           test "$(rows)" -ge "$before"
           light_rows=$(rows)

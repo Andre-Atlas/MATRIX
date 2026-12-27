@@ -383,7 +383,7 @@ def check_native_override(doc: dict) -> list[str]:
 
 
 LIGHT_OVERRIDE = "compose.light.yaml"
-LIGHT_MEMORY = "${MATRIX_LIGHT_CLICKHOUSE_MEMORY:-1536m}"
+LIGHT_MEMORY = "${MATRIX_LIGHT_CLICKHOUSE_MEMORY:-3g}"
 LIGHT_MOUNTS = (
     "./clickhouse/light.xml:/etc/clickhouse-server/config.d/matrix-light.xml:ro",
     "./clickhouse/light-users.xml:/etc/clickhouse-server/users.d/matrix-light.xml:ro",
