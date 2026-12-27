@@ -1,5 +1,6 @@
 #!/bin/sh
-# Stands in for docker in run.sh: it "runs" MATRIX as a small web server, so the app, the Makefile and WebKit are real.
+# Stands in for docker in run.sh: `up` starts the web of this repository in mock mode, so the screens, the sign-in, the
+# app, the Makefile and WebKit are real. With the file `title` there, a page of another program answers instead.
 S=/tmp/matrix-app-e2e
 printf '%s\n' "$*" >> "$S/calls"
 line() { echo " Container matrix-$1-1  $2" >&2; }
@@ -13,7 +14,9 @@ case "$*" in
 		line clickhouse Healthy; line migrate Exited; line api Started; sleep 1
 		line api Healthy; line worker Healthy; line web Started
 		if [ ! -f "$S/web.pid" ]; then
-			nohup python3 "$S/web.py" >"$S/web.log" 2>&1 &
+			if [ -f "$S/title" ]; then set -- python3 "$S/other.py"; else set -- "$S/node" "$S/web/server.js"; fi
+			MATRIX_MOCK=1 MATRIX_WEB_ORIGIN=http://localhost:3000 MATRIX_INSECURE_COOKIES=1 HOSTNAME=127.0.0.1 PORT=3000 \
+				nohup "$@" >"$S/web.log" 2>&1 &
 			echo $! > "$S/web.pid"
 		fi ;;
 	"compose "*" stop"*) [ ! -f "$S/web.pid" ] || kill "$(cat "$S/web.pid")"; rm -f "$S/web.pid" ;;

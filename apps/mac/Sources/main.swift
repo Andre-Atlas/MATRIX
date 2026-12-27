@@ -85,11 +85,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let page = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
             DispatchQueue.main.async {
                 guard self.phase == .starting else { return }
-                guard page.contains("<title>MATRIX") else { return self.show(notMatrix, log: "") }
+                guard isMatrixPage(page) else { return self.show(notMatrix, log: "") }
                 self.phase = .ready
                 self.stack.note("ready seconds=\(Int(Date().timeIntervalSince(self.startedAt))) url=\(url.absoluteString)")
                 self.splashReady = false
                 self.web.load(URLRequest(url: url))
+                self.window.makeFirstResponder(self.web)
                 self.stack.startModels { ok in
                     self.stack.note("models ok=\(ok)")
                     if !ok && self.phase == .ready { self.window.subtitle = "Modelos locais desligados: o Ollama não abriu" }
