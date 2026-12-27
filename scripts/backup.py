@@ -227,12 +227,18 @@ def check_image_head(compose: Compose, head: str) -> None:
         )
 
 
+_TTL_RE = re.compile(r"\s+TTL toDateTime\(start_time\) \+ toIntervalDay\(\d+\)")
+
+
 def rewrite_create_table(ddl: str, database: str, table: str) -> str:
     """Troca o nome qualificado do `CREATE TABLE` do ClickHouse pelo banco de destino da restauração."""
     pattern = re.compile(r"^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`[^`]+`|[\w.]+)(?:\.(?:`[^`]+`|\w+))?", re.IGNORECASE)
     if not pattern.match(ddl):
         raise BackupError(f"DDL inesperado para a tabela {table}: {ddl[:80]!r}")
-    return pattern.sub(f"CREATE TABLE {quote_ch(database)}.{quote_ch(table)}", ddl, count=1)
+    renamed = pattern.sub(f"CREATE TABLE {quote_ch(database)}.{quote_ch(table)}", ddl, count=1)
+    # Sem o prazo dos traces (MATRIX_SPAN_RETENTION_DAYS): num backup antigo ele apagaria linhas durante a restauração.
+    # A API põe de novo o que o deploy/.env manda quando sobe.
+    return _TTL_RE.sub("", renamed, count=1)
 
 
 def quote_ch(identifier: str) -> str:
@@ -579,10 +585,17 @@ def ch_backup(compose: Compose, directory: Path, database: str) -> dict[str, Any
     for table, engine in ch_tables(compose, database).items():
         name = f"clickhouse.{table}.native.gz"
         ddl = _ch(compose, f"SHOW CREATE TABLE {quote_ch(database)}.{quote_ch(table)} FORMAT TSVRaw")
-        rows = ch_count(compose, database, table, engine)
-        log(f"ClickHouse: {database}.{table} ({rows} linhas)")
-        command = _ch_cmd(compose, f"SELECT * FROM {quote_ch(database)}.{quote_ch(table)} FORMAT Native")
-        compose.stream_out(command, directory / name, compress=True)
+        expires = _TTL_RE.search(ddl) is not None
+        if expires:  # nenhum trace pode vencer entre a contagem e a cópia
+            _ch(compose, f"SYSTEM STOP TTL MERGES {quote_ch(database)}.{quote_ch(table)}")
+        try:
+            rows = ch_count(compose, database, table, engine)
+            log(f"ClickHouse: {database}.{table} ({rows} linhas)")
+            command = _ch_cmd(compose, f"SELECT * FROM {quote_ch(database)}.{quote_ch(table)} FORMAT Native")
+            compose.stream_out(command, directory / name, compress=True)
+        finally:
+            if expires:
+                _ch(compose, f"SYSTEM START TTL MERGES {quote_ch(database)}.{quote_ch(table)}")
         tables[table] = {"file": name, "engine": engine, "rows": rows, "create": ddl}
     return {"database": database, "tables": tables}
 
