@@ -69,7 +69,7 @@ start:
 	@$(_OLLAMA_ENV_CHECK)
 	@t0=$$(date +%s); \
 	$(_DOCKER_AWAKE); \
-	$(COMPOSE) up -d $(if $(filter 1,$(BUILD)),--build )--wait api worker web || exit 1; \
+	python3 scripts/stack_lock.py $(COMPOSE) up -d $(if $(filter 1,$(BUILD)),--build )--wait api worker web || exit 1; \
 	n=0; until curl -fsS -o /dev/null --max-time 2 $(START_WEB_URL)/ 2>/dev/null; do \
 		n=$$((n + 1)); [ $$n -lt $(START_WEB_SECONDS) ] || { echo "start: a web nao respondeu em $(START_WEB_URL) em $(START_WEB_SECONDS) s; veja: $(COMPOSE) logs web" >&2; exit 1; }; \
 		sleep 1; \
@@ -79,7 +79,7 @@ start:
 
 stop:
 	@test -f deploy/.env || { echo "Missing deploy/.env: nothing to stop from this folder." >&2; exit 1; }
-	$(COMPOSE) --profile '*' stop
+	python3 scripts/stack_lock.py $(COMPOSE) --profile '*' stop
 	@left=$$(docker ps -q | wc -l | tr -d ' '); \
 	echo "stop: MATRIX desligado; os dados continuam nos volumes. Para ligar: make start"; \
 	if [ "$$left" -gt 0 ]; then \

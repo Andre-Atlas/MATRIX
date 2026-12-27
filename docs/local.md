@@ -315,14 +315,16 @@ make backup-auto         # a mesma checagem agora: só faz um backup se o últim
 make backup-unschedule   # tira o agendamento; os backups ficam
 ```
 
-O agendamento é um LaunchAgent do seu usuário (`~/Library/LaunchAgents/local.matrix.backup.plist`). De hora em hora ele vê
-se é preciso e, na maioria das vezes, não faz nada. Os backups vão para `backups/<data UTC>-auto/`, já conferidos, e se
+O agendamento é um LaunchAgent do seu usuário (`~/Library/LaunchAgents/local.matrix.backup.plist`). A cada 15 minutos ele
+vê se é preciso e, na maioria das vezes, não faz nada. Os backups vão para `backups/<data UTC>-auto/`, já conferidos, e se
 restauram como os outros. O log fica em `backups/auto.log`.
 
 - **O MATRIX para por instantes.** Como no `make backup`, `api` e `worker` param durante a cópia e voltam sozinhos. Com
-  job rodando ele espera a hora seguinte, até o último backup passar de 48 h.
-- **Stack desligada não tem backup.** Ele não liga nada; o próximo sai em até 1 h depois do `make start`, se o último
-  estiver vencido.
+  job rodando ele tenta de novo em 15 minutos, até o último backup passar de 48 h.
+- **Stack desligada não tem backup.** Ele não liga nada, nem o Docker; o próximo sai em até 15 minutos depois do
+  `make start`, se o último estiver vencido.
+- **Desligar durante um backup** espera a cópia acabar e então desliga: `make stop`, `make start`, `make backup` e
+  `make restore` rodam um de cada vez.
 - **Quantos ficam.** Todos, por padrão. Com `MATRIX_BACKUP_KEEP=7` em `deploy/.env`, ficam os 7 últimos automáticos. Os
   que você fez à mão, e os de antes do agendamento, nunca são apagados.
 - **Se falhar**, aparece um aviso do macOS, a pasta incompleta sai e ele tenta de novo 6 h depois. A tela **Operations** e o

@@ -77,6 +77,14 @@ def test_an_unfinished_folder_does_not_count(world):
     assert len(world.made) == 1
 
 
+def test_nothing_while_the_stack_is_turning_on_or_off(world):
+    with auto.stack_lock.hold(path=world.dir / ".lock"):
+        assert world.run() == 0
+    assert world.made == []
+    world.run()
+    assert len(world.made) == 1
+
+
 def test_nothing_with_the_stack_off(world):
     world.up = False
     assert world.run() == 0
@@ -97,7 +105,7 @@ def test_a_failure_leaves_no_folder_and_is_not_repeated_right_away(world):
     kept = _made(world.dir, "by-hand", 30)
     world.error = "pg_dump failed"
     assert world.run() == 1
-    assert [p.name for p in world.dir.iterdir() if p.is_dir()] == [kept.name]
+    assert [p.name for p in world.dir.glob("[!.]*") if p.is_dir()] == [kept.name]
     os.utime(world.dir / auto.FAILURE_MARK, (NOW.timestamp(), NOW.timestamp()))
     assert world.run() == 0 and len(world.made) == 1
     past = (NOW - dt.timedelta(hours=6)).timestamp()
@@ -129,7 +137,7 @@ def test_keep_deletes_only_the_older_automatic_ones(world, monkeypatch):
     (world.dir / "20261102T000000Z-auto").mkdir()  # unfinished
     (world.dir / "20261103T000000Z-auto").symlink_to(world.dir / "20261201T000000Z")
     world.run()
-    assert sorted(p.name for p in world.dir.iterdir()) == [
+    assert sorted(p.name for p in world.dir.glob("[!.]*")) == [
         "20261102T000000Z-auto", "20261103T000000Z-auto", "20261201T000000Z", "20261204T000000Z-auto",
         "20261227T120000Z-auto", "before-the-upgrade-auto",
     ]
@@ -180,10 +188,10 @@ def test_the_jobs_it_ignores_are_the_system_ones(monkeypatch):
     assert "(" + ", ".join(f"'{kind}'" for kind in SYSTEM_JOB_KINDS) + ")" in asked[0]
 
 
-def test_the_agent_calls_make_every_hour(tmp_path):
+def test_the_agent_calls_make_every_15_minutes(tmp_path):
     agent = plistlib.loads(plistlib.dumps(auto.agent_plist(tmp_path)))
     assert agent["ProgramArguments"][1:] == ["--no-print-directory", "-s", "-C", str(tmp_path), "backup-auto"]
-    assert agent["StartInterval"] == 3600 and "RunAtLoad" not in agent
+    assert agent["StartInterval"] == 900 and "RunAtLoad" not in agent
     assert "/usr/local/bin" in agent["EnvironmentVariables"]["PATH"]
     assert set(agent["EnvironmentVariables"]) == {"PATH"}  # no secret in the file
 

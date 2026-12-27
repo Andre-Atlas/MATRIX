@@ -2,14 +2,15 @@
 """Backup automático da stack local do MATRIX, em cima de scripts/backup.py (docs/local.md, 2.8.1).
 
     make backup-auto        # faz um backup só se o último tiver 24 h ou mais; é o que o agendamento chama
-    make backup-schedule    # no Mac: roda o de cima de hora em hora (LaunchAgent do seu usuário)
+    make backup-schedule    # no Mac: roda o de cima a cada 15 min (LaunchAgent do seu usuário)
     make backup-unschedule  # tira o agendamento; os backups ficam
 
 Quando `run` não faz nada, e por quê:
 - a API não responde em 127.0.0.1:8000 (stack desligada, ou um `make perf` medindo). Ele pergunta à porta, não ao
   Docker, para não acordar a máquina virtual do Docker Desktop;
 - já há um backup recente em `backups/`, feito à mão ou por aqui;
-- há job rodando. Ele espera a próxima hora, até o último backup passar de 48 h;
+- há job rodando. Ele tenta de novo em 15 min, até o último backup passar de 48 h;
+- a stack está ligando, desligando ou em outro backup (scripts/stack_lock.py);
 - o disco tem menos de 10 GB livres (`MATRIX_BACKUP_MIN_FREE_GB` no ambiente muda), ou a última tentativa falhou há menos de 6 h.
 
 `MATRIX_BACKUP_KEEP=N` em deploy/.env guarda só os N últimos backups automáticos. Vazia, o padrão, não apaga nenhum. Um
@@ -37,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backup  # noqa: E402
+import stack_lock  # noqa: E402
 
 ROOT = backup.ROOT
 BACKUPS = ROOT / "backups"
@@ -51,7 +53,7 @@ MIN_FREE_GB = 10
 API = ("127.0.0.1", 8000)
 
 LABEL = "local.matrix.backup"
-CHECK_SECONDS = 3600
+CHECK_SECONDS = 900  # curto, para pegar também quem liga o MATRIX por pouco tempo
 
 
 def log(message: str) -> None:
@@ -122,6 +124,16 @@ def prune(directory: Path, keep: int) -> list[str]:
 
 
 def run(compose: backup.Compose, directory: Path = BACKUPS, now: dt.datetime | None = None) -> int:
+    if not stack_is_up():
+        return 0
+    try:
+        with stack_lock.hold(wait=0, path=directory / ".lock"):
+            return _run(compose, directory, now)
+    except stack_lock.Busy:
+        return 0
+
+
+def _run(compose: backup.Compose, directory: Path, now: dt.datetime | None) -> int:
     now = now or backup._utcnow()
     keep = keep_count()
     last = last_backup(directory)
@@ -134,7 +146,7 @@ def run(compose: backup.Compose, directory: Path = BACKUPS, now: dt.datetime | N
     if not stack_is_up():
         return 0
     if age is not None and age < WAIT_FOR_JOBS and (jobs := running_jobs(compose)):
-        log(f"{jobs} job(s) rodando; tento na próxima hora")
+        log(f"{jobs} job(s) rodando; tento de novo em 15 min")
         return 0
     directory.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(directory).free / 1024**3
@@ -223,7 +235,7 @@ def schedule() -> int:
         path.unlink(missing_ok=True)
         raise backup.BackupError(f"o launchctl recusou o agendamento: {done.stderr.strip()}")
     kept = "todos ficam guardados" if keep is None else f"ficam os {keep} últimos automáticos"
-    log(f"agendado: confere de hora em hora e faz um backup por dia com a stack ligada; {kept}. Log em backups/auto.log")
+    log(f"agendado: confere a cada 15 min e faz um backup por dia com a stack ligada; {kept}. Log em backups/auto.log")
     return 0
 
 

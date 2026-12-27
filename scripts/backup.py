@@ -59,6 +59,9 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stack_lock  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = ROOT / "server" / "migrations" / "versions"
 DEFAULT_COMPOSE = "docker compose -f deploy/compose.yaml"
@@ -949,15 +952,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     warn_host_ch_database()
     try:
         if args.command == "backup":
-            cmd_backup(compose, args.out)
+            with stack_lock.hold():
+                cmd_backup(compose, args.out)
         elif args.command == "verify":
             cmd_verify(compose, args.directory, args.live)
         else:
-            cmd_restore(compose, args.directory, args.confirm, args.allow_remote_docker)
+            with stack_lock.hold():
+                cmd_restore(compose, args.directory, args.confirm, args.allow_remote_docker)
     except Refused as exc:
         print(f"[backup] RECUSADO: {exc}", file=sys.stderr)
         return 3
-    except BackupError as exc:
+    except (BackupError, stack_lock.Busy) as exc:
         print(f"[backup] ERRO: {exc}", file=sys.stderr)
         return 1
     except (OSError, EOFError, ValueError, KeyError, tarfile.TarError) as exc:
