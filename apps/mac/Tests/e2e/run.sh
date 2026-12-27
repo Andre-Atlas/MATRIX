@@ -99,6 +99,48 @@ quit
 wait_for "stopped ok=true" 20
 wait_gone
 
+step "Touch ID, with a key in software: turned on in Settings, asked for at the next opening, and the password still there"
+MATRIX_APP_FAKE_TOUCH_ID=1 make mac-app-install
+defaults write local.matrix.app keepRunningWhenClosed -bool true
+defaults write local.matrix.app e2eScript -string "$(cat "$here/touch.js")"
+open /Applications/MATRIX.app
+wait_for "touch create ok" 60
+wait_for "touch on" 20
+sleep 2; shot 8-ligado
+quit; wait_gone
+defaults delete local.matrix.app e2eScript
+test "$(stat -f %Lp "$HOME/Library/Application Support/MATRIX/touch-id.json")" = 600
+: > "$log"
+open /Applications/MATRIX.app
+wait_for "page /login" 30          # the session of before is gone
+wait_for "touch sign ok" 20
+wait_for "page / " 20
+quit; wait_gone
+defaults write local.matrix.app fakeTouchCancel -bool true
+: > "$log"
+open /Applications/MATRIX.app
+wait_for "touch sign cancelled" 30
+sleep 1; shot 9-digital-cancelada
+! saw "page / "
+osascript -e 'tell application "System Events"
+keystroke "demo@example.com"
+keystroke tab
+keystroke "demo-password-123"
+keystroke return
+end tell'
+wait_for "page / " 20
+quit; wait_gone
+: > "$log"
+open /Applications/MATRIX.app
+wait_for "touch sign cancelled" 30 # not signed in by the password of before
+! saw "page / "
+quit; wait_gone
+defaults delete local.matrix.app fakeTouchCancel
+defaults delete local.matrix.app keepRunningWhenClosed
+rm "$HOME/Library/Application Support/MATRIX/touch-id.json"
+make mac-app-install
+/Applications/MATRIX.app/Contents/MacOS/MATRIX --check-touch-id || [ $? = 2 ]
+
 step "MATRIX goes away while the app is open"
 open /Applications/MATRIX.app
 wait_for "ready seconds=" 30

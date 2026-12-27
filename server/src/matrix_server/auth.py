@@ -419,6 +419,15 @@ def session_absolute_ttl(request: Request) -> timedelta:
     return _settings_ttls(request)[1]
 
 
+def session_remember_ttls(request: Request) -> tuple[timedelta, timedelta]:
+    """(idle, absolute) of a session the user asked to keep."""
+    settings = request.app.state.settings
+    return (
+        timedelta(seconds=settings.session_remember_idle_ttl_seconds),
+        timedelta(seconds=settings.session_remember_absolute_ttl_seconds),
+    )
+
+
 def session_idle_ttl(request: Request) -> timedelta:
     return _settings_ttls(request)[0]
 

@@ -92,7 +92,7 @@ describe("cookies", () => {
     const now = Date.parse("2026-11-10T00:00:00Z");
     expect(lifetimeSeconds("2026-11-10T01:00:00Z", now)).toBe(3600);
     expect(lifetimeSeconds("2026-11-10T00:00:05Z", now)).toBe(60);
-    expect(lifetimeSeconds("2030-01-01T00:00:00Z", now)).toBe(31 * 86400);
+    expect(lifetimeSeconds("2030-01-01T00:00:00Z", now)).toBe(400 * 86400);
     expect(lifetimeSeconds("garbage", now)).toBeNull();
     expect(lifetimeSeconds(undefined, now)).toBeNull();
   });

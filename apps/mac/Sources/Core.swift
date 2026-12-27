@@ -186,6 +186,49 @@ func sameOrigin(_ a: URL, _ b: URL) -> Bool {
     return a.scheme == b.scheme && a.host?.lowercased() == b.host?.lowercased() && port(a) == port(b)
 }
 
+/// The same for the origin of a page as WebKit gives it: port 0 is the scheme's own.
+func sameOrigin(_ scheme: String, _ host: String, _ port: Int, _ b: URL) -> Bool {
+    var parts = URLComponents()
+    parts.scheme = scheme
+    parts.host = host
+    if port != 0 { parts.port = port }
+    return parts.url.map { !host.isEmpty && sameOrigin($0, b) } ?? false
+}
+
+// MARK: - Touch ID (server/src/matrix_server/device_keys.py has the same two texts)
+
+func touchRegisterMessage(publicKey: String) -> String { "matrix-touch-id-register-v1\n\(publicKey)" }
+func touchLoginMessage(keyId: String, challenge: String) -> String { "matrix-touch-id-login-v1\n\(keyId)\n\(challenge)" }
+
+func isKeyId(_ text: String) -> Bool { firstMatch(#"^[A-Za-z0-9_-]{1,32}\z"#, in: text) != nil }
+func isChallenge(_ text: String) -> Bool { firstMatch(#"^[A-Za-z0-9_-]{16,200}\z"#, in: text) != nil }
+
+/// The names in apps/web/src/lib/session-cookie.ts, with and without Secure cookies.
+func isSessionCookie(_ name: String) -> Bool { name == "matrix_session" || name == "__Host-matrix_session" }
+
+/// The person, the app or the system closed the prompt. The Secure Enclave wraps the reason in errors of its own.
+func wasCancelled(_ error: Error) -> Bool {
+    var next: NSError? = error as NSError
+    while let e = next {
+        // LAError: userCancel -2, userFallback -3, systemCancel -4, appCancel -9. TKError: canceledByUser -4.
+        if e.domain == "com.apple.LocalAuthentication" && [-2, -3, -4, -9].contains(e.code) { return true }
+        if e.domain == "CryptoTokenKit" && e.code == -4 { return true }
+        next = e.userInfo[NSUnderlyingErrorKey] as? NSError
+    }
+    return false
+}
+
+/// Domains and codes only: enough to find the reason, and nothing private.
+func describe(_ error: Error) -> String {
+    var parts: [String] = []
+    var next: NSError? = error as NSError
+    while let e = next {
+        parts.append("\(e.domain)=\(e.code)")
+        next = e.userInfo[NSUnderlyingErrorKey] as? NSError
+    }
+    return parts.joined(separator: " < ")
+}
+
 /// Finder gives an app only the system folders in PATH; docker, ollama and python live in these.
 func toolPath(home: String) -> String {
     ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.docker/bin", "\(home)/.orbstack/bin",

@@ -1,9 +1,10 @@
 import { apiGet } from "@/lib/api";
 import { getActive } from "@/lib/me";
-import type { AuthSession } from "@/lib/types";
+import type { AuthSession, DeviceKey } from "@/lib/types";
 import { TableSkeleton } from "@/components/ui";
 import { PasswordForm } from "@/components/settings/password-form";
 import { SessionsList } from "@/components/settings/sessions-list";
+import { SignInOptions } from "@/components/settings/sign-in-options";
 import { Panel, RoleBadge, formatWhen } from "@/components/settings/ui";
 import { Soon } from "@/components/soon";
 
@@ -12,6 +13,14 @@ export const dynamic = "force-dynamic";
 async function Sessions() {
   const { items } = await apiGet<{ items: AuthSession[] }>("/api/v1/auth/sessions");
   return <SessionsList sessions={items} />;
+}
+
+async function Options() {
+  const [sessions, keys] = await Promise.all([
+    apiGet<{ items: AuthSession[] }>("/api/v1/auth/sessions"),
+    apiGet<{ items: DeviceKey[] }>("/api/v1/auth/device-keys"),
+  ]);
+  return <SignInOptions session={sessions.items.find((s) => s.current) ?? null} keys={keys.items} />;
 }
 
 export default async function SettingsPage() {
@@ -43,6 +52,9 @@ export default async function SettingsPage() {
             </div>
           ))}
         </dl>
+      </Panel>
+      <Panel title="Sign-in on this device" id="sign-in" description="Two ways not to type your password every time. Your password always works.">
+        <Soon fallback={<TableSkeleton rows={2} />} work={Options()} />
       </Panel>
       <Panel title="Password" id="password">
         <PasswordForm />

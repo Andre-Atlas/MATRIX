@@ -21,8 +21,14 @@ if [ "${1:-}" = test ]; then
 	exec "$here/build/tests"
 fi
 
+flags=
+if [ -n "${MATRIX_APP_FAKE_TOUCH_ID:-}" ]; then
+	# A software key in place of Touch ID, for Tests/e2e: never in an app that somebody uses.
+	[ "${CI:-}" = true ] || { echo "mac-app: MATRIX_APP_FAKE_TOUCH_ID so vale no CI." >&2; exit 1; }
+	flags="-D FAKE_TOUCH_ID"
+fi
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-swift -O -module-name MATRIX -o "$app/Contents/MacOS/MATRIX" "$here"/Sources/*.swift
+swift -O $flags -module-name MATRIX -o "$app/Contents/MacOS/MATRIX" "$here"/Sources/*.swift
 cp "$here/Resources/MATRIX.icns" "$here/Resources/icon.png" "$here/Resources/splash.html" "$app/Contents/Resources/"
 cp "$here/Info.plist" "$app/Contents/Info.plist"
 plutil -replace MatrixRepository -string "$repository" "$app/Contents/Info.plist"

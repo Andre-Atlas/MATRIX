@@ -584,7 +584,13 @@ export type AuthSession = {
   user_agent: string | null;
   ip: string | null;
   current: boolean;
+  /** Kept for longer at the user's request ("Keep me signed in"). */
+  remember: boolean;
+  /** Belongs to a Touch ID key. */
+  touch_id: boolean;
 };
+
+export type DeviceKey = { id: string; name: string; created_at: string; last_used_at: string | null };
 
 export type ProjectMember = { user: User; role: Role; added_at: string };
 

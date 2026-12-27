@@ -20,7 +20,8 @@ Escolher a pasta do MATRIX…**. Depois de um `git pull` que mexa em `apps/mac/`
 
 1. Roda `make start`: abre o Docker se ele estiver fechado e liga só o que falta. Com tudo desligado leva uns 20 segundos.
    A primeira vez demora mais, porque monta as imagens.
-2. Confere que quem respondeu no endereço é o MATRIX e abre a tela. O login fica guardado no app, separado do navegador.
+2. Confere que quem respondeu no endereço é o MATRIX e abre a tela. O login fica guardado no app, separado do navegador;
+   com o Touch ID ligado, o app pede a digital em vez disso ([`docs/entrar.md`](entrar.md)).
 3. Roda `make llm-up`, que abre o Ollama se ele estiver fechado. Sem o Ollama o MATRIX funciona, só que sem os modelos
    locais, e a barra da janela avisa.
 
@@ -61,5 +62,6 @@ Feche o app e arraste **MATRIX** de Aplicativos para o Lixo. Os dados e a pasta 
 
 - `apps/mac/Sources/Core.swift` lê a saída do `make start` e escolhe a mensagem; `make mac-app-test` testa isso.
 - `Stack.swift` chama o Makefile, `Runner.swift` roda o comando e `main.swift` tem a janela e o menu.
+- `TouchID.swift` guarda e usa a chave da digital ([ADR-025](adr/025-manter-conectado-e-touch-id.md)).
 - `Resources/splash.html` é a tela de abertura. Depois de mudar `icon.svg`, rode `python3 apps/mac/make_icon.py`.
 - O workflow `mac-app` monta o app num Mac do GitHub e o abre e fecha com a web de verdade (em modo de demonstração) e um Docker de mentira (`apps/mac/Tests/e2e`).

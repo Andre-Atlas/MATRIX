@@ -27,14 +27,14 @@ describe("proxy", () => {
   });
 
   it("lets /login, /api/auth/login and /api/auth/expired through without a session", () => {
-    for (const p of ["/login", "/api/auth/login", "/api/auth/expired"]) {
+    for (const p of ["/login", "/api/auth/login", "/api/auth/device/challenge", "/api/auth/device/login", "/api/auth/expired"]) {
       expect(proxy(req(p)).headers.get("location")).toBeNull();
       expect(proxy(req(p)).status).toBe(200);
     }
   });
 
   it("answers 401 JSON (not a redirect) for API routes without a session", async () => {
-    for (const p of ["/api/proxy/traces", "/api/auth/me", "/api/auth/logout", "/api/auth/switch-project"]) {
+    for (const p of ["/api/proxy/traces", "/api/auth/me", "/api/auth/logout", "/api/auth/switch-project", "/api/auth/remember", "/api/auth/device/enroll"]) {
       const res = proxy(req(p));
       expect(res.status).toBe(401);
       expect(res.headers.get("location")).toBeNull();

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     static let keepOnKey = "keepRunningWhenClosed"
 
     private let stack = Stack()
+    private lazy var touch = TouchID(webURL: { [stack] in stack.webURL }, note: { [stack] in stack.note($0) })
     private var window: NSWindow!
     private var web: WKWebView!
     private var extraWindows: [NSWindow] = []
@@ -31,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.mainMenu = mainMenu()
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "app")
+        config.userContentController.addScriptMessageHandler(touch, contentWorld: .page, name: TouchID.handlerName)
+        config.applicationNameForUserAgent = "MATRIXApp/1.0"  // names the app in the list of sessions
         web = makeWebView(config)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 860),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -89,8 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 self.phase = .ready
                 self.stack.note("ready seconds=\(Int(Date().timeIntervalSince(self.startedAt))) url=\(url.absoluteString)")
                 self.splashReady = false
-                self.web.load(URLRequest(url: url))
-                self.window.makeFirstResponder(self.web)
+                self.touch.dropSession(in: self.web.configuration.websiteDataStore.httpCookieStore) {
+                    guard self.phase == .ready else { return }
+                    self.web.load(URLRequest(url: url))
+                    self.window.makeFirstResponder(self.web)
+                }
                 self.stack.startModels { ok in
                     self.stack.note("models ok=\(ok)")
                     if !ok && self.phase == .ready { self.window.subtitle = "Modelos locais desligados: o Ollama não abriu" }
@@ -254,6 +260,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             view.evaluateJavaScript("[document.title, isSecureContext, !!navigator.clipboard].join(' ')") { result, _ in
                 self.stack.note("page \(view.url?.path ?? "") \(result ?? "")")
             }
+            #if FAKE_TOUCH_ID
+            if let script = UserDefaults.standard.string(forKey: "e2eScript") { view.evaluateJavaScript(script) }
+            #endif
         }
     }
 
@@ -454,6 +463,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 }
+
+if CommandLine.arguments.contains("--check-touch-id") { exit(TouchID.check()) }
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

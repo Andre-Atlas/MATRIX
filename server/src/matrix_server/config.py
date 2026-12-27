@@ -104,6 +104,9 @@ class Settings(BaseSettings):
     # Users and web sessions (ADR-006, contract G0 section 1).
     session_idle_ttl_seconds: int = 7 * 24 * 3600
     session_absolute_ttl_seconds: int = 30 * 24 * 3600
+    # The same two limits for a session the user asked to keep ("Keep me signed in", ADR-025).
+    session_remember_idle_ttl_seconds: int = Field(default=90 * 24 * 3600, ge=60)
+    session_remember_absolute_ttl_seconds: int = Field(default=365 * 24 * 3600, ge=60)
     # Whether any logged-in user may create projects (POST /api/v1/projects).
     allow_project_creation: bool = True
     # Projects one user may own through POST /api/v1/projects (K2, audit Z1-M4 of cycle 4): every quota
