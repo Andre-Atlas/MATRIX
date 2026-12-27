@@ -178,6 +178,9 @@ func runningJobs(from output: String) -> Int? {
     firstMatch(#"(?m)^running=(\d+)$"#, in: output).flatMap { Int($0) }
 }
 
+/// Every page of the web has MATRIX in the title: "MATRIX", "Sign in · MATRIX".
+func isMatrixPage(_ html: String) -> Bool { firstMatch(#"<title>[^<]*MATRIX[^<]*</title>"#, in: html) != nil }
+
 func sameOrigin(_ a: URL, _ b: URL) -> Bool {
     func port(_ u: URL) -> Int { u.port ?? (u.scheme == "https" ? 443 : 80) }
     return a.scheme == b.scheme && a.host?.lowercased() == b.host?.lowercased() && port(a) == port(b)

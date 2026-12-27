@@ -2,14 +2,14 @@ name: mac-app
 
 on:
   push:
-    paths: ["apps/mac/**", "Makefile", ".github/workflows/mac-app.yml"]
+    paths: ["apps/mac/**", "apps/web/src/app/layout.tsx", "apps/web/src/app/login/**", "Makefile", ".github/workflows/mac-app.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  # Builds the app on a real Mac, runs its tests, then opens and closes it against a fake docker (apps/mac/Tests/e2e).
+  # Builds the app on a real Mac, runs its tests, then opens and closes it against a fake docker and the real web in mock mode (apps/mac/Tests/e2e).
   mac-app:
     runs-on: macos-latest
     timeout-minutes: 20
@@ -32,7 +32,15 @@ jobs:
           iconutil -c iconset "$app/Contents/Resources/MATRIX.icns" -o "$RUNNER_TEMP/icon.iconset"
           du -sh "$app"
           make mac-app-install   # over itself
-      - name: Open, close and fail on purpose
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Build the web that the app opens
+        working-directory: apps/web
+        run: npm ci && npm run build
+      - name: Open, sign in, close and fail on purpose
         env:
           SHOTS: ${{ runner.temp }}/shots
         run: apps/mac/Tests/e2e/run.sh

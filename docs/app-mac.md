@@ -62,4 +62,4 @@ Feche o app e arraste **MATRIX** de Aplicativos para o Lixo. Os dados e a pasta 
 - `apps/mac/Sources/Core.swift` lê a saída do `make start` e escolhe a mensagem; `make mac-app-test` testa isso.
 - `Stack.swift` chama o Makefile, `Runner.swift` roda o comando e `main.swift` tem a janela e o menu.
 - `Resources/splash.html` é a tela de abertura. Depois de mudar `icon.svg`, rode `python3 apps/mac/make_icon.py`.
-- O workflow `mac-app` monta o app num Mac do GitHub e o abre e fecha contra um Docker de mentira (`apps/mac/Tests/e2e`).
+- O workflow `mac-app` monta o app num Mac do GitHub e o abre e fecha com a web de verdade (em modo de demonstração) e um Docker de mentira (`apps/mac/Tests/e2e`).
