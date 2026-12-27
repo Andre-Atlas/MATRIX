@@ -4,10 +4,13 @@ the services of every profile and never removes a container or a volume; both us
 
 from __future__ import annotations
 
+import fcntl
 import os
 import shutil
 import stat
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -32,7 +35,8 @@ exit "${CURL_EXIT:-0}"
 def stack(tmp_path):
     (tmp_path / "deploy").mkdir()
     (tmp_path / "scripts").mkdir()
-    shutil.copy(ROOT / "scripts" / "ensure_app_password.py", tmp_path / "scripts")
+    for script in ("ensure_app_password.py", "stack_lock.py"):
+        shutil.copy(ROOT / "scripts" / script, tmp_path / "scripts")
     (tmp_path / "deploy" / ".env").write_text("MATRIX_WEB_ORIGIN=http://localhost:3000\nPOSTGRES_APP_PASSWORD=x\n")
     fakes = tmp_path / "bin"
     fakes.mkdir()
@@ -117,6 +121,24 @@ def test_jobs_running_only_reads(stack):
     (call,) = _compose(calls)
     assert call.startswith("docker compose -f deploy/compose.yaml exec -T postgres psql -U matrix -d matrix -tAc SELECT ")
     assert not any(word in call.lower() for word in ("insert", "update", "delete"))
+
+
+@pytest.mark.parametrize("target", ["start", "stop"])
+def test_it_waits_for_a_backup_to_finish(stack, tmp_path, target):
+    # A backup starts api and worker again at its end: a stop in the middle of it would leave MATRIX on.
+    lock = tmp_path / "backups" / ".lock"
+    lock.parent.mkdir()
+    calls = tmp_path / "calls.log"
+    with lock.open("w") as backup, ThreadPoolExecutor(1) as pool:
+        fcntl.flock(backup, fcntl.LOCK_EX)
+        running = pool.submit(stack, target)
+        time.sleep(1.5)
+        assert _compose(calls.read_text().splitlines()) == [] and not running.done()
+        fcntl.flock(backup, fcntl.LOCK_UN)
+        result, seen = running.result()
+    assert result.returncode == 0, result.stderr
+    assert "espero ele terminar" in result.stdout
+    assert len(_compose(seen)) == 1
 
 
 @pytest.mark.parametrize("target", ["start", "stop"])

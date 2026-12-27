@@ -680,9 +680,17 @@ jobs:
 
           before=$(volumes)
           images=$(docker images -q --no-trunc | sort -u)
+          # `make stop` in the middle of a backup, which starts api and worker again at its end: it waits, then turns off.
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8000/ready && break; sleep 1; done
+          make backup-auto > "$RUNNER_TEMP/auto2.out" 2>&1 &
+          for i in $(seq 1 100); do grep -q "durante o backup" "$RUNNER_TEMP/auto2.out" && break; sleep 0.1; done
           make stop | tee "$RUNNER_TEMP/stop.out"
+          wait $!
+          grep -q "espero ele terminar" "$RUNNER_TEMP/stop.out"
+          grep -q "pronto: .*-auto" "$RUNNER_TEMP/auto2.out"
           test "$(running)" = 0
           test "$(volumes)" = "$before"
+          age 2026-01-01T00:00:00Z
           make backup-auto   # the stack is off: nothing to back up, and nothing turned on
           test "$(running)" = 0
           rm -rf backups
