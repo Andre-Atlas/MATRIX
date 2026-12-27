@@ -21,8 +21,8 @@ from matrix_server.egress.local_models import (
     log_unrecorded_successes,
     resolve_local_model_base_url,
 )
+from matrix_server.gateway.errors import ProviderBusyError
 from matrix_server.gateway.local_gate import local_model_gate
-from matrix_server.gateway.router import ProviderBusyError
 from matrix_server.storage.spans import SpanStore
 from matrix_server.vectors.drift import (
     DriftMetrics,

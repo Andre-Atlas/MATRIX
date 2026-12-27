@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import and_, case, func, select
 
 from matrix_server.gateway.models import GatewayRequest
-from matrix_server.gateway.router import ATTEMPT_ERROR
+from matrix_server.gateway.request_log import ATTEMPT_ERROR
 
 if TYPE_CHECKING:
     from matrix_server.gateway.router import GatewayRouter
@@ -190,7 +190,7 @@ def _collect_sql(gateway: GatewayRouter, project_id: str, start: datetime, now: 
 
 
 def _collect_memory(gateway: GatewayRouter, project_id: str, start: datetime, now: datetime) -> dict[str, Any]:
-    from matrix_server.gateway.router import _parse_iso_utc
+    from matrix_server.gateway.request_log import _parse_iso_utc
 
     cap = max(1, int(LATENCY_SAMPLE_CAP))
     cutoff_24h = max(start, now - timedelta(hours=24))

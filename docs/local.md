@@ -307,6 +307,31 @@ Na máquina nova, o caminho é: clonar o repositório na mesma versão (ou mais 
 
 A prova roda no job `deploy` do CI a cada push: stack do compose com dados do `verify_mvp`, artefato e objeto no RustFS, backup, `down -v`, recusas (sem `CONFIRM`, schema mais novo, checksum), restauração em volumes novos, contagens, o mesmo artefato e o mesmo objeto, e `verify_mvp` de novo sobre os dados restaurados.
 
+### 2.8.1 Backup automático (`make backup-schedule`)
+
+```bash
+make backup-schedule     # no Mac: um backup por dia, sozinho, enquanto a stack estiver ligada
+make backup-auto         # a mesma checagem agora: só faz um backup se o último tiver 24 h ou mais
+make backup-unschedule   # tira o agendamento; os backups ficam
+```
+
+O agendamento é um LaunchAgent do seu usuário (`~/Library/LaunchAgents/local.matrix.backup.plist`). De hora em hora ele vê
+se é preciso e, na maioria das vezes, não faz nada. Os backups vão para `backups/<data UTC>-auto/`, já conferidos, e se
+restauram como os outros. O log fica em `backups/auto.log`.
+
+- **O MATRIX para por instantes.** Como no `make backup`, `api` e `worker` param durante a cópia e voltam sozinhos. Com
+  job rodando ele espera a hora seguinte, até o último backup passar de 48 h.
+- **Stack desligada não tem backup.** Ele não liga nada; o próximo sai em até 1 h depois do `make start`, se o último
+  estiver vencido.
+- **Quantos ficam.** Todos, por padrão. Com `MATRIX_BACKUP_KEEP=7` em `deploy/.env`, ficam os 7 últimos automáticos. Os
+  que você fez à mão, e os de antes do agendamento, nunca são apagados.
+- **Se falhar**, aparece um aviso do macOS, a pasta incompleta sai e ele tenta de novo 6 h depois. A tela **Operations** e o
+  alerta `MatrixBackupStale` mostram a hora do último, como já faziam.
+- **O disco do Mac é o mesmo.** Isso protege de perder o volume do Docker, não de perder o Mac. Copie `backups/` para um
+  disco externo de vez em quando.
+
+No Linux, o `make backup-schedule` mostra a linha para pôr no `crontab`.
+
 ### 2.9 Observabilidade: Prometheus e alertas (perfil `observability`)
 
 O `/metrics` da API e do worker ([`docs/metrics.md`](metrics.md)) fica desligado sem `MATRIX_METRICS_TOKEN`. O perfil `observability` sobe um Prometheus que lê os dois e avalia regras de alerta. É opcional: nada depende dele.
@@ -418,6 +443,11 @@ e no host `MATRIX_WORKER_KINDS=benchmark.run.lm_eval,mlops.evaluate.lm_eval,sand
 
 Com a stack no ar e `web`, `api` e `worker` parados (ficam só os bancos), `make perf-baseline` mede o antes e confere o ruído da máquina; depois das mudanças, `make perf LABEL=depois` e `make perf-compare A=antes B=depois`. O script só cria e apaga o banco `matrix_perf`; os dados do dia a dia não são tocados. Plano, métricas e regra de ruído: [plano de medição](atlas/2026-12-25-otimizacao/plano-de-medicao.md). `make ui-map` lista as telas, as rotas de cada uma e as ligações entre as áreas do menu.
 
+### 2.12 Prazo para guardar traces (`MATRIX_SPAN_RETENTION_DAYS`)
+
+Por padrão os traces ficam para sempre. Para o disco parar de crescer, escolha um prazo em dias; os mais velhos são
+apagados de vez, inclusive os que já estão gravados. Como ligar, o que some e o que fica: [`docs/retention.md`](retention.md).
+
 ## 3. Tempos esperados em CPU
 
 Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade da rede e número de núcleos):
@@ -510,4 +540,16 @@ Os tempos abaixo refletem execução em CPU sem GPU (varia conforme velocidade d
   troque o digest no `deploy/compose.yaml` (ou no `FROM`) e rode `make verify-local`. Sem Docker, o cabeçalho `Docker-Content-Digest` da API do registro (pedindo `application/vnd.oci.image.index.v1+json`) dá o mesmo valor. As tags `24.8`, `pg16` e `22-alpine` recebem correções do fornecedor; com o digest fixo, elas só entram quando alguém atualizar o digest, então revise os digests a cada ciclo.
 
 - **Memória alta do Ollama após os testes**
-  `OLLAMA_KEEP_ALIVE=5m` descarrega o modelo da RAM após 5 minutos ocioso. Para descarregar mais rápido em máquinas com pouca RAM, reduza para `OLLAMA_KEEP_ALIVE=1m` em `deploy/.env`.
+  O Ollama tira o modelo da memória depois de 5 minutos sem uso, e mantém até 3 modelos carregados ao mesmo tempo. `ollama ps` mostra o que está carregado e até quando; `ollama stop qwen2.5:7b` descarrega um modelo na hora.
+  O lugar do ajuste depende de onde o Ollama roda (passo 2.2). **O Ollama do Mac não lê o `deploy/.env`:** `OLLAMA_KEEP_ALIVE` ali só vale para o contêiner do perfil `llm`.
+
+  No Mac, com o app do Ollama, defina a variável para o sistema, feche o app e abra de novo:
+  ```bash
+  launchctl setenv OLLAMA_KEEP_ALIVE 1m            # descarrega depois de 1 minuto sem uso
+  launchctl setenv OLLAMA_MAX_LOADED_MODELS 1      # opcional: um modelo por vez; a troca de modelo fica mais lenta
+  osascript -e 'quit app "Ollama"' && sleep 2 && open -a Ollama
+  ```
+  O `launchctl setenv` vale até o Mac reiniciar; depois disso, rode de novo. Para voltar ao padrão, `launchctl unsetenv` com o nome da variável e reabra o app. Para conferir, chame um modelo e veja a coluna `UNTIL` de `ollama ps`.
+  Se você inicia o Ollama pelo terminal, passe a variável no comando: `OLLAMA_KEEP_ALIVE=1m ollama serve`.
+
+  Com o contêiner (Linux, ou `MATRIX_OLLAMA=container`), mude `OLLAMA_KEEP_ALIVE` em `deploy/.env` e rode `make llm-up`, que recria o serviço.

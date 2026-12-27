@@ -126,6 +126,8 @@ services:
       MATRIX_ARTIFACT_BACKEND: ${MATRIX_ARTIFACT_BACKEND:-local}
       MATRIX_ARTIFACT_LOCAL_DIR: /app/artifacts
       MATRIX_SECRET_KEY: ${MATRIX_SECRET_KEY:-}
+      # Days a trace is kept in ClickHouse; older ones are deleted for good. Empty = forever (docs/retention.md).
+      MATRIX_SPAN_RETENTION_DAYS: ${MATRIX_SPAN_RETENTION_DAYS:-}
       # OTLP ingestion (O1, ciclo 8; docs/otlp-ingest.md): sync = answer after the spans are written (default);
       # queued = answer at once from a bounded in-memory queue (503 when full; lost if the API process dies).
       MATRIX_OTLP_INGEST_MODE: ${MATRIX_OTLP_INGEST_MODE:-sync}

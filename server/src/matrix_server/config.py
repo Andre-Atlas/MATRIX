@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     span_store: Literal["memory", "clickhouse"] = "memory"
     clickhouse_url: str = "http://localhost:8123"
     clickhouse_database: str = "matrix"
+    # Days a span is kept in ClickHouse, counted from its start; older ones are DELETED for good (docs/retention.md).
+    # Unset or empty (default): kept forever. Applied by the API when it starts. At least 7, so that a typo cannot
+    # wipe the recent traces.
+    span_retention_days: int | None = Field(default=None, ge=7, le=3650)
     admin_token: str | None = None
     # Every request body (OTLP ingest included) is bounded by max_body_bytes; the JSON API
     # (/api/v1/*) by the smaller max_json_body_bytes. Larger bodies get 413.
@@ -165,6 +169,12 @@ class Settings(BaseSettings):
     secret_key: str | None = None
     # Cap on items materialized per dataset commit (O(n) rows in dataset_commit_items).
     max_dataset_commit_items: int = 10_000
+
+    @field_validator("span_retention_days", mode="before")
+    @classmethod
+    def _empty_retention_is_forever(cls, value: object) -> object:
+        """The compose always passes the variable, empty when `deploy/.env` does not set it."""
+        return None if isinstance(value, str) and not value.strip() else value
 
 
 _EXAMPLE_SECRETS = frozenset({"change-me", "changeme"})  # the placeholders of deploy/.env.example
