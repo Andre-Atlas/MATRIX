@@ -31,7 +31,7 @@ O comando muda só a entrada `matrix` de cada configuração e guarda antes uma 
 
 | Programa | Onde fica | Depois de ligar |
 |---|---|---|
-| Claude Code | `claude mcp add --scope user` (todas as pastas) | sessão nova e `/mcp` |
+| Claude Code (terminal ou aba Code do app) | `claude mcp add --scope user` (todas as pastas) | sessão nova e `/mcp` |
 | Claude (app do Mac) | `~/Library/Application Support/Claude/claude_desktop_config.json` | feche com Cmd+Q e abra |
 | Antigravity (app, IDE e CLI) | `~/.gemini/config/mcp_config.json` | atualize a lista em MCP Servers |
 | ChatGPT (app do Mac) e Codex | `~/.codex/config.toml` | Settings > MCP servers e reinicie |
@@ -80,6 +80,7 @@ Nenhuma apaga, sobrescreve ou promove. Isso continua na web.
 | `no MATRIX API key` ou `answered 401` | `make mcp-key` |
 | `answered 403` numa ferramenta que cria | `make mcp-key WRITE=1` |
 | `a imagem da API é antiga` | `make start BUILD=1` |
+| `agy --print` não responde: sem tela ele nega o que não foi liberado antes | `--settings '{"permissions":{"allow":["mcp(matrix/list_traces)"]}}'`, com cada ferramenta que ele pode usar |
 | O programa não acha o servidor | a pasta do MATRIX mudou de lugar? Rode `make mcp-connect` de novo |
 
 Outro programa que aceite MCP por stdio também serve: o comando é o caminho completo de `apps/mcp/.venv/bin/matrix-mcp`, com `--write` se quiser. Variáveis opcionais: `MATRIX_ENDPOINT` (só endereço deste computador; padrão `http://127.0.0.1:8000`), `MATRIX_API_KEY_FILE` e `MATRIX_API_KEY`.
